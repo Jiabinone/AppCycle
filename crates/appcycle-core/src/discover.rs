@@ -233,10 +233,9 @@ pub fn validate_custom_source_entry(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     if let Some(u) = &url
-        && !u.starts_with("https://")
-        && !u.starts_with("http://")
+        && !crate::update_verify::is_https_url(u)
     {
-        return Err("链接必须以 http:// 或 https:// 开头".into());
+        return Err("出于安全考虑，链接必须以 https:// 开头".into());
     }
     let cask = entry
         .cask
@@ -482,9 +481,13 @@ pub fn search_github_repos(query: &str, limit: usize) -> Vec<DiscoverItem> {
         encoded,
         limit.clamp(1, 20)
     );
-    let Ok(out) = Command::new("curl")
+    let Ok(out) = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "8",
             "-H",
@@ -543,9 +546,13 @@ pub fn pick_best_macos_asset(assets_json: &str) -> Option<(String, String)> {
 
 fn resolve_github_latest_asset(full_name: &str) -> Result<(String, String), String> {
     let url = format!("https://api.github.com/repos/{}/releases/latest", full_name);
-    let out = Command::new("curl")
+    let out = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "8",
             "-H",
@@ -663,7 +670,7 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
                 return Err("未检测到 Homebrew，无法安装 CLI 工具".into());
             };
             let out = Command::new(brew)
-                .args(["install", &item.id])
+                .args(["install", "--", &item.id])
                 .env("HOMEBREW_NO_AUTO_UPDATE", "1")
                 .output()
                 .map_err(|e| format!("无法调用 brew install: {}", e))?;
@@ -680,13 +687,13 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
         }
         DiscoverSource::GitHub => match resolve_github_latest_asset(&item.id) {
             Ok((tag, dl_url)) => {
-                let _ = Command::new("open").arg(&dl_url).spawn();
+                crate::update_verify::open_https_url(&dl_url)?;
                 Ok(format!("已在浏览器打开 {} 最新安装包（{}）", item.id, tag))
             }
             Err(_) => {
                 if let Some(hp) = &item.homepage {
                     let releases = format!("{}/releases", hp.trim_end_matches('/'));
-                    let _ = Command::new("open").arg(&releases).spawn();
+                    crate::update_verify::open_https_url(&releases)?;
                     Ok(format!("已打开 {} 的 Releases 页面", item.id))
                 } else {
                     Err("未找到可用安装包或主页".into())
@@ -697,10 +704,8 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
             if let Some(cask) = item.badge.as_deref().and_then(|b| b.strip_prefix("cask: ")) {
                 return crate::brew_api::install_cask_app(cask, item.download_url.as_deref());
             }
-            if let Some(url) = item.download_url.as_deref()
-                && (url.starts_with("https://") || url.starts_with("http://"))
-            {
-                let _ = Command::new("open").arg(url).spawn();
+            if let Some(url) = item.download_url.as_deref() {
+                crate::update_verify::open_https_url(url)?;
                 return Ok(format!("已在浏览器打开 {}", item.name));
             }
             Err("该自定义源条目缺少有效 url 或 cask".into())

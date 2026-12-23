@@ -55,7 +55,7 @@ pub fn extract_app_icon(
     let mut candidates = Vec::new();
     if let Some(name) = icon_file {
         let trimmed = name.trim();
-        if !trimmed.is_empty() {
+        if is_safe_bundle_relative_name(trimmed) {
             let with_ext = if trimmed.ends_with(".icns") {
                 trimmed.to_string()
             } else {
@@ -67,15 +67,22 @@ pub fn extract_app_icon(
     candidates.push(resources.join("AppIcon.icns"));
     candidates.push(resources.join("icon.icns"));
 
-    let icns_path = candidates.into_iter().find(|p| p.is_file()).or_else(|| {
-        std::fs::read_dir(&resources)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| p.extension().and_then(|s| s.to_str()) == Some("icns"))
-    })?;
+    let app_canon = app_path.canonicalize().ok()?;
+    let icns_path = candidates
+        .into_iter()
+        .find(|p| is_regular_file_within(p, &app_canon))
+        .or_else(|| {
+            std::fs::read_dir(&resources)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| {
+                    p.extension().and_then(|s| s.to_str()) == Some("icns")
+                        && is_regular_file_within(p, &app_canon)
+                })
+        })?;
 
-    let status = Command::new("sips")
+    let status = Command::new("/usr/bin/sips")
         .args(["-s", "format", "png", "-Z", "128"])
         .arg(&icns_path)
         .arg("--out")
@@ -90,4 +97,26 @@ pub fn extract_app_icon(
     } else {
         None
     }
+}
+
+/// 校验来自 `Info.plist` 的单层文件名不包含路径分隔符、`..` 或控制字符，防止 `Path::join` 越界。
+pub fn is_safe_bundle_relative_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains("..")
+        && !name.chars().any(|c| c.is_control())
+}
+
+fn is_regular_file_within(candidate: &Path, bundle_canon: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(candidate) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return false;
+    }
+    candidate
+        .canonicalize()
+        .is_ok_and(|c| c.starts_with(bundle_canon))
 }

@@ -8,13 +8,61 @@ use crate::fs_utils::{escape_applescript_string, expand_home, home_dir, shorten_
 use crate::models::{StartupItem, StartupScope};
 use crate::trash::remove_item;
 
+/// 校验 launchd label 合法性（防止注入或以 `-` 开头被误当成命令参数）。
+pub fn is_valid_launchd_label(label: &str) -> bool {
+    !label.is_empty()
+        && label.len() <= 200
+        && !label.starts_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn ensure_root_owned_daemons_dir() -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = Path::new("/Library/LaunchDaemons");
+    let meta = std::fs::symlink_metadata(dir)
+        .map_err(|e| format!("无法检查 /Library/LaunchDaemons: {}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("/Library/LaunchDaemons 不是合法的实体目录".into());
+    }
+    if meta.uid() != 0 || (meta.mode() & 0o022) != 0 {
+        return Err("/Library/LaunchDaemons 目录权限异常（非 root 或可被其他用户写入）".into());
+    }
+    Ok(())
+}
+
+fn read_plist_real_label(path: &Path) -> Option<String> {
+    let val = Value::from_file(path).ok()?;
+    val.as_dictionary()?
+        .get("Label")?
+        .as_string()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 /// 强白名单校验：仅允许操作 `~/Library/LaunchAgents/` 或 `/Library/LaunchDaemons/` 下的常规 `.plist` 文件，
-/// 严防路径穿越、符号链接替换与管理员提权脚本误伤其他文件。
+/// 严防路径穿越、控制字符、Apple 系统文件、符号链接替换与管理员提权脚本误伤其他文件。
 pub fn is_allowed_startup_plist(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    if raw.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
+        return false;
+    }
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return false;
     }
-    if path.extension().and_then(|e| e.to_str()) != Some("plist") {
+    let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if fname.starts_with('.')
+        || fname.starts_with('-')
+        || fname.to_lowercase().starts_with("com.apple.")
+        || !fname.ends_with(".plist")
+        || !fname
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
         return false;
     }
     let Some(parent) = path.parent() else {
@@ -83,7 +131,7 @@ pub fn parse_launchctl_list(output: &str) -> HashMap<String, u32> {
 }
 
 fn running_launchd_pids() -> HashMap<String, u32> {
-    let Ok(out) = Command::new("launchctl").arg("list").output() else {
+    let Ok(out) = Command::new("/bin/launchctl").arg("list").output() else {
         return HashMap::new();
     };
     if !out.status.success() {
@@ -108,7 +156,7 @@ pub fn binary_is_missing(program: &str) -> bool {
 
 /// 移除自启动配置文件（先尝试 `launchctl unload`，再移入废纸篓或永久删除）。
 pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Result<(), String> {
-    if label.starts_with("com.apple.") {
+    if label.to_lowercase().starts_with("com.apple.") {
         return Err("系统核心服务受白名单保护，禁止移除".into());
     }
     let path = expand_home(path_str);
@@ -116,17 +164,39 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
     ensure_regular_startup_plist(&path)?;
+    let effective_label = read_plist_real_label(&path).unwrap_or_else(|| label.to_string());
+    if effective_label.to_lowercase().starts_with("com.apple.") {
+        return Err("目标 plist 属于 Apple 系统核心服务，禁止移除".into());
+    }
     if path.to_string_lossy().starts_with("/Library/") {
+        if !is_valid_launchd_label(&effective_label) {
+            return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
+        }
+        ensure_root_owned_daemons_dir()?;
+        // 使用系统内置 /usr/bin/perl 的 lstat + O_NOFOLLOW 消除检查与执行间的软链竞态
+        let perl_src = r#"use strict; use warnings; use Fcntl qw(O_RDONLY O_NOFOLLOW);
+my ($p, $lbl) = @ARGV;
+my @ds = lstat('/Library/LaunchDaemons') or die "lstat dir failed\n";
+die "dir symlink or non-root\n" if (-l _ || !-d _ || $ds[4] != 0 || ($ds[2] & 0022));
+sysopen(my $fh, $p, O_RDONLY | O_NOFOLLOW) or die "open failed\n";
+my @fs = stat($fh) or die "stat failed\n";
+die "not regular file\n" unless -f _;
+close($fh);
+system('/bin/launchctl', 'bootout', "system/$lbl");
+unlink($p) or die "unlink failed: $!\n";"#;
         let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
+        let escaped_label = effective_label.replace('\'', "'\\''");
         let shell_cmd = format!(
-            "if [ -L '{}' ]; then echo 'symlink rejected' >&2; exit 1; fi; launchctl unload -w '{}' 2>/dev/null || true; rm -f '{}'",
-            escaped_path, escaped_path, escaped_path
+            "/usr/bin/perl -e '{}' -- '{}' '{}'",
+            perl_src.replace('\'', "'\\''"),
+            escaped_path,
+            escaped_label
         );
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
             escape_applescript_string(&shell_cmd)
         );
-        let out = Command::new("osascript")
+        let out = Command::new("/usr/bin/osascript")
             .arg("-e")
             .arg(&script)
             .output()
@@ -145,7 +215,7 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
         });
     }
 
-    let _ = Command::new("launchctl")
+    let _ = Command::new("/bin/launchctl")
         .args(["unload", "-w"])
         .arg(&path)
         .output();
@@ -154,7 +224,7 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
 
 /// 真实启用/禁用用户级 LaunchAgent（通过 `launchctl` + plist `Disabled` 字段）。
 pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<(), String> {
-    if label.starts_with("com.apple.") {
+    if label.to_lowercase().starts_with("com.apple.") {
         return Err("系统核心服务受白名单保护，禁止操作".into());
     }
     let path = expand_home(path_str);
@@ -162,19 +232,56 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
     ensure_regular_startup_plist(&path)?;
+    let effective_label = read_plist_real_label(&path).unwrap_or_else(|| label.to_string());
+    if effective_label.to_lowercase().starts_with("com.apple.") {
+        return Err("目标 plist 属于 Apple 系统核心服务，禁止操作".into());
+    }
     if path.to_string_lossy().starts_with("/Library/") {
-        let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
-        let action = if enable { "load" } else { "unload" };
+        if !is_valid_launchd_label(&effective_label) {
+            return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
+        }
+        ensure_root_owned_daemons_dir()?;
         let disabled_val = if enable { "false" } else { "true" };
+        let perl_src = r#"use strict; use warnings; use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
+my ($p, $lbl, $dis, $en) = @ARGV;
+my @ds = lstat('/Library/LaunchDaemons') or die "lstat dir failed\n";
+die "dir symlink or non-root\n" if (-l _ || !-d _ || $ds[4] != 0 || ($ds[2] & 0022));
+sysopen(my $in, $p, O_RDONLY | O_NOFOLLOW) or die "open failed\n";
+die "not regular file\n" unless -f $in;
+local $/;
+my $data = <$in>;
+close($in);
+my $tmp = "$p.appcycle.$$";
+sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644) or die "tmp failed\n";
+print $out $data or die "write failed\n";
+close($out);
+my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, $tmp);
+if ($rc != 0) { unlink($tmp); die "plutil failed\n"; }
+chmod(0644, $tmp);
+rename($tmp, $p) or do { unlink($tmp); die "rename failed\n"; };
+if ($en eq '1') {
+  system('/bin/launchctl', 'enable', "system/$lbl");
+  system('/bin/launchctl', 'bootstrap', 'system', $p);
+} else {
+  system('/bin/launchctl', 'disable', "system/$lbl");
+  system('/bin/launchctl', 'bootout', "system/$lbl");
+}"#;
+        let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
+        let escaped_label = effective_label.replace('\'', "'\\''");
+        let en_flag = if enable { "1" } else { "0" };
         let shell_cmd = format!(
-            "if [ -L '{}' ]; then echo 'symlink rejected' >&2; exit 1; fi; defaults write '{}' Disabled -bool {} && launchctl {} -w '{}'",
-            escaped_path, escaped_path, disabled_val, action, escaped_path
+            "/usr/bin/perl -e '{}' -- '{}' '{}' '{}' '{}'",
+            perl_src.replace('\'', "'\\''"),
+            escaped_path,
+            escaped_label,
+            disabled_val,
+            en_flag
         );
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
             escape_applescript_string(&shell_cmd)
         );
-        let out = Command::new("osascript")
+        let out = Command::new("/usr/bin/osascript")
             .arg("-e")
             .arg(&script)
             .output()
@@ -206,7 +313,7 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
 
     // 调用 launchctl load / unload 立即生效
     let action = if enable { "load" } else { "unload" };
-    let out = Command::new("launchctl")
+    let out = Command::new("/bin/launchctl")
         .args([action, "-w"])
         .arg(&path)
         .output()

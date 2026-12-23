@@ -347,10 +347,26 @@ pub struct UpdateItem {
     pub download_url: Option<String>,
     #[serde(default)]
     pub expected_sha512: Option<String>,
+    #[serde(default)]
+    pub expected_sha256: Option<String>,
+    #[serde(default)]
+    pub expected_ed_signature: Option<String>,
+    #[serde(default)]
+    pub require_integrity_check: bool,
     pub notes: String,
 }
 
 impl UpdateItem {
+    /// 组装自动更新完整性校验规格。
+    pub fn verify_spec(&self) -> crate::update_verify::UpdateVerifySpec {
+        crate::update_verify::UpdateVerifySpec {
+            expected_sha512: self.expected_sha512.clone(),
+            expected_sha256: self.expected_sha256.clone(),
+            expected_ed_signature: self.expected_ed_signature.clone(),
+            require_sha512: self.require_integrity_check,
+        }
+    }
+
     /// 跨扫描周期保持不变的稳定唯一标识，防止后台重扫重置 id 导致正在升级的进度条丢失或错位。
     pub fn stable_key(&self) -> String {
         let pkg = self

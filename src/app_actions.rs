@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appcycle_core::cache::save_snapshot_cache;
-use appcycle_core::cleanup::{is_messaging_cache, is_safe_cleanup_path, matches_running_app};
+use appcycle_core::cleanup::{
+    is_messaging_cache, is_safe_cleanup_target, is_safe_residual_target, matches_running_app,
+};
 use appcycle_core::trash::remove_item;
 use appcycle_core::watcher::snapshot_app_paths;
 use appcycle_core::{CleanupItem, HistoryKind, format_size};
@@ -313,6 +315,9 @@ impl AppCycleView {
         let mut freed = 0u64;
         let mut removed_ids = Vec::new();
         for (id, path, sz) in cache_targets {
+            if !is_safe_residual_target(&path) {
+                continue;
+            }
             if remove_item(&path, use_trash).is_ok() {
                 freed = freed.saturating_add(sz);
                 removed_ids.push(id);
@@ -364,7 +369,7 @@ impl AppCycleView {
         let mut skipped_failed = 0usize;
         let mut messaging_warn = 0usize;
         for item in selected {
-            if !is_safe_cleanup_path(&item.path) {
+            if !is_safe_cleanup_target(&item.path) {
                 skipped_unsafe += 1;
                 continue;
             }

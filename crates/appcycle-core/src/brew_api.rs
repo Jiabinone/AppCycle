@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
@@ -83,8 +82,18 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
         let _ = std::fs::create_dir_all(parent);
     }
     let tmp_path = path.with_extension("json.tmp");
-    let out = Command::new("curl")
-        .args(["-fsSL", "--compressed", "--max-time", "45", "-o"])
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--compressed",
+            "--max-time",
+            "45",
+            "-o",
+        ])
         .arg(&tmp_path)
         .arg(url)
         .output();
@@ -204,7 +213,7 @@ struct CaskMeta {
     token: String,
     version: String,
     url: Option<String>,
-    bundle_ids: Vec<String>,
+    sha256: Option<String>,
 }
 
 /// 利用 Homebrew 官方公开 Cask JSON API（`formulae.brew.sh/api/cask.json`）检测更新。
@@ -218,7 +227,6 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
     };
 
     let mut by_bundle_id: HashMap<String, usize> = HashMap::new();
-    let mut by_app_filename: HashMap<String, Vec<usize>> = HashMap::new();
     let mut metas: Vec<CaskMeta> = Vec::new();
 
     for rec in records {
@@ -231,21 +239,13 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
         for bid in &bundle_ids {
             by_bundle_id.entry(bid.clone()).or_insert(idx);
         }
-        for artifact in &rec.artifacts {
-            if let Some(app_arr) = artifact.get("app").and_then(|v| v.as_array()) {
-                for item in app_arr {
-                    if let Some(app_file) = item.as_str() {
-                        let key = app_file.trim().to_lowercase();
-                        by_app_filename.entry(key).or_default().push(idx);
-                    }
-                }
-            }
-        }
         metas.push(CaskMeta {
             token: rec.token,
             version: ver,
             url: rec.url,
-            bundle_ids,
+            sha256: rec
+                .sha256
+                .filter(|s| s != "no_check" && !s.trim().is_empty()),
         });
     }
 
@@ -260,19 +260,7 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
         let meta_opt = by_bundle_id
             .get(&app_bid_lower)
             .copied()
-            .and_then(|i| metas.get(i))
-            .or_else(|| {
-                let fname = PathBuf::from(&app.path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.to_lowercase())?;
-                let candidates = by_app_filename.get(&fname)?;
-                // 仅在 Cask 未声明冲突 Bundle ID 时才按文件名兜底匹配
-                candidates
-                    .iter()
-                    .filter_map(|&i| metas.get(i))
-                    .find(|m| m.bundle_ids.is_empty() || m.bundle_ids.contains(&app_bid_lower))
-            });
+            .and_then(|i| metas.get(i));
 
         let Some(meta) = meta_opt else {
             continue;
@@ -309,6 +297,9 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
                 is_cask: is_brew_installed,
                 download_url: meta.url.clone(),
                 expected_sha512: None,
+                expected_sha256: meta.sha256.clone(),
+                expected_ed_signature: None,
+                require_integrity_check: false,
                 notes: format!("来源：Homebrew Cask API ({})", meta.token),
             });
             next_id += 1;
@@ -456,7 +447,7 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
     }
     if let Some(brew) = crate::homebrew::find_brew() {
         let out = Command::new(brew)
-            .args(["install", "--cask", token])
+            .args(["install", "--cask", "--", token])
             .env("HOMEBREW_NO_AUTO_UPDATE", "1")
             .output()
             .map_err(|e| format!("无法调用 brew install: {}", e))?;
@@ -471,10 +462,8 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
         });
     }
 
-    if let Some(url) = download_url
-        && (url.starts_with("https://") || url.starts_with("http://"))
-    {
-        let _ = Command::new("open").arg(url).spawn();
+    if let Some(url) = download_url {
+        crate::update_verify::open_https_url(url)?;
         return Ok(format!(
             "未检测到 Homebrew，已在浏览器打开 {} 下载地址",
             token

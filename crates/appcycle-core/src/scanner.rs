@@ -321,7 +321,11 @@ where
                         let sparkle_feed = plist_str(dict, "SUFeedURL").map(str::to_string);
                         let web_app_url = extract_safari_web_app_url(dict, &bundle_id);
                         let exec_name = plist_str(dict, "CFBundleExecutable").unwrap_or("");
-                        let exec_path = bundle.join("Contents/MacOS").join(exec_name);
+                        let exec_path = if crate::icon::is_safe_bundle_relative_name(exec_name) {
+                            bundle.join("Contents/MacOS").join(exec_name)
+                        } else {
+                            bundle.join("Contents/MacOS")
+                        };
 
                         let arch = detect_arch(&exec_path);
                         let source = detect_source(bundle, &bundle_id, &brew_casks);

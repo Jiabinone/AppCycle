@@ -16,7 +16,7 @@ pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
             escape_applescript_string(app_name)
         )
     };
-    let out = Command::new("osascript")
+    let out = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(&script)
         .output()
@@ -52,7 +52,7 @@ pub fn escape_regex_literal(s: &str) -> String {
 pub fn force_quit_app(app_path: &str) -> Result<(), String> {
     let needle = format!("{}/Contents/", app_path.trim_end_matches('/'));
     let pattern = escape_regex_literal(&needle);
-    let out = Command::new("pkill")
+    let out = Command::new("/usr/bin/pkill")
         .args(["-9", "-f", &pattern])
         .output()
         .map_err(|e| format!("调用 pkill 失败: {}", e))?;
@@ -66,7 +66,7 @@ pub fn force_quit_app(app_path: &str) -> Result<(), String> {
 
 /// 读取 `.app` 真实 `codesign` 签名开发者与公证摘要（按需调用，避免全量启动变慢）。
 pub fn inspect_codesign(app_path: &Path) -> Option<String> {
-    let out = Command::new("codesign")
+    let out = Command::new("/usr/bin/codesign")
         .args(["-dv", "--verbose=2"])
         .arg(app_path)
         .output()
@@ -88,7 +88,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     use std::io::Write;
     use std::process::Stdio;
 
-    let mut child = Command::new("pbcopy")
+    let mut child = Command::new("/usr/bin/pbcopy")
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|e| format!("无法调用 pbcopy: {}", e))?;
@@ -109,7 +109,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 
 /// 从 macOS 剪贴板读取文本（pbpaste）。
 pub fn read_from_clipboard() -> Option<String> {
-    let out = Command::new("pbpaste").output().ok()?;
+    let out = Command::new("/usr/bin/pbpaste").output().ok()?;
     if !out.status.success() {
         return None;
     }

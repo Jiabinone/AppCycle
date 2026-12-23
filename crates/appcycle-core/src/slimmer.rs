@@ -15,17 +15,41 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
         return Err("仅支持在 Apple Silicon (ARM64) Mac 上执行瘦身".into());
     }
     let app_path = expand_home(app_path_str);
+    let root_meta = std::fs::symlink_metadata(&app_path)
+        .map_err(|_| format!("应用路径不存在：{}", app_path.display()))?;
+    if root_meta.file_type().is_symlink() {
+        return Err("拒绝瘦身符号链接应用".into());
+    }
     if is_protected_path(&app_path) {
         return Err("受系统保护的应用，禁止瘦身".into());
     }
-    if !app_path.is_dir() {
-        return Err(format!("应用路径不存在：{}", app_path.display()));
+    if !root_meta.is_dir() {
+        return Err(format!("应用路径不是目录：{}", app_path.display()));
+    }
+    if app_path.join("Contents/_MASReceipt/receipt").exists() {
+        return Err("Mac App Store 应用禁止瘦身，以免破坏商店收据与沙盒签名".into());
+    }
+    if has_app_sandbox_entitlement(&app_path) {
+        return Err("沙盒应用禁止瘦身，以免丢失 App Sandbox 隔离保护".into());
     }
 
     let before_bytes = dir_size_bounded(&app_path, 50_000);
     let contents = app_path.join("Contents");
     if !contents.is_dir() {
         return Err("无效的 .app 结构（缺少 Contents 目录）".into());
+    }
+
+    // 瘦身前完整备份 .app，确保重签或中途失败时可原子回滚
+    let backup_dir = crate::update_verify::create_secure_temp_dir("appcycle-slim-backup")?;
+    let backup_app = backup_dir.join("backup.app");
+    let backup_out = Command::new("/usr/bin/ditto")
+        .arg(&app_path)
+        .arg(&backup_app)
+        .output()
+        .map_err(|e| format!("创建瘦身前备份失败: {}", e))?;
+    if !backup_out.status.success() {
+        let _ = std::fs::remove_dir_all(&backup_dir);
+        return Err("创建瘦身前备份失败，已中止瘦身".into());
     }
 
     let mut thinned_count = 0usize;
@@ -48,12 +72,15 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
             continue;
         }
         let tmp_path = path.with_extension("appcycle_thin_tmp");
-        let out = Command::new("lipo")
+        let out = Command::new("/usr/bin/lipo")
             .arg(path)
             .args(["-thin", "arm64", "-output"])
             .arg(&tmp_path)
             .output()
-            .map_err(|e| format!("调用 lipo 失败: {}", e))?;
+            .map_err(|e| {
+                let _ = std::fs::remove_dir_all(&backup_dir);
+                format!("调用 lipo 失败: {}", e)
+            })?;
         if !out.status.success() {
             let _ = std::fs::remove_file(&tmp_path);
             continue;
@@ -68,21 +95,72 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
     }
 
     if thinned_count == 0 {
+        let _ = std::fs::remove_dir_all(&backup_dir);
         return Err("未找到可瘦身的 Universal (arm64 + x86_64) Mach-O 二进制".into());
     }
 
-    // 瘦身后重新进行本地 Ad-hoc 签名，防止 macOS Gatekeeper 提示签名损坏
-    let _ = Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-"])
+    // 瘦身后保留元数据与 Hardened Runtime 重签，失败立即从备份回滚
+    let resign = Command::new("/usr/bin/codesign")
+        .args([
+            "--force",
+            "--deep",
+            "--preserve-metadata=entitlements,flags,runtime",
+            "--options",
+            "runtime",
+            "--sign",
+            "-",
+        ])
         .arg(&app_path)
         .output();
+    match resign {
+        Ok(out) if out.status.success() => {
+            let _ = std::fs::remove_dir_all(&backup_dir);
+        }
+        other => {
+            let _ = std::fs::remove_dir_all(&app_path);
+            let _ = Command::new("/usr/bin/ditto")
+                .arg(&backup_app)
+                .arg(&app_path)
+                .status();
+            let _ = std::fs::remove_dir_all(&backup_dir);
+            let detail = match other {
+                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                Err(e) => e.to_string(),
+            };
+            return Err(if detail.is_empty() {
+                "瘦身后重签失败，已自动回滚原应用".into()
+            } else {
+                format!("瘦身后重签失败（已自动回滚原应用）：{}", detail)
+            });
+        }
+    }
 
     let after_bytes = dir_size_bounded(&app_path, 50_000);
     Ok(before_bytes.saturating_sub(after_bytes))
 }
 
+fn has_app_sandbox_entitlement(app_path: &Path) -> bool {
+    let Ok(out) = Command::new("/usr/bin/codesign")
+        .args(["-d", "--entitlements", "-"])
+        .arg(app_path)
+        .output()
+    else {
+        return false;
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    text.contains("com.apple.security.app-sandbox")
+}
+
 fn is_macho_universal(path: &Path) -> bool {
-    let Ok(out) = Command::new("lipo").arg("-info").arg(path).output() else {
+    let Ok(out) = Command::new("/usr/bin/lipo")
+        .arg("-info")
+        .arg(path)
+        .output()
+    else {
         return false;
     };
     if !out.status.success() {
@@ -94,7 +172,7 @@ fn is_macho_universal(path: &Path) -> bool {
 
 /// 综合评估 `.app` 的代码签名与 Gatekeeper 公证状态。
 pub fn audit_app_signature(app_path: &Path) -> String {
-    let verify = Command::new("codesign")
+    let verify = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
         .arg(app_path)
         .output();
@@ -105,7 +183,7 @@ pub fn audit_app_signature(app_path: &Path) -> String {
         return "签名异常或已损坏".into();
     }
 
-    let info = Command::new("codesign")
+    let info = Command::new("/usr/bin/codesign")
         .args(["-dv", "--verbose=2"])
         .arg(app_path)
         .output();
@@ -126,7 +204,7 @@ pub fn audit_app_signature(app_path: &Path) -> String {
         return "本地 Ad-hoc 签名（无公证）".into();
     }
 
-    let spctl = Command::new("spctl")
+    let spctl = Command::new("/usr/sbin/spctl")
         .args(["--assess", "--type", "execute"])
         .arg(app_path)
         .output();

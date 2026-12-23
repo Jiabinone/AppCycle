@@ -250,7 +250,7 @@ impl AppCycleView {
                         let is_appstore = item.source == UpdateSource::AppStore;
                         let dl_url = item.download_url.clone();
                         let dl_url_browser = item.download_url.clone();
-                        let expected_sha512 = item.expected_sha512.clone();
+                        let verify_spec = item.verify_spec();
                         let target_app = item
                             .app_id
                             .and_then(|aid| self.apps.iter().find(|a| a.id == aid));
@@ -414,13 +414,10 @@ impl AppCycleView {
                                                 .text_color(p.text_muted)
                                                 .hover(|s| s.bg(p.surface_hover))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let _ = std::process::Command::new("open")
-                                                        .arg(&url_open)
-                                                        .status();
-                                                    this.set_toast(
-                                                        format!("已在浏览器打开 {} 下载链接", nm_open),
-                                                        cx,
-                                                    );
+                                                    match appcycle_core::update_verify::open_https_url(&url_open) {
+                                                        Ok(()) => this.set_toast(format!("已在浏览器打开 {} 下载链接", nm_open), cx),
+                                                        Err(e) => this.set_toast(e, cx),
+                                                    }
                                                 }))
                                                 .child("浏览器下载"),
                                         )
@@ -457,7 +454,10 @@ impl AppCycleView {
                                                 }
                                                 if is_appstore {
                                                     let store_url = dl_url.clone().unwrap_or_else(|| "macappstore://showUpdatesPage".into());
-                                                    let _ = std::process::Command::new("open").arg(&store_url).spawn();
+                                                    if let Err(e) = appcycle_core::update_verify::open_store_url(&store_url) {
+                                                        this.set_toast(e, cx);
+                                                        return;
+                                                    }
                                                     this.watch_pkg_update_completion(ukey.clone(), name_copy.clone(), cx);
                                                     this.set_toast(format!("已打开 Mac App Store 更新 {}，完成后列表将自动刷新", name_copy), cx);
                                                     return;
@@ -520,7 +520,7 @@ impl AppCycleView {
 
                                                     let s_writer = shared.clone();
                                                     let nm_task = nm.clone();
-                                                    let sha_task = expected_sha512.clone();
+                                                    let spec_task = verify_spec.clone();
                                                     let task = cx.background_executor().spawn(
                                                         async move {
                                                             auto_update_sparkle_app_verified_with_progress(
@@ -528,7 +528,7 @@ impl AppCycleView {
                                                                 &bid,
                                                                 &nm_task,
                                                                 &url,
-                                                                sha_task.as_deref(),
+                                                                &spec_task,
                                                                 |ratio, msg| {
                                                                     if let Ok(mut g) =
                                                                         s_writer.lock()

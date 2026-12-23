@@ -349,21 +349,24 @@ pub fn is_safe_cleanup_path(short_or_abs_path: &str) -> bool {
         } else {
             return false;
         };
-        let allowed_prefixes = [
-            "library/caches/",
+        let child_only_prefixes = [
+            "library/caches",
+            "library/application support",
+            "library/containers",
+            "library/group containers",
+            "library/preferences",
+            "library/saved application state",
+            "library/httpstorages",
+            "library/webkit",
+            ".cache",
+            ".cargo/registry",
+            "downloads",
+        ];
+        let exact_or_child_prefixes = [
             "library/logs",
             "library/developer/xcode/deriveddata",
             "library/developer/coresimulator/caches",
             "library/pnpm/store",
-            "library/application support/",
-            "library/containers/",
-            "library/group containers/",
-            "library/preferences/",
-            "library/saved application state/",
-            "library/httpstorages/",
-            "library/webkit/",
-            ".cache/",
-            ".cargo/registry/",
             ".cargo/git/checkouts",
             ".rustup/downloads",
             ".npm/_cacache",
@@ -375,21 +378,130 @@ pub fn is_safe_cleanup_path(short_or_abs_path: &str) -> bool {
             ".m2/repository",
             ".pub-cache",
             "go/pkg/mod",
-            "downloads/",
         ];
-        if (rel.starts_with("documents/") || rel.starts_with("desktop/"))
-            && (rel.ends_with(".dmg")
-                || rel.ends_with(".pkg")
-                || rel.ends_with(".iso")
-                || rel.ends_with(".mpkg"))
+        let rel_trimmed = rel.trim_end_matches('/');
+        if (rel_trimmed.starts_with("documents/") || rel_trimmed.starts_with("desktop/"))
+            && (rel_trimmed.ends_with(".dmg")
+                || rel_trimmed.ends_with(".pkg")
+                || rel_trimmed.ends_with(".iso")
+                || rel_trimmed.ends_with(".mpkg"))
         {
             return true;
         }
-        return allowed_prefixes.iter().any(|p| rel.starts_with(p))
-            && !rel.contains("com.appcycle.desktop")
-            && !rel.contains("com.apple.");
+        let is_child_match = child_only_prefixes.iter().any(|p| {
+            rel_trimmed
+                .strip_prefix(p)
+                .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1)
+        });
+        let is_exact_or_child_match = exact_or_child_prefixes.iter().any(|p| {
+            rel_trimmed == *p
+                || rel_trimmed
+                    .strip_prefix(p)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        });
+        return (is_child_match || is_exact_or_child_match)
+            && !rel_trimmed.contains("com.appcycle.desktop")
+            && !rel_trimmed.contains("com.apple.");
     }
     false
+}
+
+/// 运行期清理目标校验（手动与自动清理共用）：
+/// 除白名单前缀校验外，额外拒绝符号链接并验证规范化真实路径仍位于安全边界内。
+pub fn is_safe_cleanup_target(short_or_abs_path: &str) -> bool {
+    if !is_safe_cleanup_path(short_or_abs_path) {
+        return false;
+    }
+    let full = crate::fs_utils::expand_home(short_or_abs_path);
+    if crate::trash::is_protected_path(&full) {
+        return false;
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&full) {
+        if meta.file_type().is_symlink() {
+            return false;
+        }
+        if let Ok(canon) = full.canonicalize() {
+            let canon_str = canon.to_string_lossy();
+            if !is_safe_cleanup_path(&canon_str) || crate::trash::is_protected_path(&canon) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// 校验应用关联残留删除路径（用于清理缓存、重置与卸载，防 `snapshot_cache.json` 篡改误删）。
+pub fn is_safe_residual_target(short_or_abs_path: &str) -> bool {
+    if short_or_abs_path.trim().is_empty()
+        || short_or_abs_path.contains("..")
+        || short_or_abs_path
+            .chars()
+            .any(|c| matches!(c, '\0' | '\r' | '\n'))
+    {
+        return false;
+    }
+    let lower_raw = short_or_abs_path.to_lowercase();
+    if lower_raw.contains("com.apple.") || lower_raw.contains("com.appcycle.desktop") {
+        return false;
+    }
+    let full = crate::fs_utils::expand_home(short_or_abs_path);
+    if crate::trash::is_protected_path(&full) {
+        return false;
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(&full)
+        && meta.file_type().is_symlink()
+    {
+        return false;
+    }
+    let check_boundary = |p: &std::path::Path| -> bool {
+        let low = p.to_string_lossy().to_lowercase();
+        let trimmed = low.trim_end_matches('/');
+        if trimmed.contains("com.apple.") || trimmed.contains("com.appcycle.desktop") {
+            return false;
+        }
+        let sys_roots = [
+            "/library/application support/",
+            "/library/caches/",
+            "/library/preferences/",
+            "/library/logs/",
+        ];
+        if sys_roots
+            .iter()
+            .any(|r| trimmed.strip_prefix(r).is_some_and(|rest| !rest.is_empty()))
+        {
+            return true;
+        }
+        if let Some(home) = home_dir() {
+            let h_low = home
+                .to_string_lossy()
+                .to_lowercase()
+                .trim_end_matches('/')
+                .to_string();
+            let user_extra_roots = [
+                format!("{}/library/launchagents/", h_low),
+                format!("{}/library/application scripts/", h_low),
+                format!("{}/library/cookies/", h_low),
+            ];
+            if user_extra_roots.iter().any(|r| {
+                trimmed
+                    .strip_prefix(r.as_str())
+                    .is_some_and(|rest| !rest.is_empty())
+            }) {
+                return true;
+            }
+        }
+        false
+    };
+    if is_safe_cleanup_target(short_or_abs_path) {
+        return true;
+    }
+    if !check_boundary(&full) {
+        return false;
+    }
+    if let Ok(canon) = full.canonicalize() {
+        return !crate::trash::is_protected_path(&canon) && check_boundary(&canon);
+    }
+    true
 }
 
 /// 检查清理项是否对应某款正在运行的应用（仅对缓存目录生效，安装包与孤儿残留不误判）。
@@ -418,21 +530,11 @@ pub fn is_safe_for_auto_clean(item: &CleanupItem, running_apps: &[(String, Strin
     if item.kind != CleanupKind::Cache {
         return false;
     }
-    if !is_safe_cleanup_path(&item.path) || is_messaging_cache(&item.path, &item.name) {
+    if !is_safe_cleanup_target(&item.path) || is_messaging_cache(&item.path, &item.name) {
         return false;
     }
     if matches_running_app(item, running_apps) {
         return false;
-    }
-    if let Some(home) = home_dir()
-        && let Some(rel) = item.path.strip_prefix("~/")
-    {
-        let full = home.join(rel);
-        if let Ok(meta) = std::fs::symlink_metadata(&full)
-            && meta.file_type().is_symlink()
-        {
-            return false;
-        }
     }
     true
 }

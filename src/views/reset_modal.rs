@@ -32,8 +32,10 @@ impl AppCycleView {
             .justify_between()
             .gap(px(8.0))
             .on_click(cx.listener(move |this, _, _, cx| {
-                let _ = std::process::Command::new("open").arg(&url_click).spawn();
-                this.set_toast(format!("已在浏览器打开：{}", url_click), cx);
+                match appcycle_core::update_verify::open_https_url(&url_click) {
+                    Ok(()) => this.set_toast(format!("已在浏览器打开：{}", url_click), cx),
+                    Err(e) => this.set_toast(e, cx),
+                }
             }))
             .child(
                 div()
@@ -164,7 +166,9 @@ impl AppCycleView {
         let mut removed = 0usize;
         let mut kept = Vec::new();
         for res in std::mem::take(&mut self.apps[idx].residuals) {
-            if !res.shared_with.is_empty() {
+            if !res.shared_with.is_empty()
+                || !appcycle_core::cleanup::is_safe_residual_target(&res.path)
+            {
                 kept.push(res);
                 continue;
             }

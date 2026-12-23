@@ -128,3 +128,265 @@ fn test_startup_plist_rejects_symlink_in_launch_agents() {
         let _ = std::fs::remove_file(&link_path);
     }
 }
+
+#[test]
+fn test_ed25519_verify_rfc8032_and_rejects_tamper() {
+    // RFC 8032 TEST 1 (empty message)
+    let pk_b64 = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+    let sig_b64 = "5fQ07k7y5V3r2s1f0+Z9L8x6c4v2b0n8m6k4j2h0g8f6d4s2a0p8o6i4u2y0t8r6e4w2q0=="; // wrong
+    let real_sig_hex = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155\
+5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+    let real_sig_bytes: Vec<u8> = (0..real_sig_hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&real_sig_hex[i..i + 2], 16).unwrap())
+        .collect();
+    let real_sig_b64 = std::process::Command::new("sh")
+        .args(["-c", "openssl base64 -A"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            use std::io::Write;
+            c.stdin.take().unwrap().write_all(&real_sig_bytes)?;
+            c.wait_with_output()
+        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap();
+
+    let tmp = std::env::temp_dir().join("appcycle_test_ed25519_empty.bin");
+    std::fs::write(&tmp, b"").unwrap();
+    assert!(crate::update_verify::verify_ed25519_file(&tmp, pk_b64, &real_sig_b64).is_ok());
+    assert!(crate::update_verify::verify_ed25519_file(&tmp, pk_b64, sig_b64).is_err());
+
+    std::fs::write(&tmp, b"tampered").unwrap();
+    assert!(crate::update_verify::verify_ed25519_file(&tmp, pk_b64, &real_sig_b64).is_err());
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn test_verify_sha256_hex_matches_and_rejects_tamper() {
+    let tmp = std::env::temp_dir().join("appcycle_test_sha256.bin");
+    std::fs::write(&tmp, b"hello appcycle").unwrap();
+    let out = std::process::Command::new("shasum")
+        .args(["-a", "256", tmp.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let real_hex = String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_uppercase();
+    assert!(crate::update_verify::verify_sha256_hex(&tmp, &real_hex).is_ok());
+    assert!(crate::update_verify::verify_sha256_hex(&tmp, &"0".repeat(64)).is_err());
+    assert!(crate::update_verify::verify_sha256_hex(&tmp, "short").is_err());
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn test_extract_pkg_team_id_from_pkgutil_output() {
+    let out = r#"
+Package "AdGuardInstaller.pkg":
+   Status: signed by a developer certificate issued by Apple for distribution
+   Notarization: trusted by the Apple notary service
+   Signed with a trusted timestamp on: 2026-12-01 10:00:00 +0000
+   Certificate Chain:
+    1. Developer ID Installer: Adguard Software Limited (TC3Q7MAJXF)
+       Expires: 2028-02-01 22:12:15 +0000
+    2. Developer ID Certification Authority
+"#;
+    assert_eq!(
+        crate::update_verify::extract_pkg_team_id_from_output(out).as_deref(),
+        Some("TC3Q7MAJXF")
+    );
+    assert_eq!(
+        crate::update_verify::extract_pkg_team_id_from_output("Status: unsigned"),
+        None
+    );
+}
+
+#[test]
+fn test_parse_appcast_extracts_ed_signature() {
+    let xml = r#"
+<rss><channel><item>
+  <title>Version 2.0</title>
+  <enclosure url="https://example.com/App-2.0.zip"
+             sparkle:shortVersionString="2.0"
+             sparkle:edSignature="ABCDEF1234==" />
+</item></channel></rss>
+"#;
+    let (ver, url, ed_sig) = crate::sparkle::parse_appcast_latest_with_sig(xml).unwrap();
+    assert_eq!(ver, "2.0");
+    assert_eq!(url.as_deref(), Some("https://example.com/App-2.0.zip"));
+    assert_eq!(ed_sig.as_deref(), Some("ABCDEF1234=="));
+}
+
+#[test]
+fn test_electron_missing_sha512_rejected_when_required() {
+    let tmp = std::env::temp_dir().join("appcycle_test_req_sha512.bin");
+    let app_dir = std::env::temp_dir().join("appcycle_test_dummy_no_key.app");
+    std::fs::write(&tmp, b"abc").unwrap();
+    let _ = std::fs::create_dir_all(&app_dir);
+    let spec = crate::update_verify::UpdateVerifySpec {
+        expected_sha512: None,
+        expected_sha256: None,
+        expected_ed_signature: None,
+        require_sha512: true,
+    };
+    let res =
+        crate::update_verify::verify_update_package_integrity(&tmp, &app_dir, &spec, |_, _| {});
+    assert!(res.is_err());
+    assert!(res.unwrap_err().contains("SHA-512"));
+    let _ = std::fs::remove_file(&tmp);
+    let _ = std::fs::remove_dir_all(&app_dir);
+}
+
+#[test]
+fn test_is_protected_path_case_insensitive_and_symlink() {
+    assert!(crate::trash::is_protected_path(Path::new(
+        "/system/Library/CoreServices"
+    )));
+    assert!(crate::trash::is_protected_path(Path::new(
+        "/applications/safari.app"
+    )));
+    assert!(crate::trash::is_protected_path(Path::new("/etc/hosts")));
+
+    let link = std::env::temp_dir().join("appcycle_test_sys_link");
+    let _ = std::fs::remove_file(&link);
+    if std::os::unix::fs::symlink("/System/Library", &link).is_ok() {
+        assert!(crate::trash::is_protected_path(&link));
+        let _ = std::fs::remove_file(&link);
+    }
+}
+
+#[test]
+fn test_cleanup_path_prefix_boundary_and_symlink_target() {
+    assert!(!crate::cleanup::is_safe_cleanup_path(
+        "~/Library/Logs_evil/foo"
+    ));
+    assert!(!crate::cleanup::is_safe_cleanup_path(
+        "~/go/pkg/mod_backup/x"
+    ));
+    assert!(!crate::cleanup::is_safe_cleanup_path("~/Downloads"));
+    assert!(crate::cleanup::is_safe_cleanup_path("~/Library/Logs/MyApp"));
+    assert!(crate::cleanup::is_safe_cleanup_path("~/Downloads/test.dmg"));
+
+    if let Some(home) = crate::fs_utils::home_dir() {
+        let dl = home.join("Downloads");
+        let _ = std::fs::create_dir_all(&dl);
+        let link = dl.join("appcycle_sec_test_symlink.dmg");
+        let _ = std::fs::remove_file(&link);
+        if std::os::unix::fs::symlink("/etc/hosts", &link).is_ok() {
+            assert!(!crate::cleanup::is_safe_cleanup_target(
+                "~/Downloads/appcycle_sec_test_symlink.dmg"
+            ));
+            let _ = std::fs::remove_file(&link);
+        }
+    }
+}
+
+#[test]
+fn test_is_valid_brew_package_name_blocks_flags() {
+    assert!(crate::homebrew::is_valid_brew_package_name("python@3.12"));
+    assert!(crate::homebrew::is_valid_brew_package_name(
+        "homebrew/cask/raycast"
+    ));
+    assert!(!crate::homebrew::is_valid_brew_package_name("--force"));
+    assert!(!crate::homebrew::is_valid_brew_package_name("-v"));
+    assert!(!crate::homebrew::is_valid_brew_package_name("../evil"));
+    assert!(!crate::homebrew::is_valid_brew_package_name("foo;id"));
+}
+
+#[test]
+fn test_is_valid_launchd_label_and_open_https_only() {
+    assert!(crate::startup::is_valid_launchd_label("com.example.agent"));
+    assert!(!crate::startup::is_valid_launchd_label("-bad"));
+    assert!(!crate::startup::is_valid_launchd_label("a;rm -rf /"));
+    assert!(!crate::startup::is_valid_launchd_label(""));
+
+    assert!(crate::update_verify::open_https_url("http://example.com").is_err());
+    assert!(crate::update_verify::open_https_url("file:///etc/passwd").is_err());
+    assert!(crate::update_verify::open_store_url("javascript:alert(1)").is_err());
+}
+
+#[test]
+fn test_autostart_plist_escapes_xml_special_chars() {
+    let weird = "/Applications/My & <App> \"Test\"/Contents/MacOS/App";
+    let xml = crate::autostart::build_login_agent_plist(weird);
+    let parsed = plist::Value::from_reader_xml(xml.as_bytes()).unwrap();
+    let args = parsed
+        .as_dictionary()
+        .unwrap()
+        .get("ProgramArguments")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(args[0].as_string(), Some(weird));
+}
+
+#[test]
+fn test_is_protected_path_blocks_top_level_dirs() {
+    assert!(crate::trash::is_protected_path(Path::new("/Applications")));
+    assert!(crate::trash::is_protected_path(Path::new("/Library/")));
+    assert!(crate::trash::is_protected_path(Path::new("/Users")));
+    assert!(!crate::trash::is_protected_path(Path::new(
+        "/Applications/Foo.app"
+    )));
+    if let Some(home) = crate::fs_utils::home_dir() {
+        assert!(crate::trash::is_protected_path(&home));
+        assert!(crate::trash::is_protected_path(&home.join("Downloads")));
+        assert!(!crate::trash::is_protected_path(
+            &home.join("Downloads/test.dmg")
+        ));
+    }
+}
+
+#[test]
+fn test_is_safe_residual_target_blocks_ssh_and_documents() {
+    assert!(!crate::cleanup::is_safe_residual_target("~/.ssh/id_rsa"));
+    assert!(!crate::cleanup::is_safe_residual_target(
+        "~/Documents/secret.txt"
+    ));
+    assert!(!crate::cleanup::is_safe_residual_target(
+        "/Library/Caches/com.apple.Safari"
+    ));
+    assert!(crate::cleanup::is_safe_residual_target(
+        "~/Library/LaunchAgents/com.example.foo.plist"
+    ));
+    assert!(crate::cleanup::is_safe_residual_target(
+        "/Library/Caches/com.example.foo"
+    ));
+}
+
+#[test]
+fn test_startup_plist_rejects_control_chars_and_apple_filename() {
+    let Some(home) = crate::fs_utils::home_dir() else {
+        return;
+    };
+    let agents = home.join("Library/LaunchAgents");
+    assert!(!is_allowed_startup_plist(
+        &agents.join("com.apple.foo.plist")
+    ));
+    assert!(!is_allowed_startup_plist(&agents.join("bad\nname.plist")));
+    assert!(!is_allowed_startup_plist(&agents.join("-flag.plist")));
+}
+
+#[test]
+fn test_create_secure_temp_dir_exclusive_and_0700() {
+    use std::os::unix::fs::PermissionsExt;
+    let d1 = crate::update_verify::create_secure_temp_dir("appcycle-sec-tmp").unwrap();
+    let d2 = crate::update_verify::create_secure_temp_dir("appcycle-sec-tmp").unwrap();
+    assert_ne!(d1, d2);
+    let mode = std::fs::metadata(&d1).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    let _ = std::fs::remove_dir_all(&d1);
+    let _ = std::fs::remove_dir_all(&d2);
+}
+
+#[test]
+fn test_bundle_relative_name_rejects_traversal_and_abs() {
+    assert!(crate::icon::is_safe_bundle_relative_name("AppIcon.icns"));
+    assert!(!crate::icon::is_safe_bundle_relative_name("/etc/passwd"));
+    assert!(!crate::icon::is_safe_bundle_relative_name("../secret.icns"));
+    assert!(!crate::icon::is_safe_bundle_relative_name("sub/icon.icns"));
+    assert!(!crate::icon::is_safe_bundle_relative_name(".hidden"));
+}

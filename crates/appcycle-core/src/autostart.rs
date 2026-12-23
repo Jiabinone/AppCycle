@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use plist::{Dictionary, Value};
+
 use crate::fs_utils::home_dir;
 
 pub const LOGIN_AGENT_LABEL: &str = "com.appcycle.desktop.login";
@@ -19,29 +21,23 @@ fn target_executable_path() -> String {
         .unwrap_or_else(|_| "/Applications/AppCycle.app/Contents/MacOS/AppCycle".into())
 }
 
-/// 生成标准 macOS Login LaunchAgent XML plist 内容。
+/// 生成标准 macOS Login LaunchAgent XML plist 内容（经 `plist` 库严格转义防 XML 注入）。
 pub fn build_login_agent_plist(exe_path: &str) -> String {
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>{label}</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>{exe}</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>ProcessType</key>
-    <string>Interactive</string>
-</dict>
-</plist>
-"#,
-        label = LOGIN_AGENT_LABEL,
-        exe = exe_path
-    )
+    let mut dict = Dictionary::new();
+    dict.insert("Label".into(), Value::String(LOGIN_AGENT_LABEL.into()));
+    dict.insert(
+        "ProgramArguments".into(),
+        Value::Array(vec![Value::String(exe_path.to_string())]),
+    );
+    dict.insert("RunAtLoad".into(), Value::Boolean(true));
+    dict.insert("ProcessType".into(), Value::String("Interactive".into()));
+    let mut buf = Vec::new();
+    if Value::Dictionary(dict).to_writer_xml(&mut buf).is_ok()
+        && let Ok(xml) = String::from_utf8(buf)
+    {
+        return xml;
+    }
+    String::new()
 }
 
 /// 读取当前磁盘上是否已开启登录自启动。
@@ -59,15 +55,18 @@ pub fn set_login_autostart(enable: bool) -> Result<(), String> {
         }
         let exe = target_executable_path();
         let xml = build_login_agent_plist(&exe);
+        if xml.is_empty() {
+            return Err("序列化登录自启动 plist 失败".into());
+        }
         std::fs::write(&path, xml).map_err(|e| format!("写入登录自启动 plist 失败: {}", e))?;
-        let _ = Command::new("launchctl")
+        let _ = Command::new("/bin/launchctl")
             .args(["load", "-w"])
             .arg(&path)
             .output();
         Ok(())
     } else {
         if path.exists() {
-            let _ = Command::new("launchctl")
+            let _ = Command::new("/bin/launchctl")
                 .args(["unload", "-w"])
                 .arg(&path)
                 .output();

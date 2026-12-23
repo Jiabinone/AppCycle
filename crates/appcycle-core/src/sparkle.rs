@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
 use crate::trash::{is_protected_path, move_to_trash};
 use crate::update_verify::{
-    is_https_url, unique_dest_path, verify_app_signature_and_notarization, verify_pkg_signature,
-    verify_sha512_base64, verify_team_id_match,
+    UpdateVerifySpec, create_secure_temp_dir, is_https_url, open_https_url, read_app_version_info,
+    verify_and_open_pkg, verify_app_signature_and_notarization, verify_team_id_match,
+    verify_update_package_integrity,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ struct DmgGuard {
 impl Drop for DmgGuard {
     fn drop(&mut self) {
         if self.mounted {
-            let _ = Command::new("hdiutil")
+            let _ = Command::new("/usr/bin/hdiutil")
                 .args(["detach", "-quiet"])
                 .arg(&self.mount_point)
                 .status();
@@ -133,7 +133,7 @@ pub fn find_installer_pkg(root: &Path, depth: usize) -> Option<PathBuf> {
     None
 }
 
-/// 安全的 Sparkle 一键自动更新（带实时下载/解压/校验/安装进度回调，支持可选 SHA-512 校验）。
+/// 安全的 Sparkle 一键自动更新（带实时下载/解压/校验/安装进度回调）。
 pub fn auto_update_sparkle_app_with_progress<F>(
     app_path_str: &str,
     expected_bundle_id: &str,
@@ -149,7 +149,7 @@ where
         expected_bundle_id,
         app_name,
         download_url,
-        None,
+        &UpdateVerifySpec::default(),
         on_progress,
     )
 }
@@ -159,7 +159,7 @@ pub fn auto_update_sparkle_app_verified_with_progress<F>(
     expected_bundle_id: &str,
     app_name: &str,
     download_url: &str,
-    expected_sha512: Option<&str>,
+    spec: &UpdateVerifySpec,
     mut on_progress: F,
 ) -> Result<UpdateOutcome, String>
 where
@@ -174,18 +174,13 @@ where
     }
 
     let Some(ext) = detect_package_ext(download_url) else {
-        let _ = Command::new("open").arg(download_url).status();
+        open_https_url(download_url)?;
         return Ok(UpdateOutcome::OpenedExternally {
             message: format!("已在浏览器打开 {} 更新页面", app_name),
         });
     };
 
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let temp_dir = std::env::temp_dir().join(format!("appcycle-sparkle-{}", ts));
-    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("创建临时目录失败: {}", e))?;
+    let temp_dir = create_secure_temp_dir("appcycle-sparkle")?;
     let _temp_guard = TempDirGuard(temp_dir.clone());
 
     let pkg_file = temp_dir.join(format!("update.{}", ext));
@@ -193,8 +188,19 @@ where
     // 先通过 HEAD 探测总大小（用于实时百分比），带上常规 User-Agent 降低 CDN 403 误拦
     let browser_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     on_progress(0.03, "连接更新服务器…");
-    let total_bytes: u64 = Command::new("curl")
-        .args(["-fsSIL", "-A", browser_ua, "--max-time", "4", download_url])
+    let total_bytes: u64 = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSIL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "-A",
+            browser_ua,
+            "--max-time",
+            "4",
+            download_url,
+        ])
         .output()
         .ok()
         .and_then(|o| {
@@ -211,8 +217,19 @@ where
         .unwrap_or(0);
 
     // 异步启动 curl 下载（加 -sS 屏蔽表头噪音），每 150ms 上报真实已下载字节进度
-    let mut child = Command::new("curl")
-        .args(["-fsSL", "-A", browser_ua, "--max-time", "300", "-o"])
+    let mut child = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "-A",
+            browser_ua,
+            "--max-time",
+            "300",
+            "-o",
+        ])
         .arg(&pkg_file)
         .arg(download_url)
         .stdout(std::process::Stdio::null())
@@ -269,18 +286,23 @@ where
         return Err(friendly);
     }
 
-    if let Some(sha512) = expected_sha512 {
-        on_progress(0.73, "校验更新包 SHA-512 摘要…");
-        verify_sha512_base64(&pkg_file, sha512)?;
-    }
+    verify_update_package_integrity(&pkg_file, app_path, spec, &mut on_progress)?;
 
     if ext == "pkg" {
-        on_progress(0.9, "校验 .pkg 安装包签名…");
-        verify_pkg_signature(&pkg_file)?;
+        on_progress(0.9, "校验 .pkg 安装包签名与开发者身份…");
+        let raw_name = download_url
+            .split('?')
+            .next()
+            .unwrap_or(download_url)
+            .rsplit('/')
+            .next()
+            .filter(|s| s.to_lowercase().ends_with(".pkg"))
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{}-update.pkg", app_name));
+        let saved_name = verify_and_open_pkg(&pkg_file, app_path, &raw_name)?;
         on_progress(1.0, "正在打开安装器…");
-        let _ = Command::new("open").arg(&pkg_file).status();
         return Ok(UpdateOutcome::OpenedExternally {
-            message: format!("已下载、验签并打开 {} 安装器（.pkg）", app_name),
+            message: format!("已验签并保存 {} 至「下载」，正在启动安装器", saved_name),
         });
     }
 
@@ -292,7 +314,7 @@ where
         on_progress(0.76, "正在解压 .zip 更新包…");
         let extract_dir = temp_dir.join("extract");
         std::fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
-        let unzip = Command::new("ditto")
+        let unzip = Command::new("/usr/bin/ditto")
             .args(["-xk"])
             .arg(&pkg_file)
             .arg(&extract_dir)
@@ -306,7 +328,7 @@ where
         on_progress(0.76, "正在挂载 .dmg 更新包…");
         std::fs::create_dir_all(&dmg_guard.mount_point)
             .map_err(|e| format!("创建挂载目录失败: {}", e))?;
-        let attach = Command::new("hdiutil")
+        let attach = Command::new("/usr/bin/hdiutil")
             .args(["attach", "-nobrowse", "-readonly", "-quiet", "-mountpoint"])
             .arg(&dmg_guard.mount_point)
             .arg(&pkg_file)
@@ -330,41 +352,15 @@ where
                 .and_then(|n| n.to_str())
                 .unwrap_or("installer.pkg")
                 .to_string();
-            on_progress(0.9, "校验内置安装器签名…");
-            verify_pkg_signature(&nested_pkg)?;
-            let dest_dir = crate::fs_utils::home_dir()
-                .map(|h| h.join("Downloads"))
-                .unwrap_or_else(std::env::temp_dir);
-            let _ = std::fs::create_dir_all(&dest_dir);
-            let dest_pkg = unique_dest_path(&dest_dir, &pkg_name);
-            let saved_name = dest_pkg
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(&pkg_name)
-                .to_string();
-            on_progress(0.95, "检测到已验签安装器，正在启动…");
-            let copy_res = if nested_pkg.is_dir() {
-                Command::new("ditto")
-                    .arg(&nested_pkg)
-                    .arg(&dest_pkg)
-                    .output()
-                    .map(|o| o.status.success())
-                    .map_err(|e| format!("复制安装器失败: {}", e))
-            } else {
-                std::fs::copy(&nested_pkg, &dest_pkg)
-                    .map(|_| true)
-                    .map_err(|e| format!("复制安装器失败: {}", e))
-            };
-            if copy_res? {
-                let _ = Command::new("open").arg(&dest_pkg).spawn();
-                on_progress(1.0, "已打开安装器");
-                return Ok(UpdateOutcome::OpenedExternally {
-                    message: format!(
-                        "更新包内含已验签的 {}，已保存至「下载」并启动系统安装器",
-                        saved_name
-                    ),
-                });
-            }
+            on_progress(0.9, "校验内置安装器签名与开发者身份…");
+            let saved_name = verify_and_open_pkg(&nested_pkg, app_path, &pkg_name)?;
+            on_progress(1.0, "已打开安装器");
+            return Ok(UpdateOutcome::OpenedExternally {
+                message: format!(
+                    "更新包内含已验签的 {}，已保存至「下载」并启动系统安装器",
+                    saved_name
+                ),
+            });
         }
         return Err("更新包内未找到匹配的 Bundle ID 应用或 .pkg 安装器，已中止替换".into());
     };
@@ -373,6 +369,15 @@ where
         && new_canon == app_canon
     {
         return Err("更新包解析到了本地旧版自身，已安全中止替换".into());
+    }
+
+    if let Some((old_short, old_build)) = read_app_version_info(app_path)
+        && !is_newer_than_app(&new_version, &old_short, old_build.as_deref())
+    {
+        return Err(format!(
+            "新版版本号 ({}) 不高于当前本地版本 ({})，已中止可能的降级替换",
+            new_version, old_short
+        ));
     }
 
     verify_app_signature_and_notarization(&new_app_path)?;
@@ -395,7 +400,7 @@ where
     }
 
     on_progress(0.96, "正在安装新版应用…");
-    let install = Command::new("ditto")
+    let install = Command::new("/usr/bin/ditto")
         .arg(&new_app_path)
         .arg(app_path)
         .output();
@@ -442,13 +447,14 @@ pub fn auto_update_sparkle_app(
     )
 }
 
-/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version` 与下载 URL。
-/// 使用轻量文本扫描（兼容 `sparkle:shortVersionString="..."` 属性与 `<sparkle:shortVersionString>...</>` 标签）。
-pub fn parse_appcast_latest(xml: &str) -> Option<(String, Option<String>)> {
+/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version`、下载 URL 与 `edSignature`。
+pub fn parse_appcast_latest_with_sig(
+    xml: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
     let mut best_ver: Option<String> = None;
     let mut best_url: Option<String> = None;
+    let mut best_ed_sig: Option<String> = None;
 
-    // 按 <item 切片，避免误抓 channel 标题
     for chunk in xml.split("<item").skip(1) {
         let item_end = chunk.find("</item>").unwrap_or(chunk.len());
         let item = &chunk[..item_end];
@@ -466,21 +472,29 @@ pub fn parse_appcast_latest(xml: &str) -> Option<(String, Option<String>)> {
             continue;
         }
         let url = extract_enclosure_url(item);
+        let ed_sig = extract_enclosure_attr(item, "sparkle:edSignature");
 
         match &best_ver {
             None => {
                 best_ver = Some(v_clean);
                 best_url = url;
+                best_ed_sig = ed_sig;
             }
             Some(cur) if is_newer_version(&v_clean, cur) => {
                 best_ver = Some(v_clean);
                 best_url = url;
+                best_ed_sig = ed_sig;
             }
             _ => {}
         }
     }
 
-    best_ver.map(|v| (v, best_url))
+    best_ver.map(|v| (v, best_url, best_ed_sig))
+}
+
+/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version` 与下载 URL。
+pub fn parse_appcast_latest(xml: &str) -> Option<(String, Option<String>)> {
+    parse_appcast_latest_with_sig(xml).map(|(v, url, _)| (v, url))
 }
 
 fn unescape_xml_entities(s: &str) -> String {
@@ -506,9 +520,17 @@ fn extract_tag(s: &str, tag: &str) -> Option<String> {
     Some(unescape_xml_entities(&s[start..end]))
 }
 
-fn extract_enclosure_url(item: &str) -> Option<String> {
+fn extract_enclosure_attr(item: &str, key: &str) -> Option<String> {
     let enc_idx = item.find("<enclosure")?;
-    extract_attr(&item[enc_idx..], "url")
+    let tag_end = item[enc_idx..]
+        .find('>')
+        .map(|e| enc_idx + e)
+        .unwrap_or(item.len());
+    extract_attr(&item[enc_idx..tag_end], key)
+}
+
+fn extract_enclosure_url(item: &str) -> Option<String> {
+    extract_enclosure_attr(item, "url")
 }
 
 /// 精确判断远端版本是否严格高于本地应用（综合 `CFBundleShortVersionString` 与 `CFBundleVersion`）。
@@ -637,6 +659,7 @@ where
         u32,
         String,
         Option<String>,
+        Option<String>,
     )>::new());
     let workers = total.min(6);
 
@@ -654,8 +677,19 @@ where
                     if let Ok(mut cb) = progress_cb.lock() {
                         cb(cur_done, total, name);
                     }
-                    let Ok(out) = Command::new("curl")
-                        .args(["-fsSL", "--max-time", "2.5", "--retry", "0", feed_url])
+                    let Ok(out) = Command::new("/usr/bin/curl")
+                        .args([
+                            "-fsSL",
+                            "--proto",
+                            "=https",
+                            "--proto-redir",
+                            "=https",
+                            "--max-time",
+                            "2.5",
+                            "--retry",
+                            "0",
+                            feed_url,
+                        ])
                         .output()
                     else {
                         continue;
@@ -664,7 +698,8 @@ where
                         continue;
                     }
                     let xml = String::from_utf8_lossy(&out.stdout);
-                    let Some((remote_ver, dl_url)) = parse_appcast_latest(&xml) else {
+                    let Some((remote_ver, dl_url, ed_sig)) = parse_appcast_latest_with_sig(&xml)
+                    else {
                         continue;
                     };
                     if is_newer_version(&remote_ver, local_ver)
@@ -678,6 +713,7 @@ where
                             icon_color,
                             remote_ver,
                             dl_url.or_else(|| Some(feed_url.clone())),
+                            ed_sig,
                         ));
                     }
                 }
@@ -686,7 +722,7 @@ where
     });
 
     let mut updates = Vec::new();
-    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url)) in
+    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url, ed_sig)) in
         (start_id..).zip(found.into_inner().unwrap_or_default())
     {
         apps[app_idx].new_version = Some(remote_ver.clone());
@@ -703,6 +739,9 @@ where
             is_cask: false,
             download_url: dl_url,
             expected_sha512: None,
+            expected_sha256: None,
+            expected_ed_signature: ed_sig,
+            require_integrity_check: false,
             notes: "检测到 Sparkle Appcast 远端新版本".into(),
         });
     }

@@ -156,8 +156,18 @@ pub fn fetch_trending_casks(force_refresh: bool) -> Vec<String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let tmp = path.with_extension("json.tmp");
-    let ok = Command::new("curl")
-        .args(["-fsSL", "--compressed", "--max-time", "12", "-o"])
+    let ok = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--compressed",
+            "--max-time",
+            "12",
+            "-o",
+        ])
         .arg(&tmp)
         .arg(ANALYTICS_30D_URL)
         .output()

@@ -240,9 +240,13 @@ where
                     if let Ok(mut cb) = progress_cb.lock() {
                         cb(cur_done, total, name);
                     }
-                    let Ok(out) = Command::new("curl")
+                    let Ok(out) = Command::new("/usr/bin/curl")
                         .args([
                             "-fsSL",
+                            "--proto",
+                            "=https",
+                            "--proto-redir",
+                            "=https",
                             "--max-time",
                             "2.5",
                             "--retry",
@@ -299,6 +303,9 @@ where
             is_cask: false,
             download_url: dl_url,
             expected_sha512: sha512,
+            expected_sha256: None,
+            expected_ed_signature: None,
+            require_integrity_check: true,
             notes: "检测到 Electron Updater 远端新版本".into(),
         });
     }

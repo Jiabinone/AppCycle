@@ -92,6 +92,9 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             is_cask: true,
             download_url: None,
             expected_sha512: None,
+            expected_sha256: None,
+            expected_ed_signature: None,
+            require_integrity_check: false,
             notes: "Homebrew Cask 可用更新".into(),
         });
         next_id += 1;
@@ -116,6 +119,9 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             is_cask: false,
             download_url: None,
             expected_sha512: None,
+            expected_sha256: None,
+            expected_ed_signature: None,
+            require_integrity_check: false,
             notes: "Homebrew CLI Formula 可用更新".into(),
         });
         next_id += 1;
@@ -157,6 +163,17 @@ pub fn strip_ansi(input: &str) -> String {
     out
 }
 
+/// 校验 Homebrew 包名合法性，拦截前导 `-`、路径穿越 `..` 及非预期字符。
+pub fn is_valid_brew_package_name(pkg: &str) -> bool {
+    !pkg.is_empty()
+        && pkg.len() <= 128
+        && !pkg.starts_with('-')
+        && !pkg.contains("..")
+        && pkg.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'@' | b'_' | b'.' | b'/' | b'+' | b'-')
+        })
+}
+
 /// 真实执行单个 Homebrew Formula / Cask 升级（带实时 stdout/stderr 进度回调）。
 pub fn upgrade_homebrew_package_with_progress<F>(
     name: &str,
@@ -172,6 +189,9 @@ where
 
     let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
     let pkg = name.replace(" (Formula)", "").trim().to_string();
+    if !is_valid_brew_package_name(&pkg) {
+        return Err(format!("非法的 Homebrew 包名：{}", pkg));
+    }
     on_progress(0.05, &format!("准备升级 {}…", pkg));
 
     let mut cmd = Command::new(brew);
@@ -180,7 +200,8 @@ where
         // 带 auto_updates 的 Cask（如 github、wechat、utm 等）默认会被 brew 静默跳过并返回 0
         cmd.args(["--cask", "--greedy"]);
     }
-    cmd.arg(&pkg)
+    cmd.arg("--")
+        .arg(&pkg)
         .env("NO_COLOR", "1")
         .env("HOMEBREW_COLOR", "0")
         .env("HOMEBREW_NO_AUTO_UPDATE", "1")

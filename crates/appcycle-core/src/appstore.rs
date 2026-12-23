@@ -70,8 +70,17 @@ fn fetch_lookup_country(
         "https://itunes.apple.com/lookup?bundleId={}&country={}",
         encoded, country
     );
-    let out = Command::new("curl")
-        .args(["-fsSL", "--max-time", "6", &url])
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "6",
+            &url,
+        ])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -154,6 +163,9 @@ where
                             is_cask: false,
                             download_url: Some(store_url),
                             expected_sha512: None,
+                            expected_sha256: None,
+                            expected_ed_signature: None,
+                            require_integrity_check: false,
                             notes: note_text,
                         };
                         if let Ok(mut g) = results.lock() {

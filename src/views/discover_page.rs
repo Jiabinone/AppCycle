@@ -642,10 +642,10 @@ impl AppCycleView {
                                                 .text_size(px(11.0))
                                                 .text_color(p.text_muted)
                                                 .hover(|s| s.border_color(p.accent))
-                                                .on_click(cx.listener(move |_, _, _, _| {
-                                                    let _ = std::process::Command::new("open")
-                                                        .arg(&hp)
-                                                        .spawn();
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if let Err(e) = appcycle_core::update_verify::open_https_url(&hp) {
+                                                        this.set_toast(e, cx);
+                                                    }
                                                 }))
                                                 .child("主页 ↗"),
                                         )

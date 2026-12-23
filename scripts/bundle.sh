@@ -68,10 +68,10 @@ fi
 
 if [[ -n "${SIGN_ID}" ]]; then
   echo "Using explicit code signing identity: ${SIGN_ID}"
-  codesign --force --deep --sign "${SIGN_ID}" "${APP_DIR}"
+  codesign --force --deep --options runtime --sign "${SIGN_ID}" "${APP_DIR}"
 else
   echo "Using ad-hoc signature (-). Set APPCYCLE_CODESIGN_IDENTITY='<identity>' or create a self-signed cert named 'AppCycle Local Dev' in Keychain Access to keep TCC/FDA permissions across rebuilds."
-  codesign --force --deep --sign - "${APP_DIR}"
+  codesign --force --deep --options runtime --sign - "${APP_DIR}"
 fi
 
 echo "Done! Bundle created at: ${APP_DIR}"

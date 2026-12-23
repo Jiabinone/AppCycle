@@ -50,13 +50,27 @@ impl AppCycleView {
                 .map(|r| (r.path.clone(), r.size_bytes))
                 .collect();
 
+            let app_path_obj = std::path::Path::new(&app_path);
+            let is_valid_app_bundle = app_path_obj.extension().and_then(|e| e.to_str())
+                == Some("app")
+                && !appcycle_core::trash::is_protected_path(app_path_obj)
+                && std::fs::symlink_metadata(app_path_obj)
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir());
+            if !is_valid_app_bundle {
+                self.set_toast(
+                    format!("卸载 {} 失败：目标应用路径异常或受保护", app_name),
+                    cx,
+                );
+                continue;
+            }
             if let Err(err) = remove_item(&app_path, self.settings.use_trash) {
                 self.set_toast(format!("卸载 {} 失败：{}", app_name, err), cx);
                 continue;
             }
             total_freed = total_freed.saturating_add(app_bin);
             for (p, sz) in selected_paths {
-                if removed_res_paths.insert(p.clone())
+                if appcycle_core::cleanup::is_safe_residual_target(&p)
+                    && removed_res_paths.insert(p.clone())
                     && remove_item(&p, self.settings.use_trash).is_ok()
                 {
                     total_freed = total_freed.saturating_add(sz);
