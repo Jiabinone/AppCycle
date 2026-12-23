@@ -1,0 +1,145 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use crate::fs_utils::home_dir;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    // 常规与外观
+    pub dark_mode: bool,
+    pub auto_scan_on_launch: bool,
+    pub launch_at_login: bool,
+    pub menu_bar_resident: bool,
+
+    // 安全与卸载保护
+    pub use_trash: bool,
+    pub confirm_before_uninstall: bool,
+    pub watch_trash_for_residuals: bool,
+    pub protect_system_apps: bool,
+
+    // 扫描范围
+    pub scan_system_apps: bool,
+    pub check_homebrew_updates: bool,
+    pub scan_download_installers: bool,
+    pub scan_dev_caches: bool,
+    pub deep_pro_mode: bool,
+
+    // 自动安全清理策略
+    pub auto_clean_enabled: bool,
+    pub auto_clean_threshold_mb: u64,
+    pub auto_clean_interval_hours: u64,
+
+    // 定时更新检测与通知
+    pub auto_check_updates_hours: u64,
+    pub notify_on_new_updates: bool,
+
+    // 键盘快捷键配置
+    pub shortcuts_enabled: bool,
+    pub shortcut_search: String,
+    pub shortcut_rescan: String,
+    pub shortcut_settings: String,
+
+    // 更新忽略规则
+    pub ignored_update_apps: Vec<String>,
+    pub skipped_versions: HashMap<String, String>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            dark_mode: true,
+            auto_scan_on_launch: true,
+            launch_at_login: false,
+            menu_bar_resident: true,
+            use_trash: true,
+            confirm_before_uninstall: true,
+            watch_trash_for_residuals: true,
+            protect_system_apps: true,
+            scan_system_apps: true,
+            check_homebrew_updates: true,
+            scan_download_installers: true,
+            scan_dev_caches: true,
+            deep_pro_mode: false,
+            auto_clean_enabled: false,
+            auto_clean_threshold_mb: 2048,
+            auto_clean_interval_hours: 168,
+            auto_check_updates_hours: 6,
+            notify_on_new_updates: true,
+            shortcuts_enabled: true,
+            shortcut_search: "f".to_string(),
+            shortcut_rescan: "r".to_string(),
+            shortcut_settings: ",".to_string(),
+            ignored_update_apps: Vec::new(),
+            skipped_versions: HashMap::new(),
+        }
+    }
+}
+
+impl AppSettings {
+    pub fn is_app_ignored(&self, key: &str) -> bool {
+        let k = key.trim().to_lowercase();
+        self.ignored_update_apps.iter().any(|i| i == &k)
+    }
+
+    pub fn is_update_ignored(&self, key: &str, to_version: &str) -> bool {
+        let k = key.trim().to_lowercase();
+        if self.ignored_update_apps.iter().any(|i| i == &k) {
+            return true;
+        }
+        self.skipped_versions
+            .get(&k)
+            .is_some_and(|v| v.trim() == to_version.trim())
+    }
+
+    pub fn ignore_app(&mut self, key: &str) {
+        let k = key.trim().to_lowercase();
+        if !k.is_empty() && !self.ignored_update_apps.iter().any(|i| i == &k) {
+            self.ignored_update_apps.push(k.clone());
+        }
+        self.skipped_versions.remove(&k);
+    }
+
+    pub fn skip_version(&mut self, key: &str, version: &str) {
+        let k = key.trim().to_lowercase();
+        if !k.is_empty() && !version.trim().is_empty() {
+            self.skipped_versions.insert(k, version.trim().to_string());
+        }
+    }
+
+    pub fn unignore_key(&mut self, key: &str) {
+        let k = key.trim().to_lowercase();
+        self.ignored_update_apps.retain(|i| i != &k);
+        self.skipped_versions.remove(&k);
+    }
+
+    pub fn ignored_count(&self) -> usize {
+        self.ignored_update_apps.len() + self.skipped_versions.len()
+    }
+    pub fn settings_path() -> Option<PathBuf> {
+        let dir = home_dir()?.join("Library/Application Support/com.appcycle.desktop");
+        Some(dir.join("settings.json"))
+    }
+
+    pub fn load() -> Self {
+        let Some(path) = Self::settings_path() else {
+            return Self::default();
+        };
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        serde_json::from_str(&raw).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<PathBuf, String> {
+        let path = Self::settings_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {}", e))?;
+        }
+        let json =
+            serde_json::to_string_pretty(self).map_err(|e| format!("序列化设置失败: {}", e))?;
+        std::fs::write(&path, json).map_err(|e| format!("写入设置失败: {}", e))?;
+        Ok(path)
+    }
+}

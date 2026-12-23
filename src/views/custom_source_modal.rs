@@ -1,0 +1,509 @@
+use appcycle_core::discover::{
+    CustomSourceEntry, DiscoverSource, delete_custom_source_entry, ensure_custom_sources_template,
+    export_custom_sources_to_file, import_custom_sources_from_file, load_custom_source_entries,
+    pick_export_json_path, pick_import_json_path,
+};
+use appcycle_core::process::read_from_clipboard;
+use appcycle_core::trash::reveal_in_finder;
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    StatefulInteractiveElement, Styled, div, px, rgb,
+};
+
+use crate::app_view::AppCycleView;
+use crate::search_input::clamp_char_boundary;
+use crate::ui::badge;
+use crate::views::custom_source_form::CustomSourceForm;
+
+#[derive(Clone, Debug)]
+pub(crate) struct CustomSourceModalState {
+    pub(crate) entries: Vec<CustomSourceEntry>,
+    pub(crate) form: Option<CustomSourceForm>,
+}
+
+impl AppCycleView {
+    pub(crate) fn open_custom_source_modal(&mut self, cx: &mut Context<Self>) {
+        self.search_focused = false;
+        self.discover_focused = false;
+        self.custom_source_modal = Some(CustomSourceModalState {
+            entries: load_custom_source_entries(),
+            form: None,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn handle_custom_source_modal_key(
+        &mut self,
+        key: &str,
+        cmd: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(modal) = self.custom_source_modal.as_mut() else {
+            return;
+        };
+        if let Some(form) = modal.form.as_mut() {
+            if form.marked_range.is_some() {
+                return;
+            }
+            match key {
+                "escape" => {
+                    modal.form = None;
+                    cx.notify();
+                }
+                "tab" => {
+                    form.set_active_field(form.active_field.next());
+                    cx.notify();
+                }
+                "backspace" if form.cursor > 0 => {
+                    let cur = form.cursor;
+                    let text = form.active_text_mut();
+                    let cur_c = clamp_char_boundary(text, cur);
+                    let prev = text[..cur_c]
+                        .chars()
+                        .last()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
+                    let start = cur_c - prev;
+                    text.replace_range(start..cur_c, "");
+                    form.cursor = start;
+                    cx.notify();
+                }
+                "v" if cmd => {
+                    if let Some(clip) = read_from_clipboard() {
+                        let cleaned = clip.replace(['\r', '\n'], " ");
+                        let cur = form.cursor;
+                        let text = form.active_text_mut();
+                        let cur_c = clamp_char_boundary(text, cur);
+                        text.insert_str(cur_c, &cleaned);
+                        form.cursor = cur_c + cleaned.len();
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        if key == "escape" {
+            self.custom_source_modal = None;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn refresh_discover_if_custom(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.discover_source,
+            DiscoverSource::Custom | DiscoverSource::All
+        ) {
+            self.trigger_discover_search(cx);
+        }
+    }
+
+    pub(crate) fn render_custom_source_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p();
+        let Some(state) = self.custom_source_modal.clone() else {
+            return div().into_any_element();
+        };
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(if let Some(f) = &state.form {
+                                if f.editing_index.is_some() {
+                                    "编辑自定义源条目"
+                                } else {
+                                    "新增自定义源条目"
+                                }
+                            } else {
+                                "管理自定义源"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_subtle)
+                            .child("支持界面增删改、导入外部 JSON 与导出备份"),
+                    ),
+            )
+            .child(
+                div()
+                    .id("cs-modal-close")
+                    .cursor_pointer()
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .text_size(px(14.0))
+                    .text_color(p.text_subtle)
+                    .hover(|s| s.bg(p.surface_hover).text_color(p.text))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.custom_source_modal = None;
+                        cx.notify();
+                    }))
+                    .child("×"),
+            );
+
+        let body: AnyElement = if let Some(form) = state.form {
+            self.render_custom_source_form(&form, cx).into_any_element()
+        } else {
+            self.render_custom_source_list(&state.entries, cx)
+                .into_any_element()
+        };
+
+        div()
+            .id("custom-source-backdrop")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .bg(gpui::rgba(0x00000088))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.custom_source_modal = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("custom-source-dialog")
+                    .occlude()
+                    .w(px(620.0))
+                    .max_h(px(560.0))
+                    .p(px(20.0))
+                    .rounded(px(14.0))
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.border_strong)
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(header)
+                    .child(body),
+            )
+            .into_any_element()
+    }
+
+    fn render_custom_source_list(
+        &self,
+        entries: &[CustomSourceEntry],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = self.p();
+        let list = div()
+            .id("cs-list-scroll")
+            .flex_1()
+            .max_h(px(360.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .when(entries.is_empty(), |d| {
+                d.child(
+                    div()
+                        .p(px(28.0))
+                        .rounded(px(10.0))
+                        .bg(p.surface_elevated)
+                        .border_1()
+                        .border_color(p.border)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.0))
+                        .text_color(p.text_subtle)
+                        .child("暂无自定义源条目，点击下方「+ 新增条目」或「导入 JSON」"),
+                )
+            })
+            .children(entries.iter().enumerate().map(|(idx, e)| {
+                let entry_edit = e.clone();
+                let name_del = e.name.clone();
+                div()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .rounded(px(10.0))
+                    .bg(p.surface_elevated)
+                    .border_1()
+                    .border_color(p.border)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child(e.name.clone()),
+                                    )
+                                    .when(!e.version.is_empty(), |d| {
+                                        d.child(badge(
+                                            format!("v{}", e.version),
+                                            p.track,
+                                            p.text_subtle,
+                                        ))
+                                    })
+                                    .when_some(e.cask.clone(), |d, c| {
+                                        d.child(badge(
+                                            format!("cask: {}", c),
+                                            p.accent_soft,
+                                            p.accent_text,
+                                        ))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .overflow_hidden()
+                                    .child(if !e.desc.is_empty() {
+                                        e.desc.clone()
+                                    } else {
+                                        e.url.clone().unwrap_or_default()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .id(("cs-edit", idx))
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(4.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .hover(|s| s.border_color(p.accent).text_color(p.text))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if let Some(m) = this.custom_source_modal.as_mut() {
+                                            m.form = Some(CustomSourceForm::from_entry(
+                                                idx,
+                                                &entry_edit,
+                                            ));
+                                            this.focus_handle.focus(window, cx);
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child("编辑"),
+                            )
+                            .child(
+                                div()
+                                    .id(("cs-del", idx))
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(4.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(11.0))
+                                    .text_color(p.danger)
+                                    .hover(|s| s.border_color(p.danger))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        match delete_custom_source_entry(idx) {
+                                            Ok(next) => {
+                                                if let Some(m) = this.custom_source_modal.as_mut() {
+                                                    m.entries = next;
+                                                }
+                                                this.refresh_discover_if_custom(cx);
+                                                this.set_toast(
+                                                    format!("已删除自定义源 {}", name_del),
+                                                    cx,
+                                                );
+                                            }
+                                            Err(err) => this.set_toast(err, cx),
+                                        }
+                                    }))
+                                    .child("删除"),
+                            ),
+                    )
+            }));
+
+        let footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .pt(px(4.0))
+            .border_t_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id("cs-import-btn")
+                            .cursor_pointer()
+                            .px(px(11.0))
+                            .py(px(6.0))
+                            .rounded(px(7.0))
+                            .bg(p.surface_elevated)
+                            .border_1()
+                            .border_color(p.border_strong)
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .hover(|s| s.border_color(p.accent).text_color(p.text))
+                            .on_click(cx.listener(|_this, _, _, cx| {
+                                cx.spawn(async move |this, cx| {
+                                    let res = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            let path = pick_import_json_path()?;
+                                            Some(import_custom_sources_from_file(&path))
+                                        })
+                                        .await;
+                                    if let Some(outcome) = res {
+                                        let _ = this.update(cx, |view, cx| match outcome {
+                                            Ok((entries, count)) => {
+                                                if let Some(m) = view.custom_source_modal.as_mut() {
+                                                    m.entries = entries;
+                                                }
+                                                view.refresh_discover_if_custom(cx);
+                                                view.set_toast(
+                                                    format!("已成功导入 {} 条自定义源", count),
+                                                    cx,
+                                                );
+                                            }
+                                            Err(err) => view.set_toast(err, cx),
+                                        });
+                                    }
+                                })
+                                .detach();
+                            }))
+                            .child("导入 JSON"),
+                    )
+                    .child(
+                        div()
+                            .id("cs-export-btn")
+                            .cursor_pointer()
+                            .px(px(11.0))
+                            .py(px(6.0))
+                            .rounded(px(7.0))
+                            .bg(p.surface_elevated)
+                            .border_1()
+                            .border_color(p.border_strong)
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .hover(|s| s.border_color(p.accent).text_color(p.text))
+                            .on_click(cx.listener(|_this, _, _, cx| {
+                                cx.spawn(async move |this, cx| {
+                                    let res = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            let path = pick_export_json_path(
+                                                "appcycle-custom-sources.json",
+                                            )?;
+                                            Some(export_custom_sources_to_file(&path))
+                                        })
+                                        .await;
+                                    if let Some(outcome) = res {
+                                        let _ = this.update(cx, |view, cx| match outcome {
+                                            Ok(count) => view.set_toast(
+                                                format!("已导出 {} 条自定义源到 JSON", count),
+                                                cx,
+                                            ),
+                                            Err(err) => view.set_toast(err, cx),
+                                        });
+                                    }
+                                })
+                                .detach();
+                            }))
+                            .child("导出 JSON"),
+                    )
+                    .child(
+                        div()
+                            .id("cs-reveal-btn")
+                            .cursor_pointer()
+                            .px(px(11.0))
+                            .py(px(6.0))
+                            .rounded(px(7.0))
+                            .bg(p.surface_elevated)
+                            .border_1()
+                            .border_color(p.border)
+                            .text_size(px(11.0))
+                            .text_color(p.text_subtle)
+                            .hover(|s| s.text_color(p.text))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                match ensure_custom_sources_template() {
+                                    Ok(path) => {
+                                        let _ = reveal_in_finder(&path.to_string_lossy());
+                                        this.set_toast(
+                                            "已在 Finder 中定位 custom_sources.json",
+                                            cx,
+                                        );
+                                    }
+                                    Err(err) => this.set_toast(err, cx),
+                                }
+                            }))
+                            .child("打开文件"),
+                    ),
+            )
+            .child(
+                div()
+                    .id("cs-add-btn")
+                    .cursor_pointer()
+                    .px(px(14.0))
+                    .py(px(6.0))
+                    .rounded(px(7.0))
+                    .bg(p.accent)
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(0xffffff))
+                    .hover(|s| s.opacity(0.9))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(m) = this.custom_source_modal.as_mut() {
+                            m.form = Some(CustomSourceForm::new_empty());
+                            this.focus_handle.focus(window, cx);
+                            cx.notify();
+                        }
+                    }))
+                    .child("+ 新增条目"),
+            );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(list)
+            .child(footer)
+    }
+}

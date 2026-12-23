@@ -1,0 +1,348 @@
+use std::process::Command;
+
+use serde::Deserialize;
+
+use crate::models::{AppEntry, UpdateItem, UpdateSource, icon_color_for_name, icon_fallback_text};
+
+#[derive(Debug, Deserialize)]
+struct BrewOutdatedJson {
+    #[serde(default)]
+    formulae: Vec<BrewFormula>,
+    #[serde(default)]
+    casks: Vec<BrewCask>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BrewFormula {
+    name: String,
+    #[serde(default)]
+    installed_versions: Vec<String>,
+    current_version: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct BrewCask {
+    name: String,
+    #[serde(default)]
+    installed_versions: Vec<String>,
+    current_version: String,
+}
+
+pub fn find_brew() -> Option<&'static str> {
+    ["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "brew"]
+        .into_iter()
+        .find(|&bin| {
+            Command::new(bin)
+                .arg("--version")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+}
+
+/// 真实检测 Homebrew 可更新的 Formula 与 Cask（未安装或离线时优雅返回空列表）。
+pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
+    let Some(brew) = find_brew() else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new(brew)
+        .args(["outdated", "--json=v2"])
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let Ok(parsed) = serde_json::from_slice::<BrewOutdatedJson>(&out.stdout) else {
+        return Vec::new();
+    };
+
+    let mut items = Vec::new();
+    let mut next_id = 1usize;
+
+    for cask in parsed.casks {
+        let from = cask
+            .installed_versions
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "已安装".into());
+        let name_match = cask.name.to_lowercase();
+        let mut matched_app_id = None;
+        for app in apps.iter_mut() {
+            let norm = app.name.to_lowercase().replace(' ', "-");
+            if norm == name_match || app.bundle_id.to_lowercase().contains(&name_match) {
+                app.new_version = Some(cask.current_version.clone());
+                matched_app_id = Some(app.id);
+                break;
+            }
+        }
+        items.push(UpdateItem {
+            id: next_id,
+            app_id: matched_app_id,
+            name: cask.name.clone(),
+            package_name: Some(cask.name.clone()),
+            icon_text: icon_fallback_text(&cask.name),
+            icon_color: icon_color_for_name(&cask.name),
+            from_version: from,
+            to_version: cask.current_version,
+            source: UpdateSource::Homebrew,
+            is_cask: true,
+            download_url: None,
+            notes: "Homebrew Cask 可用更新".into(),
+        });
+        next_id += 1;
+    }
+
+    for f in parsed.formulae {
+        let from = f
+            .installed_versions
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "已安装".into());
+        items.push(UpdateItem {
+            id: next_id,
+            app_id: None,
+            name: format!("{} (Formula)", f.name),
+            package_name: Some(f.name.clone()),
+            icon_text: icon_fallback_text(&f.name),
+            icon_color: icon_color_for_name(&f.name),
+            from_version: from,
+            to_version: f.current_version,
+            source: UpdateSource::Homebrew,
+            is_cask: false,
+            download_url: None,
+            notes: "Homebrew CLI Formula 可用更新".into(),
+        });
+        next_id += 1;
+    }
+
+    items
+}
+
+/// 解析 Homebrew 输出行中的下载百分比（如 `### 42.5%` 或 `42.5%`）。
+fn parse_brew_percent(line: &str) -> Option<f32> {
+    for tok in line.split_whitespace() {
+        if let Some(num) = tok.strip_suffix('%')
+            && let Ok(val) = num.parse::<f32>()
+            && (0.0..=100.0).contains(&val)
+        {
+            return Some(val / 100.0);
+        }
+    }
+    None
+}
+
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                let _ = chars.next();
+                for nc in chars.by_ref() {
+                    if nc.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// 真实执行单个 Homebrew Formula / Cask 升级（带实时 stdout/stderr 进度回调）。
+pub fn upgrade_homebrew_package_with_progress<F>(
+    name: &str,
+    is_cask: bool,
+    mut on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::sync::{Arc, Mutex};
+
+    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let pkg = name.replace(" (Formula)", "").trim().to_string();
+    on_progress(0.05, &format!("准备升级 {}…", pkg));
+
+    let mut cmd = Command::new(brew);
+    cmd.arg("upgrade");
+    if is_cask {
+        // 带 auto_updates 的 Cask（如 github、wechat、utm 等）默认会被 brew 静默跳过并返回 0
+        cmd.args(["--cask", "--greedy"]);
+    }
+    cmd.arg(&pkg)
+        .env("NO_COLOR", "1")
+        .env("HOMEBREW_COLOR", "0")
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+
+    let last_line = Arc::new(Mutex::new(String::new()));
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let prog_state = Arc::new(Mutex::new((
+        0.08f32,
+        format!("正在连接 Homebrew ({})…", pkg),
+    )));
+
+    let spawn_reader = |stream: Option<Box<dyn Read + Send>>,
+                        state: Arc<Mutex<(f32, String)>>,
+                        last: Arc<Mutex<String>>| {
+        std::thread::spawn(move || {
+            let Some(mut r) = stream else {
+                return;
+            };
+            let mut buf = [0u8; 256];
+            let mut cur = String::new();
+            while let Ok(n) = r.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let text = String::from_utf8_lossy(&buf[..n]);
+                for ch in text.chars() {
+                    if ch == '\n' || ch == '\r' {
+                        let line = cur.trim().to_string();
+                        cur.clear();
+                        if line.is_empty() {
+                            continue;
+                        }
+                        if let Ok(mut l) = last.lock() {
+                            *l = line.clone();
+                        }
+                        if let Ok(mut st) = state.lock() {
+                            if let Some(pct) = parse_brew_percent(&line) {
+                                st.0 = (0.20 + 0.52 * pct).clamp(st.0, 0.72);
+                                st.1 = format!("下载中 {}%", (pct * 100.0).round() as u32);
+                            } else if line.contains("Updating Homebrew") {
+                                st.0 = st.0.max(0.10);
+                                st.1 = "正在刷新 Homebrew 索引…".into();
+                            } else if line.contains("Downloading") || line.contains("Fetching") {
+                                st.0 = st.0.max(0.18);
+                                st.1 = line.chars().take(48).collect();
+                            } else if line.contains("Installing Cask")
+                                || line.contains("Upgrading")
+                                || line.contains("Installing")
+                            {
+                                st.0 = st.0.max(0.76);
+                                st.1 = line.chars().take(48).collect();
+                            } else if line.contains("Moving App")
+                                || line.contains("Backing Up")
+                                || line.contains("Linking")
+                            {
+                                st.0 = st.0.max(0.88);
+                                st.1 = line.chars().take(48).collect();
+                            } else if line.contains("Purging") || line.contains("Cleaning") {
+                                st.0 = st.0.max(0.95);
+                                st.1 = "正在清理旧版本残留…".into();
+                            } else if line.contains("successfully upgraded") {
+                                st.0 = 1.0;
+                                st.1 = "升级完成".into();
+                            }
+                        }
+                    } else {
+                        cur.push(ch);
+                    }
+                }
+            }
+        })
+    };
+
+    let t1 = spawn_reader(
+        stdout.map(|s| Box::new(s) as Box<dyn Read + Send>),
+        prog_state.clone(),
+        last_line.clone(),
+    );
+    let t2 = spawn_reader(
+        stderr.map(|s| Box::new(s) as Box<dyn Read + Send>),
+        prog_state.clone(),
+        last_line.clone(),
+    );
+
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if let Ok(st) = prog_state.lock() {
+                    on_progress(st.0, &st.1);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+            Err(e) => return Err(format!("等待 brew upgrade 失败: {}", e)),
+        }
+    };
+
+    let _ = t1.join();
+    let _ = t2.join();
+
+    let last = strip_ansi(&last_line.lock().ok().map(|l| l.clone()).unwrap_or_default());
+
+    let skipped_by_brew = last.contains("Not upgrading")
+        || last.contains("already installed")
+        || last.contains("no newer app version");
+
+    if status.success() && !skipped_by_brew {
+        on_progress(1.0, "升级完成");
+        Ok(format!("{} 升级完成", pkg))
+    } else if skipped_by_brew {
+        Err(format!("Homebrew 未执行实际升级：{}", last))
+    } else {
+        Err(if last.is_empty() {
+            format!("{} 升级失败", pkg)
+        } else {
+            last
+        })
+    }
+}
+
+/// 真实执行单个 Homebrew Formula / Cask 升级。
+pub fn upgrade_homebrew_package(name: &str, is_cask: bool) -> Result<String, String> {
+    upgrade_homebrew_package_with_progress(name, is_cask, |_, _| {})
+}
+
+/// 真实执行一键升级全部 Homebrew Formula & Cask。
+pub fn upgrade_all_homebrew() -> Result<String, String> {
+    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let out = Command::new(brew)
+        .args(["upgrade", "--greedy"])
+        .output()
+        .map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+    if out.status.success() {
+        Ok("Homebrew 全部可用更新已执行完毕".into())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            "部分更新可能失败，请在终端查看 brew upgrade".into()
+        } else {
+            stderr.lines().last().unwrap_or("更新失败").to_string()
+        })
+    }
+}
+
+/// 导出完整换机应用清单 JSON 字符串。
+pub fn export_apps_json(apps: &[AppEntry]) -> Result<String, String> {
+    serde_json::to_string_pretty(apps).map_err(|e| format!("序列化应用清单失败: {}", e))
+}
+
+/// 生成标准 Brewfile 文本，方便换机备份。
+pub fn export_brewfile_preview(apps: &[AppEntry]) -> String {
+    let mut lines = vec!["# Generated by AppCycle".to_string()];
+    for app in apps {
+        if app.source == crate::models::AppSource::Homebrew {
+            let slug = app.name.to_lowercase().replace(' ', "-");
+            lines.push(format!("cask \"{}\"", slug));
+        }
+    }
+    lines.join("\n")
+}

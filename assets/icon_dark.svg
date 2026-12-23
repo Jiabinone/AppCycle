@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Apple Dark Mode 规范：深海炭黑曜石底座 -->
+    <linearGradient id="darkBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E2536"/>
+      <stop offset="50%" stop-color="#121620"/>
+      <stop offset="100%" stop-color="#0A0D13"/>
+    </linearGradient>
+
+    <!-- 极其克制的冷蓝青顶光 -->
+    <radialGradient id="darkTopGlow" cx="0.32" cy="0.18" r="0.68">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#2563EB" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 底部青蓝环境微光 -->
+    <radialGradient id="darkBottomGlow" cx="0.72" cy="0.82" r="0.58">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 深色玻璃微光内描边 -->
+    <linearGradient id="darkRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.32"/>
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0.22"/>
+    </linearGradient>
+
+    <!-- 符号：电光蓝 -> 湖青 发光渐变 -->
+    <linearGradient id="darkSymGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="55%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#22D3EE"/>
+    </linearGradient>
+
+    <linearGradient id="darkSymGradAlt" x1="1" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#93C5FD"/>
+    </linearGradient>
+
+    <linearGradient id="darkCoreGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="50%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+
+    <filter id="symGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="0" stdDeviation="16" flood-color="#38BDF8" flood-opacity="0.35"/>
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- 全出血深色底座，由抗锯齿圆角蒙版精确裁切 -->
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#darkBg)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#darkTopGlow)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#darkBottomGlow)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="224" ry="224" fill="none" stroke="url(#darkRim)" stroke-width="10"/>
+
+  <!-- 精密同心玻璃环 -->
+  <circle cx="512" cy="512" r="336" fill="none" stroke="#38BDF8" stroke-opacity="0.14" stroke-width="4"/>
+
+  <!-- 1:1 对齐浅色版几何结构：双弧循环箭头 + 中心圆角 App 方核 -->
+  <g filter="url(#symGlow)">
+    <path d="M 284 406 A 252 252 0 0 1 705 350"
+          fill="none"
+          stroke="url(#darkSymGrad)"
+          stroke-width="68"
+          stroke-linecap="round"/>
+    <path d="M 652 376 L 736 386 L 746 302"
+          fill="none"
+          stroke="#67E8F9"
+          stroke-width="68"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+
+    <g transform="rotate(180 512 512)">
+      <path d="M 284 406 A 252 252 0 0 1 705 350"
+            fill="none"
+            stroke="url(#darkSymGradAlt)"
+            stroke-width="68"
+            stroke-linecap="round"/>
+      <path d="M 652 376 L 736 386 L 746 302"
+            fill="none"
+            stroke="#93C5FD"
+            stroke-width="68"
+            stroke-linecap="round"
+            stroke-linejoin="round"/>
+    </g>
+
+    <!-- 中心 App 容器圆角方核 -->
+    <rect x="432" y="432" width="160" height="160" rx="44" ry="44" fill="url(#darkCoreGrad)"/>
+    <rect x="472" y="472" width="80" height="80" rx="22" ry="22" fill="#0F172A" fill-opacity="0.65"/>
+  </g>
+</svg>

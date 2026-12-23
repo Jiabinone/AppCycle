@@ -1,0 +1,456 @@
+use appcycle_core::{AppEntry, deduped_total_bytes, format_size};
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, img, px, rgb,
+};
+
+use crate::app_view::{AppCycleView, NavSection};
+use crate::theme::ThemeMode;
+use crate::ui::{badge, card, progress_bar};
+use crate::views::bundled_asset_path;
+
+impl AppCycleView {
+    pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p();
+        let app_count = self.apps.len();
+        let update_count = self.visible_updates().len();
+        let cleanup_bytes: u64 = self.cleanup_items.iter().map(|i| i.size_bytes).sum();
+        let all_refs: Vec<&AppEntry> = self.apps.iter().collect();
+        let total_managed_bytes = deduped_total_bytes(&all_refs);
+        let startup_enabled = self.startup_items.iter().filter(|i| i.enabled).count();
+
+        let nav_items: Vec<(NavSection, &'static str, &'static str, String, bool)> = vec![
+            (
+                NavSection::Apps,
+                "◫",
+                "全部应用",
+                app_count.to_string(),
+                false,
+            ),
+            (NavSection::Discover, "⊕", "发现软件", "多源".into(), false),
+            (
+                NavSection::Updates,
+                "↻",
+                "软件更新",
+                update_count.to_string(),
+                update_count > 0,
+            ),
+            (
+                NavSection::Cleanup,
+                "✦",
+                "深度清理",
+                if cleanup_bytes > 0 {
+                    format_size(cleanup_bytes)
+                } else {
+                    "干净".into()
+                },
+                false,
+            ),
+            (
+                NavSection::Startup,
+                "⚡",
+                "自启动项",
+                startup_enabled.to_string(),
+                false,
+            ),
+            (
+                NavSection::History,
+                "◷",
+                "生命周期",
+                self.history.len().to_string(),
+                false,
+            ),
+            (NavSection::Settings, "⚙", "设置", String::new(), false),
+        ];
+
+        div()
+            .flex_shrink_0()
+            .w(px(208.0))
+            .h_full()
+            .bg(p.sidebar)
+            .border_r_1()
+            .border_color(p.border)
+            .flex()
+            .flex_col()
+            .pt(px(38.0))
+            .px(px(12.0))
+            .pb(px(14.0))
+            .child(
+                div()
+                    .px(px(8.0))
+                    .pb(px(16.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                img(bundled_asset_path(match self.theme {
+                                    ThemeMode::Dark => "icon_dark_128.png",
+                                    ThemeMode::Light => "icon_128.png",
+                                }))
+                                .w(px(34.0))
+                                .h(px(34.0))
+                                .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_size(px(14.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child("AppCycle"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_subtle)
+                                            .child("macOS 软件生命周期"),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("rescan-btn")
+                            .cursor_pointer()
+                            .px(px(7.0))
+                            .py(px(4.0))
+                            .rounded(px(6.0))
+                            .bg(p.surface)
+                            .border_1()
+                            .border_color(p.border)
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .hover(|s| s.bg(p.surface_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.scanning {
+                                    this.trigger_scan(cx);
+                                }
+                            }))
+                            .child(if self.scanning { "…" } else { "↻" }),
+                    ),
+            )
+            .child(
+                div().flex_1().flex().flex_col().gap(px(4.0)).children(
+                    nav_items
+                        .into_iter()
+                        .enumerate()
+                        .map(|(idx, (section, icon, label, pill, highlight))| {
+                            let active = self.nav == section;
+                            div()
+                                .id(("nav-item", idx))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px(px(10.0))
+                                .py(px(8.0))
+                                .rounded(px(8.0))
+                                .bg(if active {
+                                    p.surface_selected
+                                } else {
+                                    gpui::rgba(0x00000000)
+                                })
+                                .hover(|s| {
+                                    s.bg(if active {
+                                        p.surface_selected
+                                    } else {
+                                        p.surface_hover
+                                    })
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.nav = section;
+                                    this.search_focused = false;
+                                    if section == NavSection::Discover
+                                        && this.discover_results.is_empty()
+                                        && !this.discover_loading
+                                    {
+                                        this.trigger_discover_search(cx);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(9.0))
+                                        .child(
+                                            div()
+                                                .w(px(16.0))
+                                                .text_size(px(13.0))
+                                                .text_color(if active {
+                                                    p.accent
+                                                } else {
+                                                    p.text_muted
+                                                })
+                                                .child(icon),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(13.0))
+                                                .font_weight(if active {
+                                                    FontWeight::MEDIUM
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .text_color(if active {
+                                                    p.text
+                                                } else {
+                                                    p.text_muted
+                                                })
+                                                .child(label),
+                                        ),
+                                )
+                                .when(!pill.is_empty(), |d| {
+                                    d.child(badge(
+                                        pill,
+                                        if highlight {
+                                            p.accent
+                                        } else if active {
+                                            p.accent_soft
+                                        } else {
+                                            p.track
+                                        },
+                                        if highlight {
+                                            rgb(0xffffff)
+                                        } else if active {
+                                            p.accent_text
+                                        } else {
+                                            p.text_subtle
+                                        },
+                                    ))
+                                })
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .when(self.scanning, |d| {
+                        let pct = (self.scan_progress_ratio * 100.0).round() as u32;
+                        d.child(
+                            card(p)
+                                .p(px(10.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            div()
+                                                .text_size(px(10.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(p.accent_text)
+                                                .child("正在扫描"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(10.0))
+                                                .text_color(p.text_muted)
+                                                .child(format!("{}%", pct)),
+                                        ),
+                                )
+                                .child(progress_bar(self.scan_progress_ratio, p.accent, p, 4.0))
+                                .child(
+                                    div()
+                                        .text_size(px(10.0))
+                                        .text_color(p.text_subtle)
+                                        .overflow_hidden()
+                                        .child(self.scan_progress_label.clone()),
+                                ),
+                        )
+                    })
+                    .child({
+                        let (title, main_val, ratio, bar_color) = match self.volume_space {
+                            Some(vs) => {
+                                let used_ratio = vs.used_ratio();
+                                let free_ratio = vs.free_ratio();
+                                let color = if free_ratio < 0.05 {
+                                    p.danger
+                                } else if free_ratio < 0.15 {
+                                    p.warning
+                                } else {
+                                    p.accent
+                                };
+                                (
+                                    "本机可用空间",
+                                    format_size(vs.available_bytes),
+                                    used_ratio.clamp(0.04, 1.0),
+                                    color,
+                                )
+                            }
+                            None => (
+                                "已管理空间",
+                                format_size(total_managed_bytes),
+                                (total_managed_bytes as f32 / (200.0 * 1024.0 * 1024.0 * 1024.0))
+                                    .clamp(0.06, 0.96),
+                                p.accent,
+                            ),
+                        };
+                        let sub_text = if self.reclaimed_total_bytes > 0 {
+                            format!(
+                                "已释放 {} · 应用 {}",
+                                format_size(self.reclaimed_total_bytes),
+                                format_size(total_managed_bytes)
+                            )
+                        } else if cleanup_bytes > 0 {
+                            format!(
+                                "应用 {} · 可清 {}",
+                                format_size(total_managed_bytes),
+                                format_size(cleanup_bytes)
+                            )
+                        } else {
+                            format!("应用占用 {}", format_size(total_managed_bytes))
+                        };
+                        div()
+                            .id("sidebar-disk-health")
+                            .cursor_pointer()
+                            .p(px(12.0))
+                            .rounded(px(12.0))
+                            .bg(p.surface)
+                            .border_1()
+                            .border_color(p.border)
+                            .hover(|s| s.border_color(p.accent))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.nav = NavSection::Cleanup;
+                                this.search_focused = false;
+                                cx.notify();
+                            }))
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .child(title),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child(main_val),
+                                    ),
+                            )
+                            .child(progress_bar(ratio, bar_color, p, 5.0))
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(if self.reclaimed_total_bytes > 0 {
+                                        p.success
+                                    } else {
+                                        p.text_subtle
+                                    })
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(sub_text),
+                            )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .id("fda-pill")
+                                    .cursor_pointer()
+                                    .flex_1()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .px(px(9.0))
+                                    .py(px(6.0))
+                                    .rounded(px(8.0))
+                                    .bg(if self.fda_granted {
+                                        p.success_soft
+                                    } else {
+                                        p.warning_soft
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.fda_granted {
+                                            let _ = std::process::Command::new("open")
+                                                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+                                                .status();
+                                            this.set_toast("已打开系统设置 → 完全磁盘访问权限", cx);
+                                        } else {
+                                            this.set_toast("已检测到完全磁盘访问权限", cx);
+                                        }
+                                    }))
+                                    .child(
+                                        div()
+                                            .w(px(6.0))
+                                            .h(px(6.0))
+                                            .rounded_full()
+                                            .bg(if self.fda_granted {
+                                                p.success
+                                            } else {
+                                                p.warning
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(if self.fda_granted {
+                                                p.success
+                                            } else {
+                                                p.warning
+                                            })
+                                            .child(if self.fda_granted {
+                                                "磁盘权限已开"
+                                            } else {
+                                                "去开启权限"
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("theme-toggle")
+                                    .cursor_pointer()
+                                    .flex_shrink_0()
+                                    .px(px(9.0))
+                                    .py(px(6.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .hover(|s| s.bg(p.surface_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.theme = match this.theme {
+                                            ThemeMode::Dark => ThemeMode::Light,
+                                            ThemeMode::Light => ThemeMode::Dark,
+                                        };
+                                        this.settings.dark_mode = this.theme == ThemeMode::Dark;
+                                        this.save_settings(cx);
+                                    }))
+                                    .child(match self.theme {
+                                        ThemeMode::Dark => "浅色",
+                                        ThemeMode::Light => "深色",
+                                    }),
+                            ),
+                    ),
+            )
+    }
+}

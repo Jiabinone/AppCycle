@@ -1,0 +1,248 @@
+pub mod appstore;
+pub mod autostart;
+pub mod brew_api;
+pub mod cache;
+pub mod cleanup;
+pub mod discover;
+pub mod discover_hot;
+pub mod electron;
+pub mod fs_utils;
+pub mod history;
+pub mod homebrew;
+pub mod icon;
+pub mod models;
+pub mod orphans;
+pub mod process;
+pub mod residuals;
+pub mod scanner;
+pub mod settings;
+pub mod slimmer;
+pub mod sparkle;
+pub mod startup;
+pub mod trash;
+pub mod watcher;
+
+pub use models::*;
+pub use settings::AppSettings;
+
+use appstore::check_app_store_updates_with_progress;
+use brew_api::check_online_cask_updates;
+use cleanup::scan_cleanup_items;
+use electron::check_electron_updates_with_progress;
+use fs_utils::check_full_disk_access;
+use homebrew::check_homebrew_updates;
+use orphans::scan_orphan_residuals;
+use scanner::{scan_installed_apps, scan_installed_apps_fast, scan_installed_apps_with_progress};
+use sparkle::{check_sparkle_updates, check_sparkle_updates_with_progress};
+use startup::scan_startup_items;
+
+/// 阶段 1：极速首屏快照（不扫大目录体积与网络，毫秒级显示完整应用清单）。
+pub fn scan_fast(settings: &AppSettings) -> SystemSnapshot {
+    let apps = scan_installed_apps_fast(settings.scan_system_apps);
+    let startup_items = scan_startup_items();
+    let fda_granted = check_full_disk_access();
+    SystemSnapshot {
+        apps,
+        updates: Vec::new(),
+        cleanup_items: Vec::new(),
+        startup_items,
+        fda_granted,
+    }
+}
+
+/// 阶段 2：完整本地扫描（包含进度回调：current, total, label）。
+pub fn scan_local_full_with_progress<F>(
+    settings: &AppSettings,
+    mut on_progress: F,
+) -> SystemSnapshot
+where
+    F: FnMut(usize, usize, &str) + Send,
+{
+    let apps = scan_installed_apps_with_progress(
+        settings.scan_system_apps,
+        settings.deep_pro_mode,
+        |cur, total, name| {
+            on_progress(cur, total, name);
+        },
+    );
+    let app_count = apps.len();
+    on_progress(app_count, app_count, "扫描开发缓存与安装包…");
+    let mut cleanup_items =
+        scan_cleanup_items(settings.scan_dev_caches, settings.scan_download_installers);
+    on_progress(app_count, app_count, "扫描孤儿残留文件…");
+    let orphan_base = cleanup_items.len() + 100;
+    let orphans = scan_orphan_residuals(&apps, orphan_base);
+    cleanup_items.extend(orphans);
+    cleanup_items.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
+
+    let startup_items = scan_startup_items();
+    let fda_granted = check_full_disk_access();
+    SystemSnapshot {
+        apps,
+        updates: Vec::new(),
+        cleanup_items,
+        startup_items,
+        fda_granted,
+    }
+}
+
+/// 阶段 2：完整本地扫描（无回调兼容版）。
+pub fn scan_local_full(settings: &AppSettings) -> SystemSnapshot {
+    scan_local_full_with_progress(settings, |_, _, _| {})
+}
+
+/// 阶段 3：独立后台并发网络更新检测（4 大更新源同时并行，并按 app_id 自动去重）。
+pub fn scan_updates_for_apps_with_progress<F>(
+    mut apps: Vec<AppEntry>,
+    check_brew: bool,
+    on_progress: F,
+) -> (Vec<UpdateItem>, Vec<(usize, String)>)
+where
+    F: FnMut(f32, &str) + Send,
+{
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+
+    let cb = Mutex::new(on_progress);
+    let notify = |r: f32, msg: &str| {
+        if let Ok(mut f) = cb.lock() {
+            f(r, msg);
+        }
+    };
+
+    notify(0.83, "并发检测 Homebrew / Sparkle / Electron / Cask API…");
+
+    // 更新检测仅需元数据，先剥离庞大的 residuals 列表，避免 4 份无谓堆克隆
+    for app in &mut apps {
+        app.residuals.clear();
+        app.residuals.shrink_to_fit();
+    }
+
+    let mut apps_brew = apps.clone();
+    let mut apps_sparkle = apps.clone();
+    let mut apps_electron = apps.clone();
+    let mut apps_appstore = apps.clone();
+    let mut apps_cask = apps.clone();
+
+    let (brew_updates, sparkle_updates, electron_updates, appstore_updates, cask_updates) =
+        std::thread::scope(|s| {
+            let h_brew = s.spawn(|| {
+                if check_brew {
+                    check_homebrew_updates(&mut apps_brew)
+                } else {
+                    Vec::new()
+                }
+            });
+            let h_sparkle = s.spawn(|| {
+                check_sparkle_updates_with_progress(&mut apps_sparkle, 1, |cur, total, name| {
+                    let r = 0.85 + 0.04 * (cur as f32 / total.max(1) as f32);
+                    notify(r, &format!("Sparkle {}/{} · {}", cur, total, name));
+                })
+            });
+            let h_electron = s.spawn(|| {
+                check_electron_updates_with_progress(&mut apps_electron, 1, |cur, total, name| {
+                    let r = 0.89 + 0.04 * (cur as f32 / total.max(1) as f32);
+                    notify(r, &format!("Electron {}/{} · {}", cur, total, name));
+                })
+            });
+            let h_appstore = s.spawn(|| {
+                check_app_store_updates_with_progress(&mut apps_appstore, 1, |cur, total, name| {
+                    let r = 0.93 + 0.04 * (cur as f32 / total.max(1) as f32);
+                    notify(r, &format!("App Store {}/{} · {}", cur, total, name));
+                })
+            });
+            let h_cask = s.spawn(|| {
+                if check_brew {
+                    check_online_cask_updates(&mut apps_cask, 1)
+                } else {
+                    Vec::new()
+                }
+            });
+            (
+                h_brew.join().unwrap_or_default(),
+                h_sparkle.join().unwrap_or_default(),
+                h_electron.join().unwrap_or_default(),
+                h_appstore.join().unwrap_or_default(),
+                h_cask.join().unwrap_or_default(),
+            )
+        });
+
+    notify(0.98, "汇总去重更新结果…");
+
+    // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > Homebrew 在线 Cask API
+    let mut updates = Vec::new();
+    let mut seen_app_ids = HashSet::new();
+    let mut next_id = 1usize;
+
+    for mut item in brew_updates
+        .into_iter()
+        .chain(sparkle_updates)
+        .chain(electron_updates)
+        .chain(appstore_updates)
+        .chain(cask_updates)
+    {
+        if let Some(aid) = item.app_id {
+            if !seen_app_ids.insert(aid) {
+                continue;
+            }
+            if let Some(a) = apps.iter_mut().find(|a| a.id == aid) {
+                a.new_version = Some(item.to_version.clone());
+            }
+        }
+        item.id = next_id;
+        next_id += 1;
+        updates.push(item);
+    }
+
+    let version_patches = apps
+        .into_iter()
+        .filter_map(|a| a.new_version.map(|v| (a.id, v)))
+        .collect();
+    (updates, version_patches)
+}
+
+pub fn scan_updates_for_apps(
+    apps: Vec<AppEntry>,
+    check_brew: bool,
+) -> (Vec<UpdateItem>, Vec<(usize, String)>) {
+    scan_updates_for_apps_with_progress(apps, check_brew, |_, _| {})
+}
+
+/// 一次性扫描本机系统快照（兼容旧接口）。
+pub fn scan_system_with_settings(settings: &AppSettings) -> SystemSnapshot {
+    let mut apps = scan_installed_apps(settings.scan_system_apps);
+    let mut updates = if settings.check_homebrew_updates {
+        check_homebrew_updates(&mut apps)
+    } else {
+        Vec::new()
+    };
+    let sparkle_base = updates.len() + 1;
+    let sparkle_updates = check_sparkle_updates(&mut apps, sparkle_base);
+    updates.extend(sparkle_updates);
+
+    let mut cleanup_items =
+        scan_cleanup_items(settings.scan_dev_caches, settings.scan_download_installers);
+    let orphan_base = cleanup_items.len() + 100;
+    let orphans = scan_orphan_residuals(&apps, orphan_base);
+    cleanup_items.extend(orphans);
+    cleanup_items.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
+
+    let startup_items = scan_startup_items();
+    let fda_granted = check_full_disk_access();
+    SystemSnapshot {
+        apps,
+        updates,
+        cleanup_items,
+        startup_items,
+        fda_granted,
+    }
+}
+
+pub fn scan_system() -> SystemSnapshot {
+    scan_system_with_settings(&AppSettings::default())
+}
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_wonderbox;

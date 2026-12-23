@@ -1,0 +1,198 @@
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+
+const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_icon_36.rgba");
+const TRAY_ICON_SIZE: u32 = 36;
+
+pub enum TrayAction {
+    Show,
+    OpenUpdates,
+    Rescan,
+    Quit,
+}
+
+pub struct TrayController {
+    tray: TrayIcon,
+    stats_item: MenuItem,
+    updates_item: MenuItem,
+    show_id: MenuId,
+    updates_id: MenuId,
+    rescan_id: MenuId,
+    quit_id: MenuId,
+}
+
+impl TrayController {
+    pub fn new(managed_size: &str, update_count: usize) -> Result<Self, String> {
+        let menu = Menu::new();
+        let show_item = MenuItem::new("打开 AppCycle", true, None);
+        let updates_label = if update_count > 0 {
+            format!("查看可用更新 ({} 项)", update_count)
+        } else {
+            "当前无可用更新".to_string()
+        };
+        let updates_item = MenuItem::new(updates_label, update_count > 0, None);
+        let rescan_item = MenuItem::new("立即重新扫描", true, None);
+        let stats_item = MenuItem::new(format!("已管理空间：{}", managed_size), false, None);
+        let quit_item = MenuItem::new("退出 AppCycle", true, None);
+
+        let show_id = show_item.id().clone();
+        let updates_id = updates_item.id().clone();
+        let rescan_id = rescan_item.id().clone();
+        let quit_id = quit_item.id().clone();
+
+        let _ = menu.append(&show_item);
+        let _ = menu.append(&updates_item);
+        let _ = menu.append(&rescan_item);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&stats_item);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&quit_item);
+
+        // macOS 原生 Retina Template 图标（36x36 @2x = 18x18pt，系统自动反色适配深/浅菜单栏）
+        let icon = Icon::from_rgba_with_scale(
+            TRAY_ICON_RGBA.to_vec(),
+            TRAY_ICON_SIZE,
+            TRAY_ICON_SIZE,
+            2.0,
+        )
+        .map_err(|e| format!("加载菜单栏图标失败: {}", e))?;
+
+        let tooltip = if update_count > 0 {
+            format!("AppCycle · {} 项可用更新", update_count)
+        } else {
+            "AppCycle · macOS 软件生命周期管理".to_string()
+        };
+
+        let title = if update_count > 0 {
+            format!(" {}", update_count)
+        } else {
+            String::new()
+        };
+
+        let tray = TrayIconBuilder::new()
+            .with_icon_templated(icon)
+            .with_title(title)
+            .with_tooltip(tooltip)
+            .with_menu(Box::new(menu))
+            .build()
+            .map_err(|e| format!("创建菜单栏图标失败: {}", e))?;
+
+        Ok(Self {
+            tray,
+            stats_item,
+            updates_item,
+            show_id,
+            updates_id,
+            rescan_id,
+            quit_id,
+        })
+    }
+
+    pub fn update_status(&self, managed_size: &str, update_count: usize) {
+        self.stats_item
+            .set_text(format!("已管理空间：{}", managed_size));
+        if update_count > 0 {
+            self.updates_item
+                .set_text(format!("查看可用更新 ({} 项)", update_count));
+            self.updates_item.set_enabled(true);
+            self.tray.set_title(Some(format!(" {}", update_count)));
+        } else {
+            self.updates_item.set_text("当前无可用更新");
+            self.updates_item.set_enabled(false);
+            self.tray.set_title(Some(""));
+        }
+        let tooltip = if update_count > 0 {
+            format!("AppCycle · {} 项可用更新", update_count)
+        } else {
+            "AppCycle · macOS 软件生命周期管理".to_string()
+        };
+        let _ = self.tray.set_tooltip(Some(tooltip));
+    }
+
+    pub fn poll_action(&self) -> Option<TrayAction> {
+        let ev = MenuEvent::receiver().try_recv().ok()?;
+        if ev.id == self.show_id {
+            Some(TrayAction::Show)
+        } else if ev.id == self.updates_id {
+            Some(TrayAction::OpenUpdates)
+        } else if ev.id == self.rescan_id {
+            Some(TrayAction::Rescan)
+        } else if ev.id == self.quit_id {
+            Some(TrayAction::Quit)
+        } else {
+            None
+        }
+    }
+}
+
+/// 控制 macOS 程序坞（Dock）图标显隐：
+/// - `false`：切换为 `Accessory` 模式，移出 Dock，仅保留顶部菜单栏托盘图标；
+/// - `true`：切换回 `Regular` 模式，恢复 Dock 图标与窗口激活能力。
+pub fn set_dock_icon_visible(visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            let policy = if visible {
+                NSApplicationActivationPolicy::Regular
+            } else {
+                NSApplicationActivationPolicy::Accessory
+            };
+            let _ = app.setActivationPolicy(policy);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = visible;
+}
+
+/// 触发当前主窗口的原生 `performClose:`，与点击左上角红叉走完全一致的关闭流程。
+pub fn perform_close_key_window() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            if let Some(win) = app.keyWindow() {
+                win.performClose(None);
+            }
+        }
+    }
+}
+
+/// 隐藏当前主窗口而不销毁其 `NSView`，规避 macOS AppKit
+/// `_NSTouchBarFinderObservation` 在关窗时的 KVO `NSRangeException` 崩溃。
+pub fn hide_all_windows() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if win.isVisible() && !win.class().to_string().contains("StatusBar") {
+                    win.orderOut(None);
+                }
+            }
+        }
+    }
+}
+
+/// 将已隐藏的 AppCycle 主窗口重新置前显示。
+pub fn show_main_window() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if !win.class().to_string().contains("StatusBar") {
+                    win.makeKeyAndOrderFront(None);
+                }
+            }
+        }
+    }
+}

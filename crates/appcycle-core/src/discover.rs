@@ -1,0 +1,710 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+
+use crate::brew_api::{is_valid_cask_token, load_or_fetch_cached_json_array, search_casks};
+use crate::fs_utils::{escape_applescript_string, home_dir};
+use crate::homebrew::find_brew;
+
+const FORMULA_API_URL: &str = "https://formulae.brew.sh/api/formula.json";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiscoverSource {
+    All,
+    Cask,
+    Formula,
+    GitHub,
+    Custom,
+}
+
+impl DiscoverSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "全部",
+            Self::Cask => "Cask 应用",
+            Self::Formula => "CLI 工具",
+            Self::GitHub => "GitHub 开源",
+            Self::Custom => "自定义源",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverItem {
+    pub id: String,
+    pub source: DiscoverSource,
+    pub name: String,
+    pub desc: String,
+    pub version: String,
+    pub badge: Option<String>,
+    pub stars: Option<u64>,
+    pub homepage: Option<String>,
+    pub download_url: Option<String>,
+    pub installed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct FormulaRecord {
+    name: String,
+    #[serde(default)]
+    desc: Option<String>,
+    #[serde(default)]
+    homepage: Option<String>,
+    #[serde(default)]
+    versions: FormulaVersions,
+    #[serde(default)]
+    deprecated: bool,
+    #[serde(default)]
+    disabled: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct FormulaVersions {
+    #[serde(default)]
+    stable: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GhSearchResponse {
+    #[serde(default)]
+    items: Vec<GhRepo>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GhRepo {
+    full_name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    stargazers_count: u64,
+    #[serde(default)]
+    language: Option<String>,
+    html_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GhRelease {
+    #[serde(default)]
+    tag_name: String,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CustomSourceEntry {
+    pub name: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub cask: Option<String>,
+}
+
+pub fn custom_sources_path() -> Option<PathBuf> {
+    Some(home_dir()?.join("Library/Application Support/com.appcycle.desktop/custom_sources.json"))
+}
+
+/// 内置默认自定义源条目（在用户尚未创建 custom_sources.json 时默认展示，同时作为模板内容）。
+pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
+    vec![
+        CustomSourceEntry {
+            name: "AppCycle".into(),
+            desc: "纯 Rust + GPUI 原生 macOS 软件生命周期管理工具".into(),
+            version: "0.1.0".into(),
+            url: Some("https://github.com/Jiabinone/AppCycle".into()),
+            cask: None,
+        },
+        CustomSourceEntry {
+            name: "Ghostty".into(),
+            desc: "示例：可通过 cask 字段直连 Homebrew 安装".into(),
+            version: "latest".into(),
+            url: Some("https://ghostty.org".into()),
+            cask: Some("ghostty".into()),
+        },
+    ]
+}
+
+/// 若自定义源配置文件尚不存在，则写入带示例条目的模板文件，方便用户直接编辑导入。
+pub fn ensure_custom_sources_template() -> Result<PathBuf, String> {
+    let path = custom_sources_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+    if !path.exists() {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+        }
+        let template = default_custom_source_entries();
+        let json = serde_json::to_string_pretty(&template)
+            .map_err(|e| format!("序列化模板失败: {}", e))?;
+        std::fs::write(&path, json).map_err(|e| format!("写入自定义源模板失败: {}", e))?;
+    }
+    Ok(path)
+}
+
+fn filter_custom_entries(entries: Vec<CustomSourceEntry>, query: &str) -> Vec<DiscoverItem> {
+    let q = query.trim().to_lowercase();
+    entries
+        .into_iter()
+        .filter(|e| {
+            q.is_empty()
+                || e.name.to_lowercase().contains(&q)
+                || e.desc.to_lowercase().contains(&q)
+                || e.cask
+                    .as_deref()
+                    .is_some_and(|c| c.to_lowercase().contains(&q))
+        })
+        .map(|e| {
+            let id = e.cask.clone().unwrap_or_else(|| e.name.clone());
+            DiscoverItem {
+                id,
+                source: DiscoverSource::Custom,
+                name: e.name,
+                desc: e.desc,
+                version: if e.version.is_empty() {
+                    "custom".into()
+                } else {
+                    e.version
+                },
+                badge: e.cask.as_ref().map(|c| format!("cask: {}", c)),
+                stars: None,
+                homepage: e.url.clone(),
+                download_url: e.url,
+                installed: false,
+            }
+        })
+        .collect()
+}
+
+pub fn parse_custom_sources_json(raw: &str, query: &str) -> Vec<DiscoverItem> {
+    let Ok(entries) = serde_json::from_str::<Vec<CustomSourceEntry>>(raw) else {
+        return Vec::new();
+    };
+    filter_custom_entries(entries, query)
+}
+
+pub fn load_custom_source_entries() -> Vec<CustomSourceEntry> {
+    if let Some(path) = custom_sources_path()
+        && let Ok(raw) = std::fs::read_to_string(&path)
+        && let Ok(entries) = serde_json::from_str::<Vec<CustomSourceEntry>>(&raw)
+    {
+        return entries;
+    }
+    default_custom_source_entries()
+}
+
+pub fn save_custom_source_entries(entries: &[CustomSourceEntry]) -> Result<PathBuf, String> {
+    let path = custom_sources_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+    }
+    let json =
+        serde_json::to_string_pretty(entries).map_err(|e| format!("序列化自定义源失败: {}", e))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| format!("写入临时文件失败: {}", e))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("保存自定义源失败: {}", e)
+    })?;
+    Ok(path)
+}
+
+pub fn validate_custom_source_entry(
+    entry: &CustomSourceEntry,
+) -> Result<CustomSourceEntry, String> {
+    let name = entry.name.trim().to_string();
+    if name.is_empty() {
+        return Err("名称不能为空".into());
+    }
+    let desc = entry.desc.trim().to_string();
+    let version = entry.version.trim().to_string();
+    let url = entry
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(u) = &url
+        && !u.starts_with("https://")
+        && !u.starts_with("http://")
+    {
+        return Err("链接必须以 http:// 或 https:// 开头".into());
+    }
+    let cask = entry
+        .cask
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(c) = &cask
+        && !is_valid_cask_token(c)
+    {
+        return Err(format!("非法的 Cask 名称：{}", c));
+    }
+    if url.is_none() && cask.is_none() {
+        return Err("请至少填写 URL 链接或 Homebrew Cask 名称".into());
+    }
+    Ok(CustomSourceEntry {
+        name,
+        desc,
+        version,
+        url,
+        cask,
+    })
+}
+
+pub fn upsert_custom_source_entry(
+    index: Option<usize>,
+    entry: CustomSourceEntry,
+) -> Result<Vec<CustomSourceEntry>, String> {
+    let clean = validate_custom_source_entry(&entry)?;
+    let mut entries = load_custom_source_entries();
+    if let Some(idx) = index {
+        if idx < entries.len() {
+            entries[idx] = clean;
+        } else {
+            entries.push(clean);
+        }
+    } else {
+        entries.push(clean);
+    }
+    save_custom_source_entries(&entries)?;
+    Ok(entries)
+}
+
+pub fn delete_custom_source_entry(index: usize) -> Result<Vec<CustomSourceEntry>, String> {
+    let mut entries = load_custom_source_entries();
+    if index >= entries.len() {
+        return Err("条目索引越界".into());
+    }
+    entries.remove(index);
+    save_custom_source_entries(&entries)?;
+    Ok(entries)
+}
+
+/// 合并导入外部 JSON 文件：保留原有条目，同名条目以导入文件为准。
+pub fn merge_custom_sources_json(
+    existing: &[CustomSourceEntry],
+    raw: &str,
+) -> Result<(Vec<CustomSourceEntry>, usize), String> {
+    let incoming: Vec<CustomSourceEntry> =
+        serde_json::from_str(raw).map_err(|e| format!("JSON 格式无效: {}", e))?;
+    let mut merged = existing.to_vec();
+    let mut imported = 0usize;
+    for item in incoming {
+        let Ok(clean) = validate_custom_source_entry(&item) else {
+            continue;
+        };
+        if let Some(pos) = merged
+            .iter()
+            .position(|e| e.name.eq_ignore_ascii_case(&clean.name))
+        {
+            merged[pos] = clean;
+        } else {
+            merged.push(clean);
+        }
+        imported += 1;
+    }
+    Ok((merged, imported))
+}
+
+pub fn import_custom_sources_from_file(
+    path: &Path,
+) -> Result<(Vec<CustomSourceEntry>, usize), String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取导入文件失败: {}", e))?;
+    let existing = load_custom_source_entries();
+    let (merged, count) = merge_custom_sources_json(&existing, &raw)?;
+    if count == 0 {
+        return Err("文件中未找到有效的自定义源条目".into());
+    }
+    save_custom_source_entries(&merged)?;
+    Ok((merged, count))
+}
+
+pub fn export_custom_sources_to_file(path: &Path) -> Result<usize, String> {
+    let entries = load_custom_source_entries();
+    let json =
+        serde_json::to_string_pretty(&entries).map_err(|e| format!("序列化导出数据失败: {}", e))?;
+    std::fs::write(path, json).map_err(|e| format!("写入导出文件失败: {}", e))?;
+    Ok(entries.len())
+}
+
+pub fn pick_import_json_path() -> Option<PathBuf> {
+    let script = r#"POSIX path of (choose file of type {"json", "public.json"} with prompt "选择要导入的自定义源 JSON 文件")"#;
+    let out = Command::new("osascript")
+        .args(["-e", script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!p.is_empty()).then(|| PathBuf::from(p))
+}
+
+pub fn pick_export_json_path(default_name: &str) -> Option<PathBuf> {
+    let escaped = escape_applescript_string(default_name);
+    let script = format!(
+        r#"POSIX path of (choose file name default name "{}" with prompt "导出自定义源 JSON")"#,
+        escaped
+    );
+    let out = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!p.is_empty()).then(|| PathBuf::from(p))
+}
+
+pub fn load_custom_sources(query: &str) -> Vec<DiscoverItem> {
+    filter_custom_entries(load_custom_source_entries(), query)
+}
+
+fn load_or_fetch_formulae_json() -> Option<String> {
+    load_or_fetch_cached_json_array(FORMULA_API_URL, "brew_formulae.json")
+}
+
+pub fn parse_and_search_formulae(raw: &str, query: &str, limit: usize) -> Vec<DiscoverItem> {
+    const FEATURED: &[&str] = &[
+        "ripgrep", "fd", "bat", "fzf", "jq", "yazi", "lazygit", "zoxide", "gh", "htop", "btop",
+        "tmux", "neovim", "eza", "uv", "starship",
+    ];
+    let Ok(records) = serde_json::from_str::<Vec<FormulaRecord>>(raw) else {
+        return Vec::new();
+    };
+    let q = query.trim().to_lowercase();
+    let mut scored = Vec::new();
+    for rec in records {
+        if rec.disabled {
+            continue;
+        }
+        let name_l = rec.name.to_lowercase();
+        let desc = rec.desc.unwrap_or_default();
+        let desc_l = desc.to_lowercase();
+        let score: u8 = if q.is_empty() {
+            if let Some(pos) = FEATURED.iter().position(|&f| f == name_l) {
+                (100 - pos as u8).max(1)
+            } else {
+                continue;
+            }
+        } else if name_l == q {
+            100
+        } else if name_l.starts_with(&q) {
+            80
+        } else if name_l.contains(&q) {
+            50
+        } else if desc_l.contains(&q) {
+            20
+        } else {
+            continue;
+        };
+        let ver = rec.versions.stable.unwrap_or_else(|| "latest".into());
+        scored.push((
+            score,
+            DiscoverItem {
+                id: rec.name.clone(),
+                source: DiscoverSource::Formula,
+                name: rec.name,
+                desc,
+                version: ver,
+                badge: if rec.deprecated {
+                    Some("已弃用".into())
+                } else {
+                    Some("brew CLI".into())
+                },
+                stars: None,
+                homepage: rec.homepage,
+                download_url: None,
+                installed: false,
+            },
+        ));
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.cmp(&b.1.name)));
+    scored.into_iter().take(limit).map(|(_, i)| i).collect()
+}
+
+pub fn search_formulae(query: &str, limit: usize) -> Vec<DiscoverItem> {
+    let Some(raw) = load_or_fetch_formulae_json() else {
+        return Vec::new();
+    };
+    parse_and_search_formulae(&raw, query, limit)
+}
+
+pub fn parse_github_search_json(raw: &str) -> Vec<DiscoverItem> {
+    let Ok(parsed) = serde_json::from_str::<GhSearchResponse>(raw) else {
+        return Vec::new();
+    };
+    parsed
+        .items
+        .into_iter()
+        .map(|repo| DiscoverItem {
+            id: repo.full_name.clone(),
+            source: DiscoverSource::GitHub,
+            name: repo.full_name,
+            desc: repo.description.unwrap_or_default(),
+            version: "Release".into(),
+            badge: repo.language,
+            stars: Some(repo.stargazers_count),
+            homepage: Some(repo.html_url),
+            download_url: None,
+            installed: false,
+        })
+        .collect()
+}
+
+pub fn search_github_repos(query: &str, limit: usize) -> Vec<DiscoverItem> {
+    let q_raw = if query.trim().is_empty() {
+        "macos app".to_string()
+    } else {
+        format!("{} macos", query.trim())
+    };
+    let encoded: String = q_raw
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            b' ' => "+".to_string(),
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+    let url = format!(
+        "https://api.github.com/search/repositories?q={}&sort=stars&per_page={}",
+        encoded,
+        limit.clamp(1, 20)
+    );
+    let Ok(out) = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "8",
+            "-H",
+            "User-Agent: AppCycle",
+            "-H",
+            "Accept: application/vnd.github+json",
+            &url,
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_github_search_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// 从 GitHub Release 资产列表挑选最适合本机 macOS 的安装包（优先 arm64 `.dmg` / `.zip`）。
+pub fn pick_best_macos_asset(assets_json: &str) -> Option<(String, String)> {
+    let rel: GhRelease = serde_json::from_str(assets_json).ok()?;
+    let mut best: Option<(u8, String)> = None;
+    for asset in rel.assets {
+        let lower = asset.name.to_lowercase();
+        let is_dmg = lower.ends_with(".dmg");
+        let is_zip = lower.ends_with(".zip");
+        let is_pkg = lower.ends_with(".pkg");
+        if !is_dmg && !is_zip && !is_pkg {
+            continue;
+        }
+        let mut score: u8 = if is_dmg {
+            30
+        } else if is_pkg {
+            25
+        } else {
+            15
+        };
+        if lower.contains("arm64") || lower.contains("aarch64") || lower.contains("apple-silicon") {
+            score += 40;
+        } else if lower.contains("universal") {
+            score += 30;
+        } else if lower.contains("x86_64") || lower.contains("intel") || lower.contains("amd64") {
+            score += 5;
+        } else if lower.contains("mac") || lower.contains("darwin") || lower.contains("osx") {
+            score += 20;
+        }
+        if lower.contains("win") || lower.contains("linux") || lower.contains("ubuntu") {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+            best = Some((score, asset.browser_download_url));
+        }
+    }
+    best.map(|(_, url)| (rel.tag_name, url))
+}
+
+fn resolve_github_latest_asset(full_name: &str) -> Result<(String, String), String> {
+    let url = format!("https://api.github.com/repos/{}/releases/latest", full_name);
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "8",
+            "-H",
+            "User-Agent: AppCycle",
+            &url,
+        ])
+        .output()
+        .map_err(|e| format!("请求 GitHub Release 失败: {}", e))?;
+    if !out.status.success() {
+        return Err("未找到公开的 GitHub Release".into());
+    }
+    pick_best_macos_asset(&String::from_utf8_lossy(&out.stdout))
+        .ok_or_else(|| "最新 Release 未包含 macOS 安装包（.dmg / .zip / .pkg）".into())
+}
+
+/// 扫描本机 Homebrew Cellar 目录，毫秒级识别已安装的 CLI Formula（零子进程开销）。
+pub fn installed_formula_names() -> HashSet<String> {
+    let mut set = HashSet::new();
+    for dir in ["/opt/homebrew/Cellar", "/usr/local/Cellar"] {
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for entry in rd.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    set.insert(name.to_lowercase());
+                }
+            }
+        }
+    }
+    set
+}
+
+/// 统计当前结果列表中各来源条目数量：`(cask, formula, github, custom)`。
+pub fn count_by_source(items: &[DiscoverItem]) -> (usize, usize, usize, usize) {
+    let (mut cask, mut formula, mut github, mut custom) = (0, 0, 0, 0);
+    for item in items {
+        match item.source {
+            DiscoverSource::Cask => cask += 1,
+            DiscoverSource::Formula => formula += 1,
+            DiscoverSource::GitHub => github += 1,
+            DiscoverSource::Custom => custom += 1,
+            DiscoverSource::All => {}
+        }
+    }
+    (cask, formula, github, custom)
+}
+
+/// 统一多源搜索入口。
+pub fn search_discover_items(
+    source: DiscoverSource,
+    query: &str,
+    installed_bids: &HashSet<String>,
+    installed_names: &HashSet<String>,
+) -> Vec<DiscoverItem> {
+    let mut out = Vec::new();
+    if matches!(source, DiscoverSource::All | DiscoverSource::Cask) {
+        let limit = if source == DiscoverSource::All {
+            14
+        } else {
+            30
+        };
+        for c in search_casks(query, installed_bids, installed_names, limit) {
+            let installed = c.installed || installed_names.contains(&c.token.to_lowercase());
+            out.push(DiscoverItem {
+                id: c.token,
+                source: DiscoverSource::Cask,
+                name: c.name,
+                desc: c.desc,
+                version: c.version,
+                badge: if c.deprecated {
+                    Some("已弃用".into())
+                } else {
+                    Some("Cask".into())
+                },
+                stars: None,
+                homepage: c.homepage,
+                download_url: c.url,
+                installed,
+            });
+        }
+    }
+    if matches!(source, DiscoverSource::All | DiscoverSource::Formula) {
+        let limit = if source == DiscoverSource::All { 8 } else { 30 };
+        let installed_cli = installed_formula_names();
+        for mut item in search_formulae(query, limit) {
+            item.installed = installed_cli.contains(&item.id.to_lowercase());
+            out.push(item);
+        }
+    }
+    if matches!(source, DiscoverSource::GitHub)
+        || (source == DiscoverSource::All && !query.trim().is_empty())
+    {
+        let limit = if source == DiscoverSource::All { 8 } else { 18 };
+        out.extend(search_github_repos(query, limit));
+    }
+    if matches!(source, DiscoverSource::All | DiscoverSource::Custom) {
+        for mut item in load_custom_sources(query) {
+            item.installed = installed_names.contains(&item.name.to_lowercase())
+                || installed_names.contains(&item.id.to_lowercase());
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// 统一多源安装/获取入口。
+pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
+    match item.source {
+        DiscoverSource::Cask => {
+            crate::brew_api::install_cask_app(&item.id, item.download_url.as_deref())
+        }
+        DiscoverSource::Formula => {
+            if !is_valid_cask_token(&item.id) {
+                return Err(format!("非法的 Formula 名称：{}", item.id));
+            }
+            let Some(brew) = find_brew() else {
+                return Err("未检测到 Homebrew，无法安装 CLI 工具".into());
+            };
+            let out = Command::new(brew)
+                .args(["install", &item.id])
+                .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+                .output()
+                .map_err(|e| format!("无法调用 brew install: {}", e))?;
+            if out.status.success() {
+                Ok(format!("已通过 Homebrew 安装 CLI 工具 {}", item.id))
+            } else {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                Err(if stderr.is_empty() {
+                    format!("brew install {} 失败", item.id)
+                } else {
+                    stderr
+                })
+            }
+        }
+        DiscoverSource::GitHub => match resolve_github_latest_asset(&item.id) {
+            Ok((tag, dl_url)) => {
+                let _ = Command::new("open").arg(&dl_url).spawn();
+                Ok(format!("已在浏览器打开 {} 最新安装包（{}）", item.id, tag))
+            }
+            Err(_) => {
+                if let Some(hp) = &item.homepage {
+                    let releases = format!("{}/releases", hp.trim_end_matches('/'));
+                    let _ = Command::new("open").arg(&releases).spawn();
+                    Ok(format!("已打开 {} 的 Releases 页面", item.id))
+                } else {
+                    Err("未找到可用安装包或主页".into())
+                }
+            }
+        },
+        DiscoverSource::Custom => {
+            if let Some(cask) = item.badge.as_deref().and_then(|b| b.strip_prefix("cask: ")) {
+                return crate::brew_api::install_cask_app(cask, item.download_url.as_deref());
+            }
+            if let Some(url) = item.download_url.as_deref()
+                && (url.starts_with("https://") || url.starts_with("http://"))
+            {
+                let _ = Command::new("open").arg(url).spawn();
+                return Ok(format!("已在浏览器打开 {}", item.name));
+            }
+            Err("该自定义源条目缺少有效 url 或 cask".into())
+        }
+        DiscoverSource::All => Err("无效的来源类型".into()),
+    }
+}

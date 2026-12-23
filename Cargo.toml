@@ -1,0 +1,24 @@
+[workspace]
+members = [".", "crates/appcycle-core"]
+resolver = "3"
+
+[package]
+name = "appcycle"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+appcycle-core = { path = "crates/appcycle-core" }
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+tray-icon = "0.29.0"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSRunningApplication", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSObject"] }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
