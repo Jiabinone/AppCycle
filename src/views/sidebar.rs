@@ -389,7 +389,7 @@ impl AppCycleView {
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.fda_granted {
-                                            let _ = std::process::Command::new("open")
+                                            let _ = std::process::Command::new("/usr/bin/open")
                                                 .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
                                                 .status();
                                             this.set_toast("已打开系统设置 → 完全磁盘访问权限", cx);

@@ -1,4 +1,4 @@
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,6 +7,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ed25519_dalek::{Signature, VerifyingKey};
 
 static SECURE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// 更新包下载上限（2 GiB）。
+pub const MAX_UPDATE_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// `.zip` 解压后总字节上限（4 GiB，防 ZIP 炸弹）。
+pub const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Ed25519 整包内存验签大小上限（512 MiB，防 OOM）。
+pub const MAX_ED25519_VERIFY_BYTES: u64 = 512 * 1024 * 1024;
+
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW_FLAG: i32 = 0x0100;
+#[cfg(not(target_os = "macos"))]
+const O_NOFOLLOW_FLAG: i32 = 0x20000;
 
 /// 排他创建权限为 `0700` 的临时目录（避免可预测目录名抢占或复用已存在目录/软链）。
 pub fn create_secure_temp_dir(prefix: &str) -> Result<PathBuf, String> {
@@ -305,7 +317,34 @@ pub fn verify_update_package_integrity(
     Ok(())
 }
 
-/// 验签 `.pkg/.mpkg`，复制到 `~/Downloads` 唯一路径（避免临时目录析构误删）并启动安装器。
+/// 通过 `/usr/bin/zipinfo -t` 预检 `.zip` 总未压缩体积，超过上限拒绝解压（防 ZIP 炸弹）。
+pub fn verify_zip_uncompressed_size(zip_path: &Path) -> Result<(), String> {
+    let out = Command::new("/usr/bin/zipinfo")
+        .args(["-t"])
+        .arg(zip_path)
+        .output()
+        .map_err(|e| format!("无法调用 zipinfo 预检压缩包: {}", e))?;
+    if !out.status.success() {
+        return Err("压缩包结构异常，已中止解压".into());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let total_uncompressed = text.lines().rev().find_map(|line| {
+        let idx = line.find("bytes uncompressed")?;
+        line[..idx].split_whitespace().last()?.parse::<u64>().ok()
+    });
+    let Some(bytes) = total_uncompressed else {
+        return Err("无法解析压缩包未压缩大小，已中止解压".into());
+    };
+    if bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
+        return Err(format!(
+            "压缩包解压后体积（{}）超过安全上限，已中止解压",
+            crate::models::format_size(bytes)
+        ));
+    }
+    Ok(())
+}
+
+/// 验签 `.pkg/.mpkg`，排他复制到 `~/Downloads`（防悬空软链覆写），并在打开前复验签名与开发者身份。
 pub fn verify_and_open_pkg(
     pkg_path: &Path,
     old_app: &Path,
@@ -316,22 +355,78 @@ pub fn verify_and_open_pkg(
         .map(|h| h.join("Downloads"))
         .unwrap_or_else(std::env::temp_dir);
     let _ = std::fs::create_dir_all(&dest_dir);
-    let dest_pkg = unique_dest_path(&dest_dir, raw_name);
-    if pkg_path.is_dir() {
+
+    let dest_pkg = if pkg_path.is_dir() {
         if contains_symlink_recursive(pkg_path) {
             return Err("安装包目录内包含符号链接，已拒绝复制并打开".into());
         }
+        let mut created = None;
+        for _ in 0..8 {
+            let candidate = unique_dest_path(&dest_dir, raw_name);
+            let mut builder = std::fs::DirBuilder::new();
+            builder.mode(0o755);
+            match builder.create(&candidate) {
+                Ok(()) => {
+                    created = Some(candidate);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("创建安装包目标目录失败: {}", e)),
+            }
+        }
+        let dest = created.ok_or_else(|| "无法创建唯一安装包目录".to_string())?;
         let out = Command::new("/usr/bin/ditto")
             .arg(pkg_path)
-            .arg(&dest_pkg)
+            .arg(&dest)
             .output()
-            .map_err(|e| format!("复制安装器失败: {}", e))?;
+            .map_err(|e| {
+                let _ = std::fs::remove_dir_all(&dest);
+                format!("复制安装器失败: {}", e)
+            })?;
         if !out.status.success() {
+            let _ = std::fs::remove_dir_all(&dest);
             return Err("复制 .mpkg 安装器失败".into());
         }
+        dest
     } else {
-        std::fs::copy(pkg_path, &dest_pkg).map_err(|e| format!("保存安装包失败: {}", e))?;
+        let mut src =
+            std::fs::File::open(pkg_path).map_err(|e| format!("读取安装包失败: {}", e))?;
+        let mut created = None;
+        for _ in 0..8 {
+            let candidate = unique_dest_path(&dest_dir, raw_name);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .custom_flags(O_NOFOLLOW_FLAG)
+                .mode(0o644)
+                .open(&candidate)
+            {
+                Ok(dst) => {
+                    created = Some((candidate, dst));
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("创建安装包目标文件失败: {}", e)),
+            }
+        }
+        let (dest, mut dst) = created.ok_or_else(|| "无法创建唯一安装包文件".to_string())?;
+        if let Err(e) = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all()) {
+            let _ = std::fs::remove_file(&dest);
+            return Err(format!("保存安装包失败: {}", e));
+        }
+        dest
+    };
+
+    // 打开前对最终落盘文件复验签名与开发者 Team ID
+    if let Err(err) = verify_pkg_signature_for_app(&dest_pkg, old_app) {
+        if dest_pkg.is_dir() {
+            let _ = std::fs::remove_dir_all(&dest_pkg);
+        } else {
+            let _ = std::fs::remove_file(&dest_pkg);
+        }
+        return Err(err);
     }
+
     let _ = Command::new("/usr/bin/open").arg(&dest_pkg).spawn();
     Ok(dest_pkg
         .file_name()
@@ -340,7 +435,7 @@ pub fn verify_and_open_pkg(
         .to_string())
 }
 
-/// 在目标目录下生成不覆盖已有文件的安全路径（仅保留文件名，防止路径穿越）。
+/// 在目标目录下生成不覆盖已有文件或悬空软链的安全路径（仅保留文件名，防止路径穿越）。
 pub fn unique_dest_path(dir: &Path, raw_file_name: &str) -> PathBuf {
     let clean_name = Path::new(raw_file_name)
         .file_name()
@@ -348,7 +443,7 @@ pub fn unique_dest_path(dir: &Path, raw_file_name: &str) -> PathBuf {
         .filter(|s| !s.is_empty() && *s != "." && *s != "..")
         .unwrap_or("installer.pkg");
     let candidate = dir.join(clean_name);
-    if !candidate.exists() {
+    if std::fs::symlink_metadata(&candidate).is_err() {
         return candidate;
     }
     let ts = SystemTime::now()
@@ -360,10 +455,19 @@ pub fn unique_dest_path(dir: &Path, raw_file_name: &str) -> PathBuf {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("installer");
-    match p.extension().and_then(|e| e.to_str()) {
-        Some(ext) if !ext.is_empty() => dir.join(format!("{}-{}.{}", stem, ts, ext)),
-        _ => dir.join(format!("{}-{}", stem, ts)),
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+    for _ in 0..16 {
+        let seq = SECURE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let alt = if !ext.is_empty() {
+            dir.join(format!("{}-{}-{}.{}", stem, ts, seq, ext))
+        } else {
+            dir.join(format!("{}-{}-{}", stem, ts, seq))
+        };
+        if std::fs::symlink_metadata(&alt).is_err() {
+            return alt;
+        }
     }
+    dir.join(format!("{}-{}-fallback", stem, ts))
 }
 
 /// 使用系统 `shasum -a 512` 计算文件摘要并转换为标准 Base64，与预期值比对。
@@ -440,6 +544,15 @@ pub fn verify_ed25519_file(
         .map_err(|_| "Sparkle edSignature 长度必须为 64 字节".to_string())?;
     let sig = Signature::from_bytes(&sig_arr);
 
+    let file_len = std::fs::metadata(file_path)
+        .map_err(|e| format!("无法读取待验签更新包信息: {}", e))?
+        .len();
+    if file_len > MAX_ED25519_VERIFY_BYTES {
+        return Err(format!(
+            "待验签更新包体积（{}）超过 Ed25519 内存验签上限，已中止安装",
+            crate::models::format_size(file_len)
+        ));
+    }
     let data = std::fs::read(file_path).map_err(|e| format!("读取待验签更新包失败: {}", e))?;
     vk.verify_strict(&data, &sig)
         .map_err(|_| "Sparkle EdDSA 签名校验失败，已中止安装".to_string())

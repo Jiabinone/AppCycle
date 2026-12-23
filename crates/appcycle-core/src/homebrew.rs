@@ -29,7 +29,7 @@ struct BrewCask {
 }
 
 pub fn find_brew() -> Option<&'static str> {
-    ["/opt/homebrew/bin/brew", "/usr/local/bin/brew", "brew"]
+    ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
         .into_iter()
         .find(|&bin| {
             Command::new(bin)

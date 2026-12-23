@@ -191,7 +191,7 @@ pub fn root_volume_space() -> Option<VolumeSpace> {
     } else {
         "/"
     };
-    let out = std::process::Command::new("df")
+    let out = std::process::Command::new("/bin/df")
         .args(["-k", target])
         .output()
         .ok()?;

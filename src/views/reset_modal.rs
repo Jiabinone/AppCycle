@@ -93,7 +93,7 @@ impl AppCycleView {
             let confirmed = cx
                 .background_executor()
                 .spawn(async move {
-                    let out = std::process::Command::new("osascript")
+                    let out = std::process::Command::new("/usr/bin/osascript")
                         .arg("-e")
                         .arg(&script)
                         .output();

@@ -247,17 +247,22 @@ my ($p, $lbl, $dis, $en) = @ARGV;
 my @ds = lstat('/Library/LaunchDaemons') or die "lstat dir failed\n";
 die "dir symlink or non-root\n" if (-l _ || !-d _ || $ds[4] != 0 || ($ds[2] & 0022));
 sysopen(my $in, $p, O_RDONLY | O_NOFOLLOW) or die "open failed\n";
-die "not regular file\n" unless -f $in;
+my @st = stat($in) or die "stat failed\n";
+die "not regular file\n" unless -f _;
+my $orig_mode = $st[2] & 0777;
+my $orig_uid = $st[4];
+my $orig_gid = $st[5];
 local $/;
 my $data = <$in>;
 close($in);
 my $tmp = "$p.appcycle.$$";
-sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644) or die "tmp failed\n";
+sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "tmp failed\n";
 print $out $data or die "write failed\n";
 close($out);
 my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, $tmp);
 if ($rc != 0) { unlink($tmp); die "plutil failed\n"; }
-chmod(0644, $tmp);
+chown($orig_uid, $orig_gid, $tmp);
+chmod($orig_mode, $tmp);
 rename($tmp, $p) or do { unlink($tmp); die "rename failed\n"; };
 if ($en eq '1') {
   system('/bin/launchctl', 'enable', "system/$lbl");

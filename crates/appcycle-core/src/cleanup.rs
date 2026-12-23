@@ -406,28 +406,71 @@ pub fn is_safe_cleanup_path(short_or_abs_path: &str) -> bool {
     false
 }
 
+/// 拦截不含 `com.apple.` 的 macOS 核心系统配置与日志路径（防止误删网络/身份/音频配置）。
+fn is_blocked_system_subpath(lower_trimmed: &str) -> bool {
+    const BLOCKED_SUBPATHS: &[&str] = &[
+        "/library/preferences/systemconfiguration",
+        "/library/preferences/opendirectory",
+        "/library/preferences/directoryservice",
+        "/library/preferences/audio",
+        "/library/preferences/logging",
+        "/library/preferences/com.apple.",
+        "/library/application support/apple",
+        "/library/application support/crashreporter",
+        "/library/logs/diagnosticreports",
+        "/.globalpreferences",
+    ];
+    lower_trimmed.contains("com.apple.")
+        || lower_trimmed.contains("com.appcycle.desktop")
+        || BLOCKED_SUBPATHS.iter().any(|b| lower_trimmed.contains(b))
+}
+
+fn canonicalize_fail_closed(path: &std::path::Path) -> Option<PathBuf> {
+    if std::fs::symlink_metadata(path).is_ok() {
+        return path.canonicalize().ok();
+    }
+    let mut missing = Vec::new();
+    let mut cur = path;
+    while std::fs::symlink_metadata(cur).is_err() {
+        let name = cur.file_name()?;
+        missing.push(name.to_os_string());
+        cur = cur.parent()?;
+    }
+    let mut resolved = cur.canonicalize().ok()?;
+    for part in missing.into_iter().rev() {
+        resolved.push(part);
+    }
+    Some(resolved)
+}
+
 /// 运行期清理目标校验（手动与自动清理共用）：
-/// 除白名单前缀校验外，额外拒绝符号链接并验证规范化真实路径仍位于安全边界内。
+/// 除白名单前缀校验外，严格拒绝符号链接、系统关键偏好路径，且规范化失败时 Fail-Closed 拒绝。
 pub fn is_safe_cleanup_target(short_or_abs_path: &str) -> bool {
     if !is_safe_cleanup_path(short_or_abs_path) {
         return false;
     }
     let full = crate::fs_utils::expand_home(short_or_abs_path);
-    if crate::trash::is_protected_path(&full) {
+    let full_low = full
+        .to_string_lossy()
+        .to_lowercase()
+        .trim_end_matches('/')
+        .to_string();
+    if is_blocked_system_subpath(&full_low) || crate::trash::is_protected_path(&full) {
         return false;
     }
-    if let Ok(meta) = std::fs::symlink_metadata(&full) {
-        if meta.file_type().is_symlink() {
-            return false;
-        }
-        if let Ok(canon) = full.canonicalize() {
-            let canon_str = canon.to_string_lossy();
-            if !is_safe_cleanup_path(&canon_str) || crate::trash::is_protected_path(&canon) {
-                return false;
-            }
-        }
+    if let Ok(meta) = std::fs::symlink_metadata(&full)
+        && meta.file_type().is_symlink()
+    {
+        return false;
     }
-    true
+    let Some(canon) = canonicalize_fail_closed(&full) else {
+        return false;
+    };
+    let canon_str = canon.to_string_lossy();
+    let canon_low = canon_str.to_lowercase();
+    is_safe_cleanup_path(&canon_str)
+        && !is_blocked_system_subpath(canon_low.trim_end_matches('/'))
+        && !crate::trash::is_protected_path(&canon)
 }
 
 /// 校验应用关联残留删除路径（用于清理缓存、重置与卸载，防 `snapshot_cache.json` 篡改误删）。
@@ -440,12 +483,13 @@ pub fn is_safe_residual_target(short_or_abs_path: &str) -> bool {
     {
         return false;
     }
-    let lower_raw = short_or_abs_path.to_lowercase();
-    if lower_raw.contains("com.apple.") || lower_raw.contains("com.appcycle.desktop") {
-        return false;
-    }
     let full = crate::fs_utils::expand_home(short_or_abs_path);
-    if crate::trash::is_protected_path(&full) {
+    let full_low = full
+        .to_string_lossy()
+        .to_lowercase()
+        .trim_end_matches('/')
+        .to_string();
+    if is_blocked_system_subpath(&full_low) || crate::trash::is_protected_path(&full) {
         return false;
     }
     if let Ok(meta) = std::fs::symlink_metadata(&full)
@@ -456,7 +500,7 @@ pub fn is_safe_residual_target(short_or_abs_path: &str) -> bool {
     let check_boundary = |p: &std::path::Path| -> bool {
         let low = p.to_string_lossy().to_lowercase();
         let trimmed = low.trim_end_matches('/');
-        if trimmed.contains("com.apple.") || trimmed.contains("com.appcycle.desktop") {
+        if is_blocked_system_subpath(trimmed) {
             return false;
         }
         let sys_roots = [
@@ -498,10 +542,10 @@ pub fn is_safe_residual_target(short_or_abs_path: &str) -> bool {
     if !check_boundary(&full) {
         return false;
     }
-    if let Ok(canon) = full.canonicalize() {
-        return !crate::trash::is_protected_path(&canon) && check_boundary(&canon);
-    }
-    true
+    let Some(canon) = canonicalize_fail_closed(&full) else {
+        return false;
+    };
+    !crate::trash::is_protected_path(&canon) && check_boundary(&canon)
 }
 
 /// 检查清理项是否对应某款正在运行的应用（仅对缓存目录生效，安装包与孤儿残留不误判）。

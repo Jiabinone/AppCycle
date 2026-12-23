@@ -66,7 +66,7 @@ pub fn send_macos_notification(title: &str, body: &str) {
         "display notification \"{}\" with title \"{}\"",
         esc_body, esc_title
     );
-    let _ = Command::new("osascript")
+    let _ = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(&script)
         .stdout(std::process::Stdio::null())

@@ -390,3 +390,95 @@ fn test_bundle_relative_name_rejects_traversal_and_abs() {
     assert!(!crate::icon::is_safe_bundle_relative_name("sub/icon.icns"));
     assert!(!crate::icon::is_safe_bundle_relative_name(".hidden"));
 }
+
+#[test]
+fn test_unique_dest_path_avoids_dangling_symlink() {
+    let dir = std::env::temp_dir().join("appcycle_test_dangling_link");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let link = dir.join("update.pkg");
+    let _ = std::os::unix::fs::symlink("/nonexistent/target.pkg", &link);
+    let safe = unique_dest_path(&dir, "update.pkg");
+    assert_ne!(safe, link);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_cleanup_blocks_system_configuration_and_apple_support() {
+    assert!(!crate::cleanup::is_safe_residual_target(
+        "/Library/Preferences/SystemConfiguration/preferences.plist"
+    ));
+    assert!(!crate::cleanup::is_safe_residual_target(
+        "/Library/Application Support/Apple/foo"
+    ));
+    assert!(!crate::cleanup::is_safe_residual_target(
+        "~/Library/Preferences/.GlobalPreferences.plist"
+    ));
+}
+
+#[test]
+fn test_electron_yml_does_not_cross_bind_top_level_sha512() {
+    let yml = "\
+version: 2.0.0
+files:
+  - url: app-2.0.0-arm64.zip
+path: app-2.0.0-x64.zip
+sha512: TOPLEVEL_HASH==
+";
+    let (ver, dl, sha) =
+        parse_latest_mac_yml_with_sha512(yml, "https://example.com/releases").unwrap();
+    assert_eq!(ver, "2.0.0");
+    assert_eq!(
+        dl.as_deref(),
+        Some("https://example.com/releases/app-2.0.0-arm64.zip")
+    );
+    assert!(sha.is_none());
+}
+
+#[test]
+fn test_sparkle_appcast_attr_boundary_and_single_quotes() {
+    let xml = r#"
+<rss><channel>
+  <itemFoo><enclosure url="https://evil.example.com/bad.zip" sparkle:version="9.9.9" /></itemFoo>
+  <item>
+    <enclosure custom:url="https://wrong.example.com/x.zip"
+               url='https://good.example.com/App-2.1.zip'
+               sparkle:shortVersionString='2.1'
+               sparkle:edSignature='SIGOK==' />
+  </item>
+</channel></rss>
+"#;
+    let (ver, url, ed_sig) = crate::sparkle::parse_appcast_latest_with_sig(xml).unwrap();
+    assert_eq!(ver, "2.1");
+    assert_eq!(url.as_deref(), Some("https://good.example.com/App-2.1.zip"));
+    assert_eq!(ed_sig.as_deref(), Some("SIGOK=="));
+}
+
+#[test]
+fn test_is_valid_github_repo_blocks_traversal_and_query() {
+    assert!(crate::discover::is_valid_github_repo("Jiabinone/AppCycle"));
+    assert!(!crate::discover::is_valid_github_repo(
+        "owner/repo?per_page=1"
+    ));
+    assert!(!crate::discover::is_valid_github_repo("../a/b"));
+    assert!(!crate::discover::is_valid_github_repo("a/b/c"));
+    assert!(!crate::discover::is_valid_github_repo("owner/"));
+}
+
+#[test]
+fn test_verify_zip_uncompressed_size_on_small_zip() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-zip-test").unwrap();
+    let payload = dir.join("hello.txt");
+    let zip_path = dir.join("hello.zip");
+    std::fs::write(&payload, b"hello zip").unwrap();
+    let ok = std::process::Command::new("/usr/bin/ditto")
+        .args(["-c", "-k"])
+        .arg(&payload)
+        .arg(&zip_path)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    assert!(crate::update_verify::verify_zip_uncompressed_size(&zip_path).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}

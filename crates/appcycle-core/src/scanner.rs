@@ -15,7 +15,10 @@ use crate::trash::is_protected_path;
 /// 读取当前正在运行的进程路径集合，判断应用是否正在运行。
 fn running_app_paths() -> HashSet<String> {
     let mut set = HashSet::new();
-    let Ok(out) = Command::new("ps").args(["-ax", "-o", "comm="]).output() else {
+    let Ok(out) = Command::new("/bin/ps")
+        .args(["-ax", "-o", "comm="])
+        .output()
+    else {
         return set;
     };
     let text = String::from_utf8_lossy(&out.stdout);
@@ -31,7 +34,11 @@ fn detect_arch(executable: &Path) -> Arch {
     if !executable.is_file() {
         return Arch::Unknown;
     }
-    let Ok(out) = Command::new("lipo").arg("-archs").arg(executable).output() else {
+    let Ok(out) = Command::new("/usr/bin/lipo")
+        .arg("-archs")
+        .arg(executable)
+        .output()
+    else {
         return Arch::Unknown;
     };
     let s = String::from_utf8_lossy(&out.stdout).to_lowercase();

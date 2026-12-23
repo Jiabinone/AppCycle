@@ -121,7 +121,7 @@ pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
         CustomSourceEntry {
             name: "AppCycle".into(),
             desc: "纯 Rust + GPUI 原生 macOS 软件生命周期管理工具".into(),
-            version: "0.1.0".into(),
+            version: "0.1.1".into(),
             url: Some("https://github.com/Jiabinone/AppCycle".into()),
             cask: None,
         },
@@ -338,7 +338,7 @@ pub fn export_custom_sources_to_file(path: &Path) -> Result<usize, String> {
 
 pub fn pick_import_json_path() -> Option<PathBuf> {
     let script = r#"POSIX path of (choose file of type {"json", "public.json"} with prompt "选择要导入的自定义源 JSON 文件")"#;
-    let out = Command::new("osascript")
+    let out = Command::new("/usr/bin/osascript")
         .args(["-e", script])
         .output()
         .ok()?;
@@ -355,7 +355,7 @@ pub fn pick_export_json_path(default_name: &str) -> Option<PathBuf> {
         r#"POSIX path of (choose file name default name "{}" with prompt "导出自定义源 JSON")"#,
         escaped
     );
-    let out = Command::new("osascript")
+    let out = Command::new("/usr/bin/osascript")
         .args(["-e", &script])
         .output()
         .ok()?;
@@ -544,7 +544,30 @@ pub fn pick_best_macos_asset(assets_json: &str) -> Option<(String, String)> {
     best.map(|(_, url)| (rel.tag_name, url))
 }
 
+/// 校验 GitHub 仓库全名 `owner/repo` 格式，防止 URL 路径穿越或查询参数注入。
+pub fn is_valid_github_repo(full_name: &str) -> bool {
+    let Some((owner, repo)) = full_name.split_once('/') else {
+        return false;
+    };
+    if repo.contains('/') {
+        return false;
+    }
+    let valid_part = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 100
+            && !s.starts_with('.')
+            && !s.starts_with('-')
+            && !s.contains("..")
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    valid_part(owner) && valid_part(repo)
+}
+
 fn resolve_github_latest_asset(full_name: &str) -> Result<(String, String), String> {
+    if !is_valid_github_repo(full_name) {
+        return Err(format!("非法的 GitHub 仓库名称：{}", full_name));
+    }
     let url = format!("https://api.github.com/repos/{}/releases/latest", full_name);
     let out = Command::new("/usr/bin/curl")
         .args([

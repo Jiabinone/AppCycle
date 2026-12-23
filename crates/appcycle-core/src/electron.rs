@@ -57,107 +57,147 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
     None
 }
 
-/// 解析 Electron `latest-mac.yml` 提取最新版本、首选 `.zip`/`.dmg` 下载地址与对应 `sha512`。
+/// 解析 Electron `latest-mac.yml` 提取最新版本、首选 `.zip`/`.dmg` 下载地址与对应 `sha512`（严格按缩进块作用域防串项错配）。
 pub fn parse_latest_mac_yml_with_sha512(
     yaml: &str,
     base_url: &str,
 ) -> Option<(String, Option<String>, Option<String>)> {
     let mut version: Option<String> = None;
+    let mut in_files = false;
+    let mut cur_item_indent: Option<usize> = None;
     let mut pending_url: Option<String> = None;
     let mut pending_sha512: Option<String> = None;
+    let mut top_path: Option<String> = None;
+    let mut top_sha512: Option<String> = None;
     let mut first_zip: Option<(String, Option<String>)> = None;
     let mut first_dmg: Option<(String, Option<String>)> = None;
     let mut fallback: Option<(String, Option<String>)> = None;
 
-    let flush_pending = |url_opt: &mut Option<String>,
-                         sha_opt: &mut Option<String>,
-                         first_zip: &mut Option<(String, Option<String>)>,
-                         first_dmg: &mut Option<(String, Option<String>)>,
-                         fallback: &mut Option<(String, Option<String>)>| {
-        let Some(p) = url_opt.take() else {
-            sha_opt.take();
-            return;
-        };
-        let sha = sha_opt.take();
-        let full = if p.starts_with("https://") || p.starts_with("http://") {
-            p.clone()
-        } else {
-            format!(
-                "{}/{}",
-                base_url.trim_end_matches('/'),
-                p.trim_start_matches('/')
-            )
-        };
-        if !is_https_url(&full) {
-            return;
-        }
-        let lower = p.to_lowercase();
-        if lower.ends_with(".zip") {
-            if lower.contains("arm64") || first_zip.is_none() {
-                *first_zip = Some((full, sha));
+    let clean_val = |v: &str| v.trim().trim_matches('\'').trim_matches('"').to_string();
+    let record_candidate =
+        |p: String,
+         sha: Option<String>,
+         first_zip: &mut Option<(String, Option<String>)>,
+         first_dmg: &mut Option<(String, Option<String>)>,
+         fallback: &mut Option<(String, Option<String>)>| {
+            let full = if p.starts_with("https://") || p.starts_with("http://") {
+                p.clone()
+            } else {
+                format!(
+                    "{}/{}",
+                    base_url.trim_end_matches('/'),
+                    p.trim_start_matches('/')
+                )
+            };
+            if !is_https_url(&full) {
+                return;
             }
-        } else if lower.ends_with(".dmg") {
-            if lower.contains("arm64") || first_dmg.is_none() {
-                *first_dmg = Some((full, sha));
+            let lower = p.to_lowercase();
+            if lower.ends_with(".zip") {
+                if lower.contains("arm64") || first_zip.is_none() {
+                    *first_zip = Some((full, sha));
+                }
+            } else if lower.ends_with(".dmg") {
+                if lower.contains("arm64") || first_dmg.is_none() {
+                    *first_dmg = Some((full, sha));
+                }
+            } else if fallback.is_none() {
+                *fallback = Some((full, sha));
             }
-        } else if fallback.is_none() {
-            *fallback = Some((full, sha));
-        }
-    };
+        };
 
     for line in yaml.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("version:") {
-            let v = rest
-                .trim()
-                .trim_matches('\'')
-                .trim_matches('"')
-                .trim_start_matches('v')
-                .to_string();
-            if !v.is_empty() {
-                version = Some(v);
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        if indent == 0 {
+            if in_files && let Some(p) = pending_url.take() {
+                record_candidate(
+                    p,
+                    pending_sha512.take(),
+                    &mut first_zip,
+                    &mut first_dmg,
+                    &mut fallback,
+                );
+            } else {
+                pending_sha512.take();
             }
-        } else if let Some(rest) = trimmed.strip_prefix("- url:") {
-            flush_pending(
-                &mut pending_url,
-                &mut pending_sha512,
-                &mut first_zip,
-                &mut first_dmg,
-                &mut fallback,
-            );
-            let p = rest.trim().trim_matches('\'').trim_matches('"').to_string();
+            in_files = false;
+            cur_item_indent = None;
+            if let Some(rest) = trimmed.strip_prefix("version:") {
+                let v = clean_val(rest).trim_start_matches('v').to_string();
+                if !v.is_empty() {
+                    version = Some(v);
+                }
+            } else if trimmed == "files:" {
+                in_files = true;
+            } else if let Some(rest) = trimmed.strip_prefix("path:") {
+                let p = clean_val(rest);
+                if !p.is_empty() {
+                    top_path = Some(p);
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("sha512:") {
+                let s = clean_val(rest);
+                if !s.is_empty() {
+                    top_sha512 = Some(s);
+                }
+            }
+            continue;
+        }
+        if !in_files {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("- url:") {
+            if let Some(p) = pending_url.take() {
+                record_candidate(
+                    p,
+                    pending_sha512.take(),
+                    &mut first_zip,
+                    &mut first_dmg,
+                    &mut fallback,
+                );
+            } else {
+                pending_sha512.take();
+            }
+            cur_item_indent = Some(indent);
+            let p = clean_val(rest);
             if !p.is_empty() {
                 pending_url = Some(p);
             }
-        } else if let Some(rest) = trimmed.strip_prefix("sha512:") {
-            let s = rest.trim().trim_matches('\'').trim_matches('"').to_string();
-            if !s.is_empty() {
-                pending_sha512 = Some(s);
-            }
-        } else if let Some(rest) = trimmed
-            .strip_prefix("url:")
-            .or_else(|| trimmed.strip_prefix("path:"))
+        } else if let Some(item_ind) = cur_item_indent
+            && indent > item_ind
         {
-            flush_pending(
-                &mut pending_url,
-                &mut pending_sha512,
-                &mut first_zip,
-                &mut first_dmg,
-                &mut fallback,
-            );
-            let p = rest.trim().trim_matches('\'').trim_matches('"').to_string();
-            if !p.is_empty() {
-                pending_url = Some(p);
+            if let Some(rest) = trimmed.strip_prefix("sha512:") {
+                let s = clean_val(rest);
+                if !s.is_empty() {
+                    pending_sha512 = Some(s);
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("url:") {
+                let p = clean_val(rest);
+                if !p.is_empty() {
+                    pending_url = Some(p);
+                }
             }
         }
     }
-    flush_pending(
-        &mut pending_url,
-        &mut pending_sha512,
-        &mut first_zip,
-        &mut first_dmg,
-        &mut fallback,
-    );
+    if let Some(p) = pending_url.take() {
+        record_candidate(
+            p,
+            pending_sha512.take(),
+            &mut first_zip,
+            &mut first_dmg,
+            &mut fallback,
+        );
+    }
+    if first_zip.is_none()
+        && first_dmg.is_none()
+        && fallback.is_none()
+        && let Some(p) = top_path
+    {
+        record_candidate(p, top_sha512, &mut first_zip, &mut first_dmg, &mut fallback);
+    }
 
     let chosen = first_zip.or(first_dmg).or(fallback);
     let (dl, sha) = match chosen {

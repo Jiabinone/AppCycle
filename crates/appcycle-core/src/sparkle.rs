@@ -5,9 +5,10 @@ use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
 use crate::trash::{is_protected_path, move_to_trash};
 use crate::update_verify::{
-    UpdateVerifySpec, create_secure_temp_dir, is_https_url, open_https_url, read_app_version_info,
-    verify_and_open_pkg, verify_app_signature_and_notarization, verify_team_id_match,
-    verify_update_package_integrity,
+    MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir, is_https_url,
+    open_https_url, read_app_version_info, verify_and_open_pkg,
+    verify_app_signature_and_notarization, verify_team_id_match, verify_update_package_integrity,
+    verify_zip_uncompressed_size,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,7 +217,15 @@ where
         })
         .unwrap_or(0);
 
-    // 异步启动 curl 下载（加 -sS 屏蔽表头噪音），每 150ms 上报真实已下载字节进度
+    if total_bytes > MAX_UPDATE_DOWNLOAD_BYTES {
+        return Err(format!(
+            "更新包体积（{}）超过安全下载上限，已中止下载",
+            crate::models::format_size(total_bytes)
+        ));
+    }
+
+    // 异步启动 curl 下载（加 -sS 屏蔽表头噪音与 --max-filesize 硬上限），每 150ms 上报真实已下载字节进度
+    let max_size_arg = MAX_UPDATE_DOWNLOAD_BYTES.to_string();
     let mut child = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
@@ -224,6 +233,8 @@ where
             "=https",
             "--proto-redir",
             "=https",
+            "--max-filesize",
+            &max_size_arg,
             "-A",
             browser_ua,
             "--max-time",
@@ -311,6 +322,8 @@ where
         mounted: false,
     };
     let search_root = if ext == "zip" {
+        on_progress(0.75, "正在预检 .zip 解压体积…");
+        verify_zip_uncompressed_size(&pkg_file)?;
         on_progress(0.76, "正在解压 .zip 更新包…");
         let extract_dir = temp_dir.join("extract");
         std::fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
@@ -456,12 +469,17 @@ pub fn parse_appcast_latest_with_sig(
     let mut best_ed_sig: Option<String> = None;
 
     for chunk in xml.split("<item").skip(1) {
+        if !chunk.starts_with(['>', ' ', '\t', '\n', '\r']) {
+            continue;
+        }
         let item_end = chunk.find("</item>").unwrap_or(chunk.len());
         let item = &chunk[..item_end];
 
-        let ver = extract_attr(item, "sparkle:shortVersionString")
+        let enc_slice = extract_enclosure_slice(item);
+        let ver = enc_slice
+            .and_then(|e| extract_attr(e, "sparkle:shortVersionString"))
             .or_else(|| extract_tag(item, "sparkle:shortVersionString"))
-            .or_else(|| extract_attr(item, "sparkle:version"))
+            .or_else(|| enc_slice.and_then(|e| extract_attr(e, "sparkle:version")))
             .or_else(|| extract_tag(item, "sparkle:version"));
 
         let Some(v) = ver else {
@@ -471,8 +489,8 @@ pub fn parse_appcast_latest_with_sig(
         if v_clean.is_empty() {
             continue;
         }
-        let url = extract_enclosure_url(item);
-        let ed_sig = extract_enclosure_attr(item, "sparkle:edSignature");
+        let url = enc_slice.and_then(|e| extract_attr(e, "url"));
+        let ed_sig = enc_slice.and_then(|e| extract_attr(e, "sparkle:edSignature"));
 
         match &best_ver {
             None => {
@@ -506,10 +524,28 @@ fn unescape_xml_entities(s: &str) -> String {
 }
 
 fn extract_attr(s: &str, key: &str) -> Option<String> {
-    let needle = format!("{}=\"", key);
-    let start = s.find(&needle)? + needle.len();
-    let end = s[start..].find('"')? + start;
-    Some(unescape_xml_entities(&s[start..end]))
+    let mut offset = 0usize;
+    while let Some(rel) = s[offset..].find(key) {
+        let idx = offset + rel;
+        let prev_ok = idx == 0
+            || s[..idx]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+        let after = &s[idx + key.len()..];
+        let trimmed = after.trim_start();
+        if prev_ok && let Some(eq_rest) = trimmed.strip_prefix('=') {
+            let val_rest = eq_rest.trim_start();
+            let quote = val_rest.chars().next()?;
+            if quote == '"' || quote == '\'' {
+                let inner = &val_rest[quote.len_utf8()..];
+                let end = inner.find(quote)?;
+                return Some(unescape_xml_entities(&inner[..end]));
+            }
+        }
+        offset = idx + key.len();
+    }
+    None
 }
 
 fn extract_tag(s: &str, tag: &str) -> Option<String> {
@@ -520,17 +556,17 @@ fn extract_tag(s: &str, tag: &str) -> Option<String> {
     Some(unescape_xml_entities(&s[start..end]))
 }
 
-fn extract_enclosure_attr(item: &str, key: &str) -> Option<String> {
+fn extract_enclosure_slice(item: &str) -> Option<&str> {
     let enc_idx = item.find("<enclosure")?;
+    let next_ch = item[enc_idx + "<enclosure".len()..].chars().next()?;
+    if !next_ch.is_whitespace() && next_ch != '>' && next_ch != '/' {
+        return None;
+    }
     let tag_end = item[enc_idx..]
         .find('>')
         .map(|e| enc_idx + e)
         .unwrap_or(item.len());
-    extract_attr(&item[enc_idx..tag_end], key)
-}
-
-fn extract_enclosure_url(item: &str) -> Option<String> {
-    extract_enclosure_attr(item, "url")
+    Some(&item[enc_idx..tag_end])
 }
 
 /// 精确判断远端版本是否严格高于本地应用（综合 `CFBundleShortVersionString` 与 `CFBundleVersion`）。

@@ -117,21 +117,52 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
             let _ = std::fs::remove_dir_all(&backup_dir);
         }
         other => {
-            let _ = std::fs::remove_dir_all(&app_path);
-            let _ = Command::new("/usr/bin/ditto")
-                .arg(&backup_app)
-                .arg(&app_path)
-                .status();
-            let _ = std::fs::remove_dir_all(&backup_dir);
             let detail = match other {
                 Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
                 Err(e) => e.to_string(),
             };
-            return Err(if detail.is_empty() {
-                "瘦身后重签失败，已自动回滚原应用".into()
-            } else {
-                format!("瘦身后重签失败（已自动回滚原应用）：{}", detail)
-            });
+            // 安全三步交换回滚：绝不先删原包再裸跑 ditto，任何步骤失败都保留备份
+            let failed_path = app_path.with_extension("app.appcycle_slim_failed");
+            let restore_path = app_path.with_extension("app.appcycle_slim_restore");
+            let _ = std::fs::remove_dir_all(&restore_path);
+            let restore_ok = Command::new("/usr/bin/ditto")
+                .arg(&backup_app)
+                .arg(&restore_path)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !restore_ok {
+                return Err(format!(
+                    "瘦身后重签失败（{}），且自动恢复未完成；原始备份已保留于：{}",
+                    detail,
+                    backup_app.display()
+                ));
+            }
+            let _ = std::fs::remove_dir_all(&failed_path);
+            if std::fs::rename(&app_path, &failed_path).is_err() {
+                let _ = std::fs::remove_dir_all(&restore_path);
+                return Err(format!(
+                    "瘦身后重签失败（{}），无法移开受损应用；原始备份已保留于：{}",
+                    detail,
+                    backup_app.display()
+                ));
+            }
+            if std::fs::rename(&restore_path, &app_path).is_ok() {
+                let _ = std::fs::remove_dir_all(&failed_path);
+                let _ = std::fs::remove_dir_all(&backup_dir);
+                return Err(if detail.is_empty() {
+                    "瘦身后重签失败，已自动回滚原应用".into()
+                } else {
+                    format!("瘦身后重签失败（已自动回滚原应用）：{}", detail)
+                });
+            }
+            // 恢复 rename 失败时尽力把原位复原，同时保留备份
+            let _ = std::fs::rename(&failed_path, &app_path);
+            let _ = std::fs::remove_dir_all(&restore_path);
+            return Err(format!(
+                "瘦身后重签失败（{}），回滚切换未完成；原始备份已保留于：{}",
+                detail,
+                backup_app.display()
+            ));
         }
     }
 

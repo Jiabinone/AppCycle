@@ -431,7 +431,7 @@ impl AppCycleView {
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .child("AppCycle v0.1.0 · Rust + GPUI 0.3.0"),
+                                            .child("AppCycle v0.1.1 · Rust + GPUI 0.3.0"),
                                     )
                                     .child(
                                         div()
