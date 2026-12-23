@@ -44,10 +44,11 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
     }
 
     if provider == "github" && !owner.is_empty() && !repo.is_empty() {
-        let base = format!(
-            "https://github.com/{}/{}/releases/latest/download",
-            owner, repo
-        );
+        let full_repo = format!("{}/{}", owner, repo);
+        if !crate::discover::is_valid_github_repo(&full_repo) {
+            return None;
+        }
+        let base = format!("https://github.com/{}/releases/latest/download", full_repo);
         return Some(ElectronFeedConfig {
             latest_url: format!("{}/latest-mac.yml", base),
             base_url: base,
@@ -149,7 +150,10 @@ pub fn parse_latest_mac_yml_with_sha512(
         if !in_files {
             continue;
         }
-        if let Some(rest) = trimmed.strip_prefix("- url:") {
+        if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| if trimmed == "-" { Some("") } else { None })
+        {
             if let Some(p) = pending_url.take() {
                 record_candidate(
                     p,
@@ -162,9 +166,17 @@ pub fn parse_latest_mac_yml_with_sha512(
                 pending_sha512.take();
             }
             cur_item_indent = Some(indent);
-            let p = clean_val(rest);
-            if !p.is_empty() {
-                pending_url = Some(p);
+            let item_kv = rest.trim();
+            if let Some(v) = item_kv.strip_prefix("url:") {
+                let p = clean_val(v);
+                if !p.is_empty() {
+                    pending_url = Some(p);
+                }
+            } else if let Some(v) = item_kv.strip_prefix("sha512:") {
+                let s = clean_val(v);
+                if !s.is_empty() {
+                    pending_sha512 = Some(s);
+                }
             }
         } else if let Some(item_ind) = cur_item_indent
             && indent > item_ind

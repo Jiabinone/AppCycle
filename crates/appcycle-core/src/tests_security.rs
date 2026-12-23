@@ -482,3 +482,96 @@ fn test_verify_zip_uncompressed_size_on_small_zip() {
     assert!(crate::update_verify::verify_zip_uncompressed_size(&zip_path).is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_electron_yml_handles_sha512_before_url_in_list_item() {
+    let yml = "\
+version: 3.1.0
+files:
+  - sha512: FIRST_HASH==
+    url: app-3.1.0-arm64.zip
+  - sha512: SECOND_HASH==
+    url: app-3.1.0-x64.dmg
+";
+    let (ver, dl, sha) =
+        parse_latest_mac_yml_with_sha512(yml, "https://example.com/releases").unwrap();
+    assert_eq!(ver, "3.1.0");
+    assert_eq!(
+        dl.as_deref(),
+        Some("https://example.com/releases/app-3.1.0-arm64.zip")
+    );
+    assert_eq!(sha.as_deref(), Some("FIRST_HASH=="));
+}
+
+#[test]
+fn test_electron_github_provider_rejects_invalid_repo() {
+    let bad = "provider: github\nowner: evil/path\nrepo: test\n";
+    assert!(parse_app_update_yml(bad).is_none());
+    let good = "provider: github\nowner: Jiabinone\nrepo: AppCycle\n";
+    assert!(parse_app_update_yml(good).is_some());
+}
+
+#[test]
+fn test_sparkle_attr_scanner_ignores_key_inside_quoted_value() {
+    let xml = r#"
+<rss><channel><item>
+  <enclosure title="note url='https://evil.example.com/fake.zip'"
+             url="https://real.example.com/App-4.0.zip"
+             sparkle:shortVersionString="4.0"
+             sparkle:edSignature="REAL_SIG==" />
+</item></channel></rss>
+"#;
+    let (ver, url, ed_sig) = crate::sparkle::parse_appcast_latest_with_sig(xml).unwrap();
+    assert_eq!(ver, "4.0");
+    assert_eq!(url.as_deref(), Some("https://real.example.com/App-4.0.zip"));
+    assert_eq!(ed_sig.as_deref(), Some("REAL_SIG=="));
+}
+
+#[test]
+fn test_unique_sibling_path_never_reuses_existing_or_dangling_symlink() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-sib-test").unwrap();
+    let target = dir.join("Demo.app");
+    let s1 = crate::update_verify::unique_sibling_path(&target, "appcycle_backup").unwrap();
+    let s2 = crate::update_verify::unique_sibling_path(&target, "appcycle_backup").unwrap();
+    assert_ne!(s1, s2);
+    assert_eq!(s1.parent(), target.parent());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_verify_ed25519_file_rejects_symlink() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-ed-link").unwrap();
+    let real_file = dir.join("real.bin");
+    let link = dir.join("link.bin");
+    std::fs::write(&real_file, b"").unwrap();
+    let _ = std::os::unix::fs::symlink(&real_file, &link);
+    let pk_b64 = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+    let sig_b64 =
+        "5VZDAMNgp3KQhuLsgo6CioSHfx6O5dl02HPgZSJJA1Vf+IIVkKM7rMYeOXAc+bRr0lv18FlbviRlUUFDDnogtQ==";
+    assert!(crate::update_verify::verify_ed25519_file(&link, pk_b64, sig_b64).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_extract_zip_with_size_limit_extracts_valid_zip() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-zip-extract").unwrap();
+    let src = dir.join("hello.txt");
+    let zip_path = dir.join("hello.zip");
+    let out_dir = dir.join("out");
+    std::fs::write(&src, b"zip payload").unwrap();
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let ok = std::process::Command::new("/usr/bin/ditto")
+        .args(["-c", "-k"])
+        .arg(&src)
+        .arg(&zip_path)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    assert!(crate::update_verify::extract_zip_with_size_limit(&zip_path, &out_dir).is_ok());
+    assert_eq!(
+        std::fs::read(out_dir.join("hello.txt")).unwrap(),
+        b"zip payload"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -18,6 +18,7 @@ pub mod scanner;
 pub mod settings;
 pub mod slimmer;
 pub mod sparkle;
+mod sparkle_xml;
 pub mod startup;
 pub mod trash;
 pub mod update_verify;

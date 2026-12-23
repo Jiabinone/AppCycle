@@ -317,6 +317,74 @@ pub fn verify_update_package_integrity(
     Ok(())
 }
 
+/// 生成同目录下绝对不存在（含悬空软链）的唯一兄弟路径，避免删/覆写固定临时名。
+pub fn unique_sibling_path(target: &Path, tag: &str) -> Result<PathBuf, String> {
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let fname = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("app");
+    let pid = std::process::id();
+    for _ in 0..16 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = SECURE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{}.{}.{}.{}.{}", fname, tag, pid, nanos, seq));
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            return Ok(candidate);
+        }
+    }
+    Err("无法生成唯一的临时回滚路径".into())
+}
+
+/// 预检并监控解压 `.zip`：中央目录头检查 + 解压期实时落盘体积硬上限（防伪造头 ZIP 炸弹）。
+pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Result<(), String> {
+    verify_zip_uncompressed_size(zip_path)?;
+    let mut child = Command::new("/usr/bin/ditto")
+        .args(["-xk"])
+        .arg(zip_path)
+        .arg(extract_dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("解压失败: {}", e))?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                let cur_bytes = crate::fs_utils::dir_size_bounded(extract_dir, 80_000);
+                if cur_bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "解压过程中实际落盘体积（{}）超过安全上限，已中止解压",
+                        crate::models::format_size(cur_bytes)
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            }
+            Err(e) => return Err(format!("等待解压进程失败: {}", e)),
+        }
+    };
+    if !status.success() {
+        return Err("解压 .zip 更新包失败".into());
+    }
+    let final_bytes = crate::fs_utils::dir_size_bounded(extract_dir, 80_000);
+    if final_bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
+        return Err(format!(
+            "解压后实际体积（{}）超过安全上限，已中止安装",
+            crate::models::format_size(final_bytes)
+        ));
+    }
+    Ok(())
+}
+
 /// 通过 `/usr/bin/zipinfo -t` 预检 `.zip` 总未压缩体积，超过上限拒绝解压（防 ZIP 炸弹）。
 pub fn verify_zip_uncompressed_size(zip_path: &Path) -> Result<(), String> {
     let out = Command::new("/usr/bin/zipinfo")
@@ -544,16 +612,28 @@ pub fn verify_ed25519_file(
         .map_err(|_| "Sparkle edSignature 长度必须为 64 字节".to_string())?;
     let sig = Signature::from_bytes(&sig_arr);
 
-    let file_len = std::fs::metadata(file_path)
-        .map_err(|e| format!("无法读取待验签更新包信息: {}", e))?
-        .len();
-    if file_len > MAX_ED25519_VERIFY_BYTES {
+    use std::io::Read;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW_FLAG)
+        .open(file_path)
+        .map_err(|e| format!("拒绝或无法打开待验签更新包（不允许软链）: {}", e))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("无法读取待验签更新包句柄元数据: {}", e))?;
+    if !meta.is_file() {
+        return Err("待验签更新包不是常规文件，已中止安装".into());
+    }
+    let mut data = Vec::new();
+    file.take(MAX_ED25519_VERIFY_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("读取待验签更新包失败: {}", e))?;
+    if (data.len() as u64) > MAX_ED25519_VERIFY_BYTES {
         return Err(format!(
-            "待验签更新包体积（{}）超过 Ed25519 内存验签上限，已中止安装",
-            crate::models::format_size(file_len)
+            "待验签更新包体积超过 Ed25519 内存验签上限（{}），已中止安装",
+            crate::models::format_size(MAX_ED25519_VERIFY_BYTES)
         ));
     }
-    let data = std::fs::read(file_path).map_err(|e| format!("读取待验签更新包失败: {}", e))?;
     vk.verify_strict(&data, &sig)
         .map_err(|_| "Sparkle EdDSA 签名校验失败，已中止安装".to_string())
 }

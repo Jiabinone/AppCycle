@@ -261,8 +261,10 @@ print $out $data or die "write failed\n";
 close($out);
 my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, $tmp);
 if ($rc != 0) { unlink($tmp); die "plutil failed\n"; }
-chown($orig_uid, $orig_gid, $tmp);
-chmod($orig_mode, $tmp);
+sysopen(my $tfh, $tmp, O_RDONLY | O_NOFOLLOW) or do { unlink($tmp); die "reopen tmp failed\n"; };
+chown($orig_uid, $orig_gid, $tfh) == 1 or do { close($tfh); unlink($tmp); die "fchown failed\n"; };
+chmod($orig_mode, $tfh) == 1 or do { close($tfh); unlink($tmp); die "fchmod failed\n"; };
+close($tfh);
 rename($tmp, $p) or do { unlink($tmp); die "rename failed\n"; };
 if ($en eq '1') {
   system('/bin/launchctl', 'enable', "system/$lbl");

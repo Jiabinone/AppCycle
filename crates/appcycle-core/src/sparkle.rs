@@ -3,12 +3,13 @@ use std::process::Command;
 
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
+use crate::sparkle_xml::{extract_attr, extract_enclosure_slice, extract_tag};
 use crate::trash::{is_protected_path, move_to_trash};
 use crate::update_verify::{
-    MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir, is_https_url,
-    open_https_url, read_app_version_info, verify_and_open_pkg,
-    verify_app_signature_and_notarization, verify_team_id_match, verify_update_package_integrity,
-    verify_zip_uncompressed_size,
+    MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir,
+    extract_zip_with_size_limit, is_https_url, open_https_url, read_app_version_info,
+    unique_sibling_path, verify_and_open_pkg, verify_app_signature_and_notarization,
+    verify_team_id_match, verify_update_package_integrity,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -322,20 +323,10 @@ where
         mounted: false,
     };
     let search_root = if ext == "zip" {
-        on_progress(0.75, "正在预检 .zip 解压体积…");
-        verify_zip_uncompressed_size(&pkg_file)?;
-        on_progress(0.76, "正在解压 .zip 更新包…");
+        on_progress(0.76, "正在校验并解压 .zip 更新包…");
         let extract_dir = temp_dir.join("extract");
         std::fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
-        let unzip = Command::new("/usr/bin/ditto")
-            .args(["-xk"])
-            .arg(&pkg_file)
-            .arg(&extract_dir)
-            .output()
-            .map_err(|e| format!("解压失败: {}", e))?;
-        if !unzip.status.success() {
-            return Err("解压 .zip 更新包失败".into());
-        }
+        extract_zip_with_size_limit(&pkg_file, &extract_dir)?;
         extract_dir
     } else {
         on_progress(0.76, "正在挂载 .dmg 更新包…");
@@ -400,8 +391,7 @@ where
     let _ = quit_app(expected_bundle_id, app_name);
     std::thread::sleep(std::time::Duration::from_millis(450));
 
-    let backup_path = app_path.with_extension("app.appcycle_backup");
-    let _ = std::fs::remove_dir_all(&backup_path);
+    let backup_path = unique_sibling_path(app_path, "appcycle_backup")?;
     let has_backup = if app_path.exists() {
         std::fs::rename(app_path, &backup_path).is_ok()
     } else {
@@ -513,60 +503,6 @@ pub fn parse_appcast_latest_with_sig(
 /// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version` 与下载 URL。
 pub fn parse_appcast_latest(xml: &str) -> Option<(String, Option<String>)> {
     parse_appcast_latest_with_sig(xml).map(|(v, url, _)| (v, url))
-}
-
-fn unescape_xml_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-}
-
-fn extract_attr(s: &str, key: &str) -> Option<String> {
-    let mut offset = 0usize;
-    while let Some(rel) = s[offset..].find(key) {
-        let idx = offset + rel;
-        let prev_ok = idx == 0
-            || s[..idx]
-                .chars()
-                .next_back()
-                .is_some_and(char::is_whitespace);
-        let after = &s[idx + key.len()..];
-        let trimmed = after.trim_start();
-        if prev_ok && let Some(eq_rest) = trimmed.strip_prefix('=') {
-            let val_rest = eq_rest.trim_start();
-            let quote = val_rest.chars().next()?;
-            if quote == '"' || quote == '\'' {
-                let inner = &val_rest[quote.len_utf8()..];
-                let end = inner.find(quote)?;
-                return Some(unescape_xml_entities(&inner[..end]));
-            }
-        }
-        offset = idx + key.len();
-    }
-    None
-}
-
-fn extract_tag(s: &str, tag: &str) -> Option<String> {
-    let open = format!("<{}>", tag);
-    let close = format!("</{}>", tag);
-    let start = s.find(&open)? + open.len();
-    let end = s[start..].find(&close)? + start;
-    Some(unescape_xml_entities(&s[start..end]))
-}
-
-fn extract_enclosure_slice(item: &str) -> Option<&str> {
-    let enc_idx = item.find("<enclosure")?;
-    let next_ch = item[enc_idx + "<enclosure".len()..].chars().next()?;
-    if !next_ch.is_whitespace() && next_ch != '>' && next_ch != '/' {
-        return None;
-    }
-    let tag_end = item[enc_idx..]
-        .find('>')
-        .map(|e| enc_idx + e)
-        .unwrap_or(item.len());
-    Some(&item[enc_idx..tag_end])
 }
 
 /// 精确判断远端版本是否严格高于本地应用（综合 `CFBundleShortVersionString` 与 `CFBundleVersion`）。

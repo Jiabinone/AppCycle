@@ -121,10 +121,25 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
                 Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
                 Err(e) => e.to_string(),
             };
-            // 安全三步交换回滚：绝不先删原包再裸跑 ditto，任何步骤失败都保留备份
-            let failed_path = app_path.with_extension("app.appcycle_slim_failed");
-            let restore_path = app_path.with_extension("app.appcycle_slim_restore");
-            let _ = std::fs::remove_dir_all(&restore_path);
+            // 安全三步交换回滚：使用唯一兄弟路径，绝不删除固定路径或先删原包
+            let Ok(failed_path) =
+                crate::update_verify::unique_sibling_path(&app_path, "appcycle_slim_failed")
+            else {
+                return Err(format!(
+                    "瘦身后重签失败（{}），无法创建回滚临时路径；原始备份已保留于：{}",
+                    detail,
+                    backup_app.display()
+                ));
+            };
+            let Ok(restore_path) =
+                crate::update_verify::unique_sibling_path(&app_path, "appcycle_slim_restore")
+            else {
+                return Err(format!(
+                    "瘦身后重签失败（{}），无法创建恢复临时路径；原始备份已保留于：{}",
+                    detail,
+                    backup_app.display()
+                ));
+            };
             let restore_ok = Command::new("/usr/bin/ditto")
                 .arg(&backup_app)
                 .arg(&restore_path)
@@ -137,7 +152,6 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
                     backup_app.display()
                 ));
             }
-            let _ = std::fs::remove_dir_all(&failed_path);
             if std::fs::rename(&app_path, &failed_path).is_err() {
                 let _ = std::fs::remove_dir_all(&restore_path);
                 return Err(format!(
