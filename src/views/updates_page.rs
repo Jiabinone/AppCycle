@@ -1,6 +1,6 @@
 use appcycle_core::cache::save_snapshot_cache;
 use appcycle_core::homebrew::{upgrade_all_homebrew, upgrade_homebrew_package_with_progress};
-use appcycle_core::sparkle::{UpdateOutcome, auto_update_sparkle_app_with_progress};
+use appcycle_core::sparkle::{UpdateOutcome, auto_update_sparkle_app_verified_with_progress};
 use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -250,6 +250,7 @@ impl AppCycleView {
                         let is_appstore = item.source == UpdateSource::AppStore;
                         let dl_url = item.download_url.clone();
                         let dl_url_browser = item.download_url.clone();
+                        let expected_sha512 = item.expected_sha512.clone();
                         let target_app = item
                             .app_id
                             .and_then(|aid| self.apps.iter().find(|a| a.id == aid));
@@ -519,13 +520,15 @@ impl AppCycleView {
 
                                                     let s_writer = shared.clone();
                                                     let nm_task = nm.clone();
+                                                    let sha_task = expected_sha512.clone();
                                                     let task = cx.background_executor().spawn(
                                                         async move {
-                                                            auto_update_sparkle_app_with_progress(
+                                                            auto_update_sparkle_app_verified_with_progress(
                                                                 &app_path,
                                                                 &bid,
                                                                 &nm_task,
                                                                 &url,
+                                                                sha_task.as_deref(),
                                                                 |ratio, msg| {
                                                                     if let Ok(mut g) =
                                                                         s_writer.lock()

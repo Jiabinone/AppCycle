@@ -9,7 +9,7 @@ use crate::trash::is_protected_path;
 /// 1. 严格拒绝受保护系统路径与含 `..` 的路径；
 /// 2. 仅处理当前主机为 Apple Silicon (`aarch64`) 的场景；
 /// 3. 对每个同时包含 `arm64` 与 `x86_64` 的 Mach-O 文件，先写入临时副本并验证成功再原子替换；
-/// 4. 瘦身完成后自动重签 Ad-hoc 签名以保证 macOS 可正常启动。
+/// 4. 瘦身完成后必须重签 Ad-hoc 签名以保证 macOS 可正常启动（注意：会丢失原厂 Developer ID、公证及部分 entitlements，需调用方二次确认）。
 pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
     if !cfg!(target_arch = "aarch64") {
         return Err("仅支持在 Apple Silicon (ARM64) Mac 上执行瘦身".into());

@@ -345,6 +345,8 @@ pub struct UpdateItem {
     pub is_cask: bool,
     #[serde(default)]
     pub download_url: Option<String>,
+    #[serde(default)]
+    pub expected_sha512: Option<String>,
     pub notes: String,
 }
 

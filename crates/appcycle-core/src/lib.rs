@@ -20,6 +20,7 @@ pub mod slimmer;
 pub mod sparkle;
 pub mod startup;
 pub mod trash;
+pub mod update_verify;
 pub mod watcher;
 
 pub use models::*;
@@ -244,5 +245,7 @@ pub fn scan_system() -> SystemSnapshot {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_security;
 #[cfg(test)]
 mod tests_wonderbox;

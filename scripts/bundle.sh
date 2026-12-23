@@ -63,19 +63,14 @@ SIGN_ID="${APPCYCLE_CODESIGN_IDENTITY:-}"
 if [[ -z "${SIGN_ID}" ]]; then
   if security find-identity -v -p codesigning 2>/dev/null | grep -q '"AppCycle Local Dev"'; then
     SIGN_ID="AppCycle Local Dev"
-  else
-    # 尝试复用钥匙串中已有的 Apple Development / Developer ID 证书
-    SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null \
-      | sed -nE 's/.*"((Apple Development|Developer ID Application)[^"]*)".*/\1/p' \
-      | head -n 1 || true)"
   fi
 fi
 
 if [[ -n "${SIGN_ID}" ]]; then
-  echo "Using stable code signing identity: ${SIGN_ID}"
+  echo "Using explicit code signing identity: ${SIGN_ID}"
   codesign --force --deep --sign "${SIGN_ID}" "${APP_DIR}"
 else
-  echo "Using ad-hoc signature (-). Tip: create a self-signed Code Signing cert named 'AppCycle Local Dev' in Keychain Access to keep TCC/FDA permissions across rebuilds."
+  echo "Using ad-hoc signature (-). Set APPCYCLE_CODESIGN_IDENTITY='<identity>' or create a self-signed cert named 'AppCycle Local Dev' in Keychain Access to keep TCC/FDA permissions across rebuilds."
   codesign --force --deep --sign - "${APP_DIR}"
 fi
 

@@ -91,6 +91,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             source: UpdateSource::Homebrew,
             is_cask: true,
             download_url: None,
+            expected_sha512: None,
             notes: "Homebrew Cask 可用更新".into(),
         });
         next_id += 1;
@@ -114,6 +115,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             source: UpdateSource::Homebrew,
             is_cask: false,
             download_url: None,
+            expected_sha512: None,
             notes: "Homebrew CLI Formula 可用更新".into(),
         });
         next_id += 1;

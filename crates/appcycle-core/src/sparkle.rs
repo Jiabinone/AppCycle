@@ -5,6 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
 use crate::trash::{is_protected_path, move_to_trash};
+use crate::update_verify::{
+    is_https_url, unique_dest_path, verify_app_signature_and_notarization, verify_pkg_signature,
+    verify_sha512_base64, verify_team_id_match,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateOutcome {
@@ -129,12 +133,33 @@ pub fn find_installer_pkg(root: &Path, depth: usize) -> Option<PathBuf> {
     None
 }
 
-/// 安全的 Sparkle 一键自动更新（带实时下载/解压/校验/安装进度回调）。
+/// 安全的 Sparkle 一键自动更新（带实时下载/解压/校验/安装进度回调，支持可选 SHA-512 校验）。
 pub fn auto_update_sparkle_app_with_progress<F>(
     app_path_str: &str,
     expected_bundle_id: &str,
     app_name: &str,
     download_url: &str,
+    on_progress: F,
+) -> Result<UpdateOutcome, String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    auto_update_sparkle_app_verified_with_progress(
+        app_path_str,
+        expected_bundle_id,
+        app_name,
+        download_url,
+        None,
+        on_progress,
+    )
+}
+
+pub fn auto_update_sparkle_app_verified_with_progress<F>(
+    app_path_str: &str,
+    expected_bundle_id: &str,
+    app_name: &str,
+    download_url: &str,
+    expected_sha512: Option<&str>,
     mut on_progress: F,
 ) -> Result<UpdateOutcome, String>
 where
@@ -144,8 +169,8 @@ where
     if is_protected_path(app_path) {
         return Err("受系统保护的应用，拒绝自动替换".into());
     }
-    if !download_url.starts_with("https://") && !download_url.starts_with("http://") {
-        return Err("无效的更新下载地址".into());
+    if !is_https_url(download_url) {
+        return Err("出于安全考虑，仅允许 HTTPS 更新下载地址".into());
     }
 
     let Some(ext) = detect_package_ext(download_url) else {
@@ -244,11 +269,18 @@ where
         return Err(friendly);
     }
 
+    if let Some(sha512) = expected_sha512 {
+        on_progress(0.73, "校验更新包 SHA-512 摘要…");
+        verify_sha512_base64(&pkg_file, sha512)?;
+    }
+
     if ext == "pkg" {
+        on_progress(0.9, "校验 .pkg 安装包签名…");
+        verify_pkg_signature(&pkg_file)?;
         on_progress(1.0, "正在打开安装器…");
         let _ = Command::new("open").arg(&pkg_file).status();
         return Ok(UpdateOutcome::OpenedExternally {
-            message: format!("已下载并打开 {} 安装器（.pkg）", app_name),
+            message: format!("已下载、验签并打开 {} 安装器（.pkg）", app_name),
         });
     }
 
@@ -298,14 +330,20 @@ where
                 .and_then(|n| n.to_str())
                 .unwrap_or("installer.pkg")
                 .to_string();
+            on_progress(0.9, "校验内置安装器签名…");
+            verify_pkg_signature(&nested_pkg)?;
             let dest_dir = crate::fs_utils::home_dir()
                 .map(|h| h.join("Downloads"))
                 .unwrap_or_else(std::env::temp_dir);
             let _ = std::fs::create_dir_all(&dest_dir);
-            let dest_pkg = dest_dir.join(&pkg_name);
-            on_progress(0.95, "检测到内置安装器，正在启动…");
+            let dest_pkg = unique_dest_path(&dest_dir, &pkg_name);
+            let saved_name = dest_pkg
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&pkg_name)
+                .to_string();
+            on_progress(0.95, "检测到已验签安装器，正在启动…");
             let copy_res = if nested_pkg.is_dir() {
-                let _ = std::fs::remove_dir_all(&dest_pkg);
                 Command::new("ditto")
                     .arg(&nested_pkg)
                     .arg(&dest_pkg)
@@ -322,8 +360,8 @@ where
                 on_progress(1.0, "已打开安装器");
                 return Ok(UpdateOutcome::OpenedExternally {
                     message: format!(
-                        "更新包内含 {} 安装器，已保存至「下载」并启动系统安装器",
-                        pkg_name
+                        "更新包内含已验签的 {}，已保存至「下载」并启动系统安装器",
+                        saved_name
                     ),
                 });
             }
@@ -337,26 +375,8 @@ where
         return Err("更新包解析到了本地旧版自身，已安全中止替换".into());
     }
 
-    let sig = Command::new("codesign")
-        .args(["-v"])
-        .arg(&new_app_path)
-        .output()
-        .map_err(|e| format!("签名校验执行失败: {}", e))?;
-    if !sig.status.success() {
-        return Err("新版应用签名校验未通过，已中止替换".into());
-    }
-
-    // 校验新旧版本 TeamIdentifier 一致性，防止更新源被劫持或供应链替换
-    let old_team = extract_team_id(app_path);
-    let new_team = extract_team_id(&new_app_path);
-    if let (Some(ot), Some(nt)) = (&old_team, &new_team)
-        && ot != nt
-    {
-        return Err(format!(
-            "新版开发者 Team ID ({}) 与旧版 ({}) 不一致，已安全中止替换",
-            nt, ot
-        ));
-    }
+    verify_app_signature_and_notarization(&new_app_path)?;
+    verify_team_id_match(app_path, &new_app_path)?;
 
     on_progress(0.91, "正在退出旧版并创建安全回滚备份…");
     let _ = quit_app(expected_bundle_id, app_name);
@@ -403,31 +423,8 @@ where
         }
     }
 
-    let _ = Command::new("xattr")
-        .args(["-dr", "com.apple.quarantine"])
-        .arg(app_path)
-        .status();
-
     on_progress(1.0, "更新完成");
     Ok(UpdateOutcome::Updated { new_version })
-}
-
-fn extract_team_id(app_path: &Path) -> Option<String> {
-    let out = Command::new("codesign")
-        .args(["-dv", "--verbose=2"])
-        .arg(app_path)
-        .output()
-        .ok()?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    for line in stderr.lines() {
-        if let Some(rest) = line.strip_prefix("TeamIdentifier=") {
-            let val = rest.trim();
-            if !val.is_empty() && val != "not set" {
-                return Some(val.to_string());
-            }
-        }
-    }
-    None
 }
 
 pub fn auto_update_sparkle_app(
@@ -609,7 +606,7 @@ where
                 return None;
             }
             let feed = a.sparkle_feed.clone()?;
-            if !feed.starts_with("https://") && !feed.starts_with("http://") {
+            if !is_https_url(&feed) {
                 return None;
             }
             Some((
@@ -705,6 +702,7 @@ where
             source: UpdateSource::Sparkle,
             is_cask: false,
             download_url: dl_url,
+            expected_sha512: None,
             notes: "检测到 Sparkle Appcast 远端新版本".into(),
         });
     }

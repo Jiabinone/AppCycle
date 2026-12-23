@@ -3,6 +3,7 @@ use std::process::Command;
 
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::sparkle::is_newer_version;
+use crate::update_verify::is_https_url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ElectronFeedConfig {
@@ -35,7 +36,7 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
         }
     }
 
-    if !url.is_empty() && (url.starts_with("https://") || url.starts_with("http://")) {
+    if !url.is_empty() && is_https_url(&url) {
         return Some(ElectronFeedConfig {
             latest_url: format!("{}/latest-mac.yml", url),
             base_url: url,
@@ -56,12 +57,53 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
     None
 }
 
-/// 解析 Electron `latest-mac.yml` 提取最新版本与首选 `.zip`/`.dmg` 下载地址。
-pub fn parse_latest_mac_yml(yaml: &str, base_url: &str) -> Option<(String, Option<String>)> {
+/// 解析 Electron `latest-mac.yml` 提取最新版本、首选 `.zip`/`.dmg` 下载地址与对应 `sha512`。
+pub fn parse_latest_mac_yml_with_sha512(
+    yaml: &str,
+    base_url: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
     let mut version: Option<String> = None;
-    let mut first_zip: Option<String> = None;
-    let mut first_dmg: Option<String> = None;
-    let mut fallback_path: Option<String> = None;
+    let mut pending_url: Option<String> = None;
+    let mut pending_sha512: Option<String> = None;
+    let mut first_zip: Option<(String, Option<String>)> = None;
+    let mut first_dmg: Option<(String, Option<String>)> = None;
+    let mut fallback: Option<(String, Option<String>)> = None;
+
+    let flush_pending = |url_opt: &mut Option<String>,
+                         sha_opt: &mut Option<String>,
+                         first_zip: &mut Option<(String, Option<String>)>,
+                         first_dmg: &mut Option<(String, Option<String>)>,
+                         fallback: &mut Option<(String, Option<String>)>| {
+        let Some(p) = url_opt.take() else {
+            sha_opt.take();
+            return;
+        };
+        let sha = sha_opt.take();
+        let full = if p.starts_with("https://") || p.starts_with("http://") {
+            p.clone()
+        } else {
+            format!(
+                "{}/{}",
+                base_url.trim_end_matches('/'),
+                p.trim_start_matches('/')
+            )
+        };
+        if !is_https_url(&full) {
+            return;
+        }
+        let lower = p.to_lowercase();
+        if lower.ends_with(".zip") {
+            if lower.contains("arm64") || first_zip.is_none() {
+                *first_zip = Some((full, sha));
+            }
+        } else if lower.ends_with(".dmg") {
+            if lower.contains("arm64") || first_dmg.is_none() {
+                *first_dmg = Some((full, sha));
+            }
+        } else if fallback.is_none() {
+            *fallback = Some((full, sha));
+        }
+    };
 
     for line in yaml.lines() {
         let trimmed = line.trim();
@@ -75,42 +117,59 @@ pub fn parse_latest_mac_yml(yaml: &str, base_url: &str) -> Option<(String, Optio
             if !v.is_empty() {
                 version = Some(v);
             }
+        } else if let Some(rest) = trimmed.strip_prefix("- url:") {
+            flush_pending(
+                &mut pending_url,
+                &mut pending_sha512,
+                &mut first_zip,
+                &mut first_dmg,
+                &mut fallback,
+            );
+            let p = rest.trim().trim_matches('\'').trim_matches('"').to_string();
+            if !p.is_empty() {
+                pending_url = Some(p);
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("sha512:") {
+            let s = rest.trim().trim_matches('\'').trim_matches('"').to_string();
+            if !s.is_empty() {
+                pending_sha512 = Some(s);
+            }
         } else if let Some(rest) = trimmed
-            .strip_prefix("- url:")
-            .or_else(|| trimmed.strip_prefix("url:"))
+            .strip_prefix("url:")
             .or_else(|| trimmed.strip_prefix("path:"))
         {
+            flush_pending(
+                &mut pending_url,
+                &mut pending_sha512,
+                &mut first_zip,
+                &mut first_dmg,
+                &mut fallback,
+            );
             let p = rest.trim().trim_matches('\'').trim_matches('"').to_string();
-            if p.is_empty() {
-                continue;
-            }
-            let full = if p.starts_with("https://") || p.starts_with("http://") {
-                p.clone()
-            } else {
-                format!(
-                    "{}/{}",
-                    base_url.trim_end_matches('/'),
-                    p.trim_start_matches('/')
-                )
-            };
-            let lower = p.to_lowercase();
-            // 优先匹配 arm64 包
-            if lower.ends_with(".zip") {
-                if lower.contains("arm64") || first_zip.is_none() {
-                    first_zip = Some(full);
-                }
-            } else if lower.ends_with(".dmg") {
-                if lower.contains("arm64") || first_dmg.is_none() {
-                    first_dmg = Some(full);
-                }
-            } else if fallback_path.is_none() {
-                fallback_path = Some(full);
+            if !p.is_empty() {
+                pending_url = Some(p);
             }
         }
     }
+    flush_pending(
+        &mut pending_url,
+        &mut pending_sha512,
+        &mut first_zip,
+        &mut first_dmg,
+        &mut fallback,
+    );
 
-    let dl = first_zip.or(first_dmg).or(fallback_path);
-    version.map(|v| (v, dl))
+    let chosen = first_zip.or(first_dmg).or(fallback);
+    let (dl, sha) = match chosen {
+        Some((u, s)) => (Some(u), s),
+        None => (None, None),
+    };
+    version.map(|v| (v, dl, sha))
+}
+
+/// 解析 Electron `latest-mac.yml` 提取最新版本与首选 `.zip`/`.dmg` 下载地址。
+pub fn parse_latest_mac_yml(yaml: &str, base_url: &str) -> Option<(String, Option<String>)> {
+    parse_latest_mac_yml_with_sha512(yaml, base_url).map(|(v, dl, _)| (v, dl))
 }
 
 /// 检测本机所有带有有效 `app-update.yml` 的 Electron 应用更新（6 路有界并发）。
@@ -163,6 +222,7 @@ where
         u32,
         String,
         Option<String>,
+        Option<String>,
     )>::new());
     let workers = total.min(6);
 
@@ -197,7 +257,8 @@ where
                         continue;
                     }
                     let yaml = String::from_utf8_lossy(&out.stdout);
-                    let Some((remote_ver, dl_url)) = parse_latest_mac_yml(&yaml, &cfg.base_url)
+                    let Some((remote_ver, dl_url, sha512)) =
+                        parse_latest_mac_yml_with_sha512(&yaml, &cfg.base_url)
                     else {
                         continue;
                     };
@@ -212,6 +273,7 @@ where
                             icon_color,
                             remote_ver,
                             dl_url.or_else(|| Some(cfg.base_url.clone())),
+                            sha512,
                         ));
                     }
                 }
@@ -220,7 +282,7 @@ where
     });
 
     let mut updates = Vec::new();
-    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url)) in
+    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url, sha512)) in
         (start_id..).zip(found.into_inner().unwrap_or_default())
     {
         apps[app_idx].new_version = Some(remote_ver.clone());
@@ -236,6 +298,7 @@ where
             source: UpdateSource::Sparkle,
             is_cask: false,
             download_url: dl_url,
+            expected_sha512: sha512,
             notes: "检测到 Electron Updater 远端新版本".into(),
         });
     }

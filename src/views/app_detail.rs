@@ -618,7 +618,7 @@ impl AppCycleView {
                                                 cx,
                                             );
                                         }))
-                                        .child("瘦身 (去 Intel)"),
+                                        .child("瘦身 (会重签)"),
                                 )
                             })
                             .when(!app.protected && !app.residuals.is_empty(), |d| {

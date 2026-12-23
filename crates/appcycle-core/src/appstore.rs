@@ -153,6 +153,7 @@ where
                             source: UpdateSource::AppStore,
                             is_cask: false,
                             download_url: Some(store_url),
+                            expected_sha512: None,
                             notes: note_text,
                         };
                         if let Ok(mut g) = results.lock() {

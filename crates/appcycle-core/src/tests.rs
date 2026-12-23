@@ -493,6 +493,7 @@ fn test_update_item_stable_key_normalizes_case_and_package() {
         source: UpdateSource::Homebrew,
         is_cask: true,
         download_url: None,
+        expected_sha512: None,
         notes: String::new(),
     };
     let mut u2 = u1.clone();

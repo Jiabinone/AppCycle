@@ -8,8 +8,8 @@ use crate::fs_utils::{escape_applescript_string, expand_home, home_dir, shorten_
 use crate::models::{StartupItem, StartupScope};
 use crate::trash::remove_item;
 
-/// 强白名单校验：仅允许操作 `~/Library/LaunchAgents/` 或 `/Library/LaunchDaemons/` 下的 `.plist` 文件，
-/// 严防路径穿越与管理员提权脚本误伤其他文件。
+/// 强白名单校验：仅允许操作 `~/Library/LaunchAgents/` 或 `/Library/LaunchDaemons/` 下的常规 `.plist` 文件，
+/// 严防路径穿越、符号链接替换与管理员提权脚本误伤其他文件。
 pub fn is_allowed_startup_plist(path: &Path) -> bool {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return false;
@@ -20,15 +20,45 @@ pub fn is_allowed_startup_plist(path: &Path) -> bool {
     let Some(parent) = path.parent() else {
         return false;
     };
-    if parent == Path::new("/Library/LaunchDaemons") {
-        return true;
+    let in_allowed_dir = if parent == Path::new("/Library/LaunchDaemons") {
+        true
+    } else if let Some(home) = home_dir() {
+        parent == home.join("Library/LaunchAgents")
+    } else {
+        false
+    };
+    if !in_allowed_dir {
+        return false;
     }
-    if let Some(home) = home_dir()
-        && parent == home.join("Library/LaunchAgents")
+    // 如果文件已存在，严禁为符号链接（防止提权脚本跟随软链删除/改写系统文件）
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
     {
-        return true;
+        return false;
     }
-    false
+    true
+}
+
+/// 严格校验目标 plist 是非符号链接的常规文件，且其规范化真实路径仍位于白名单目录内。
+fn ensure_regular_startup_plist(path: &Path) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|_| format!("配置文件不存在：{}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("拒绝操作符号链接自启动文件：{}", path.display()));
+    }
+    if !meta.file_type().is_file() {
+        return Err(format!("配置文件不是常规文件：{}", path.display()));
+    }
+    let canon = path
+        .canonicalize()
+        .map_err(|e| format!("无法解析配置文件真实路径: {}", e))?;
+    if !is_allowed_startup_plist(&canon) {
+        return Err(format!(
+            "配置文件真实路径超出白名单目录：{}",
+            canon.display()
+        ));
+    }
+    Ok(())
 }
 
 /// 解析 `launchctl list` 输出，返回 `label -> PID` 映射（跳过未运行的 `-` 行）。
@@ -85,14 +115,12 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
     if !is_allowed_startup_plist(&path) {
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
-    if !path.is_file() {
-        return Err(format!("配置文件不存在：{}", path.display()));
-    }
+    ensure_regular_startup_plist(&path)?;
     if path.to_string_lossy().starts_with("/Library/") {
         let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
         let shell_cmd = format!(
-            "launchctl unload -w '{}' 2>/dev/null || true; rm -f '{}'",
-            escaped_path, escaped_path
+            "if [ -L '{}' ]; then echo 'symlink rejected' >&2; exit 1; fi; launchctl unload -w '{}' 2>/dev/null || true; rm -f '{}'",
+            escaped_path, escaped_path, escaped_path
         );
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
@@ -133,16 +161,14 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
     if !is_allowed_startup_plist(&path) {
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
-    if !path.is_file() {
-        return Err(format!("配置文件不存在：{}", path.display()));
-    }
+    ensure_regular_startup_plist(&path)?;
     if path.to_string_lossy().starts_with("/Library/") {
         let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
         let action = if enable { "load" } else { "unload" };
         let disabled_val = if enable { "false" } else { "true" };
         let shell_cmd = format!(
-            "defaults write '{}' Disabled -bool {} && launchctl {} -w '{}'",
-            escaped_path, disabled_val, action, escaped_path
+            "if [ -L '{}' ]; then echo 'symlink rejected' >&2; exit 1; fi; defaults write '{}' Disabled -bool {} && launchctl {} -w '{}'",
+            escaped_path, escaped_path, disabled_val, action, escaped_path
         );
         let script = format!(
             "do shell script \"{}\" with administrator privileges",

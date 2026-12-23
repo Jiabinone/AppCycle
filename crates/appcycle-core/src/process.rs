@@ -33,11 +33,27 @@ pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
     }
 }
 
+/// 将普通字面量路径转义为 POSIX Extended Regex 字面量，防止 `.`、`+`、`(`、`)` 等字符在 `pkill -f` 中误匹配。
+pub fn escape_regex_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        if matches!(
+            ch,
+            '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// 强制终止 `.app` 对应的所有运行中进程。
 pub fn force_quit_app(app_path: &str) -> Result<(), String> {
     let needle = format!("{}/Contents/", app_path.trim_end_matches('/'));
+    let pattern = escape_regex_literal(&needle);
     let out = Command::new("pkill")
-        .args(["-9", "-f", &needle])
+        .args(["-9", "-f", &pattern])
         .output()
         .map_err(|e| format!("调用 pkill 失败: {}", e))?;
     if out.status.success() || out.status.code() == Some(1) {

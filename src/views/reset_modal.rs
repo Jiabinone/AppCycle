@@ -81,8 +81,37 @@ impl AppCycleView {
         slim_name: String,
         cx: &mut Context<Self>,
     ) {
-        self.set_toast(format!("正在瘦身 {}（剥离 x86_64 分片）…", slim_name), cx);
+        let escaped_name = appcycle_core::fs_utils::escape_applescript_string(&slim_name);
+        let script = format!(
+            "display dialog \"瘦身「{}」会剥离 x86_64 分片，并使用本地 Ad-hoc 签名重签。这会丢失原厂 Developer ID 签名、Apple 公证以及部分 Entitlements，可能导致应用无法打开或 iCloud/钥匙串权限失效。确认仍要继续吗？\" with title \"AppCycle 瘦身风险提示\" buttons {{\"取消\", \"仍要瘦身\"}} default button \"取消\" with icon caution",
+            escaped_name
+        );
+        self.set_toast(format!("请先确认「{}」的瘦身风险提示…", slim_name), cx);
         cx.spawn(async move |this, cx| {
+            let confirmed = cx
+                .background_executor()
+                .spawn(async move {
+                    let out = std::process::Command::new("osascript")
+                        .arg("-e")
+                        .arg(&script)
+                        .output();
+                    match out {
+                        Ok(o) if o.status.success() => {
+                            String::from_utf8_lossy(&o.stdout).contains("仍要瘦身")
+                        }
+                        _ => false,
+                    }
+                })
+                .await;
+            if !confirmed {
+                let _ = this.update(cx, |view, cx| {
+                    view.set_toast(format!("已取消瘦身 {}", slim_name), cx);
+                });
+                return;
+            }
+            let _ = this.update(cx, |view, cx| {
+                view.set_toast(format!("正在瘦身 {}（剥离 x86_64 分片）…", slim_name), cx);
+            });
             let res = cx
                 .background_executor()
                 .spawn(async move { slim_universal_app(&slim_path) })
@@ -97,11 +126,15 @@ impl AppCycleView {
                     view.push_history(
                         HistoryKind::Clean,
                         format!("瘦身 {}", slim_name),
-                        "剥离 Universal 中的 x86_64 分片".into(),
+                        "剥离 Universal 中的 x86_64 分片（已重签 Ad-hoc）".into(),
                         Some(format!("-{}", format_size(freed))),
                     );
                     view.set_toast(
-                        format!("{} 瘦身完成，释放 {}", slim_name, format_size(freed)),
+                        format!(
+                            "{} 瘦身完成，释放 {}（已重签 Ad-hoc）",
+                            slim_name,
+                            format_size(freed)
+                        ),
                         cx,
                     );
                 }

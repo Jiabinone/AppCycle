@@ -308,6 +308,7 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
                 },
                 is_cask: is_brew_installed,
                 download_url: meta.url.clone(),
+                expected_sha512: None,
                 notes: format!("来源：Homebrew Cask API ({})", meta.token),
             });
             next_id += 1;
