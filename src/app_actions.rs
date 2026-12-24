@@ -98,11 +98,7 @@ impl AppCycleView {
 
         cx.spawn(async move |this, cx| {
             let snapshot = full_task.await;
-            let apps_for_updates = snapshot.apps.clone();
-            let check_brew = settings.check_homebrew_updates;
-            let check_tc = settings.check_toolchain_updates;
-
-            let _ = this.update(cx, |view, cx| {
+            let scan = this.update(cx, |view, cx| {
                 let prev_selected_bundle = view.selected_app().map(|a| a.bundle_id.clone());
 
                 view.app_snapshot_map = snapshot_app_paths(&snapshot.apps);
@@ -118,6 +114,14 @@ impl AppCycleView {
                     .and_then(|bid| view.apps.iter().find(|a| a.bundle_id == bid).map(|a| a.id))
                     .or_else(|| view.apps.first().map(|a| a.id));
 
+                if view.settings.offline_mode {
+                    // 本次扫描会重新分配应用 ID，旧更新项不能关联到新列表。
+                    view.updates.clear();
+                    view.scanning = false;
+                    view.scan_progress_ratio = 1.0;
+                    view.scan_progress_label = "本地扫描完成".into();
+                    view.volume_space = appcycle_core::fs_utils::root_volume_space();
+                }
                 save_snapshot_cache(&appcycle_core::SystemSnapshot {
                     apps: view.apps.clone(),
                     updates: view.updates.clone(),
@@ -129,7 +133,17 @@ impl AppCycleView {
                 view.refresh_adopt_candidates(cx);
                 view.sync_tray_status(cx);
                 cx.notify();
+                (!view.settings.offline_mode).then(|| {
+                    (
+                        view.apps.clone(),
+                        view.settings.check_homebrew_updates,
+                        view.settings.check_toolchain_updates,
+                    )
+                })
             });
+            let Ok(Some((apps_for_updates, check_brew, check_tc))) = scan else {
+                return;
+            };
 
             if let Ok(mut g) = progress_shared.lock() {
                 *g = (0.83, "检测 Homebrew outdated…".to_string());
@@ -151,6 +165,13 @@ impl AppCycleView {
             });
             let (updates, patches) = upd_task.await;
             let _ = this.update(cx, |view, cx| {
+                if view.settings.offline_mode {
+                    view.scanning = false;
+                    view.scan_progress_ratio = 1.0;
+                    view.scan_progress_label = "本地扫描完成".into();
+                    cx.notify();
+                    return;
+                }
                 for (id, ver) in patches {
                     if let Some(a) = view.apps.iter_mut().find(|a| a.id == id) {
                         a.new_version = Some(ver);
@@ -169,7 +190,7 @@ impl AppCycleView {
 
     /// 后台轻量级定时更新检测（仅执行阶段 3 网络检测，不重扫全盘大目录）。
     pub(crate) fn trigger_updates_only_scan(&mut self, cx: &mut Context<Self>) {
-        if self.scanning || self.loading || self.apps.is_empty() {
+        if self.settings.offline_mode || self.scanning || self.loading || self.apps.is_empty() {
             return;
         }
         self.last_update_check = std::time::Instant::now();
@@ -193,6 +214,9 @@ impl AppCycleView {
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                if view.settings.offline_mode || view.scanning {
+                    return;
+                }
                 for (id, ver) in ver_pairs {
                     if let Some(a) = view.apps.iter_mut().find(|a| a.id == id) {
                         a.new_version = Some(ver);

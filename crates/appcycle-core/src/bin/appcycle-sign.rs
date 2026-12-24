@@ -124,13 +124,17 @@ fn main() {
     let res = match args.get(1).map(String::as_str) {
         Some("keygen") if args.len() == 3 => cmd_keygen(Path::new(&args[2])),
         Some("sign") if args.len() == 4 => cmd_sign(Path::new(&args[2]), Path::new(&args[3])),
+        Some("verify") if args.len() == 4 => {
+            appcycle_core::self_update::verify_release_artifacts(Path::new(&args[2]), &args[3])
+                .map(|digest| println!("{digest}"))
+        }
         Some("pubkey") if args.len() == 3 => {
             load_signing_key(Path::new(&args[2])).map(|sk| {
                 println!("{}", base64_encode(sk.verifying_key().as_bytes()));
             })
         }
         _ => Err(
-            "用法:\n  appcycle-sign keygen <key_file>\n  appcycle-sign pubkey <key_file>\n  appcycle-sign sign <key_file> <artifact_file>"
+            "用法:\n  appcycle-sign keygen <key_file>\n  appcycle-sign pubkey <key_file>\n  appcycle-sign sign <key_file> <artifact_file>\n  appcycle-sign verify <release.zip> <version>"
                 .into(),
         ),
     };

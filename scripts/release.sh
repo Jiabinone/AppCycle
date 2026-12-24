@@ -48,7 +48,7 @@ fi
 
 if [[ ! -f "${KEY_FILE}" ]]; then
   echo "ERROR: 未找到离线 Ed25519 私钥: ${KEY_FILE}" >&2
-  echo "请先执行: cargo run -p appcycle-core --bin appcycle-sign -- keygen \"${KEY_FILE}\"" >&2
+  echo "请先执行: cargo run --locked -p appcycle-core --bin appcycle-sign -- keygen \"${KEY_FILE}\"" >&2
   exit 1
 fi
 
@@ -65,11 +65,28 @@ echo "[1/6] Running repository guards & version check (${VERSION})..."
 "${ROOT_DIR}/scripts/verify_guards.sh" "${VERSION}"
 
 echo "[2/6] Running full checks..."
+"${ROOT_DIR}/scripts/check_dependencies.sh"
 "${ROOT_DIR}/scripts/check.sh"
 
-echo "[3/6] Building release app bundle (ad-hoc + Hardened Runtime for public distribution)..."
-APPCYCLE_CODESIGN_IDENTITY="-" "${ROOT_DIR}/scripts/bundle.sh"
-codesign --verify --deep --strict "${ROOT_DIR}/dist/AppCycle.app"
+RELEASE_SIGN_ID="${APPCYCLE_RELEASE_IDENTITY:-AppCycle Local Dev}"
+if [[ "${RELEASE_SIGN_ID}" != "-" ]]; then
+  if ! security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"${RELEASE_SIGN_ID}\""; then
+    echo "ERROR: 钥匙串中未找到发布签名证书 \"${RELEASE_SIGN_ID}\"（如需临时退回 ad-hoc，请显式设置 APPCYCLE_RELEASE_IDENTITY=-）" >&2
+    exit 1
+  fi
+fi
+
+echo "[3/6] Building release app bundle (identity=${RELEASE_SIGN_ID}, Hardened Runtime, default leaf-hash DR)..."
+APPCYCLE_CODESIGN_IDENTITY="${RELEASE_SIGN_ID}" "${ROOT_DIR}/scripts/bundle.sh"
+codesign --verify --deep --strict -- "${ROOT_DIR}/dist/AppCycle.app"
+DR_OUTPUT="$(codesign -d -r- "${ROOT_DIR}/dist/AppCycle.app" 2>&1)"
+echo "${DR_OUTPUT}"
+if [[ "${RELEASE_SIGN_ID}" != "-" ]]; then
+  if ! grep -Fq 'certificate leaf = H"' <<< "${DR_OUTPUT}"; then
+    echo "ERROR: Designated Requirement 未绑定证书指纹 (certificate leaf = H\"...\")，已中止发布" >&2
+    exit 1
+  fi
+fi
 
 mkdir -p "${OUT_DIR}"
 ZIP_NAME="AppCycle-${VERSION}-arm64-macos.zip"
@@ -83,8 +100,9 @@ ditto -c -k --sequesterRsrc --keepParent "${ROOT_DIR}/dist/AppCycle.app" "${ZIP_
 
 echo "[5/6] Computing SHA-256 and Ed25519 offline signature..."
 (cd "${OUT_DIR}" && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
-cargo run --quiet -p appcycle-core --bin appcycle-sign -- sign "${KEY_FILE}" "${ZIP_PATH}" > "${SIG_PATH}"
-SHA256_VAL="$(awk '{print $1}' "${SHA_PATH}")"
+cargo run --locked --quiet -p appcycle-core --bin appcycle-sign -- sign "${KEY_FILE}" "${ZIP_PATH}" > "${SIG_PATH}"
+echo "Verifying final ZIP, checksum, Ed25519 signature and app identity..."
+SHA256_VAL="$(cargo run --locked --quiet -p appcycle-core --bin appcycle-sign -- verify "${ZIP_PATH}" "${VERSION}")"
 
 echo "[6/6] Release artifacts ready in ${OUT_DIR}:"
 ls -lh "${ZIP_PATH}" "${SHA_PATH}" "${SIG_PATH}"

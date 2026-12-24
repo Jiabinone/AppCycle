@@ -313,6 +313,9 @@ where
                     if let Ok(mut cb) = progress_cb.lock() {
                         cb(cur_done, total, name);
                     }
+                    if crate::settings::offline_checks() {
+                        break;
+                    }
                     let Ok(out) = Command::new("/usr/bin/curl")
                         .args([
                             "-fsSL",

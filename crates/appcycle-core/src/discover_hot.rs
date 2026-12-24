@@ -134,6 +134,12 @@ pub fn fetch_trending_casks(force_refresh: bool) -> Vec<String> {
         let t = raw.trim();
         t.len() > 200 && t.starts_with('{') && t.ends_with('}')
     });
+    if crate::settings::offline_checks() {
+        return existing
+            .as_deref()
+            .map(|raw| parse_trending_casks_json(raw, 20))
+            .unwrap_or_default();
+    }
     if !force_refresh
         && let Some(raw) = &existing
         && let Ok(meta) = path.metadata()

@@ -1,3 +1,4 @@
+use crate::app_replace::{PreviousApp, install_staged};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,8 +25,8 @@ pub const APPCYCLE_RELEASES_API: &str =
 pub const APPCYCLE_RELEASE_PUBKEY_B64: &str = "YFxtv+9bEtMNh2cW7fh66cLNuvx9mjqA8EPiKvpBMTc=";
 
 const MAX_RELEASE_META_BYTES: &str = "2097152"; // 2 MiB
-const MAX_SIG_FILE_BYTES: &str = "4096"; // 4 KiB
-const MAX_ZIP_BYTES: &str = "104857600"; // 100 MiB
+const MAX_SIG_FILE_BYTES: u64 = 4096; // 4 KiB
+const MAX_ZIP_BYTES: u64 = 104857600; // 100 MiB
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelfUpdateRelease {
@@ -170,6 +171,9 @@ pub fn parse_latest_release_json(
 
 /// 联网检查 GitHub Releases 最新版本（仅 HTTPS + 限量读）。
 pub fn check_self_update(current_version: &str) -> Result<Option<SelfUpdateRelease>, String> {
+    if crate::settings::offline_checks() {
+        return Err("离线模式已开启".into());
+    }
     let out = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
@@ -246,7 +250,7 @@ fn fetch_small_https_text(url: &str, label: &str) -> Result<String, String> {
             "--proto-redir",
             "=https",
             "--max-filesize",
-            MAX_SIG_FILE_BYTES,
+            &MAX_SIG_FILE_BYTES.to_string(),
             "--max-time",
             "20",
             "-H",
@@ -280,7 +284,7 @@ where
             "--proto-redir",
             "=https",
             "--max-filesize",
-            MAX_ZIP_BYTES,
+            &MAX_ZIP_BYTES.to_string(),
             "--max-time",
             "180",
             "-#",
@@ -347,11 +351,7 @@ where
     Ok(())
 }
 
-fn verify_bundle_id_and_signature(
-    app_path: &Path,
-    expected_version: &str,
-    current_version: &str,
-) -> Result<(), String> {
+fn verify_bundle_id_and_signature(app_path: &Path, expected_version: &str) -> Result<(), String> {
     let meta = fs::symlink_metadata(app_path).map_err(|e| format!("读取新版应用失败: {}", e))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err("更新包内 AppCycle.app 非法（疑似软链接）".into());
@@ -377,14 +377,9 @@ fn verify_bundle_id_and_signature(
             ver, expected_version
         ));
     }
-    if !is_newer_version(&ver, current_version) {
-        return Err(format!(
-            "拒绝降级或重复安装：新版 {} 不高于当前版本 {}",
-            ver, current_version
-        ));
-    }
+    // 版本必须精确匹配。客户端在下载前单独检查 Release 版本高于当前版本。
     let cs = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict"])
+        .args(["--verify", "--deep", "--strict", "--"])
         .arg(app_path)
         .output()
         .map_err(|e| format!("执行 codesign 校验失败: {}", e))?;
@@ -400,6 +395,40 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn check_release_file(path: &Path, limit: u64) -> Result<(), String> {
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > limit {
+        return Err(format!("发布文件类型或大小异常：{}", path.display()));
+    }
+    Ok(())
+}
+
+/// 用客户端的公钥和安装校验逻辑核验最终制品，不需要签名私钥。
+pub fn verify_release_artifacts(zip: &Path, version: &str) -> Result<String, String> {
+    let sha = zip.with_extension("zip.sha256");
+    let sig = zip.with_extension("zip.sig");
+    check_release_file(zip, MAX_ZIP_BYTES)?;
+    check_release_file(&sha, MAX_SIG_FILE_BYTES)?;
+    check_release_file(&sig, MAX_SIG_FILE_BYTES)?;
+    let manifest = fs::read_to_string(sha).map_err(|e| format!("读取摘要失败：{e}"))?;
+    let digest = parse_sha256_file_content(&manifest).ok_or("发布包摘要格式错误")?;
+    let name = zip
+        .file_name()
+        .and_then(|v| v.to_str())
+        .ok_or("发布包文件名无效")?;
+    if manifest.trim_end() != format!("{digest}  {name}") {
+        return Err("摘要文件与发布包文件名不一致".into());
+    }
+    let signature = fs::read_to_string(sig).map_err(|e| format!("读取签名失败：{e}"))?;
+    verify_sha256_hex(zip, &digest)?;
+    verify_ed25519_file(zip, APPCYCLE_RELEASE_PUBKEY_B64, signature.trim())?;
+    let tmp = TempDirGuard(create_secure_temp_dir("appcycle-release-check")?);
+    extract_zip_with_size_limit(zip, &tmp.0)?;
+    verify_bundle_id_and_signature(&tmp.0.join("AppCycle.app"), version)?;
+    Ok(digest)
 }
 
 /// 下载、双密码学硬校验（SHA-256 + Ed25519 离线公钥）、安全解压并原子替换当前 `AppCycle.app`。
@@ -454,11 +483,10 @@ where
 
     let new_app = extract_dir.join("AppCycle.app");
     on_progress(0.88, "正在核验新版 Bundle ID、版本号与代码签名…");
-    verify_bundle_id_and_signature(&new_app, &release.version, current_version)?;
+    verify_bundle_id_and_signature(&new_app, &release.version)?;
 
-    on_progress(0.93, "正在原子替换应用（含失败自动回滚保护）…");
+    on_progress(0.93, "正在原子替换应用…");
     let staged = unique_sibling_path(&target_app, "self_upd_staged")?;
-    let backup = unique_sibling_path(&target_app, "self_upd_backup")?;
 
     let copy_status = Command::new("/usr/bin/ditto")
         .arg(&new_app)
@@ -470,21 +498,12 @@ where
         return Err("复制到 /Applications 失败（可能缺少写入权限）".into());
     }
 
-    if let Err(err) = verify_bundle_id_and_signature(&staged, &release.version, current_version) {
+    if let Err(err) = verify_bundle_id_and_signature(&staged, &release.version) {
         let _ = fs::remove_dir_all(&staged);
         return Err(err);
     }
 
-    if let Err(e) = fs::rename(&target_app, &backup) {
-        let _ = fs::remove_dir_all(&staged);
-        return Err(format!("备份旧版应用失败（未改动现有版本）: {}", e));
-    }
-    if let Err(e) = fs::rename(&staged, &target_app) {
-        let _ = fs::rename(&backup, &target_app);
-        let _ = fs::remove_dir_all(&staged);
-        return Err(format!("切换新版应用失败，已自动回滚旧版: {}", e));
-    }
-    let _ = fs::remove_dir_all(&backup);
+    install_staged(&staged, &target_app, PreviousApp::Remove)?;
 
     on_progress(1.0, "更新完成，准备重启 AppCycle…");
     Ok(target_app)

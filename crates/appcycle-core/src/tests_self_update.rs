@@ -164,3 +164,29 @@ fn test_ed25519_self_update_signature_roundtrip() {
     assert!(verify_ed25519_file(&payload, &pk_b64, &sig_b64).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn release_gate_rejects_incomplete_or_mismatched_artifacts() {
+    use crate::self_update::verify_release_artifacts;
+    use std::fs;
+    let dir = crate::update_verify::create_secure_temp_dir("release-gate").unwrap();
+    let zip = dir.join("Demo.zip");
+    let sha = zip.with_extension("zip.sha256");
+    let sig = zip.with_extension("zip.sig");
+    fs::write(&zip, b"abc").unwrap();
+    let verify = || verify_release_artifacts(&zip, "1.0").unwrap_err();
+    assert!(verify().contains(".sha256"));
+    let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    fs::write(&sha, format!("{digest}  Demo.zip\n")).unwrap();
+    assert!(verify().contains(".sig"));
+    fs::write(&sig, "invalid").unwrap();
+    assert!(verify().contains("edSignature"));
+    fs::write(&zip, b"changed").unwrap();
+    assert!(verify().contains("SHA-256"));
+    fs::write(&sha, format!("{digest}  Other.zip\n")).unwrap();
+    assert!(verify().contains("文件名"));
+    fs::remove_file(&sig).unwrap();
+    std::os::unix::fs::symlink(&sha, &sig).unwrap();
+    assert!(verify().contains("类型或大小"));
+    fs::remove_dir_all(dir).unwrap();
+}

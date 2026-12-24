@@ -187,8 +187,11 @@ pub fn perform_close_key_window() {
     }
 }
 
-/// 隐藏当前主窗口而不销毁其 `NSView`，规避 macOS AppKit
-/// `_NSTouchBarFinderObservation` 在关窗时的 KVO `NSRangeException` 崩溃。
+pub const MAIN_WINDOW_TITLE: &str = "AppCycle";
+pub const POPOVER_WINDOW_TITLE: &str = "AppCyclePopover";
+
+/// 隐藏所有 AppCycle 窗口（主窗口 + 快捷面板）而不销毁 `NSView`，
+/// 规避 macOS AppKit `_NSTouchBarFinderObservation` 在关窗销毁视图时的 KVO 崩溃。
 pub fn hide_all_windows() {
     #[cfg(target_os = "macos")]
     {
@@ -205,7 +208,61 @@ pub fn hide_all_windows() {
     }
 }
 
-/// 将已隐藏的 AppCycle 主窗口重新置前显示。
+/// 隐藏快捷状态面板（不销毁 NSWindow，避免 macOS `_NSTouchBarFinderObservation` 崩溃）。
+pub fn hide_tray_popover_window() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if win.title().to_string() == POPOVER_WINDOW_TITLE {
+                    win.orderOut(None);
+                }
+            }
+        }
+    }
+}
+
+/// 将已创建的快捷状态面板置前显示。
+pub fn show_tray_popover_window() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if win.title().to_string() == POPOVER_WINDOW_TITLE {
+                    win.makeKeyAndOrderFront(None);
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 检测快捷状态面板当前是否可见。
+pub fn is_tray_popover_visible() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if win.title().to_string() == POPOVER_WINDOW_TITLE && win.isVisible() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 将已隐藏的 AppCycle 主窗口重新置前显示（精确匹配主窗口标题，绝不误拉出已隐藏的快捷面板）。
 pub fn show_main_window() {
     #[cfg(target_os = "macos")]
     {
@@ -214,7 +271,7 @@ pub fn show_main_window() {
         if let Some(mtm) = MainThreadMarker::new() {
             let app = NSApplication::sharedApplication(mtm);
             for win in app.windows() {
-                if !win.class().to_string().contains("StatusBar") {
+                if win.title().to_string() == MAIN_WINDOW_TITLE {
                     win.makeKeyAndOrderFront(None);
                 }
             }

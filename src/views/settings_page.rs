@@ -240,6 +240,26 @@ impl AppCycleView {
                     .child(settings_group(
                         "扫描范围与过滤",
                         vec![
+                            self.setting_toggle_row(
+                                "set-offline",
+                                "离线模式",
+                                "暂停查新，搜索仅用本地缓存",
+                                None,
+                                s.offline_mode,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings.offline_mode = !this.settings.offline_mode;
+                                    if let Err(err) = this.settings.save() {
+                                        this.settings.offline_mode = !this.settings.offline_mode;
+                                        this.set_toast(err, cx);
+                                        return;
+                                    }
+                                    this.discover_results.clear();
+                                    this.self_update.available = None;
+                                    this.sync_tray_status(cx);
+                                    cx.notify();
+                                }),
+                            ),
                             div()
                                 .px(px(16.0))
                                 .py(px(13.0))
@@ -408,7 +428,7 @@ impl AppCycleView {
                             self.setting_toggle_row(
                                 "set-auto-backup",
                                 "更新前自动创建 APFS CoW 快照备份",
-                                "Sparkle/Electron 直链更新前零额外空间克隆旧版 .app（每应用保留 3 份，可在详情页一键回滚）。",
+                                "备份失败时暂停更新",
                                 Some("APFS CoW"),
                                 s.auto_backup_before_update,
                                 p,

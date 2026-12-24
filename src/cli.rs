@@ -185,6 +185,10 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 return Some(ExitCode::FAILURE);
             }
             let settings = AppSettings::load();
+            if settings.offline_mode {
+                eprintln!("离线模式已开启，未检测更新");
+                return Some(ExitCode::FAILURE);
+            }
             let snap = scan_local_full(&settings);
             let check_tc = has_flag(rest, "--toolchain") || settings.check_toolchain_updates;
             let (updates, _) = scan_updates_for_apps_full_with_progress(

@@ -144,6 +144,9 @@ pub fn parse_cargo_install_update(raw: &str) -> Vec<(String, String, String)> {
 
 /// 并发检测本机多语言开发工具链更新（rustup / npm -g / pnpm -g / cargo-update）。
 pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
+    if crate::settings::offline_checks() {
+        return Vec::new();
+    }
     let (rustup_items, npm_items, pnpm_items, cargo_items) = std::thread::scope(|s| {
         let h_rust = s.spawn(|| {
             let Some(bin) = find_tool("rustup") else {

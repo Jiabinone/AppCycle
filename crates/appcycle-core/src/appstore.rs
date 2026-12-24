@@ -59,6 +59,9 @@ fn fetch_lookup_country(
     bundle_id: &str,
     country: &str,
 ) -> Option<(String, String, Option<String>)> {
+    if crate::settings::offline_checks() {
+        return None;
+    }
     let encoded: String = bundle_id
         .bytes()
         .map(|b| match b {

@@ -43,6 +43,9 @@ pub fn find_brew() -> Option<&'static str> {
 
 /// 真实检测 Homebrew 可更新的 Formula 与 Cask（未安装或离线时优雅返回空列表）。
 pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
+    if crate::settings::offline_checks() {
+        return Vec::new();
+    }
     let Some(brew) = find_brew() else {
         return Vec::new();
     };

@@ -45,6 +45,7 @@ impl AppCycleView {
         cx.notify();
 
         let query_match = query.clone();
+        let offline = self.settings.offline_mode;
         cx.spawn(async move |this, cx| {
             let items = cx
                 .background_executor()
@@ -56,7 +57,9 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| {
                 // 忽略已过期的旧请求结果，防止快速切换来源标签时被旧响应覆盖
                 if view.discover_source == source && view.discover_query == query_match {
-                    view.discover_results = items;
+                    if offline == view.settings.offline_mode {
+                        view.discover_results = items;
+                    }
                     view.discover_loading = false;
                     cx.notify();
                 }
@@ -179,6 +182,10 @@ impl AppCycleView {
                     .text_color(p.text_muted)
                     .hover(|s| s.border_color(p.accent).text_color(p.text))
                     .on_click(cx.listener(|this, _, _, cx| {
+                        if this.settings.offline_mode {
+                            this.set_toast("离线模式已开启", cx);
+                            return;
+                        }
                         this.set_toast("正在强制刷新 Homebrew 目录缓存…", cx);
                         cx.spawn(async move |this, cx| {
                             let res = cx

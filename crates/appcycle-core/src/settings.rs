@@ -2,7 +2,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::fs_utils::home_dir;
+use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// 每个进程首次检查时读取设置，切换后尚未发起的后台请求也遵守新设置。
+static OFFLINE_CHECKS: LazyLock<AtomicBool> =
+    LazyLock::new(|| AtomicBool::new(AppSettings::load().offline_mode));
+
+pub(crate) fn offline_checks() -> bool {
+    OFFLINE_CHECKS.load(Ordering::Acquire)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -32,6 +42,7 @@ pub struct AppSettings {
     pub auto_clean_interval_hours: u64,
 
     // 定时更新检测与通知
+    pub offline_mode: bool,
     pub auto_check_updates_hours: u64,
     pub notify_on_new_updates: bool,
     pub auto_backup_before_update: bool,
@@ -70,6 +81,7 @@ impl Default for AppSettings {
             auto_clean_enabled: false,
             auto_clean_threshold_mb: 2048,
             auto_clean_interval_hours: 168,
+            offline_mode: false,
             auto_check_updates_hours: 6,
             notify_on_new_updates: true,
             auto_backup_before_update: true,
@@ -131,13 +143,19 @@ impl AppSettings {
     }
 
     pub fn load() -> Self {
+        // 仅首次使用走默认值。已有偏好不可读时，避免静默恢复自动联网。
+        let offline = || Self {
+            offline_mode: true,
+            ..Self::default()
+        };
         let Some(path) = Self::settings_path() else {
-            return Self::default();
+            return offline();
         };
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return Self::default();
-        };
-        serde_json::from_str(&raw).unwrap_or_default()
+        match std::fs::read_to_string(path) {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|_| offline()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(_) => offline(),
+        }
     }
 
     pub fn save(&self) -> Result<PathBuf, String> {
@@ -147,7 +165,8 @@ impl AppSettings {
         }
         let json =
             serde_json::to_string_pretty(self).map_err(|e| format!("序列化设置失败: {}", e))?;
-        std::fs::write(&path, json).map_err(|e| format!("写入设置失败: {}", e))?;
+        write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
+        OFFLINE_CHECKS.store(self.offline_mode, Ordering::Release);
         Ok(path)
     }
 }

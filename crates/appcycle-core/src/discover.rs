@@ -463,6 +463,9 @@ pub fn parse_github_search_json(raw: &str) -> Vec<DiscoverItem> {
 }
 
 pub fn search_github_repos(query: &str, limit: usize) -> Vec<DiscoverItem> {
+    if crate::settings::offline_checks() {
+        return Vec::new();
+    }
     let q_raw = if query.trim().is_empty() {
         "macos app".to_string()
     } else {

@@ -7,8 +7,8 @@ cd "${ROOT_DIR}"
 PUSH_MASTER=false
 RELEASE_TAG_VERSION=""
 
-while read -r local_ref local_sha remote_ref remote_sha; do
-  [[ -z "${local_ref:-}" ]] && continue
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  [[ -z "${_local_ref:-}" ]] && continue
   # 删除远端分支/标签不触发构建门禁
   if [[ "${local_sha}" == "0000000000000000000000000000000000000000" ]]; then
     continue

@@ -11,7 +11,7 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 cd "${ROOT_DIR}"
 
 echo "[1/4] Building release binary..."
-cargo build --release
+cargo build --locked --release
 
 echo "[2/4] Creating bundle structure at ${APP_DIR}..."
 rm -rf "${APP_DIR}"
@@ -45,9 +45,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.6</string>
+    <string>0.1.7</string>
     <key>CFBundleVersion</key>
-    <string>7</string>
+    <string>8</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -61,7 +61,7 @@ PLIST
 echo "[4/4] Signing ${APP_DIR}..."
 SIGN_ID="${APPCYCLE_CODESIGN_IDENTITY:-}"
 if [[ -z "${SIGN_ID}" ]]; then
-  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"AppCycle Local Dev"'; then
+  if security find-identity -v -p codesigning 2>/dev/null | grep -F '"AppCycle Local Dev"' >/dev/null; then
     SIGN_ID="AppCycle Local Dev"
   fi
 fi

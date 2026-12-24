@@ -30,6 +30,7 @@ pub mod settings_page;
 pub mod settings_shortcuts;
 pub mod shortcuts_modal;
 pub mod sidebar;
+mod snapshot_prompt;
 pub mod space_lens_view;
 pub mod startup_extra;
 pub mod startup_page;

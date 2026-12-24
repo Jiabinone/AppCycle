@@ -11,10 +11,10 @@
 - **Homebrew 深度控制台**（「发现软件 → Homebrew 控制台」）：区分主动安装（`brew leaves`）、自动依赖、已装 Cask、`brew services` 与第三方 `Tap 源`（支持原生中文搜索、跨组实时命中计数与空态直达），支持一键 `brew autoremove` 清理孤儿依赖、`brew cleanup` 清理下载缓存、卸载包与安全移出第三方 Tap（二次确认）以及服务启停重启。
 - **底部实时 Console 日志抽屉**：点击左下角「日志」随时展开/收起，完整查看并一键复制 Homebrew 升级、接管、迁移与工具链更新原始输出。
 
-### 2. 多源并发软件更新 & APFS 毫秒快照回滚
+### 2. 多源并发软件更新 & APFS 快照回滚
 - **六源并发检测**：本地 Homebrew（Cask / Formula）、Sparkle XML Appcast、Electron、Mac App Store（iTunes Lookup API 零登录直查）、在线 Cask API，以及可选开启的**多语言开发工具链**（`rustup` / `npm -g` / `pnpm -g` / `cargo-update`）。
 - **Homebrew 批量升级实时进度** & 外部 `.pkg` / App Store 自动完成监听；原生 `UNUserNotificationCenter` 系统横幅通知与托盘计数联动。
-- **APFS CoW 更新前快照与一键回滚**：Sparkle/Electron 直链更新前自动（或在应用详情页手动）调用 `/bin/cp -cR` 创建 Copy-on-Write 快照（同卷近乎零额外占用，每应用默认保留 3 份），支持隔离 `stage` 的 `Bundle ID`、`Team ID`/签名身份与 `codesign --deep --strict` 全量校验后一键原子回滚。
+- **APFS CoW 更新前快照与一键回滚**：Sparkle/Electron 直链更新前自动（或在应用详情页手动）调用 `/bin/cp -cR` 创建 Copy-on-Write 快照（同卷近乎零额外占用，每应用默认保留 3 份）。创建时校验应用标识和代码签名，回滚前复核暂存包与开发者身份。创建失败会暂停更新，只有明确选择「继续更新」才会跳过本次快照，取消或超时都会停止。
 
 ### 3. 全部应用、Homebrew 接管与安全画像
 - **Homebrew 软件接管**：采用 `CFBundleIdentifier` + `/Applications/<Name>.app` 双重校验，支持单应用或批量将手动安装软件无损接管到 Homebrew 统一管理。
@@ -88,7 +88,7 @@ brew install --cask jiabinone/tap/appcycle
 ### 方式二：GitHub Releases 与应用内自更新
 
 - 在 [GitHub Releases](https://github.com/Jiabinone/AppCycle/releases) 下载最新 `AppCycle-<ver>-arm64-macos.zip` 并校验 `.sha256`。
-- 应用内支持在线检查更新（强制 **SHA-256 + Ed25519 离线公钥** 双验签 + 原子替换回滚）。
+- 应用内更新先核对 SHA-256 摘要和 Ed25519 签名，再校验包内版本、应用标识与代码签名。应用与暂存包在同卷原子交换，切换失败时保留原应用。
 
 ### 方式三：从源码自编译（推荐极客用户，可零成本永久保留磁盘权限）
 
@@ -98,8 +98,8 @@ brew install --cask jiabinone/tap/appcycle
 # 1. 启用仓库自带 Git Hooks（提交前校验格式/密钥/800行红线）
 git config core.hooksPath .githooks
 
-# 2. 运行全量质量门禁（红线守卫 / 格式 / Clippy / 单元测试）
-./scripts/verify_guards.sh && ./scripts/check.sh
+# 2. 运行仓库守卫、依赖检查、格式、Clippy 和测试
+./scripts/verify_guards.sh && ./scripts/check_dependencies.sh && ./scripts/check.sh
 
 # 3. 构建并覆盖安装到 /Applications/AppCycle.app
 ./scripts/install.sh
@@ -109,29 +109,39 @@ git config core.hooksPath .githooks
 
 ## 隐私、完全磁盘访问权限（FDA）与零成本本地签名指南
 
-- **零遥测与本地存储**：所有扫描、设置、快照与操作记录均保存在本机 `~/Library/Application Support/com.appcycle.desktop/`，无任何数据上传。
+- **本地数据**　AppCycle 不上报使用行为遥测。设置、回滚快照与操作记录保存在 `~/Library/Application Support/com.appcycle.desktop/`，扫描结果和软件目录等缓存保存在 `~/Library/Caches/com.appcycle.desktop/`。
+- **联网查询**　默认启动时扫描，后台每 6 小时检查更新。App Store 查询会向 Apple 发送符合条件的应用 Bundle ID 和商店地区。Sparkle、Electron 会访问应用指定的更新地址，目录查询会访问 Homebrew，AppCycle 自身查新会访问 GitHub。搜索 GitHub（含「全部」下的非空搜索）会发送搜索词。可选工具链检测会调用本机工具访问其配置的服务。
+- **离线模式**　在「设置 → 扫描范围与过滤」开启后，暂停应用及 AppCycle 自身查新，发现与接管仅用本地数据。CLI 的 `appcycle updates` 会返回非零退出码。已发出的请求可能继续完成，主动安装、升级、打开外部链接或操作第三方工具仍可能联网。仅关闭「后台定时检测更新」只停用定时任务。
 - **完全磁盘访问权限检测**：AppCycle 直接探测系统级受 TCC 保护文件 `/Library/Application Support/com.apple.TCC/TCC.db` 及多路受保护目录，并在后台自动刷新授权状态。
 
-### 为什么直接下载的开源版升级后会掉「完全磁盘访问权限」？
-由于开源版本目前未购买付费 Apple Developer Program（\$99/年）官方公证证书，GitHub Releases 与 Homebrew 发布的二进制采用 **ad-hoc 签名（`codesign --sign -`）**。macOS TCC 对 ad-hoc 签名应用绑定的是每次编译都会变化的二进制 `CDHash`，因此：
-- **直接下载版用户**：覆盖升级新版本后，若左下角仍提示「去开启权限」，请打开 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**，**先选中旧的 `AppCycle` 点左下角 `-` 删除，再点 `+` 重新添加 `/Applications/AppCycle.app` 并完全重启 AppCycle** 即可生效（仅关闭再打开开关有时仍会绑定旧签名）。
+### 发布签名机制与「完全磁盘访问权限」说明
+由于开源版本目前未购买付费 Apple Developer Program（\$99/年）官方公证证书，从 **v0.1.7** 起，GitHub Releases 与 Homebrew 官方发布包改用作者维护的 **10 年期固定代码签名证书** 签名（采用 macOS 默认公钥指纹锚定，拒绝不安全的 `subject.CN` 弱校验）：
+- **发布证书名称**：`AppCycle Local Dev`（有效期至 `2036-12-20`）
+- **证书 SHA-1 指纹**：`f6215593f0fb040b3f6ec35e77a5a13f5a8e0754`
+- **Designated Requirement**：`identifier "com.appcycle.desktop" and certificate leaf = H"f6215593f0fb040b3f6ec35e77a5a13f5a8e0754"`
+- **安全双保险**：应用内自更新仍强制校验 **SHA-256 + 离线 Ed25519 公钥签名**。
 
-### 零成本永久不掉权限：本地自签名证书自编译步骤（一次配置，终身有效）
-如果你希望**每次更新源码重装都永远不掉完全磁盘访问权限**，只需在本机钥匙串花 1 分钟建一张本地代码签名证书：
+**使用注意事项**：
+- **首次安装**：因非 Apple 官方根证书颁发，首次打开仍需在 **系统设置 → 隐私与安全性** 点击「仍要打开」放行一次，并授予「完全磁盘访问权限」。
+- **升级覆盖**：升级时直接用新版覆盖 `/Applications/AppCycle.app`（或使用应用内自更新）即可；如你的 macOS 版本因未信任自签名根证书导致覆盖升级后仍提示「去开启权限」，在 **系统设置 → 隐私与安全性 → 完全磁盘访问权限** 中**先选中旧的 `AppCycle` 点左下角 `-` 删除，再点 `+` 重新添加 `/Applications/AppCycle.app` 并完全重启**即可恢复。
+
+### 极客自编译：本机永久不掉权限指南（一次配置，10 年有效）
+如果你希望在本机从源码每次重新编译升级都 **100% 永久不掉完全磁盘访问权限**，只需在本机钥匙串建一张受本机信任的代码签名证书：
 
 1. 打开 macOS 自带的 **「钥匙串访问」（Keychain Access）**；
 2. 顶部菜单栏点击：**钥匙串访问 → 证书助理 → 创建证书…（Certificate Assistant → Create a Certificate…）**；
-3. 按以下三项填写后点击「创建」：
-   - **名称（Name）**：`AppCycle Local Dev`（强烈建议用这个默认名，脚本会自动识别）
+3. 按以下填写后点击「创建」：
+   - **名称（Name）**：`AppCycle Local Dev`（脚本会自动识别）
    - **身份类型（Identity Type）**：`自签名根证书（Self Signed Root）`
    - **证书类型（Certificate Type）**：`代码签名（Code Signing）`
+   - **有效期（推荐）**：勾选「让我覆盖这些默认值」，将有效期改为 `3650` 天（10 年），创建后建议导出 `.p12` 离线备份；
 4. 在「登录（login）」钥匙串中找到刚创建的 `AppCycle Local Dev` 证书，双击展开「信任（Trust）」，将 **代码签名（Code Signing）** 设为 **「始终信任（Always Trust）」**；
 5. 回到 AppCycle 仓库目录执行打包安装：
    ```bash
    ./scripts/install.sh
    ```
-   `scripts/bundle.sh` 会自动检测到钥匙串中的 `AppCycle Local Dev` 证书并用它签名（若你起了其他名字，可运行 `APPCYCLE_CODESIGN_IDENTITY="你的证书名" ./scripts/install.sh`）；
-6. 在系统设置里给 AppCycle 授予一次「完全磁盘访问权限」后，**此后无论重新编译升级多少次，macOS TCC 都会持续信任同一张证书，不再反复掉权限**。
+   `scripts/bundle.sh` 会自动检测到钥匙串中的 `AppCycle Local Dev` 证书并用默认公钥指纹 DR 签名（若你起了其他名字，可运行 `APPCYCLE_CODESIGN_IDENTITY="你的证书名" ./scripts/install.sh`）；
+6. 在系统设置里给 AppCycle 授予一次「完全磁盘访问权限」后，**此后在本机无论重新编译升级多少次，macOS TCC 都会持续信任同一张证书，不再反复掉权限**。
 
 ---
 
@@ -139,6 +149,8 @@ git config core.hooksPath .githooks
 
 - **包体积**：`/Applications/AppCycle.app` 约 **`6.8M`**（`scripts/bundle.sh` 体积告警阈值 `<= 7.0M`）。
 - **工程门禁**：`./scripts/verify_guards.sh` 强制校验全仓单文件 `<= 800` 行、版本一致、生产代码 **0** `.unwrap()` / `.expect()` / `panic!()` / `xattr`；`./scripts/check.sh` 强制通过 `cargo fmt`、`clippy -D warnings` 与全量单元测试。
+- **依赖检查**　CI 和发布流程使用 `./scripts/check_dependencies.sh` 检查锁定依赖的 RustSec 公告、许可证和来源。在 Apple Silicon 上，缺少指定版本的 `cargo-deny` 时，脚本会临时下载并校验 SHA-256，完成后清理。许可清单仅覆盖第三方依赖。
+- **制品复核**　`scripts/release.sh` 在推送前强制验证 ZIP 及同目录的 `.sha256` 和 `.sig`。可独立运行 `cargo run --locked -p appcycle-core --bin appcycle-sign -- verify <ZIP路径> <版本号>`，无需发布私钥。
 - **核心安全约束**：禁止任何 `xattr` 绕过 Gatekeeper 行为；绝不缓存管理员密码或安装持久化 root Helper；所有删除动作强制经过白名单、拒软链与受保护路径校验，默认走废纸篓且高危操作二次确认。
 
 ## 社区与致谢

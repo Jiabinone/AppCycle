@@ -337,8 +337,15 @@ pub fn unique_sibling_path(target: &Path, tag: &str) -> Result<PathBuf, String> 
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let seq = SECURE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let candidate = parent.join(format!(".{}.{}.{}.{}.{}", fname, tag, pid, nanos, seq));
-        if std::fs::symlink_metadata(&candidate).is_err() {
+        let suffix = if target.extension().is_some_and(|ext| ext == "app") {
+            ".app"
+        } else {
+            ""
+        };
+        let candidate = parent.join(format!(".{fname}.{tag}.{pid}.{nanos}.{seq}{suffix}"));
+        if std::fs::symlink_metadata(&candidate)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
             return Ok(candidate);
         }
     }

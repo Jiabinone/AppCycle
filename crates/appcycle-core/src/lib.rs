@@ -1,6 +1,7 @@
 mod admin_helper_script;
 pub mod admin_session;
 pub mod adopt;
+mod app_replace;
 pub mod appstore;
 pub mod autostart;
 pub mod brew_api;
@@ -126,6 +127,9 @@ where
     use std::collections::HashSet;
     use std::sync::Mutex;
 
+    if settings::offline_checks() {
+        return (Vec::new(), Vec::new());
+    }
     let cb = Mutex::new(on_progress);
     let notify = |r: f32, msg: &str| {
         if let Ok(mut f) = cb.lock() {
@@ -260,6 +264,9 @@ pub fn scan_updates_for_apps(
 
 /// 一次性扫描本机系统快照（兼容旧接口）。
 pub fn scan_system_with_settings(settings: &AppSettings) -> SystemSnapshot {
+    if settings.offline_mode || settings::offline_checks() {
+        return scan_local_full(settings);
+    }
     let mut apps = scan_installed_apps(settings.scan_system_apps);
     let mut updates = if settings.check_homebrew_updates {
         check_homebrew_updates(&mut apps)
@@ -289,13 +296,15 @@ pub fn scan_system_with_settings(settings: &AppSettings) -> SystemSnapshot {
 }
 
 pub fn scan_system() -> SystemSnapshot {
-    scan_system_with_settings(&AppSettings::default())
+    scan_system_with_settings(&AppSettings::load())
 }
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_adopt;
+#[cfg(test)]
+mod tests_isolated;
 #[cfg(test)]
 mod tests_roadmap;
 #[cfg(test)]

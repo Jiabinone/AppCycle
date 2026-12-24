@@ -1,6 +1,6 @@
 use appcycle_core::cache::save_snapshot_cache;
 use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
-use appcycle_core::sparkle::{UpdateOutcome, auto_update_sparkle_app_verified_with_progress};
+use appcycle_core::sparkle::{SnapshotPolicy, UpdateOutcome, update_with_snapshot_policy};
 use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -76,6 +76,8 @@ impl AppCycleView {
                     "批量升级中…".to_string()
                 } else if brew_count > 0 {
                     format!("升级全部 Homebrew ({})", brew_count)
+                } else if self.settings.offline_mode {
+                    "离线模式".to_string()
                 } else if visible_all.is_empty() {
                     "已是最新".to_string()
                 } else {
@@ -83,7 +85,9 @@ impl AppCycleView {
                 },
             );
 
-        let upd_subtitle = if visible_all.is_empty() {
+        let upd_subtitle = if self.settings.offline_mode {
+            "联网检测已暂停".into()
+        } else if visible_all.is_empty() {
             if ignored_total > 0 {
                 format!("无待更新项（已忽略 {} 条更新规则）", ignored_total)
             } else {
@@ -207,6 +211,7 @@ impl AppCycleView {
                                 .text_size(px(13.0))
                                 .text_color(p.text_subtle)
                                 .child(match self.update_source_filter {
+                                    _ if self.settings.offline_mode => "暂无缓存更新",
                                     UpdateSource::All => "当前所有检测源均无待更新软件",
                                     UpdateSource::Homebrew => "没有待更新的 Homebrew 软件（或未安装 brew）",
                                     UpdateSource::AppStore => "没有待更新的 App Store 软件（或未安装 mas）",
@@ -505,14 +510,22 @@ impl AppCycleView {
                                                     let s_writer = shared.clone();
                                                     let nm_task = nm.clone();
                                                     let spec_task = verify_spec.clone();
+                                                    let backup_enabled = this.settings.auto_backup_before_update;
                                                     let task = cx.background_executor().spawn(
                                                         async move {
-                                                            auto_update_sparkle_app_verified_with_progress(
+                                                            let confirm = || super::snapshot_prompt::continue_without_snapshot(&nm_task);
+                                                            let backup = if backup_enabled {
+                                                                SnapshotPolicy::ConfirmOnce(&confirm)
+                                                            } else {
+                                                                SnapshotPolicy::Disabled
+                                                            };
+                                                            update_with_snapshot_policy(
                                                                 &app_path,
                                                                 &bid,
                                                                 &nm_task,
                                                                 &url,
                                                                 &spec_task,
+                                                                backup,
                                                                 |ratio, msg| {
                                                                     if let Ok(mut g) =
                                                                         s_writer.lock()
@@ -568,7 +581,7 @@ impl AppCycleView {
                                                                             "自动更新 {} → {}",
                                                                             nm, new_version
                                                                         ),
-                                                                        "来源：Sparkle（已校验签名，旧版已入废纸篓）".into(),
+                                                                        "来源：Sparkle（已校验签名）".into(),
                                                                         None,
                                                                     );
                                                                     view.set_toast(

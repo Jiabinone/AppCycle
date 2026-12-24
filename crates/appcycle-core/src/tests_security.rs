@@ -653,15 +653,58 @@ fn test_move_to_trash_rejects_relative_and_succeeds_without_double_dash() {
     assert!(crate::trash::remove_permanently("-rf").is_err());
 
     let dir = crate::update_verify::create_secure_temp_dir("appcycle-trash-ok").unwrap();
-    let sample = dir.join("appcycle_unit_trash_probe.txt");
+    use std::os::unix::fs::MetadataExt;
+    let name = format!("{}.txt", dir.file_name().unwrap().to_string_lossy());
+    let sample = dir.join(&name);
     std::fs::write(&sample, b"probe").unwrap();
+    let original = std::fs::metadata(&sample).unwrap();
     let res = crate::trash::move_to_trash(&sample.to_string_lossy());
     assert!(res.is_ok(), "move_to_trash failed: {:?}", res);
     assert!(!sample.exists());
     // 清理测试移入废纸篓的临时探针文件
     if let Some(home) = crate::fs_utils::home_dir() {
-        let trashed = home.join(".Trash/appcycle_unit_trash_probe.txt");
-        let _ = std::fs::remove_file(trashed);
+        let trashed = home.join(".Trash").join(name);
+        if let Ok(meta) = std::fs::symlink_metadata(&trashed)
+            && (meta.dev(), meta.ino()) == (original.dev(), original.ino())
+        {
+            let _ = std::fs::remove_file(trashed);
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn snapshot_failure_stops_unattended_and_cancelled_updates() {
+    use crate::sparkle::SnapshotPolicy;
+    for policy in [
+        SnapshotPolicy::Required,
+        SnapshotPolicy::ConfirmOnce(&|| false),
+    ] {
+        let err = policy
+            .prepare("Demo", || Err("磁盘空间不足".into()))
+            .unwrap_err();
+        assert!(err.contains("磁盘空间不足") && err.contains("已停止"));
+    }
+}
+
+#[test]
+fn snapshot_override_only_applies_to_this_update() {
+    use crate::sparkle::SnapshotPolicy;
+    let fail = || Err("空间不足".to_string());
+    assert!(
+        SnapshotPolicy::ConfirmOnce(&|| true)
+            .prepare("Demo", fail)
+            .is_ok()
+    );
+    assert!(SnapshotPolicy::Required.prepare("Demo", fail).is_err());
+    assert!(
+        SnapshotPolicy::Disabled
+            .prepare("Demo", || panic!("备份已禁用"))
+            .is_ok()
+    );
+    assert!(
+        SnapshotPolicy::ConfirmOnce(&|| panic!("快照成功无需询问"))
+            .prepare("Demo", || Ok(()))
+            .is_ok()
+    );
 }

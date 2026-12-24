@@ -1,10 +1,11 @@
+use crate::app_replace::{PreviousApp, install_staged};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
 use crate::sparkle_xml::{extract_attr, extract_enclosure_slice, extract_tag};
-use crate::trash::{is_protected_path, move_to_trash};
+use crate::trash::is_protected_path;
 use crate::update_verify::{
     MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir,
     extract_zip_with_size_limit, is_https_url, open_https_url, read_app_version_info,
@@ -162,6 +163,64 @@ pub fn auto_update_sparkle_app_verified_with_progress<F>(
     app_name: &str,
     download_url: &str,
     spec: &UpdateVerifySpec,
+    on_progress: F,
+) -> Result<UpdateOutcome, String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    update_with_snapshot_policy(
+        app_path_str,
+        expected_bundle_id,
+        app_name,
+        download_url,
+        spec,
+        if crate::settings::AppSettings::load().auto_backup_before_update {
+            SnapshotPolicy::Required
+        } else {
+            SnapshotPolicy::Disabled
+        },
+        on_progress,
+    )
+}
+
+pub enum SnapshotPolicy<'a> {
+    Disabled,
+    Required,
+    ConfirmOnce(&'a dyn Fn() -> bool),
+}
+
+impl SnapshotPolicy<'_> {
+    pub(crate) fn prepare(
+        self,
+        name: &str,
+        create: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        if matches!(self, Self::Disabled) {
+            return Ok(());
+        }
+        if let Err(err) = create() {
+            let msg = format!("{name} 快照失败，{err}");
+            crate::console_log::append_console_log("回滚快照", &msg, true);
+            if !matches!(self, Self::ConfirmOnce(confirm) if confirm()) {
+                return Err(format!("{msg}。更新已停止"));
+            }
+            crate::console_log::append_console_log(
+                "回滚快照",
+                &format!("{name} 已确认本次无快照更新"),
+                false,
+            );
+        }
+        Ok(())
+    }
+}
+
+pub fn update_with_snapshot_policy<F>(
+    app_path_str: &str,
+    expected_bundle_id: &str,
+    app_name: &str,
+    download_url: &str,
+    spec: &UpdateVerifySpec,
+    snapshot: SnapshotPolicy<'_>,
     mut on_progress: F,
 ) -> Result<UpdateOutcome, String>
 where
@@ -387,21 +446,14 @@ where
     verify_app_signature_and_notarization(&new_app_path)?;
     verify_team_id_match(app_path, &new_app_path)?;
 
-    if crate::settings::AppSettings::load().auto_backup_before_update {
+    snapshot.prepare(app_name, || {
         on_progress(0.88, "正在创建更新前 APFS 快照备份…");
         let old_ver = read_app_version_info(app_path)
             .map(|(v, _)| v)
             .unwrap_or_else(|| "unknown".into());
-        if let Err(err) =
-            crate::rollback::create_apfs_snapshot(app_path, expected_bundle_id, app_name, &old_ver)
-        {
-            crate::console_log::append_console_log(
-                "回滚快照",
-                &format!("跳过 {} 更新前快照：{}", app_name, err),
-                false,
-            );
-        }
-    }
+        crate::rollback::create_apfs_snapshot(app_path, expected_bundle_id, app_name, &old_ver)
+            .map(|_| ())
+    })?;
 
     on_progress(0.91, "正在暂存新版并退出旧版…");
     let staged_path = unique_sibling_path(app_path, "appcycle_staged")?;
@@ -422,35 +474,17 @@ where
         }
     }
 
+    if let Err(err) = verify_app_signature_and_notarization(&staged_path)
+        .and_then(|()| verify_team_id_match(app_path, &staged_path))
+    {
+        let _ = std::fs::remove_dir_all(&staged_path);
+        return Err(err);
+    }
     let _ = quit_app(expected_bundle_id, app_name);
     std::thread::sleep(std::time::Duration::from_millis(450));
 
-    let backup_path = unique_sibling_path(app_path, "appcycle_backup")?;
-    let has_backup = if app_path.exists() {
-        std::fs::rename(app_path, &backup_path).is_ok()
-    } else {
-        false
-    };
-    if !has_backup
-        && app_path.exists()
-        && let Err(e) = move_to_trash(app_path_str)
-    {
-        let _ = std::fs::remove_dir_all(&staged_path);
-        return Err(format!("移走旧版失败（可能仍在使用或无权限）：{}", e));
-    }
-
     on_progress(0.96, "正在原子切换新版应用…");
-    if let Err(e) = std::fs::rename(&staged_path, app_path) {
-        let _ = std::fs::remove_dir_all(&staged_path);
-        if has_backup {
-            let _ = std::fs::rename(&backup_path, app_path);
-            return Err(format!("切换新版失败，已原子回滚旧版：{}", e));
-        }
-        return Err(format!("切换新版失败（旧版已在废纸篓可还原）：{}", e));
-    }
-    if has_backup {
-        let _ = move_to_trash(&backup_path.to_string_lossy());
-    }
+    install_staged(&staged_path, app_path, PreviousApp::Trash)?;
 
     on_progress(1.0, "更新完成");
     Ok(UpdateOutcome::Updated { new_version })
@@ -669,6 +703,9 @@ where
                     let cur_done = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if let Ok(mut cb) = progress_cb.lock() {
                         cb(cur_done, total, name);
+                    }
+                    if crate::settings::offline_checks() {
+                        break;
                     }
                     let Ok(out) = Command::new("/usr/bin/curl")
                         .args([

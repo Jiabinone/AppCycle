@@ -661,6 +661,37 @@ mod tests {
     }
 
     #[test]
+    fn non_privileged_helper_expires_after_idle_timeout() {
+        let ttl = if std::env::var_os("APPCYCLE_TEST_FULL_TTL").is_some() {
+            ADMIN_SESSION_TTL_SECS
+        } else {
+            3
+        };
+        let (uid, gid) = current_uid_gid().unwrap();
+        let (dir, socket, token_path, token) = prepare_session_dir(uid).unwrap();
+        let script = build_launch_applescript(&dir, std::process::id(), uid, gid, ttl, false);
+        let start = Instant::now();
+        assert!(
+            sanitized_osascript_command()
+                .arg("-e")
+                .arg(script)
+                .status()
+                .unwrap()
+                .success()
+        );
+        while !socket.exists() && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(send_session_command(&socket, &token, "PING").is_ok());
+        assert!(!token_path.exists());
+        while dir.exists() && start.elapsed() < Duration::from_secs(ttl + 5) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(start.elapsed() >= Duration::from_secs(ttl - 1));
+        assert!(!socket.exists() && !dir.exists());
+    }
+
+    #[test]
     fn ensure_private_dir_rejects_symlink_without_chmod() {
         let (uid, _) = current_uid_gid().expect("uid");
         let tmp =

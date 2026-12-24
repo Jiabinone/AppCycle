@@ -48,6 +48,10 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.self_update.checking = false;
+                if view.settings.offline_mode && silent {
+                    cx.notify();
+                    return;
+                }
                 match res {
                     Ok(Some(rel)) => {
                         let skipped = view

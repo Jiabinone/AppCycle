@@ -268,7 +268,9 @@ impl AppCycleView {
         view.start_trash_watcher(cx);
         view.start_status_poller(cx);
         view.start_update_scheduler(cx);
-        view.trigger_self_update_check(true, cx);
+        if !view.settings.offline_mode {
+            view.trigger_self_update_check(true, cx);
+        }
         view
     }
 
@@ -390,7 +392,8 @@ impl AppCycleView {
                     .await;
                 let Ok(should_check) = this.update(cx, |view, _| {
                     let hours = view.settings.auto_check_updates_hours;
-                    if hours == 0
+                    if view.settings.offline_mode
+                        || hours == 0
                         || view.scanning
                         || view.loading
                         || view.upgrading_all

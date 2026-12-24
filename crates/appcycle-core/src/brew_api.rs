@@ -66,6 +66,9 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
         .ok()
         .filter(|raw| is_complete_json_array(raw));
 
+    if crate::settings::offline_checks() {
+        return existing;
+    }
     if !force_refresh
         && let Some(raw) = &existing
         && let Ok(meta) = path.metadata()
@@ -118,6 +121,9 @@ pub(crate) fn load_or_fetch_cached_json_array(url: &str, filename: &str) -> Opti
 
 /// 并发强制刷新 Homebrew Cask 与 Formula 本地缓存，返回 `(cask_count, formula_count)`。
 pub fn refresh_brew_catalog_caches() -> Result<(usize, usize), String> {
+    if crate::settings::offline_checks() {
+        return Err("离线模式已开启".into());
+    }
     let cask_handle = std::thread::spawn(|| {
         load_or_fetch_cached_json_array_with_refresh(CASK_API_URL, "brew_casks.json", true)
             .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())

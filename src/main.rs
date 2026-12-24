@@ -18,9 +18,12 @@ use std::time::Duration;
 use app_view::{AppCycleView, NavSection};
 use gpui::{
     App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, px, size,
+    WindowKind, WindowOptions, point, px, size,
 };
-use tray::{TrayAction, TrayController, hide_all_windows, set_dock_icon_visible, show_main_window};
+use tray::{
+    POPOVER_WINDOW_TITLE, TrayAction, TrayController, hide_all_windows, hide_tray_popover_window,
+    is_tray_popover_visible, set_dock_icon_visible, show_main_window, show_tray_popover_window,
+};
 use views::tray_popover::TrayPopoverView;
 
 #[derive(Clone)]
@@ -35,15 +38,9 @@ pub(crate) struct GlobalTrayState {
 
 impl Global for GlobalTrayState {}
 
-pub(crate) fn close_tray_popover(cx: &mut App) {
-    if let Some(state) = cx.try_global::<GlobalTrayState>().cloned() {
-        state.popover_opening.set(false);
-        if let Some(pop) = state.popover_window.borrow_mut().take() {
-            let _ = pop.update(cx, |_, window, _| {
-                window.remove_window();
-            });
-        }
-    }
+/// 隐藏快捷状态面板（采用 `orderOut` 复用窗口，永不销毁 `NSView`，避免 macOS AppKit `_NSTouchBarFinderObservation` 崩溃）。
+pub(crate) fn close_tray_popover() {
+    hide_tray_popover_window();
 }
 
 pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
@@ -51,18 +48,35 @@ pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
     if state.popover_opening.get() {
         return;
     }
-    if let Some(pop) = state.popover_window.borrow_mut().take() {
-        let alive = pop
-            .update(cx, |_, window, _| {
-                window.remove_window();
+    if is_tray_popover_visible() {
+        hide_tray_popover_window();
+        return;
+    }
+    if let Some(pop) = state.popover_window.borrow().as_ref().cloned() {
+        let ok = pop
+            .update(cx, |view, window, cx| {
+                view.reset_focus(window, cx);
+                window.activate_window();
+                cx.notify();
             })
             .is_ok();
-        if alive {
+        if ok && show_tray_popover_window() {
+            cx.activate(true);
             return;
         }
+        *state.popover_window.borrow_mut() = None;
     }
     state.popover_opening.set(true);
-    let bounds = Bounds::centered(None, size(px(360.0), px(420.0)), cx);
+    let pop_w = px(364.0);
+    let pop_h = px(382.0);
+    let bounds = if let Some(disp) = cx.primary_display() {
+        let db = disp.bounds();
+        let x = (db.origin.x + db.size.width - pop_w - px(14.0)).max(db.origin.x + px(12.0));
+        let y = db.origin.y + px(36.0);
+        Bounds::new(point(x, y), size(pop_w, pop_h))
+    } else {
+        Bounds::centered(None, size(pop_w, pop_h), cx)
+    };
     let pop_slot = state.popover_window.clone();
     let opening = state.popover_opening.clone();
     let task = cx.open_window(
@@ -74,7 +88,16 @@ pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
             focus: true,
             ..Default::default()
         },
-        |_window, cx| cx.new(TrayPopoverView::new),
+        move |window, cx| {
+            window.set_window_title(POPOVER_WINDOW_TITLE);
+            let view = cx.new(|cx| TrayPopoverView::new(window, cx));
+            // 始终以隐藏代替销毁 NSWindow，彻底杜绝 macOS _NSTouchBarFinderObservation KVO 崩溃
+            window.on_window_should_close(cx, move |_window, _cx| {
+                hide_tray_popover_window();
+                false
+            });
+            view
+        },
     );
     cx.spawn(async move |_cx| {
         if let Ok(handle) = task.await {
@@ -91,6 +114,7 @@ pub(crate) fn open_or_focus_main_window(
     nav_override: Option<NavSection>,
     rescan: bool,
 ) {
+    close_tray_popover();
     set_dock_icon_visible(true);
     let state = cx.global::<GlobalTrayState>().clone();
 
