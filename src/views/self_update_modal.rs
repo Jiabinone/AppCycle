@@ -374,7 +374,7 @@ impl AppCycleView {
                                 .text_size(px(10.0))
                                 .text_color(p.text_subtle)
                                 .child(if can_in_place {
-                                    "提示：公开 Release 使用 ad-hoc 签名；若你此前使用本地自签证书，更新后可能需要重新确认一次完全磁盘访问权限。"
+                                    "提示：公开 Release 使用 10 年期固定证书签名（同证书升级可直接继承完全磁盘访问权限）；若从 v0.1.6 及更早版本升级，首次切换后在系统设置重新确认一次权限即可。"
                                 } else {
                                     "当前运行路径不支持原地替换（或该版本未附带离线签名），可点击下方前往 GitHub 手动下载或通过 Homebrew Tap 升级。"
                                 }),

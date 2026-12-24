@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -30,26 +31,94 @@ fn running_app_paths() -> HashSet<String> {
     set
 }
 
-fn detect_arch(executable: &Path) -> Arch {
-    if !executable.is_file() {
+/// 纯 Rust 解析 Mach-O 单架构 / Universal Fat Header，零外部依赖（不依赖 Xcode CLT 的 `/usr/bin/lipo`）。
+pub(crate) fn parse_macho_arch(bytes: &[u8]) -> Arch {
+    const MH_MAGIC: u32 = 0xFEED_FACE;
+    const MH_CIGAM: u32 = 0xCEFA_EDFE;
+    const MH_MAGIC_64: u32 = 0xFEED_FACF;
+    const MH_CIGAM_64: u32 = 0xCFFA_EDFE;
+    const FAT_MAGIC: u32 = 0xCAFE_BABE;
+    const FAT_MAGIC_64: u32 = 0xCAFE_BABF;
+
+    const CPU_TYPE_X86: u32 = 0x0000_0007;
+    const CPU_TYPE_X86_64: u32 = 0x0100_0007;
+    const CPU_TYPE_ARM64: u32 = 0x0100_000C;
+    const CPU_TYPE_ARM64_32: u32 = 0x0200_000C;
+
+    if bytes.len() < 8 {
         return Arch::Unknown;
     }
-    let Ok(out) = Command::new("/usr/bin/lipo")
-        .arg("-archs")
-        .arg(executable)
-        .output()
-    else {
+    let read_be = |off: usize| -> Option<u32> {
+        let s: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(s))
+    };
+    let read_le = |off: usize| -> Option<u32> {
+        let s: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
+        Some(u32::from_le_bytes(s))
+    };
+
+    let Some(magic) = read_be(0) else {
         return Arch::Unknown;
     };
-    let s = String::from_utf8_lossy(&out.stdout).to_lowercase();
-    let has_arm = s.contains("arm64");
-    let has_x86 = s.contains("x86_64");
+
+    let mut has_arm = false;
+    let mut has_x86 = false;
+    let mut record = |cpu: u32| match cpu {
+        CPU_TYPE_ARM64 | CPU_TYPE_ARM64_32 => has_arm = true,
+        CPU_TYPE_X86_64 | CPU_TYPE_X86 => has_x86 = true,
+        _ => {}
+    };
+
+    match magic {
+        MH_MAGIC | MH_MAGIC_64 => {
+            if let Some(cpu) = read_be(4) {
+                record(cpu);
+            }
+        }
+        MH_CIGAM | MH_CIGAM_64 => {
+            if let Some(cpu) = read_le(4) {
+                record(cpu);
+            }
+        }
+        FAT_MAGIC | FAT_MAGIC_64 => {
+            let stride = if magic == FAT_MAGIC_64 { 32 } else { 20 };
+            let count = read_be(4).unwrap_or(0) as usize;
+            // 排除 Java .class（同样以 0xCAFEBABE 开头但 4..8 为版本号而非 1..=16 的切片数）
+            if count == 0 || count > 16 {
+                return Arch::Unknown;
+            }
+            for i in 0..count {
+                if let Some(cpu) = read_be(8 + i * stride) {
+                    record(cpu);
+                } else {
+                    break;
+                }
+            }
+        }
+        _ => return Arch::Unknown,
+    }
+
     match (has_arm, has_x86) {
         (true, true) => Arch::Universal,
         (true, false) => Arch::Arm64,
         (false, true) => Arch::Intel,
         _ => Arch::Unknown,
     }
+}
+
+fn detect_arch(executable: &Path) -> Arch {
+    if !executable.is_file() {
+        return Arch::Unknown;
+    }
+    let Ok(file) = std::fs::File::open(executable) else {
+        return Arch::Unknown;
+    };
+    // 最多读取 520 字节即可覆盖 16 个 fat_arch_64 头（8 + 16 * 32 = 520）
+    let mut buf = Vec::with_capacity(520);
+    if file.take(520).read_to_end(&mut buf).is_err() {
+        return Arch::Unknown;
+    }
+    parse_macho_arch(&buf)
 }
 
 fn detect_source(app_path: &Path, bundle_id: &str, brew_casks: &HashSet<String>) -> AppSource {
@@ -421,4 +490,54 @@ where
 
 pub fn scan_installed_apps(include_system: bool) -> Vec<AppEntry> {
     scan_installed_apps_with_progress(include_system, false, |_, _, _| {})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_macho_arch_identifies_arm64_x86_universal_and_rejects_non_macho() {
+        // 小端 64-bit ARM64 Mach-O
+        let mut arm64 = Vec::new();
+        arm64.extend_from_slice(&0xCFFA_EDFEu32.to_be_bytes());
+        arm64.extend_from_slice(&0x0100_000Cu32.to_le_bytes());
+        assert_eq!(parse_macho_arch(&arm64), Arch::Arm64);
+
+        // 小端 64-bit x86_64 Mach-O
+        let mut intel = Vec::new();
+        intel.extend_from_slice(&0xCFFA_EDFEu32.to_be_bytes());
+        intel.extend_from_slice(&0x0100_0007u32.to_le_bytes());
+        assert_eq!(parse_macho_arch(&intel), Arch::Intel);
+
+        // 32-bit Universal Fat Binary (x86_64 + arm64)
+        let mut fat = Vec::new();
+        fat.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+        fat.extend_from_slice(&2u32.to_be_bytes());
+        fat.extend_from_slice(&0x0100_0007u32.to_be_bytes());
+        fat.extend_from_slice(&[0u8; 16]);
+        fat.extend_from_slice(&0x0100_000Cu32.to_be_bytes());
+        fat.extend_from_slice(&[0u8; 16]);
+        assert_eq!(parse_macho_arch(&fat), Arch::Universal);
+
+        // 64-bit Universal Fat Binary (arm64 + x86_64)
+        let mut fat64 = Vec::new();
+        fat64.extend_from_slice(&0xCAFE_BABFu32.to_be_bytes());
+        fat64.extend_from_slice(&2u32.to_be_bytes());
+        fat64.extend_from_slice(&0x0100_000Cu32.to_be_bytes());
+        fat64.extend_from_slice(&[0u8; 28]);
+        fat64.extend_from_slice(&0x0100_0007u32.to_be_bytes());
+        fat64.extend_from_slice(&[0u8; 28]);
+        assert_eq!(parse_macho_arch(&fat64), Arch::Universal);
+
+        // Java .class (0xCAFEBABE + major version 52) 不应误判
+        let mut java_class = Vec::new();
+        java_class.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+        java_class.extend_from_slice(&52u32.to_be_bytes());
+        assert_eq!(parse_macho_arch(&java_class), Arch::Unknown);
+
+        // 本机系统可执行文件实测（/bin/ls 在 Apple Silicon macOS 上应识别为非 Unknown）
+        #[cfg(target_os = "macos")]
+        assert_ne!(detect_arch(Path::new("/bin/ls")), Arch::Unknown);
+    }
 }
