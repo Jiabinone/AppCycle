@@ -62,11 +62,19 @@ impl AppCycleView {
         let p = self.p();
         let cnt = console_log_count();
         let active = self.roadmap.console_open;
+        let label = if cnt > 99 {
+            "日志 99+".to_string()
+        } else if cnt > 0 {
+            format!("日志 {}", cnt)
+        } else {
+            "日志".to_string()
+        };
         div()
             .id(id)
             .cursor_pointer()
             .flex_shrink_0()
-            .px(px(9.0))
+            .whitespace_nowrap()
+            .px(px(8.0))
             .py(px(6.0))
             .rounded(px(8.0))
             .bg(if active { p.accent_soft } else { p.surface })
@@ -79,11 +87,7 @@ impl AppCycleView {
                 this.roadmap.console_open = !this.roadmap.console_open;
                 cx.notify();
             }))
-            .child(if cnt > 0 {
-                format!("日志 ({})", cnt)
-            } else {
-                "日志".into()
-            })
+            .child(label)
     }
 
     /// 底部可折叠原始控制台输出抽屉（实时展示 brew / 升级 / 迁移 / 工具链原始输出）。

@@ -376,19 +376,24 @@ impl AppCycleView {
                     })
                     .child(
                         div()
+                            .w_full()
+                            .min_w(px(0.0))
                             .flex()
                             .items_center()
                             .justify_between()
-                            .gap(px(6.0))
+                            .gap(px(5.0))
                             .child(
                                 div()
                                     .id("fda-pill")
                                     .cursor_pointer()
                                     .flex_1()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
                                     .flex()
                                     .items_center()
-                                    .gap(px(6.0))
-                                    .px(px(9.0))
+                                    .justify_center()
+                                    .gap(px(5.0))
+                                    .px(px(7.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
                                     .bg(if self.fda_granted {
@@ -417,6 +422,7 @@ impl AppCycleView {
                                     }))
                                     .child(
                                         div()
+                                            .flex_shrink_0()
                                             .w(px(6.0))
                                             .h(px(6.0))
                                             .rounded_full()
@@ -428,6 +434,7 @@ impl AppCycleView {
                                     )
                                     .child(
                                         div()
+                                            .whitespace_nowrap()
                                             .text_size(px(11.0))
                                             .text_color(if self.fda_granted {
                                                 p.success
@@ -435,9 +442,9 @@ impl AppCycleView {
                                                 p.warning
                                             })
                                             .child(if self.fda_granted {
-                                                "磁盘权限已开"
+                                                "权限已开"
                                             } else {
-                                                "去开启权限"
+                                                "开启权限"
                                             }),
                                     ),
                             )
@@ -447,7 +454,8 @@ impl AppCycleView {
                                     .id("theme-toggle")
                                     .cursor_pointer()
                                     .flex_shrink_0()
-                                    .px(px(9.0))
+                                    .whitespace_nowrap()
+                                    .px(px(8.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
                                     .bg(p.surface)
