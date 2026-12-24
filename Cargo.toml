@@ -15,8 +15,8 @@ gpui_platform = { version = "0.3.0", features = ["font-kit"] }
 tray-icon = "0.29.0"
 block2 = "0.6.2"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSRunningApplication", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSObject"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSEvent", "NSRunningApplication", "NSScreen", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "NSString", "NSObject"] }
 
 [profile.release]
 opt-level = "z"

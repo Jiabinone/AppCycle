@@ -4,6 +4,51 @@
 
 ---
 
+## 界面预览
+
+![AppCycle 全部应用与空间构成](docs/screenshots/apps.png)
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/discover.png" alt="4 源聚合软件发现" />
+      <br />
+      <strong>多源软件发现</strong>：聚合 Homebrew Cask / CLI / GitHub / 自定义源
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/brew-hub.png" alt="Homebrew 深度控制台" />
+      <br />
+      <strong>Homebrew 深度控制台</strong>：主动包、依赖、Cask、服务与 Tap 一站式管理
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/cleanup.png" alt="系统与开发缓存深度清理" />
+      <br />
+      <strong>深度清理</strong>：分类折叠管理多语言开发缓存、AI / Xcode / Docker 专项
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/space-lens.png" alt="GPUI 原生空间透视 Space Lens" />
+      <br />
+      <strong>空间透视（Space Lens）</strong>：彩色比例 Treemap 实时统计磁盘占用
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/extensions.png" alt="自启动项与扩展插件管理" />
+      <br />
+      <strong>自启动与扩展插件</strong>：launchd / BTM / Brew 服务与系统/浏览器扩展按宿主归组
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/command-palette.png" alt="全局 Cmd+K 命令面板" />
+      <br />
+      <strong>全局 <code>⌘K</code> 命令面板</strong>：支持中文拼音检索，键盘直达全部功能与应用
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心特性
 
 ### 1. 发现软件 & Homebrew 深度控制台

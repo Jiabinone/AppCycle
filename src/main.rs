@@ -21,8 +21,10 @@ use gpui::{
     WindowKind, WindowOptions, point, px, size,
 };
 use tray::{
-    POPOVER_WINDOW_TITLE, TrayAction, TrayController, hide_all_windows, hide_tray_popover_window,
-    is_tray_popover_visible, set_dock_icon_visible, show_main_window, show_tray_popover_window,
+    POPOVER_HEIGHT, POPOVER_WIDTH, POPOVER_WINDOW_TITLE, TrayAction, TrayController,
+    compute_tray_popover_gpui_origin, hide_all_windows, hide_tray_popover_window,
+    is_tray_popover_visible, reposition_tray_popover_window, set_dock_icon_visible,
+    show_main_window, show_tray_popover_window,
 };
 use views::tray_popover::TrayPopoverView;
 
@@ -67,16 +69,19 @@ pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
         *state.popover_window.borrow_mut() = None;
     }
     state.popover_opening.set(true);
-    let pop_w = px(364.0);
-    let pop_h = px(382.0);
-    let bounds = if let Some(disp) = cx.primary_display() {
-        let db = disp.bounds();
-        let x = (db.origin.x + db.size.width - pop_w - px(14.0)).max(db.origin.x + px(12.0));
-        let y = db.origin.y + px(36.0);
-        Bounds::new(point(x, y), size(pop_w, pop_h))
-    } else {
-        Bounds::centered(None, size(pop_w, pop_h), cx)
-    };
+    let pop_w = px(POPOVER_WIDTH as f32);
+    let pop_h = px(POPOVER_HEIGHT as f32);
+    let bounds =
+        if let Some((x, y)) = compute_tray_popover_gpui_origin(POPOVER_WIDTH, POPOVER_HEIGHT) {
+            Bounds::new(point(px(x as f32), px(y as f32)), size(pop_w, pop_h))
+        } else if let Some(disp) = cx.primary_display() {
+            let db = disp.bounds();
+            let x = (db.origin.x + db.size.width - pop_w - px(14.0)).max(db.origin.x + px(12.0));
+            let y = db.origin.y + px(36.0);
+            Bounds::new(point(x, y), size(pop_w, pop_h))
+        } else {
+            Bounds::centered(None, size(pop_w, pop_h), cx)
+        };
     let pop_slot = state.popover_window.clone();
     let opening = state.popover_opening.clone();
     let task = cx.open_window(
@@ -90,6 +95,7 @@ pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
         },
         move |window, cx| {
             window.set_window_title(POPOVER_WINDOW_TITLE);
+            reposition_tray_popover_window(POPOVER_WIDTH, POPOVER_HEIGHT);
             let view = cx.new(|cx| TrayPopoverView::new(window, cx));
             // 始终以隐藏代替销毁 NSWindow，彻底杜绝 macOS _NSTouchBarFinderObservation KVO 崩溃
             window.on_window_should_close(cx, move |_window, _cx| {
