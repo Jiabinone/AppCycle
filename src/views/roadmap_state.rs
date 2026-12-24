@@ -164,6 +164,7 @@ pub(crate) struct BrewHubUiState {
     pub(crate) busy_msg: Option<String>,
     pub(crate) filter: BrewHubFilter,
     pub(crate) inventory: Option<BrewInventory>,
+    pub(crate) brew_available: Option<bool>,
     pub(crate) search: TextInputField,
 }
 

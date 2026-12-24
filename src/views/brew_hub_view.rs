@@ -75,6 +75,7 @@ impl AppCycleView {
                 .spawn(async move { inspect_brew_inventory() })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                view.roadmap.brew_hub.brew_available = Some(inv.available);
                 view.roadmap.brew_hub.inventory = Some(inv);
                 view.roadmap.brew_hub.loading = false;
                 cx.notify();
@@ -275,12 +276,7 @@ impl AppCycleView {
         };
 
         if !inv.available {
-            return card(p)
-                .p(px(24.0))
-                .child(div().text_size(px(13.0)).text_color(p.text_muted).child(
-                    "未在本机检测到 Homebrew（/opt/homebrew/bin/brew 或 /usr/local/bin/brew）。",
-                ))
-                .into_any_element();
+            return self.render_missing_brew_banner(false, cx);
         }
 
         let ar_count = inv.autoremove_candidates.len();

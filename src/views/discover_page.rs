@@ -508,50 +508,21 @@ impl AppCycleView {
                         )
                     })
                     .when(
+                        !self.is_brew_installed()
+                            && (self.discover_source == DiscoverSource::Formula
+                                || (self.discover_source == DiscoverSource::All
+                                    && self
+                                        .discover_results
+                                        .iter()
+                                        .any(|r| r.source == DiscoverSource::Formula))),
+                        |d| d.child(self.render_missing_brew_banner(true, cx)),
+                    )
+                    .when(
                         self.discover_source == DiscoverSource::Formula
                             && !self.discover_query.trim().is_empty()
                             && !self.discover_loading
                             && self.discover_results.len() <= 3,
-                        |d| {
-                            d.child(
-                                div()
-                                    .px(px(12.0))
-                                    .py(px(8.0))
-                                    .rounded(px(9.0))
-                                    .bg(p.accent_soft)
-                                    .border_1()
-                                    .border_color(p.accent)
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(10.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.accent_text)
-                                            .child(
-                                                "部分命令行工具（如 codex）在 Homebrew 中属于 Cask 包，切换到「全部」可同时搜索 4 个来源。",
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("discover-switch-all")
-                                            .flex_shrink_0()
-                                            .cursor_pointer()
-                                            .px(px(10.0))
-                                            .py(px(4.0))
-                                            .rounded(px(6.0))
-                                            .bg(p.accent)
-                                            .text_size(px(11.0))
-                                            .text_color(rgb(0xffffff))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.discover_source = DiscoverSource::All;
-                                                this.trigger_discover_search(cx);
-                                            }))
-                                            .child("切换至全部"),
-                                    ),
-                            )
-                        },
+                        |d| d.child(self.render_formula_cask_hint(cx)),
                     )
                     .children(self.discover_results.iter().enumerate().map(|(idx, item)| {
                         let key = format!("{:?}:{}", item.source, item.id);
@@ -567,8 +538,12 @@ impl AppCycleView {
                             DiscoverSource::Custom => (0x7c3aed, p.warning_soft, p.warning),
                             DiscoverSource::All => (0x2563eb, p.track, p.text_muted),
                         };
+                        let needs_brew = !self.is_brew_installed()
+                            && item.source == DiscoverSource::Formula;
                         let action_label = if installing {
                             "处理中…"
+                        } else if needs_brew {
+                            "需 Homebrew"
                         } else {
                             match item.source {
                                 DiscoverSource::GitHub => "下载",
@@ -696,16 +671,30 @@ impl AppCycleView {
                                             .px(px(12.0))
                                             .py(px(5.0))
                                             .rounded(px(7.0))
-                                            .bg(if installing { p.accent_soft } else { p.accent })
+                                            .bg(if installing {
+                                                p.accent_soft
+                                            } else if needs_brew {
+                                                p.warning_soft
+                                            } else {
+                                                p.accent
+                                            })
+                                            .border_1()
+                                            .border_color(if needs_brew { p.warning } else { p.accent })
                                             .text_size(px(11.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(if installing {
                                                 p.accent_text
+                                            } else if needs_brew {
+                                                p.warning
                                             } else {
                                                 rgb(0xffffff)
                                             })
                                             .hover(|s| s.opacity(0.9))
                                             .on_click(cx.listener(move |this, _, _, cx| {
+                                                if needs_brew {
+                                                    this.copy_homebrew_install_cmd(true, cx);
+                                                    return;
+                                                }
                                                 if this.discover_installing.contains(&key) {
                                                     return;
                                                 }
