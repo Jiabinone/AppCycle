@@ -48,12 +48,17 @@ pub fn escape_regex_literal(s: &str) -> String {
     out
 }
 
+/// 构造 `pkill -f` 使用的前缀锚定正则（防止匹配到命令行参数含该路径的无关进程）。
+pub fn build_app_pkill_pattern(app_path: &str) -> String {
+    let needle = format!("{}/Contents/", app_path.trim_end_matches('/'));
+    format!("^{}", escape_regex_literal(&needle))
+}
+
 /// 强制终止 `.app` 对应的所有运行中进程。
 pub fn force_quit_app(app_path: &str) -> Result<(), String> {
-    let needle = format!("{}/Contents/", app_path.trim_end_matches('/'));
-    let pattern = escape_regex_literal(&needle);
+    let pattern = build_app_pkill_pattern(app_path);
     let out = Command::new("/usr/bin/pkill")
-        .args(["-9", "-f", &pattern])
+        .args(["-9", "-f", "--", &pattern])
         .output()
         .map_err(|e| format!("调用 pkill 失败: {}", e))?;
     if out.status.success() || out.status.code() == Some(1) {

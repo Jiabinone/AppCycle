@@ -71,7 +71,10 @@ pub fn slim_universal_app(app_path_str: &str) -> Result<u64, String> {
         if !is_macho_universal(path) {
             continue;
         }
-        let tmp_path = path.with_extension("appcycle_thin_tmp");
+        let tmp_path = crate::update_verify::unique_sibling_path(path, "appcycle_thin_tmp")
+            .inspect_err(|_| {
+                let _ = std::fs::remove_dir_all(&backup_dir);
+            })?;
         let out = Command::new("/usr/bin/lipo")
             .arg(path)
             .args(["-thin", "arm64", "-output"])

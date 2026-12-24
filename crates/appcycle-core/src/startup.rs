@@ -315,7 +315,10 @@ if ($en eq '1') {
             dict.insert("RunAtLoad".to_string(), Value::Boolean(true));
         }
     }
-    val.to_file_xml(&path)
+    let mut xml_buf = Vec::new();
+    val.to_writer_xml(&mut xml_buf)
+        .map_err(|e| format!("序列化 plist 失败: {}", e))?;
+    crate::fs_utils::write_file_atomic_nofollow(&path, &xml_buf, 0o644)
         .map_err(|e| format!("写入 plist 失败: {}", e))?;
 
     // 调用 launchctl load / unload 立即生效

@@ -77,6 +77,8 @@ fn fetch_lookup_country(
             "=https",
             "--proto-redir",
             "=https",
+            "--max-filesize",
+            "4194304",
             "--max-time",
             "6",
             &url,

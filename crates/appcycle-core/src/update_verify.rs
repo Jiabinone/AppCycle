@@ -12,6 +12,8 @@ static SECURE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 pub const MAX_UPDATE_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// `.zip` 解压后总字节上限（4 GiB，防 ZIP 炸弹）。
 pub const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// `.zip` 解压条目数上限（超限直接中止，不再静默截断漏算）。
+pub const MAX_ZIP_ENTRIES: usize = 100_000;
 /// Ed25519 整包内存验签大小上限（512 MiB，防 OOM）。
 pub const MAX_ED25519_VERIFY_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -343,7 +345,45 @@ pub fn unique_sibling_path(target: &Path, tag: &str) -> Result<PathBuf, String> 
     Err("无法生成唯一的临时回滚路径".into())
 }
 
-/// 预检并监控解压 `.zip`：中央目录头检查 + 解压期实时落盘体积硬上限（防伪造头 ZIP 炸弹）。
+/// 校验解压目录的真实逻辑/物理体积与条目数上限（超条目数直接报错，杜绝静默截断漏算）。
+pub fn check_extracted_limits(
+    root: &Path,
+    max_bytes: u64,
+    max_entries: usize,
+) -> Result<u64, String> {
+    let mut total_bytes: u64 = 0;
+    let mut entries: usize = 0;
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        entries += 1;
+        if entries > max_entries {
+            return Err(format!(
+                "解压文件数量超过安全上限（{} 项），已中止解压",
+                max_entries
+            ));
+        }
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if meta.file_type().is_file() {
+            let sz = meta.len().max(crate::fs_utils::allocated_file_bytes(&meta));
+            total_bytes = total_bytes.saturating_add(sz);
+            if total_bytes > max_bytes {
+                return Err(format!(
+                    "解压实际体积（{}）超过安全上限（{}），已中止解压",
+                    crate::models::format_size(total_bytes),
+                    crate::models::format_size(max_bytes)
+                ));
+            }
+        }
+    }
+    Ok(total_bytes)
+}
+
+/// 预检并监控解压 `.zip`：中央目录头检查 + 解压期实时逻辑/物理体积与条目数硬上限（防伪造头 ZIP 炸弹）。
 pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Result<(), String> {
     verify_zip_uncompressed_size(zip_path)?;
     let mut child = Command::new("/usr/bin/ditto")
@@ -358,14 +398,12 @@ pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Resul
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) => {
-                let cur_bytes = crate::fs_utils::dir_size_bounded(extract_dir, 80_000);
-                if cur_bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
+                if let Err(err) =
+                    check_extracted_limits(extract_dir, MAX_ZIP_UNCOMPRESSED_BYTES, MAX_ZIP_ENTRIES)
+                {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
-                        "解压过程中实际落盘体积（{}）超过安全上限，已中止解压",
-                        crate::models::format_size(cur_bytes)
-                    ));
+                    return Err(err);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(80));
             }
@@ -375,13 +413,7 @@ pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Resul
     if !status.success() {
         return Err("解压 .zip 更新包失败".into());
     }
-    let final_bytes = crate::fs_utils::dir_size_bounded(extract_dir, 80_000);
-    if final_bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
-        return Err(format!(
-            "解压后实际体积（{}）超过安全上限，已中止安装",
-            crate::models::format_size(final_bytes)
-        ));
-    }
+    check_extracted_limits(extract_dir, MAX_ZIP_UNCOMPRESSED_BYTES, MAX_ZIP_ENTRIES)?;
     Ok(())
 }
 

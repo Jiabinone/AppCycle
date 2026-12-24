@@ -253,8 +253,9 @@ impl AppCycleView {
                                                                 appcycle_core::fs_utils::home_dir()
                                                             {
                                                                 let _ = std::process::Command::new(
-                                                                    "open",
+                                                                    "/usr/bin/open",
                                                                 )
+                                                                .arg("--")
                                                                 .arg(home.join(".Trash"))
                                                                 .status();
                                                             } else {

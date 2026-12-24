@@ -387,7 +387,25 @@ where
     verify_app_signature_and_notarization(&new_app_path)?;
     verify_team_id_match(app_path, &new_app_path)?;
 
-    on_progress(0.91, "正在退出旧版并创建安全回滚备份…");
+    on_progress(0.91, "正在暂存新版并退出旧版…");
+    let staged_path = unique_sibling_path(app_path, "appcycle_staged")?;
+    let stage = Command::new("/usr/bin/ditto")
+        .arg(&new_app_path)
+        .arg(&staged_path)
+        .output();
+    match stage {
+        Ok(out) if out.status.success() => {}
+        Ok(out) => {
+            let _ = std::fs::remove_dir_all(&staged_path);
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("暂存新版失败（旧版未改动）：{}", stderr));
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&staged_path);
+            return Err(format!("暂存新版异常（旧版未改动）：{}", e));
+        }
+    }
+
     let _ = quit_app(expected_bundle_id, app_name);
     std::thread::sleep(std::time::Duration::from_millis(450));
 
@@ -397,38 +415,25 @@ where
     } else {
         false
     };
-    if !has_backup && app_path.exists() {
-        move_to_trash(app_path_str)
-            .map_err(|e| format!("移走旧版失败（可能仍在使用或无权限）：{}", e))?;
+    if !has_backup
+        && app_path.exists()
+        && let Err(e) = move_to_trash(app_path_str)
+    {
+        let _ = std::fs::remove_dir_all(&staged_path);
+        return Err(format!("移走旧版失败（可能仍在使用或无权限）：{}", e));
     }
 
-    on_progress(0.96, "正在安装新版应用…");
-    let install = Command::new("/usr/bin/ditto")
-        .arg(&new_app_path)
-        .arg(app_path)
-        .output();
-    match install {
-        Ok(out) if out.status.success() => {
-            if has_backup {
-                let _ = move_to_trash(&backup_path.to_string_lossy());
-            }
+    on_progress(0.96, "正在原子切换新版应用…");
+    if let Err(e) = std::fs::rename(&staged_path, app_path) {
+        let _ = std::fs::remove_dir_all(&staged_path);
+        if has_backup {
+            let _ = std::fs::rename(&backup_path, app_path);
+            return Err(format!("切换新版失败，已原子回滚旧版：{}", e));
         }
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            if has_backup {
-                let _ = std::fs::remove_dir_all(app_path);
-                let _ = std::fs::rename(&backup_path, app_path);
-                return Err(format!("安装新版失败，已自动回滚旧版：{}", stderr));
-            }
-            return Err(format!("安装新版失败（旧版已在废纸篓可还原）：{}", stderr));
-        }
-        Err(e) => {
-            if has_backup {
-                let _ = std::fs::rename(&backup_path, app_path);
-                return Err(format!("安装新版异常，已自动回滚旧版：{}", e));
-            }
-            return Err(format!("安装新版失败（旧版已在废纸篓）：{}", e));
-        }
+        return Err(format!("切换新版失败（旧版已在废纸篓可还原）：{}", e));
+    }
+    if has_backup {
+        let _ = move_to_trash(&backup_path.to_string_lossy());
     }
 
     on_progress(1.0, "更新完成");
@@ -656,6 +661,8 @@ where
                             "=https",
                             "--proto-redir",
                             "=https",
+                            "--max-filesize",
+                            "8388608",
                             "--max-time",
                             "2.5",
                             "--retry",

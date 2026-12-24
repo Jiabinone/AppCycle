@@ -89,6 +89,8 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
             "=https",
             "--proto-redir",
             "=https",
+            "--max-filesize",
+            "134217728",
             "--compressed",
             "--max-time",
             "45",

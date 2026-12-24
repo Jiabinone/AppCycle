@@ -58,7 +58,8 @@ pub fn set_login_autostart(enable: bool) -> Result<(), String> {
         if xml.is_empty() {
             return Err("序列化登录自启动 plist 失败".into());
         }
-        std::fs::write(&path, xml).map_err(|e| format!("写入登录自启动 plist 失败: {}", e))?;
+        crate::fs_utils::write_file_atomic_nofollow(&path, xml.as_bytes(), 0o644)
+            .map_err(|e| format!("写入登录自启动 plist 失败: {}", e))?;
         let _ = Command::new("/bin/launchctl")
             .args(["load", "-w"])
             .arg(&path)

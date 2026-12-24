@@ -678,11 +678,8 @@ impl Render for AppCycleView {
                                                         let mut freed = 0u64;
                                                         let mut cleaned = 0usize;
                                                         for r in removed.residuals {
-                                                            if remove_item(
-                                                                &r.path,
-                                                                this.settings.use_trash,
-                                                            )
-                                                            .is_ok()
+                                                            if appcycle_core::cleanup::is_safe_residual_target(&r.path)
+                                                                && remove_item(&r.path, this.settings.use_trash).is_ok()
                                                             {
                                                                 freed += r.size_bytes;
                                                                 cleaned += 1;

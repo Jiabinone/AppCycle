@@ -575,3 +575,73 @@ fn test_extract_zip_with_size_limit_extracts_valid_zip() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_electron_yml_nested_dash_does_not_clear_sha512() {
+    let yml = "\
+version: 3.2.0
+files:
+  - sha512: KEEP_ME_HASH==
+    notes:
+      - nested bullet
+    url: app-3.2.0-arm64.zip
+";
+    let (ver, dl, sha) =
+        parse_latest_mac_yml_with_sha512(yml, "https://example.com/releases").unwrap();
+    assert_eq!(ver, "3.2.0");
+    assert_eq!(
+        dl.as_deref(),
+        Some("https://example.com/releases/app-3.2.0-arm64.zip")
+    );
+    assert_eq!(sha.as_deref(), Some("KEEP_ME_HASH=="));
+}
+
+#[test]
+fn test_sparkle_enclosure_slice_ignores_gt_inside_quotes() {
+    let xml = r#"
+<rss><channel><item>
+  <enclosure title="a > b"
+             url="https://example.com/App-5.0.zip"
+             sparkle:shortVersionString="5.0"
+             sparkle:edSignature="SIG50==" />
+</item></channel></rss>
+"#;
+    let (ver, url, ed_sig) = crate::sparkle::parse_appcast_latest_with_sig(xml).unwrap();
+    assert_eq!(ver, "5.0");
+    assert_eq!(url.as_deref(), Some("https://example.com/App-5.0.zip"));
+    assert_eq!(ed_sig.as_deref(), Some("SIG50=="));
+}
+
+#[test]
+fn test_write_file_atomic_nofollow_rejects_symlink_and_writes_regular() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-atomic-write").unwrap();
+    let regular = dir.join("test.plist");
+    assert!(crate::fs_utils::write_file_atomic_nofollow(&regular, b"hello", 0o644).is_ok());
+    assert_eq!(std::fs::read(&regular).unwrap(), b"hello");
+
+    let link = dir.join("link.plist");
+    let _ = std::os::unix::fs::symlink(&regular, &link);
+    assert!(crate::fs_utils::write_file_atomic_nofollow(&link, b"evil", 0o644).is_err());
+    assert_eq!(std::fs::read(&regular).unwrap(), b"hello");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_check_extracted_limits_enforces_entry_and_byte_caps() {
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-limits-test").unwrap();
+    std::fs::write(dir.join("a.bin"), vec![0u8; 64]).unwrap();
+    std::fs::write(dir.join("b.bin"), vec![0u8; 64]).unwrap();
+    // APFS 最小物理块通常为 4096B，两文件最多约 8192B
+    assert!(crate::update_verify::check_extracted_limits(&dir, 32 * 1024, 10).is_ok());
+    // 超过字节上限
+    assert!(crate::update_verify::check_extracted_limits(&dir, 100, 10).is_err());
+    // 超过条目数上限（含根目录共 3 项）
+    assert!(crate::update_verify::check_extracted_limits(&dir, 32 * 1024, 2).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_force_quit_pattern_anchors_prefix() {
+    let pat = crate::process::build_app_pkill_pattern("/Applications/App (1.0).app/");
+    assert_eq!(pat, r"^/Applications/App \(1\.0\)\.app/Contents/");
+}

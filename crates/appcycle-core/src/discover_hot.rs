@@ -163,6 +163,8 @@ pub fn fetch_trending_casks(force_refresh: bool) -> Vec<String> {
             "=https",
             "--proto-redir",
             "=https",
+            "--max-filesize",
+            "16777216",
             "--compressed",
             "--max-time",
             "12",

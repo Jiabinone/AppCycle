@@ -200,3 +200,75 @@ pub fn root_volume_space() -> Option<VolumeSpace> {
     }
     parse_df_volume_space(&String::from_utf8_lossy(&out.stdout))
 }
+
+/// 原子且拒软链的文件写入：先在同目录以 `O_CREAT|O_EXCL|O_NOFOLLOW` 创建临时文件写入并落盘，
+/// 再次确认目标非符号链接后原子 `rename` 替换，防止用户级 plist 写入跟随软链覆写任意文件。
+pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+    #[cfg(target_os = "macos")]
+    const O_NOFOLLOW_FLAG: i32 = 0x0100;
+    #[cfg(not(target_os = "macos"))]
+    const O_NOFOLLOW_FLAG: i32 = 0x20000;
+
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(format!("拒绝写入符号链接文件：{}", path.display()));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "无效的目标文件路径".to_string())?;
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("tmp");
+    let pid = std::process::id();
+    let mut created = None;
+    for _ in 0..16 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!(".{}.appcycle.{}.{}.{}", fname, pid, nanos, seq));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(O_NOFOLLOW_FLAG)
+            .mode(mode)
+            .open(&tmp)
+        {
+            Ok(f) => {
+                created = Some((tmp, f));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("创建临时写入文件失败: {}", e)),
+        }
+    }
+    let (tmp_path, mut file) = created.ok_or_else(|| "无法创建唯一临时写入文件".to_string())?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("写入临时文件失败: {}", e));
+    }
+    drop(file);
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "目标已被替换为符号链接，已中止写入：{}",
+            path.display()
+        ));
+    }
+    std::fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        format!("原子替换文件失败: {}", e)
+    })
+}

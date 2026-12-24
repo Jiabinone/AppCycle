@@ -65,7 +65,9 @@ pub fn parse_latest_mac_yml_with_sha512(
 ) -> Option<(String, Option<String>, Option<String>)> {
     let mut version: Option<String> = None;
     let mut in_files = false;
+    let mut list_indent: Option<usize> = None;
     let mut cur_item_indent: Option<usize> = None;
+    let mut nested_block_indent: Option<usize> = None;
     let mut pending_url: Option<String> = None;
     let mut pending_sha512: Option<String> = None;
     let mut top_path: Option<String> = None;
@@ -126,7 +128,9 @@ pub fn parse_latest_mac_yml_with_sha512(
                 pending_sha512.take();
             }
             in_files = false;
+            list_indent = None;
             cur_item_indent = None;
+            nested_block_indent = None;
             if let Some(rest) = trimmed.strip_prefix("version:") {
                 let v = clean_val(rest).trim_start_matches('v').to_string();
                 if !v.is_empty() {
@@ -154,6 +158,13 @@ pub fn parse_latest_mac_yml_with_sha512(
             .strip_prefix("- ")
             .or_else(|| if trimmed == "-" { Some("") } else { None })
         {
+            if list_indent.is_none() {
+                list_indent = Some(indent);
+            }
+            if list_indent != Some(indent) {
+                continue;
+            }
+            nested_block_indent = None;
             if let Some(p) = pending_url.take() {
                 record_candidate(
                     p,
@@ -181,6 +192,16 @@ pub fn parse_latest_mac_yml_with_sha512(
         } else if let Some(item_ind) = cur_item_indent
             && indent > item_ind
         {
+            if let Some(nb) = nested_block_indent {
+                if indent > nb {
+                    continue;
+                }
+                nested_block_indent = None;
+            }
+            if trimmed.ends_with(':') {
+                nested_block_indent = Some(indent);
+                continue;
+            }
             if let Some(rest) = trimmed.strip_prefix("sha512:") {
                 let s = clean_val(rest);
                 if !s.is_empty() {
@@ -299,6 +320,8 @@ where
                             "=https",
                             "--proto-redir",
                             "=https",
+                            "--max-filesize",
+                            "2097152",
                             "--max-time",
                             "2.5",
                             "--retry",

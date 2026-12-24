@@ -73,9 +73,19 @@ pub(crate) fn extract_enclosure_slice(item: &str) -> Option<&str> {
     if !next_ch.is_whitespace() && next_ch != '>' && next_ch != '/' {
         return None;
     }
-    let tag_end = item[enc_idx..]
-        .find('>')
-        .map(|e| enc_idx + e)
-        .unwrap_or(item.len());
-    Some(&item[enc_idx..tag_end])
+    let bytes = item.as_bytes();
+    let mut i = enc_idx + "<enclosure".len();
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match in_quote {
+            Some(q) if b == q => in_quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => in_quote = Some(b),
+            None if b == b'>' => return Some(&item[enc_idx..i]),
+            None => {}
+        }
+        i += 1;
+    }
+    Some(&item[enc_idx..])
 }
