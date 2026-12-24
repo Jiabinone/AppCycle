@@ -18,17 +18,24 @@ impl AppCycleView {
         let intel_count = self.apps.iter().filter(|a| a.arch == Arch::Intel).count();
 
         let has_web_apps = self.apps.iter().any(|a| a.is_safari_web_app());
-        let mut filters = vec![
-            (AppFilter::All, "全部"),
-            (AppFilter::Running, "运行中"),
-            (AppFilter::Updatable, "需更新"),
-            (AppFilter::IntelOnly, "仅 Intel"),
-            (AppFilter::Universal, "Universal"),
-            (AppFilter::Large, "大体积"),
-            (AppFilter::Unused, "久未打开"),
+        let adoptable_count = self.adopt.candidates.len();
+        let mut filters: Vec<(AppFilter, String)> = vec![
+            (AppFilter::All, "全部".into()),
+            (AppFilter::Running, "运行中".into()),
+            (AppFilter::Updatable, "需更新".into()),
+            (AppFilter::IntelOnly, "仅 Intel".into()),
+            (AppFilter::Universal, "Universal".into()),
+            (AppFilter::Large, "大体积".into()),
+            (AppFilter::Unused, "久未打开".into()),
         ];
         if has_web_apps {
-            filters.push((AppFilter::WebApps, "网页应用"));
+            filters.push((AppFilter::WebApps, "网页应用".into()));
+        }
+        if adoptable_count > 0 {
+            filters.push((
+                AppFilter::Adoptable,
+                format!("可接管 ({})", adoptable_count),
+            ));
         }
 
         let sort_label = match self.app_sort {
@@ -233,7 +240,8 @@ impl AppCycleView {
 
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(14.0))
@@ -423,6 +431,9 @@ impl AppCycleView {
                             ),
                     ),
             )
+            .when_some(self.render_adopt_page_banner(cx), |d, banner| {
+                d.child(banner)
+            })
             .child(
                 div()
                     .flex_1()

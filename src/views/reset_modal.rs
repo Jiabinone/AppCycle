@@ -181,16 +181,22 @@ impl AppCycleView {
         }
         self.apps[idx].residuals = kept;
         self.reclaimed_total_bytes += freed;
+        let mode_label = if use_trash {
+            "已移入废纸篓"
+        } else {
+            "已永久删除"
+        };
         self.push_history(
             HistoryKind::Clean,
             format!("重置应用 {}", app_name),
-            format!("保留本体 · 清理 {} 项关联配置与缓存", removed),
+            format!("保留本体 · {} {} 项关联配置与缓存", mode_label, removed),
             Some(format!("-{}", format_size(freed))),
         );
         self.set_toast(
             format!(
-                "已重置 {}（保留本体），清理 {} 项（{}）",
+                "已重置 {}（保留本体），{} {} 项（{}）",
                 app_name,
+                mode_label,
                 removed,
                 format_size(freed)
             ),
@@ -256,11 +262,43 @@ impl AppCycleView {
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
                             .child(format!(
-                                "将保留 {} 本体，清理 {} 项非共享配置与缓存（预计释放 {}）。共享数据目录会自动跳过以防影响其他应用。",
+                                "将保留 {} 本体，{}{} 项非共享配置与缓存（预计释放 {}）。共享数据目录会自动跳过以防影响其他应用。",
                                 app.name,
+                                if self.settings.use_trash {
+                                    "移入废纸篓 "
+                                } else {
+                                    "永久删除 "
+                                },
                                 non_shared.len(),
                                 format_size(non_shared_bytes)
                             )),
+                    )
+                    .child(
+                        div()
+                            .p(px(9.0))
+                            .rounded(px(8.0))
+                            .bg(if self.settings.use_trash {
+                                p.surface_elevated
+                            } else {
+                                p.danger_soft
+                            })
+                            .border_1()
+                            .border_color(if self.settings.use_trash {
+                                p.border
+                            } else {
+                                p.danger
+                            })
+                            .text_size(px(11.0))
+                            .text_color(if self.settings.use_trash {
+                                p.text_subtle
+                            } else {
+                                p.danger
+                            })
+                            .child(if self.settings.use_trash {
+                                "所有配置与缓存将移入废纸篓，需要时可随时还原。"
+                            } else {
+                                "当前已关闭废纸篓保护：重置将直接永久删除配置与缓存，无法还原！"
+                            }),
                     )
                     .child(
                         div()
@@ -292,14 +330,22 @@ impl AppCycleView {
                                     .px(px(14.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
-                                    .bg(p.warning)
+                                    .bg(if self.settings.use_trash {
+                                        p.warning
+                                    } else {
+                                        p.danger
+                                    })
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(0xffffff))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.confirm_reset_app(app_id, cx);
                                     }))
-                                    .child("确认重置"),
+                                    .child(if self.settings.use_trash {
+                                        "确认重置"
+                                    } else {
+                                        "确认永久重置"
+                                    }),
                             ),
                     ),
             )

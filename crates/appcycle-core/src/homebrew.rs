@@ -131,7 +131,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
 }
 
 /// 解析 Homebrew 输出行中的下载百分比（如 `### 42.5%` 或 `42.5%`）。
-fn parse_brew_percent(line: &str) -> Option<f32> {
+pub(crate) fn parse_brew_percent(line: &str) -> Option<f32> {
     for tok in line.split_whitespace() {
         if let Some(num) = tok.strip_suffix('%')
             && let Ok(val) = num.parse::<f32>()

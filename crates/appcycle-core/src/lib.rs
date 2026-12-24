@@ -1,3 +1,4 @@
+pub mod adopt;
 pub mod appstore;
 pub mod autostart;
 pub mod brew_api;
@@ -246,6 +247,8 @@ pub fn scan_system() -> SystemSnapshot {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_adopt;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]

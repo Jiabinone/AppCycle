@@ -10,7 +10,6 @@ use appcycle_core::discover::{DiscoverItem, DiscoverSource};
 use appcycle_core::fs_utils::{VolumeSpace, root_volume_space};
 use appcycle_core::history::{load_history, save_history};
 use appcycle_core::sparkle::is_newer_version;
-use appcycle_core::trash::remove_item;
 use appcycle_core::watcher::{AppRemovalEvent, detect_removed_apps, snapshot_app_paths};
 use appcycle_core::{
     AppEntry, AppSettings, Arch, CleanupItem, CleanupKind, HistoryEntry, HistoryKind, StartupItem,
@@ -46,6 +45,7 @@ pub enum AppFilter {
     Large,
     Unused,
     WebApps,
+    Adoptable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +87,7 @@ pub struct AppCycleView {
     pub(crate) scan_progress_ratio: f32,
     pub(crate) scan_progress_label: String,
     pub(crate) upgrading_all: bool,
+    pub(crate) batch_upgrade_progress: Option<(usize, usize, f32, String)>,
     pub(crate) active_updates: HashMap<String, (f32, String)>,
     pub(crate) apps: Vec<AppEntry>,
     pub(crate) selected_app_id: Option<usize>,
@@ -122,6 +123,7 @@ pub struct AppCycleView {
     pub(crate) startup_filter: StartupFilter,
     pub(crate) startup_delete_confirm: Option<StartupItem>,
     pub(crate) reset_confirm_app_id: Option<usize>,
+    pub(crate) adopt: crate::views::adopt_actions::AdoptUiState,
     pub(crate) discover_query: String,
     pub(crate) discover_cursor: usize,
     pub(crate) discover_marked_range: Option<Range<usize>>,
@@ -184,6 +186,7 @@ impl AppCycleView {
             scan_progress_ratio: 0.0,
             scan_progress_label: String::new(),
             upgrading_all: false,
+            batch_upgrade_progress: None,
             active_updates: HashMap::new(),
             apps: init_apps,
             selected_app_id: init_selected,
@@ -219,6 +222,7 @@ impl AppCycleView {
             startup_filter: StartupFilter::All,
             startup_delete_confirm: None,
             reset_confirm_app_id: None,
+            adopt: Default::default(),
             discover_query: String::new(),
             discover_cursor: 0,
             discover_marked_range: None,
@@ -245,6 +249,7 @@ impl AppCycleView {
             mark_shared_residuals(&mut view.apps);
             view.app_snapshot_map = snapshot_app_paths(&view.apps);
             view.prune_stale_updates();
+            view.refresh_adopt_candidates(cx);
         }
         let is_first_launch = cx
             .try_global::<crate::GlobalTrayState>()
@@ -357,23 +362,7 @@ impl AppCycleView {
                 }
 
                 let _ = this.update(cx, |view, cx| {
-                    for ev in &removed {
-                        view.app_snapshot_map
-                            .retain(|_, (name, _)| name != &ev.app_name);
-                    }
-                    if let Some(first) = removed.into_iter().next() {
-                        crate::notify::send_native_notification(
-                            "AppCycle 残留提醒",
-                            &format!(
-                                "检测到已移除 {}，发现 {} 项残留（{}）",
-                                first.app_name,
-                                first.residuals.len(),
-                                format_size(first.total_residual_bytes())
-                            ),
-                        );
-                        view.pending_removal = Some(first);
-                        cx.notify();
-                    }
+                    view.handle_external_removals(removed, cx);
                 });
             }
         })
@@ -468,6 +457,7 @@ impl AppCycleView {
         if let Err(err) = self.settings.save() {
             self.set_toast(format!("保存设置失败：{}", err), cx);
         } else {
+            self.sync_tray_status(cx);
             cx.notify();
         }
     }
@@ -543,6 +533,7 @@ impl AppCycleView {
                     AppFilter::Large => a.total_size_bytes() >= 500 * 1024 * 1024,
                     AppFilter::Unused => !a.running && a.last_opened_days >= 30,
                     AppFilter::WebApps => a.is_safari_web_app(),
+                    AppFilter::Adoptable => self.adopt.candidates.contains_key(&a.id),
                 }
             })
             .cloned()
@@ -627,6 +618,7 @@ impl Render for AppCycleView {
                     .flex_1()
                     .min_w(px(0.0))
                     .h_full()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
@@ -639,6 +631,7 @@ impl Render for AppCycleView {
                         let app_name = ev.app_name.clone();
                         d.child(
                             div()
+                                .flex_shrink_0()
                                 .px(px(14.0))
                                 .py(px(10.0))
                                 .rounded(px(10.0))
@@ -667,48 +660,22 @@ impl Render for AppCycleView {
                                                 .px(px(10.0))
                                                 .py(px(4.0))
                                                 .rounded(px(6.0))
-                                                .bg(p.warning)
+                                                .bg(if self.settings.use_trash {
+                                                    p.warning
+                                                } else {
+                                                    p.danger
+                                                })
                                                 .text_size(px(11.0))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(rgb(0xffffff))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    if let Some(removed) =
-                                                        this.pending_removal.take()
-                                                    {
-                                                        let mut freed = 0u64;
-                                                        let mut cleaned = 0usize;
-                                                        for r in removed.residuals {
-                                                            if appcycle_core::cleanup::is_safe_residual_target(&r.path)
-                                                                && remove_item(&r.path, this.settings.use_trash).is_ok()
-                                                            {
-                                                                freed += r.size_bytes;
-                                                                cleaned += 1;
-                                                            }
-                                                        }
-                                                        this.reclaimed_total_bytes += freed;
-                                                        this.push_history(
-                                                            HistoryKind::Clean,
-                                                            format!(
-                                                                "SmartDelete 清理 {} 残留",
-                                                                removed.app_name
-                                                            ),
-                                                            format!("移入废纸篓 · {} 项", cleaned),
-                                                            Some(format!(
-                                                                "-{}",
-                                                                format_size(freed)
-                                                            )),
-                                                        );
-                                                        this.set_toast(
-                                                            format!(
-                                                                "已清理 {} 残留 {}",
-                                                                removed.app_name,
-                                                                format_size(freed)
-                                                            ),
-                                                            cx,
-                                                        );
-                                                    }
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.clean_pending_removal(cx);
                                                 }))
-                                                .child("一键清理"),
+                                                .child(if self.settings.use_trash {
+                                                    "一键清理"
+                                                } else {
+                                                    "永久清理"
+                                                }),
                                         )
                                         .child(
                                             div()
@@ -725,7 +692,16 @@ impl Render for AppCycleView {
                                 ),
                         )
                     })
-                    .child(main_content),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .w_full()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .child(main_content),
+                    ),
             )
             .when_some(self.toast.clone(), |d, msg| {
                 d.child(
@@ -789,5 +765,6 @@ impl Render for AppCycleView {
                     .and_then(|id| self.apps.iter().find(|a| a.id == id).cloned()),
                 |d, app| d.child(self.render_reset_modal(&app, cx)),
             )
+            .when_some(self.render_adopt_modals(cx), |d, modal| d.child(modal))
     }
 }

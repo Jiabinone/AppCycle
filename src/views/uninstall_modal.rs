@@ -78,6 +78,9 @@ impl AppCycleView {
                 }
             }
             removed_names.push(app_name);
+            self.app_snapshot_map.remove(&app_path);
+            self.adopt.candidates.remove(target_id);
+            self.adopt.batch_selected.remove(target_id);
             self.apps.remove(pos);
             self.updates.retain(|u| u.app_id != Some(*target_id));
         }
@@ -87,22 +90,96 @@ impl AppCycleView {
         }
         mark_shared_residuals(&mut self.apps);
         self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(total_freed);
+        appcycle_core::cache::save_snapshot_cache(&appcycle_core::SystemSnapshot {
+            apps: self.apps.clone(),
+            updates: self.updates.clone(),
+            cleanup_items: self.cleanup_items.clone(),
+            startup_items: self.startup_items.clone(),
+            fda_granted: self.fda_granted,
+        });
         let summary_name = removed_names.join("、");
+        let use_trash = self.settings.use_trash;
         self.push_history(
             HistoryKind::Uninstall,
             format!("卸载 {}", summary_name),
-            format!("已移入废纸篓 · 含 {} 项残留文件", total_removed_res),
+            if use_trash {
+                format!("已移入废纸篓 · 含 {} 项残留文件", total_removed_res)
+            } else {
+                format!("已永久删除 · 含 {} 项残留文件", total_removed_res)
+            },
             Some(format!("-{}", format_size(total_freed))),
         );
         self.selected_app_id = self.apps.first().map(|a| a.id);
         self.set_toast(
-            format!(
-                "已将 {} 及 {} 移入废纸篓",
-                summary_name,
-                format_size(total_freed)
-            ),
+            if use_trash {
+                format!(
+                    "已将 {} 及 {} 移入废纸篓",
+                    summary_name,
+                    format_size(total_freed)
+                )
+            } else {
+                format!(
+                    "已永久卸载 {}（释放 {}）",
+                    summary_name,
+                    format_size(total_freed)
+                )
+            },
             cx,
         );
+        self.sync_tray_status(cx);
+    }
+
+    /// 响应 SmartDelete 外部移除事件：同步扣减「全部应用」列表、刷新托盘并在有残留时弹出提醒横幅。
+    pub(crate) fn handle_external_removals(
+        &mut self,
+        removed: Vec<appcycle_core::watcher::AppRemovalEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut removed_ids = Vec::new();
+        for ev in &removed {
+            self.app_snapshot_map.remove(&ev.app_path);
+            for a in &self.apps {
+                if a.path == ev.app_path {
+                    removed_ids.push(a.id);
+                }
+            }
+        }
+        if !removed_ids.is_empty() {
+            self.apps.retain(|a| !removed_ids.contains(&a.id));
+            self.updates
+                .retain(|u| u.app_id.is_none_or(|id| !removed_ids.contains(&id)));
+            for id in &removed_ids {
+                self.adopt.candidates.remove(id);
+                self.adopt.batch_selected.remove(id);
+            }
+            if self
+                .selected_app_id
+                .is_some_and(|sid| removed_ids.contains(&sid))
+            {
+                self.selected_app_id = self.apps.first().map(|a| a.id);
+            }
+            appcycle_core::cache::save_snapshot_cache(&appcycle_core::SystemSnapshot {
+                apps: self.apps.clone(),
+                updates: self.updates.clone(),
+                cleanup_items: self.cleanup_items.clone(),
+                startup_items: self.startup_items.clone(),
+                fda_granted: self.fda_granted,
+            });
+            self.sync_tray_status(cx);
+        }
+        if let Some(first) = removed.into_iter().find(|e| !e.residuals.is_empty()) {
+            crate::notify::send_native_notification(
+                "AppCycle 残留提醒",
+                &format!(
+                    "检测到已移除 {}，发现 {} 项残留（{}）",
+                    first.app_name,
+                    first.residuals.len(),
+                    format_size(first.total_residual_bytes())
+                ),
+            );
+            self.pending_removal = Some(first);
+        }
+        cx.notify();
     }
 
     pub(crate) fn render_modal(

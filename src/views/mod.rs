@@ -1,3 +1,5 @@
+pub mod adopt_actions;
+pub mod adopt_modal;
 pub mod app_detail;
 pub mod apps_list;
 pub mod apps_page;

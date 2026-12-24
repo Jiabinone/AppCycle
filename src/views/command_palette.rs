@@ -42,7 +42,7 @@ impl AppCycleView {
             ),
             (
                 "前往 发现软件",
-                "搜索并一键安装 Homebrew Cask 新软件",
+                "多源搜索并安装 Cask / CLI / GitHub / 自定义软件",
                 "导航",
                 PaletteAction::Navigate(NavSection::Discover),
             ),

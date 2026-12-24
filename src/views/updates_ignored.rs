@@ -7,15 +7,91 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::ui::{app_icon, badge, card};
+use crate::ui::{app_icon, badge, card, progress_bar};
 
 impl AppCycleView {
-    pub(crate) fn render_ignored_updates_panel(
+    pub(crate) fn render_batch_upgrade_banner(
         &self,
-        ignored_rows: Vec<(String, String, String, Option<PathBuf>)>,
-        cx: &mut Context<Self>,
+        cur: usize,
+        total: usize,
+        ratio: f32,
+        label: String,
     ) -> impl IntoElement {
         let p = self.p();
+        let pct = (ratio * 100.0).round() as u32;
+        card(p)
+            .p(px(12.0))
+            .border_color(p.accent)
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .min_w(px(0.0))
+                            .child(
+                                div()
+                                    .w(px(7.0))
+                                    .h(px(7.0))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(p.accent),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text)
+                                    .overflow_hidden()
+                                    .child(label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.accent_text)
+                            .child(format!("{}/{} · {}%", cur, total, pct)),
+                    ),
+            )
+            .child(progress_bar(ratio, p.accent, p, 5.0))
+    }
+
+    pub(crate) fn render_ignored_updates_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p();
+        let mut ignored_rows: Vec<(String, String, String, Option<PathBuf>)> = Vec::new();
+        for key in &self.settings.ignored_update_apps {
+            let matched = self
+                .apps
+                .iter()
+                .find(|a| a.bundle_id.eq_ignore_ascii_case(key));
+            let name = matched
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| key.clone());
+            let icon = matched.and_then(|a| a.icon_png_path.clone());
+            ignored_rows.push((key.clone(), name, "永久忽略更新".into(), icon));
+        }
+        for (key, ver) in &self.settings.skipped_versions {
+            let matched = self
+                .apps
+                .iter()
+                .find(|a| a.bundle_id.eq_ignore_ascii_case(key));
+            let name = matched
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| key.clone());
+            let icon = matched.and_then(|a| a.icon_png_path.clone());
+            ignored_rows.push((key.clone(), name, format!("已跳过版本 {}", ver), icon));
+        }
+        ignored_rows.sort_by_key(|r| r.1.to_lowercase());
         let d = div().flex_1().min_h(px(0.0)).flex().flex_col();
         {
             d.child(

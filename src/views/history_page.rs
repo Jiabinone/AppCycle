@@ -32,7 +32,13 @@ impl AppCycleView {
         let filtered: Vec<&HistoryEntry> = self
             .history
             .iter()
-            .filter(|e| self.history_filter.is_none() || self.history_filter == Some(e.kind))
+            .filter(|e| match self.history_filter {
+                None => true,
+                Some(HistoryKind::Config) => {
+                    matches!(e.kind, HistoryKind::Config | HistoryKind::Install)
+                }
+                Some(k) => e.kind == k,
+            })
             .collect();
 
         let tabs = [
@@ -101,7 +107,8 @@ impl AppCycleView {
 
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(14.0))
@@ -183,7 +190,8 @@ impl AppCycleView {
                                 let can_open_trash = matches!(
                                     entry.kind,
                                     HistoryKind::Clean | HistoryKind::Uninstall
-                                );
+                                ) && entry.detail.contains("废纸篓")
+                                    && !entry.detail.contains("永久删除");
                                 div()
                                     .p(px(12.0))
                                     .rounded(px(9.0))

@@ -341,7 +341,15 @@ impl AppCycleView {
                                             !self.settings.is_update_ignored(&app.bundle_id, nv)
                                         }),
                                         |d| d.child(badge("可更新", p.accent_soft, p.accent_text)),
-                                    ),
+                                    )
+                                    .when_some(self.adopt.active.get(&app.id), |d, (ratio, _)| {
+                                        let txt = if *ratio > 0.0 {
+                                            format!("接管 {}%", (*ratio * 100.0).round() as u32)
+                                        } else {
+                                            "排队接管".into()
+                                        };
+                                        d.child(badge(txt, p.accent_soft, p.accent_text))
+                                    }),
                             ),
                     ),
             )

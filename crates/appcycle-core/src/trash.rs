@@ -118,6 +118,9 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
         return Err("路径包含非法控制字符，拒绝删除".into());
     }
     let path = expand_home(path_str);
+    if !path.is_absolute() {
+        return Err(format!("仅支持绝对路径移入废纸篓：{}", path.display()));
+    }
     if std::fs::symlink_metadata(&path).is_err() {
         return Ok(());
     }
@@ -125,10 +128,11 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
         return Err(format!("受系统保护的路径，拒绝删除：{}", path.display()));
     }
 
+    // 注意：macOS 原生 /usr/bin/trash 不支持 `--` 选项终止符（会把 `--` 当成文件名报错），
+    // 上方已强制校验 path 为绝对路径（必以 `/` 开头），天然免疫 `-` 前缀选项注入。
     let native_trash = Path::new("/usr/bin/trash");
     if native_trash.exists() {
         let output = Command::new(native_trash)
-            .arg("--")
             .arg(&path)
             .output()
             .map_err(|e| format!("无法调用 /usr/bin/trash: {}", e))?;
@@ -172,6 +176,9 @@ pub fn remove_permanently(path_str: &str) -> Result<(), String> {
         return Err("路径包含非法控制字符，拒绝删除".into());
     }
     let path = expand_home(path_str);
+    if !path.is_absolute() {
+        return Err(format!("仅支持绝对路径删除：{}", path.display()));
+    }
     let Ok(meta) = std::fs::symlink_metadata(&path) else {
         return Ok(());
     };

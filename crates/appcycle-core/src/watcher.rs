@@ -8,6 +8,7 @@ use crate::residuals::scan_residuals;
 
 #[derive(Clone, Debug)]
 pub struct AppRemovalEvent {
+    pub app_path: String,
     pub app_name: String,
     pub bundle_id: String,
     pub residuals: Vec<ResidualFile>,
@@ -47,13 +48,12 @@ pub fn detect_removed_apps(prev: &HashMap<String, (String, String)>) -> Vec<AppR
         }
         let residuals = scan_residuals(name, bundle_id, base_id);
         base_id += residuals.len() + 1;
-        if !residuals.is_empty() {
-            removed.push(AppRemovalEvent {
-                app_name: name.clone(),
-                bundle_id: bundle_id.clone(),
-                residuals,
-            });
-        }
+        removed.push(AppRemovalEvent {
+            app_path: path_str.clone(),
+            app_name: name.clone(),
+            bundle_id: bundle_id.clone(),
+            residuals,
+        });
     }
     removed
 }

@@ -121,7 +121,7 @@ pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
         CustomSourceEntry {
             name: "AppCycle".into(),
             desc: "纯 Rust + GPUI 原生 macOS 软件生命周期管理工具".into(),
-            version: "0.1.3".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
             url: Some("https://github.com/Jiabinone/AppCycle".into()),
             cask: None,
         },

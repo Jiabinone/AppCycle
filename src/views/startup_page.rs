@@ -137,7 +137,8 @@ impl AppCycleView {
 
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -632,14 +633,20 @@ impl AppCycleView {
                                         ) {
                                             Ok(()) => {
                                                 this.startup_items.retain(|i| i.id != target_id);
+                                                let mode = if is_system || !this.settings.use_trash
+                                                {
+                                                    "已永久删除"
+                                                } else {
+                                                    "已移入废纸篓"
+                                                };
                                                 this.push_history(
                                                     HistoryKind::Clean,
                                                     format!("移除自启动项 {}", display_name),
-                                                    target_path.clone(),
+                                                    format!("{} · {}", mode, target_path),
                                                     None,
                                                 );
                                                 this.set_toast(
-                                                    format!("已移除 {}", display_name),
+                                                    format!("{} {}", mode, display_name),
                                                     cx,
                                                 );
                                             }

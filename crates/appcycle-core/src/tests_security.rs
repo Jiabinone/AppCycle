@@ -645,3 +645,23 @@ fn test_force_quit_pattern_anchors_prefix() {
     let pat = crate::process::build_app_pkill_pattern("/Applications/App (1.0).app/");
     assert_eq!(pat, r"^/Applications/App \(1\.0\)\.app/Contents/");
 }
+
+#[test]
+fn test_move_to_trash_rejects_relative_and_succeeds_without_double_dash() {
+    assert!(crate::trash::move_to_trash("--help").is_err());
+    assert!(crate::trash::move_to_trash("relative/file.txt").is_err());
+    assert!(crate::trash::remove_permanently("-rf").is_err());
+
+    let dir = crate::update_verify::create_secure_temp_dir("appcycle-trash-ok").unwrap();
+    let sample = dir.join("appcycle_unit_trash_probe.txt");
+    std::fs::write(&sample, b"probe").unwrap();
+    let res = crate::trash::move_to_trash(&sample.to_string_lossy());
+    assert!(res.is_ok(), "move_to_trash failed: {:?}", res);
+    assert!(!sample.exists());
+    // 清理测试移入废纸篓的临时探针文件
+    if let Some(home) = crate::fs_utils::home_dir() {
+        let trashed = home.join(".Trash/appcycle_unit_trash_probe.txt");
+        let _ = std::fs::remove_file(trashed);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

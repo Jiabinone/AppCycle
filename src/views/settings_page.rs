@@ -35,11 +35,12 @@ impl AppCycleView {
                     this.trigger_scan(cx);
                 }
             }))
-            .child("保存并重新扫描");
+            .child("立即重新扫描");
 
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(14.0))
@@ -95,7 +96,7 @@ impl AppCycleView {
                                 "set-login-item",
                                 "登录 macOS 时自动启动",
                                 "通过用户 LaunchAgent 在登录后自动启动 AppCycle。",
-                                Some("已生效"),
+                                None,
                                 s.launch_at_login,
                                 p,
                                 cx.listener(|this, _, _, cx| {
@@ -125,7 +126,7 @@ impl AppCycleView {
                                 "set-menubar",
                                 "常驻菜单栏图标",
                                 "在顶部菜单栏显示 AppCycle 快捷入口，实时查看空间与更新数量。",
-                                Some("已生效"),
+                                None,
                                 s.menu_bar_resident,
                                 p,
                                 cx.listener(|this, _, _, cx| {
@@ -139,34 +140,6 @@ impl AppCycleView {
                                         this.set_toast("已关闭菜单栏图标", cx);
                                     }
                                     this.save_settings(cx);
-                                }),
-                            ),
-                            self.setting_toggle_row(
-                                "set-auto-clean",
-                                "自动安全清理策略",
-                                "仅针对通过路径校验的非运行中、非通讯软件开发缓存生效，绝不误删用户数据。",
-                                Some(if s.auto_clean_enabled {
-                                    "已启用"
-                                } else {
-                                    "默认关闭"
-                                }),
-                                s.auto_clean_enabled,
-                                p,
-                                cx.listener(|this, _, _, cx| {
-                                    this.settings.auto_clean_enabled =
-                                        !this.settings.auto_clean_enabled;
-                                    this.save_settings(cx);
-                                    this.set_toast(
-                                        if this.settings.auto_clean_enabled {
-                                            format!(
-                                                "已开启自动安全清理策略（阈值 {} MB）",
-                                                this.settings.auto_clean_threshold_mb
-                                            )
-                                        } else {
-                                            "已关闭自动安全清理策略".into()
-                                        },
-                                        cx,
-                                    );
                                 }),
                             ),
                         ],
@@ -215,7 +188,7 @@ impl AppCycleView {
                                 "set-watch-trash",
                                 "监听废纸篓残留提醒",
                                 "当你手动把 App 拖进废纸篓时，自动通知并提示一并清理残留。",
-                                Some("已生效"),
+                                None,
                                 s.watch_trash_for_residuals,
                                 p,
                                 cx.listener(|this, _, _, cx| {
@@ -266,7 +239,7 @@ impl AppCycleView {
                                             div()
                                                 .text_size(px(11.0))
                                                 .text_color(p.text_subtle)
-                                                .child("仅静默检测 4 源更新，不重扫全盘大目录。"),
+                                                .child("仅静默检测 Homebrew / App Store / Sparkle 等更新源，不重扫全盘大目录。"),
                                         ),
                                 )
                                 .child(
@@ -345,7 +318,7 @@ impl AppCycleView {
                                     this.save_settings(cx);
                                     this.set_toast(
                                         if this.settings.deep_pro_mode {
-                                            "已开启深度专业模式，点击「保存并重新扫描」生效"
+                                            "已开启深度专业模式，点击右上角「立即重新扫描」生效"
                                         } else {
                                             "已关闭深度专业模式"
                                         },
@@ -364,7 +337,7 @@ impl AppCycleView {
                                     this.settings.scan_system_apps =
                                         !this.settings.scan_system_apps;
                                     this.save_settings(cx);
-                                    this.set_toast("已保存，点击右上角「保存并重新扫描」生效", cx);
+                                    this.set_toast("已保存，点击右上角「立即重新扫描」生效", cx);
                                 }),
                             ),
                             self.setting_toggle_row(
@@ -431,7 +404,11 @@ impl AppCycleView {
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .child("AppCycle v0.1.3 · Rust + GPUI 0.3.0"),
+                                            .child(concat!(
+                                                "AppCycle v",
+                                                env!("CARGO_PKG_VERSION"),
+                                                " · Rust + GPUI 0.3.0"
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -485,6 +462,14 @@ impl AppCycleView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.settings = AppSettings::default();
                                                 this.theme = ThemeMode::Dark;
+                                                let _ = set_login_autostart(
+                                                    this.settings.launch_at_login,
+                                                );
+                                                if this.settings.menu_bar_resident {
+                                                    this.enable_tray(cx);
+                                                } else {
+                                                    this.disable_tray(cx);
+                                                }
                                                 this.save_settings(cx);
                                                 this.set_toast("已恢复全部默认设置", cx);
                                             }))
@@ -639,7 +624,27 @@ impl AppCycleView {
                                     .text_color(p.text)
                                     .child(title),
                             )
-                            .when_some(tag, |d, t| d.child(badge(t, p.track, p.text_subtle))),
+                            .when_some(tag, |d, t| {
+                                let is_danger = t == "永久删除模式";
+                                let is_safe = t == "保护中";
+                                d.child(badge(
+                                    t,
+                                    if is_danger {
+                                        p.danger_soft
+                                    } else if is_safe {
+                                        p.success_soft
+                                    } else {
+                                        p.track
+                                    },
+                                    if is_danger {
+                                        p.danger
+                                    } else if is_safe {
+                                        p.success
+                                    } else {
+                                        p.text_subtle
+                                    },
+                                ))
+                            }),
                     )
                     .child(
                         div()

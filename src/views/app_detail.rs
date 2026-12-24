@@ -18,17 +18,13 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
-        let data_bytes = app.data_size_bytes();
-        let cache_bytes = app.cache_size_bytes();
-        let total_bytes = app.total_size_bytes().max(1);
-        let binary_ratio = app.binary_size_bytes as f32 / total_bytes as f32;
+        let (data_bytes, cache_bytes) = (app.data_size_bytes(), app.cache_size_bytes());
+        let binary_ratio = app.binary_size_bytes as f32 / app.total_size_bytes().max(1) as f32;
         let selected_res_bytes = app.selected_residual_bytes();
         let selected_res_count = app.residuals.iter().filter(|r| r.selected).count();
-        let app_id = app.id;
-        let app_name = app.name.clone();
-        let app_path = app.path.clone();
-        let bundle_id = app.bundle_id.clone();
-        let binary_bytes = app.binary_size_bytes;
+        let (app_id, binary_bytes) = (app.id, app.binary_size_bytes);
+        let (app_name, app_path, bundle_id) =
+            (app.name.clone(), app.path.clone(), app.bundle_id.clone());
 
         card(p)
             .flex_1()
@@ -41,6 +37,7 @@ impl AppCycleView {
                 div()
                     .id("app-detail-scroll")
                     .flex_1()
+                    .min_h(px(0.0))
                     .overflow_y_scroll()
                     .p(px(18.0))
                     .flex()
@@ -412,7 +409,7 @@ impl AppCycleView {
                                         .border_color(p.border)
                                         .text_size(px(12.0))
                                         .text_color(p.text_subtle)
-                                        .child("未检测到 ~/Library 下的关联残留文件"),
+                                        .child("未检测到关联残留文件"),
                                 )
                             })
                             .children(app.residuals.iter().map(|res| {
@@ -529,12 +526,16 @@ impl AppCycleView {
             .child(divider_h(p))
             .child(
                 div()
+                    .flex_shrink_0()
                     .px(px(16.0))
                     .py(px(10.0))
                     .bg(p.surface_elevated)
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
+                    .when_some(self.render_detail_adopt_progress(app_id), |d, bar| {
+                        d.child(bar)
+                    })
                     .child(
                         div()
                             .flex()
@@ -593,6 +594,9 @@ impl AppCycleView {
                                     }))
                                     .child("签名体检"),
                             )
+                            .when_some(self.render_detail_adopt_button(app_id, cx), |d, btn| {
+                                d.child(btn)
+                            })
                             .when(app.arch == Arch::Universal && !app.protected, |d| {
                                 let slim_path = app.path.clone();
                                 let slim_name = app.name.clone();
@@ -700,14 +704,26 @@ impl AppCycleView {
                                     .rounded(px(8.0))
                                     .bg(p.surface)
                                     .border_1()
-                                    .border_color(p.border_strong)
+                                    .border_color(if self.settings.use_trash {
+                                        p.border_strong
+                                    } else {
+                                        p.danger
+                                    })
                                     .text_size(px(12.0))
-                                    .text_color(p.text)
+                                    .text_color(if self.settings.use_trash {
+                                        p.text
+                                    } else {
+                                        p.danger
+                                    })
                                     .hover(|s| s.bg(p.surface_hover))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.clean_app_cache(app_id, cx);
                                     }))
-                                    .child(format!("仅清缓存 ({})", format_size(cache_bytes))),
+                                    .child(if self.settings.use_trash {
+                                        format!("仅清缓存 ({})", format_size(cache_bytes))
+                                    } else {
+                                        format!("永久清缓存 ({})", format_size(cache_bytes))
+                                    }),
                             )
                             .child(if app.protected {
                                 div()
@@ -767,7 +783,13 @@ impl AppCycleView {
                                             this.confirm_uninstall(cx);
                                         }
                                     }))
-                                    .child("移入废纸篓卸载")
+                                    .child(if self.settings.use_trash {
+                                        "移入废纸篓卸载"
+                                    } else if self.settings.confirm_before_uninstall {
+                                        "永久删除卸载"
+                                    } else {
+                                        "直接永久卸载"
+                                    })
                                     .into_any_element()
                             }),
                     ),

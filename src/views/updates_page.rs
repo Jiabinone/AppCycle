@@ -1,5 +1,5 @@
 use appcycle_core::cache::save_snapshot_cache;
-use appcycle_core::homebrew::{upgrade_all_homebrew, upgrade_homebrew_package_with_progress};
+use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
 use appcycle_core::sparkle::{UpdateOutcome, auto_update_sparkle_app_verified_with_progress};
 use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
@@ -34,70 +34,54 @@ impl AppCycleView {
             .cloned()
             .collect();
 
+        let brew_count = visible_all
+            .iter()
+            .filter(|u| u.source == UpdateSource::Homebrew)
+            .count();
+        let appstore_count = visible_all
+            .iter()
+            .filter(|u| u.source == UpdateSource::AppStore)
+            .count();
+        let sparkle_count = visible_all
+            .iter()
+            .filter(|u| u.source == UpdateSource::Sparkle)
+            .count();
+
         let update_all_btn = div()
             .id("btn-update-all")
             .cursor_pointer()
             .px(px(14.0))
             .py(px(8.0))
             .rounded(px(9.0))
-            .bg(if visible_all.is_empty() || self.upgrading_all {
+            .bg(if brew_count == 0 || self.upgrading_all {
                 p.track
             } else {
                 p.accent
             })
             .text_size(px(12.0))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if visible_all.is_empty() || self.upgrading_all {
+            .text_color(if brew_count == 0 || self.upgrading_all {
                 p.text_subtle
             } else {
                 rgb(0xffffff)
             })
             .on_click(cx.listener(|this, _, _, cx| {
-                if this.visible_updates().is_empty() || this.upgrading_all {
-                    return;
-                }
-                this.upgrading_all = true;
-                this.set_toast("正在后台执行 brew upgrade…", cx);
-                let task = cx
-                    .background_executor()
-                    .spawn(async move { upgrade_all_homebrew() });
-                cx.spawn(async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update(cx, |view, cx| {
-                        view.upgrading_all = false;
-                        match res {
-                            Ok(msg) => {
-                                view.push_history(
-                                    HistoryKind::Update,
-                                    "执行 Homebrew 批量升级".into(),
-                                    msg.clone(),
-                                    None,
-                                );
-                                view.set_toast(msg, cx);
-                                view.trigger_scan(cx);
-                            }
-                            Err(err) => view.set_toast(format!("升级失败：{}", err), cx),
-                        }
-                    });
-                })
-                .detach();
+                this.start_batch_homebrew_upgrade(cx);
             }))
-            .child(if self.upgrading_all {
-                "批量升级中…"
-            } else if visible_all.is_empty() {
-                "已是最新"
-            } else {
-                "一键全部更新"
-            });
+            .child(
+                if let Some((cur, total, _, _)) = &self.batch_upgrade_progress {
+                    format!("批量升级中 ({}/{})…", cur, total)
+                } else if self.upgrading_all {
+                    "批量升级中…".to_string()
+                } else if brew_count > 0 {
+                    format!("升级全部 Homebrew ({})", brew_count)
+                } else if visible_all.is_empty() {
+                    "已是最新".to_string()
+                } else {
+                    "仅支持 Homebrew 批量升级".to_string()
+                },
+            );
 
-        let brew_count = visible_all
-            .iter()
-            .filter(|u| u.source == UpdateSource::Homebrew)
-            .count();
-        let sparkle_count = visible_all
-            .iter()
-            .filter(|u| u.source == UpdateSource::Sparkle)
-            .count();
         let upd_subtitle = if visible_all.is_empty() {
             if ignored_total > 0 {
                 format!("无待更新项（已忽略 {} 条更新规则）", ignored_total)
@@ -105,48 +89,30 @@ impl AppCycleView {
                 "所有已检测的软件均已是最新版本".into()
             }
         } else {
+            let mut parts = Vec::new();
+            if brew_count > 0 {
+                parts.push(format!("Homebrew {}", brew_count));
+            }
+            if appstore_count > 0 {
+                parts.push(format!("App Store {}", appstore_count));
+            }
+            if sparkle_count > 0 {
+                parts.push(format!("Sparkle {}", sparkle_count));
+            }
+            if ignored_total > 0 {
+                parts.push(format!("已忽略 {}", ignored_total));
+            }
             format!(
-                "共检测到 {} 项可更新（Homebrew {} · Sparkle {}{}）",
+                "共检测到 {} 项可更新（{}）",
                 visible_all.len(),
-                brew_count,
-                sparkle_count,
-                if ignored_total > 0 {
-                    format!(" · 已忽略 {}", ignored_total)
-                } else {
-                    String::new()
-                }
+                parts.join(" · ")
             )
         };
 
-        // 构建已忽略条目清单（用于「已忽略」标签页）
-        let mut ignored_rows: Vec<(String, String, String, Option<PathBuf>)> = Vec::new();
-        for key in &self.settings.ignored_update_apps {
-            let matched = self
-                .apps
-                .iter()
-                .find(|a| a.bundle_id.eq_ignore_ascii_case(key));
-            let name = matched
-                .map(|a| a.name.clone())
-                .unwrap_or_else(|| key.clone());
-            let icon = matched.and_then(|a| a.icon_png_path.clone());
-            ignored_rows.push((key.clone(), name, "永久忽略更新".into(), icon));
-        }
-        for (key, ver) in &self.settings.skipped_versions {
-            let matched = self
-                .apps
-                .iter()
-                .find(|a| a.bundle_id.eq_ignore_ascii_case(key));
-            let name = matched
-                .map(|a| a.name.clone())
-                .unwrap_or_else(|| key.clone());
-            let icon = matched.and_then(|a| a.icon_png_path.clone());
-            ignored_rows.push((key.clone(), name, format!("已跳过版本 {}", ver), icon));
-        }
-        ignored_rows.sort_by_key(|r| r.1.to_lowercase());
-
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(14.0))
@@ -212,8 +178,14 @@ impl AppCycleView {
                             .child(format!("已忽略 ({})", ignored_total)),
                     ),
             )
+            .when_some(
+                self.batch_upgrade_progress.clone(),
+                |d, (cur, total, ratio, label)| {
+                    d.child(self.render_batch_upgrade_banner(cur, total, ratio, label))
+                },
+            )
             .when(self.show_ignored_updates, |d| {
-                d.child(self.render_ignored_updates_panel(ignored_rows, cx))
+                d.child(self.render_ignored_updates_panel(cx))
             })
             .when(!self.show_ignored_updates, |d| {
                 d.child(
@@ -233,7 +205,12 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(13.0))
                                 .text_color(p.text_subtle)
-                                .child("当前筛选下没有待更新的 Homebrew 软件（或未安装 brew）"),
+                                .child(match self.update_source_filter {
+                                    UpdateSource::All => "当前所有检测源均无待更新软件",
+                                    UpdateSource::Homebrew => "没有待更新的 Homebrew 软件（或未安装 brew）",
+                                    UpdateSource::AppStore => "没有待更新的 App Store 软件（或未安装 mas）",
+                                    UpdateSource::Sparkle => "没有待更新的 Sparkle / 直链应用",
+                                }),
                         )
                     })
                     .children(items.into_iter().map(|item| {
@@ -594,6 +571,7 @@ impl AppCycleView {
                                                                         ),
                                                                         cx,
                                                                     );
+                                                                    view.sync_tray_status(cx);
                                                                 }
                                                                 Ok(UpdateOutcome::OpenedExternally {
                                                                     message,
@@ -733,6 +711,7 @@ impl AppCycleView {
                                                                     None,
                                                                 );
                                                                 view.set_toast(msg, cx);
+                                                                view.sync_tray_status(cx);
                                                             }
                                                             Err(err) => {
                                                                 view.set_toast(

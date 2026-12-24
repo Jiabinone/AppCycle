@@ -57,7 +57,7 @@ impl AppCycleView {
             (
                 NavSection::History,
                 "◷",
-                "生命周期",
+                "操作记录",
                 self.history.len().to_string(),
                 false,
             ),
@@ -364,6 +364,41 @@ impl AppCycleView {
                                     .whitespace_nowrap()
                                     .child(sub_text),
                             )
+                    })
+                    .when(!self.settings.use_trash, |d| {
+                        d.child(
+                            div()
+                                .id("sidebar-perm-delete-warn")
+                                .cursor_pointer()
+                                .px(px(10.0))
+                                .py(px(7.0))
+                                .rounded(px(8.0))
+                                .bg(p.danger_soft)
+                                .border_1()
+                                .border_color(p.danger)
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.nav = NavSection::Settings;
+                                    this.search_focused = false;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.danger)
+                                        .child("⚠ 永久删除模式"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(10.0))
+                                        .text_color(p.danger)
+                                        .child("去恢复"),
+                                ),
+                        )
                     })
                     .child(
                         div()

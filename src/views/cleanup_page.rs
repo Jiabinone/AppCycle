@@ -99,8 +99,7 @@ impl AppCycleView {
 
         div()
             .flex_1()
-            .h_full()
-            .p(px(22.0))
+            .min_h(px(0.0))
             .flex()
             .flex_col()
             .gap(px(14.0))
@@ -251,7 +250,11 @@ impl AppCycleView {
                                     .py(px(8.0))
                                     .rounded(px(8.0))
                                     .bg(if selected_count > 0 {
-                                        p.accent
+                                        if self.settings.use_trash {
+                                            p.accent
+                                        } else {
+                                            p.danger
+                                        }
                                     } else {
                                         p.track
                                     })
@@ -270,7 +273,11 @@ impl AppCycleView {
                                             this.set_toast("请先勾选要清理的项目", cx);
                                         }
                                     }))
-                                    .child(format!("移入废纸篓 ({} 项)", selected_count)),
+                                    .child(if self.settings.use_trash {
+                                        format!("移入废纸篓 ({} 项)", selected_count)
+                                    } else {
+                                        format!("永久删除 ({} 项)", selected_count)
+                                    }),
                             ),
                     ),
             )

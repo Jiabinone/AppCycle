@@ -202,6 +202,32 @@ pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
                             && let Some(bid) = rest.strip_suffix(".savedState")
                         {
                             push_id(bid);
+                        } else {
+                            for prefix in [
+                                "~/Library/Application Support/",
+                                "~/Library/Caches/",
+                                "~/Library/HTTPStorages/",
+                                "~/Library/Containers/",
+                                "~/Library/WebKit/",
+                            ] {
+                                if let Some(rest) = s.strip_prefix(prefix) {
+                                    let lower = rest.trim().to_lowercase();
+                                    let dot_cnt = lower.bytes().filter(|&b| b == b'.').count();
+                                    if dot_cnt >= 2
+                                        && !lower.starts_with('.')
+                                        && !lower.ends_with('.')
+                                        && !lower.contains('/')
+                                        && !lower.contains('*')
+                                        && !lower.contains(' ')
+                                        && !lower.ends_with(".binarycookies")
+                                        && !lower.ends_with(".plist")
+                                        && !lower.ends_with(".savedstate")
+                                    {
+                                        push_id(rest);
+                                    }
+                                    break;
+                                }
+                            }
                         }
                     }
                 }

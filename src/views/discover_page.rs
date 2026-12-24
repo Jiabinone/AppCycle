@@ -394,7 +394,8 @@ impl AppCycleView {
 
         div()
             .flex_1()
-            .h_full()
+            .min_h(px(0.0))
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(12.0))

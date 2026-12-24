@@ -130,6 +130,7 @@ impl AppCycleView {
                 });
 
                 let _ = (app_count, cleanup_count);
+                view.refresh_adopt_candidates(cx);
                 view.sync_tray_status(cx);
                 cx.notify();
             });
@@ -330,11 +331,19 @@ impl AppCycleView {
             self.push_history(
                 HistoryKind::Clean,
                 format!("清理 {} 缓存", app_name),
-                format!("已将 {} 个缓存目录移入废纸篓", removed_ids.len()),
+                if use_trash {
+                    format!("已将 {} 个缓存目录移入废纸篓", removed_ids.len())
+                } else {
+                    format!("已永久删除 {} 个缓存目录", removed_ids.len())
+                },
                 Some(format!("-{}", format_size(freed))),
             );
             self.set_toast(
-                format!("已将 {} 的 {} 缓存移入废纸篓", app_name, format_size(freed)),
+                if use_trash {
+                    format!("已将 {} 的 {} 缓存移入废纸篓", app_name, format_size(freed))
+                } else {
+                    format!("已永久删除 {} 的 {} 缓存", app_name, format_size(freed))
+                },
                 cx,
             );
         } else {
@@ -504,11 +513,279 @@ impl AppCycleView {
                             format!("{} 已更新至 {}，列表已自动刷新", name_done, ver),
                             cx,
                         );
+                        view.sync_tray_status(cx);
                     });
                     return;
                 }
             }
         })
         .detach();
+    }
+
+    /// 逐项执行当前未忽略的 Homebrew 批量升级，实时同步顶部总进度条与每张卡片的细粒度进度。
+    pub(crate) fn start_batch_homebrew_upgrade(&mut self, cx: &mut Context<Self>) {
+        if self.upgrading_all {
+            return;
+        }
+        let visible = self.visible_updates();
+        let queue: Vec<appcycle_core::UpdateItem> = visible
+            .iter()
+            .filter(|u| {
+                u.source == appcycle_core::UpdateSource::Homebrew
+                    && !self.active_updates.contains_key(&u.stable_key())
+            })
+            .cloned()
+            .collect();
+        if queue.is_empty() {
+            if !visible.is_empty() {
+                self.set_toast(
+                    "批量升级仅支持 Homebrew，Sparkle / App Store 请逐项更新",
+                    cx,
+                );
+            }
+            return;
+        }
+
+        let total = queue.len();
+        self.upgrading_all = true;
+        for (idx, item) in queue.iter().enumerate() {
+            let key = item.stable_key();
+            if idx == 0 {
+                self.active_updates
+                    .insert(key, (0.05, "准备执行 brew upgrade…".into()));
+            } else {
+                self.active_updates.insert(
+                    key,
+                    (0.0, format!("排队中（第 {}/{} 项）…", idx + 1, total)),
+                );
+            }
+        }
+        let first_name = queue[0].name.clone();
+        self.batch_upgrade_progress = Some((
+            1,
+            total,
+            0.02,
+            format!(
+                "正在升级 {} (1/{}) · 准备执行 brew upgrade…",
+                first_name, total
+            ),
+        ));
+        self.set_toast(format!("开始批量升级 {} 项 Homebrew 软件…", total), cx);
+
+        cx.spawn(async move |this, cx| {
+            let mut succeeded: Vec<String> = Vec::new();
+            let mut failed: Vec<(String, String)> = Vec::new();
+
+            for (idx, item) in queue.into_iter().enumerate() {
+                let ukey = item.stable_key();
+                let pkg_label = item.name.clone();
+                let pkg_name = item
+                    .package_name
+                    .clone()
+                    .unwrap_or_else(|| item.name.clone());
+                let is_cask = item.is_cask;
+                let item_app_id = item.app_id;
+
+                let shared = Arc::new(Mutex::new((0.05f32, format!("准备升级 {}…", pkg_label))));
+                let done_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+                let _ = this.update(cx, |view, cx| {
+                    let overall = ((idx as f32 + 0.05) / total as f32).clamp(0.02, 0.99);
+                    view.active_updates
+                        .insert(ukey.clone(), (0.05, format!("准备升级 {}…", pkg_label)));
+                    view.batch_upgrade_progress = Some((
+                        idx + 1,
+                        total,
+                        overall,
+                        format!("正在升级 {} ({}/{})…", pkg_label, idx + 1, total),
+                    ));
+                    cx.notify();
+                });
+
+                let s_poll = shared.clone();
+                let d_poll = done_flag.clone();
+                let ukey_poll = ukey.clone();
+                let label_poll = pkg_label.clone();
+                let this_poll = this.clone();
+                cx.spawn(async move |cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(120))
+                            .await;
+                        if d_poll.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        let snap = s_poll.lock().ok().map(|g| g.clone());
+                        let alive = this_poll
+                            .update(cx, |view, cx| {
+                                if !view.upgrading_all {
+                                    return false;
+                                }
+                                if let Some((ratio, msg)) = snap {
+                                    let overall = ((idx as f32 + ratio.clamp(0.0, 0.99))
+                                        / total as f32)
+                                        .clamp(0.02, 0.99);
+                                    view.active_updates
+                                        .insert(ukey_poll.clone(), (ratio, msg.clone()));
+                                    view.batch_upgrade_progress = Some((
+                                        idx + 1,
+                                        total,
+                                        overall,
+                                        format!(
+                                            "正在升级 {} ({}/{}) · {}",
+                                            label_poll,
+                                            idx + 1,
+                                            total,
+                                            msg
+                                        ),
+                                    ));
+                                    cx.notify();
+                                }
+                                true
+                            })
+                            .unwrap_or(false);
+                        if !alive {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+
+                let s_writer = shared.clone();
+                let res = cx
+                    .background_executor()
+                    .spawn(async move {
+                        appcycle_core::homebrew::upgrade_homebrew_package_with_progress(
+                            &pkg_name,
+                            is_cask,
+                            |ratio, msg| {
+                                if let Ok(mut g) = s_writer.lock() {
+                                    *g = (ratio, msg.to_string());
+                                }
+                            },
+                        )
+                    })
+                    .await;
+                done_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+
+                let _ = this.update(cx, |view, cx| {
+                    view.active_updates.remove(&ukey);
+                    match res {
+                        Ok(_) => {
+                            succeeded.push(pkg_label.clone());
+                            view.updates.retain(|u| u.stable_key() != ukey);
+                            if let Some(aid) = item_app_id
+                                && let Some(a) = view.apps.iter_mut().find(|a| a.id == aid)
+                            {
+                                if let Some(v) = appcycle_core::scanner::read_app_version(
+                                    std::path::Path::new(&a.path),
+                                ) {
+                                    a.version = v;
+                                }
+                                a.new_version = None;
+                            }
+                            save_snapshot_cache(&appcycle_core::SystemSnapshot {
+                                apps: view.apps.clone(),
+                                updates: view.updates.clone(),
+                                cleanup_items: view.cleanup_items.clone(),
+                                startup_items: view.startup_items.clone(),
+                                fda_granted: view.fda_granted,
+                            });
+                            view.sync_tray_status(cx);
+                        }
+                        Err(err) => {
+                            failed.push((pkg_label.clone(), err));
+                        }
+                    }
+                    let next_overall = ((idx + 1) as f32 / total as f32).clamp(0.05, 1.0);
+                    view.batch_upgrade_progress = Some((
+                        (idx + 1).min(total),
+                        total,
+                        next_overall,
+                        format!("已完成 {}/{} 项", idx + 1, total),
+                    ));
+                    cx.notify();
+                });
+            }
+
+            let _ = this.update(cx, |view, cx| {
+                view.upgrading_all = false;
+                view.batch_upgrade_progress = None;
+                let ok_cnt = succeeded.len();
+                let fail_cnt = failed.len();
+                if ok_cnt > 0 {
+                    let detail = if fail_cnt == 0 {
+                        format!("已升级：{}", succeeded.join("、"))
+                    } else {
+                        let fail_names: Vec<&str> =
+                            failed.iter().map(|(n, _)| n.as_str()).collect();
+                        format!(
+                            "成功 {} 项（{}）· 失败 {} 项（{}）",
+                            ok_cnt,
+                            succeeded.join("、"),
+                            fail_cnt,
+                            fail_names.join("、")
+                        )
+                    };
+                    view.push_history(
+                        HistoryKind::Update,
+                        format!("批量升级 Homebrew ({}/{})", ok_cnt, total),
+                        detail,
+                        None,
+                    );
+                }
+                let toast = if fail_cnt == 0 {
+                    format!("批量升级完成：全部 {} 项 Homebrew 软件已更新", ok_cnt)
+                } else if ok_cnt > 0 {
+                    let first_err = &failed[0];
+                    format!(
+                        "批量升级完成：成功 {} 项，失败 {} 项（{}：{}）",
+                        ok_cnt, fail_cnt, first_err.0, first_err.1
+                    )
+                } else {
+                    let first_err = &failed[0];
+                    format!("批量升级失败（{}）：{}", first_err.0, first_err.1)
+                };
+                view.set_toast(toast, cx);
+                view.sync_tray_status(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// 清理 SmartDelete 监听到的残留文件。
+    pub(crate) fn clean_pending_removal(&mut self, cx: &mut Context<Self>) {
+        let Some(removed) = self.pending_removal.take() else {
+            return;
+        };
+        let use_trash = self.settings.use_trash;
+        let (mut freed, mut cleaned) = (0u64, 0usize);
+        for r in removed.residuals {
+            if is_safe_residual_target(&r.path) && remove_item(&r.path, use_trash).is_ok() {
+                freed = freed.saturating_add(r.size_bytes);
+                cleaned += 1;
+            }
+        }
+        self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(freed);
+        let mode = if use_trash {
+            "移入废纸篓"
+        } else {
+            "永久删除"
+        };
+        self.push_history(
+            HistoryKind::Clean,
+            format!("SmartDelete 清理 {} 残留", removed.app_name),
+            format!("{} · {} 项", mode, cleaned),
+            Some(format!("-{}", format_size(freed))),
+        );
+        self.set_toast(
+            format!(
+                "已{} {} 残留 {}",
+                mode,
+                removed.app_name,
+                format_size(freed)
+            ),
+            cx,
+        );
     }
 }

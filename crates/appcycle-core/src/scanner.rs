@@ -60,17 +60,23 @@ fn detect_source(app_path: &Path, bundle_id: &str, brew_casks: &HashSet<String>)
     if app_path.join("Contents/_MASReceipt/receipt").exists() {
         return AppSource::AppStore;
     }
+    let file_name_lower = app_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
     let name_stem = app_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase()
         .replace(' ', "-");
-    if brew_casks.contains(&name_stem)
-        || brew_casks.contains(&bundle_id.to_lowercase())
+    if (!file_name_lower.is_empty() && brew_casks.contains(&file_name_lower))
+        || brew_casks.contains(&name_stem)
+        || (!bundle_id.is_empty() && brew_casks.contains(&bundle_id.to_lowercase()))
         || brew_casks
             .iter()
-            .any(|c| name_stem.starts_with(c) && c.len() >= 3)
+            .any(|c| !c.ends_with(".app") && name_stem.starts_with(c) && c.len() >= 3)
     {
         return AppSource::Homebrew;
     }
@@ -107,16 +113,19 @@ fn extract_safari_web_app_url(dict: &plist::Dictionary, bundle_id: &str) -> Opti
 }
 
 fn homebrew_cask_names() -> HashSet<String> {
-    let mut set = HashSet::new();
+    let mut tokens = HashSet::new();
     let cask_dirs = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"];
     for dir in cask_dirs {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
-                set.insert(e.file_name().to_string_lossy().to_lowercase());
+                tokens.insert(e.file_name().to_string_lossy().to_lowercase());
             }
         }
     }
-    set
+    let (app_names, bundle_ids) = crate::adopt::installed_cask_identities_from_cache(&tokens);
+    tokens.extend(app_names);
+    tokens.extend(bundle_ids);
+    tokens
 }
 
 fn collect_app_bundles(root: &Path, max_depth: usize, out: &mut Vec<PathBuf>) {
