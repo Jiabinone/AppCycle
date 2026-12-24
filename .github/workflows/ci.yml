@@ -2,10 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [master, dev]
-    tags: ["v*"]
+    branches: [master]
+    paths-ignore:
+      - "README.md"
   pull_request:
     branches: [master, dev]
+    paths-ignore:
+      - "README.md"
   workflow_dispatch:
 
 concurrency:
