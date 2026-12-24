@@ -124,6 +124,7 @@ pub struct AppCycleView {
     pub(crate) startup_delete_confirm: Option<StartupItem>,
     pub(crate) reset_confirm_app_id: Option<usize>,
     pub(crate) adopt: crate::views::adopt_actions::AdoptUiState,
+    pub(crate) self_update: crate::views::self_update_modal::SelfUpdateUiState,
     pub(crate) discover_query: String,
     pub(crate) discover_cursor: usize,
     pub(crate) discover_marked_range: Option<Range<usize>>,
@@ -223,6 +224,7 @@ impl AppCycleView {
             startup_delete_confirm: None,
             reset_confirm_app_id: None,
             adopt: Default::default(),
+            self_update: Default::default(),
             discover_query: String::new(),
             discover_cursor: 0,
             discover_marked_range: None,
@@ -263,6 +265,7 @@ impl AppCycleView {
         }
         view.start_trash_watcher(cx);
         view.start_update_scheduler(cx);
+        view.trigger_self_update_check(true, cx);
         view
     }
 
@@ -766,5 +769,6 @@ impl Render for AppCycleView {
                 |d, app| d.child(self.render_reset_modal(&app, cx)),
             )
             .when_some(self.render_adopt_modals(cx), |d, modal| d.child(modal))
+            .when_some(self.render_self_update_modal(cx), |d, modal| d.child(modal))
     }
 }

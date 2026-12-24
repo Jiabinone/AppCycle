@@ -16,6 +16,7 @@ pub mod orphans;
 pub mod process;
 pub mod residuals;
 pub mod scanner;
+pub mod self_update;
 pub mod settings;
 pub mod slimmer;
 pub mod sparkle;
@@ -251,5 +252,7 @@ mod tests;
 mod tests_adopt;
 #[cfg(test)]
 mod tests_security;
+#[cfg(test)]
+mod tests_self_update;
 #[cfg(test)]
 mod tests_wonderbox;

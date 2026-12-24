@@ -365,6 +365,7 @@ impl AppCycleView {
                                     .child(sub_text),
                             )
                     })
+                    .when_some(self.render_self_update_pill(cx), |d, pill| d.child(pill))
                     .when(!self.settings.use_trash, |d| {
                         d.child(
                             div()

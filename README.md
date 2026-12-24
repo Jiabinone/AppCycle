@@ -122,7 +122,23 @@ AppCycle/
   - `brew_api::is_valid_cask_token()` 严格校验 Cask / Formula 名称，防止命令注入；自定义源表单强制校验 `http(s)://` 与 Token 合法性。
   - 默认优先调用 `/usr/bin/trash` 移入废纸篓；关闭废纸篓保护需经高危二次确认弹窗。
 
-## 构建与安装
+## 安装与构建
+
+### 方式一：通过 Homebrew Tap 安装（推荐）
+
+```bash
+brew tap jiabinone/tap
+# Homebrew 7+ 首次安装第三方 Tap 需先信任：
+brew trust jiabinone/tap
+brew install --cask jiabinone/tap/appcycle
+```
+
+### 方式二：GitHub Releases 与应用内自更新
+
+- 直接在 [GitHub Releases](https://github.com/Jiabinone/AppCycle/releases) 下载 `AppCycle-<ver>-arm64-macos.zip` 并对照 `.sha256` 校验。
+- 已安装用户可在「设置 → 检查更新」或侧边栏新版提示中执行应用内一键更新（强制通过 **SHA-256 + Ed25519 离线公钥** 双重验签，原子替换并自动重启）。
+
+### 方式三：从源码构建
 
 > 需安装 Xcode Metal Toolchain（如提示缺少 `metal`，先执行 `xcodebuild -downloadComponent MetalToolchain`）。
 

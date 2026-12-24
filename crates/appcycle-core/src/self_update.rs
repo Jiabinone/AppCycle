@@ -1,0 +1,504 @@
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::fs_utils::home_dir;
+use crate::sparkle::is_newer_version;
+use crate::update_verify::{
+    create_secure_temp_dir, extract_zip_with_size_limit, is_https_url, read_app_version_info,
+    unique_sibling_path, verify_ed25519_file, verify_sha256_hex,
+};
+
+pub const APPCYCLE_BUNDLE_ID: &str = "com.appcycle.desktop";
+pub const APPCYCLE_REPO_OWNER: &str = "Jiabinone";
+pub const APPCYCLE_REPO_NAME: &str = "AppCycle";
+pub const APPCYCLE_RELEASES_API: &str =
+    "https://api.github.com/repos/Jiabinone/AppCycle/releases/latest";
+
+/// AppCycle 官方 Release 离线 Ed25519 验签公钥（32 字节 Base64）。
+pub const APPCYCLE_RELEASE_PUBKEY_B64: &str = "YFxtv+9bEtMNh2cW7fh66cLNuvx9mjqA8EPiKvpBMTc=";
+
+const MAX_RELEASE_META_BYTES: &str = "2097152"; // 2 MiB
+const MAX_SIG_FILE_BYTES: &str = "4096"; // 4 KiB
+const MAX_ZIP_BYTES: &str = "104857600"; // 100 MiB
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelfUpdateRelease {
+    pub version: String,
+    pub tag_name: String,
+    pub notes: String,
+    pub html_url: String,
+    pub zip_url: String,
+    pub zip_name: String,
+    pub sha256_url: Option<String>,
+    pub sig_url: Option<String>,
+}
+
+impl SelfUpdateRelease {
+    /// 是否具备完整双密码学校验（SHA-256 + Ed25519 离线签名），支持应用内一键替换。
+    pub fn supports_verified_in_place_update(&self) -> bool {
+        self.sha256_url.is_some() && self.sig_url.is_some()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct GhReleaseAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GhLatestRelease {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    body: Option<String>,
+    html_url: String,
+    #[serde(default)]
+    assets: Vec<GhReleaseAsset>,
+}
+
+/// 校验 GitHub Release 资产 URL 仅使用 HTTPS 且主机属于 GitHub 官方分发域名。
+pub fn is_trusted_github_asset_url(url: &str) -> bool {
+    if !is_https_url(url) {
+        return false;
+    }
+    let after_scheme = &url["https://".len()..];
+    let host = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        host.as_str(),
+        "github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    )
+}
+
+/// 校验 GitHub Release 网页链接归属于 AppCycle 官方仓库。
+pub fn is_trusted_release_html_url(url: &str) -> bool {
+    is_https_url(url) && url.starts_with("https://github.com/Jiabinone/AppCycle/")
+}
+
+/// 从 `.sha256` 文件内容提取 64 位十六进制 SHA-256 摘要。
+pub fn parse_sha256_file_content(raw: &str) -> Option<String> {
+    let token = raw.split_whitespace().next()?.trim();
+    if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(token.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// 纯函数：解析 GitHub Releases latest JSON，严防降级、跳过 draft/prerelease 并校验资产域名。
+pub fn parse_latest_release_json(
+    raw: &str,
+    current_version: &str,
+) -> Result<Option<SelfUpdateRelease>, String> {
+    let parsed: GhLatestRelease =
+        serde_json::from_str(raw).map_err(|e| format!("解析 Release 信息失败: {}", e))?;
+    if parsed.draft || parsed.prerelease {
+        return Ok(None);
+    }
+    let version = parsed
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    if version.is_empty() {
+        return Err("远端 Release 版本号为空".into());
+    }
+    if !is_newer_version(&version, current_version) {
+        return Ok(None);
+    }
+    if !is_trusted_release_html_url(&parsed.html_url) {
+        return Err("远端 Release 页面链接不在受信任的 GitHub 仓库域名下".into());
+    }
+
+    let expected_zip_name = format!("AppCycle-{}-arm64-macos.zip", version);
+    let zip_asset = parsed
+        .assets
+        .iter()
+        .find(|a| a.name == expected_zip_name)
+        .or_else(|| {
+            parsed
+                .assets
+                .iter()
+                .find(|a| a.name.starts_with("AppCycle-") && a.name.ends_with("-macos.zip"))
+        });
+    let Some(zip_asset) = zip_asset else {
+        return Err(format!("v{} 尚未上传 macOS 安装包资产", version));
+    };
+    if !is_trusted_github_asset_url(&zip_asset.browser_download_url) {
+        return Err("安装包下载链接不在受信任的 HTTPS 域名下".into());
+    }
+
+    let sha_name = format!("{}.sha256", zip_asset.name);
+    let sig_name = format!("{}.sig", zip_asset.name);
+    let sha256_url = parsed
+        .assets
+        .iter()
+        .find(|a| a.name == sha_name)
+        .map(|a| a.browser_download_url.clone())
+        .filter(|u| is_trusted_github_asset_url(u));
+    let sig_url = parsed
+        .assets
+        .iter()
+        .find(|a| a.name == sig_name)
+        .map(|a| a.browser_download_url.clone())
+        .filter(|u| is_trusted_github_asset_url(u));
+
+    Ok(Some(SelfUpdateRelease {
+        version,
+        tag_name: parsed.tag_name,
+        notes: parsed.body.unwrap_or_default().trim().to_string(),
+        html_url: parsed.html_url,
+        zip_url: zip_asset.browser_download_url.clone(),
+        zip_name: zip_asset.name.clone(),
+        sha256_url,
+        sig_url,
+    }))
+}
+
+/// 联网检查 GitHub Releases 最新版本（仅 HTTPS + 限量读）。
+pub fn check_self_update(current_version: &str) -> Result<Option<SelfUpdateRelease>, String> {
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-filesize",
+            MAX_RELEASE_META_BYTES,
+            "--max-time",
+            "15",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: AppCycle-Updater",
+            APPCYCLE_RELEASES_API,
+        ])
+        .output()
+        .map_err(|e| format!("无法执行 curl 检查更新: {}", e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "检查 GitHub 更新失败，请稍后重试".into()
+        } else {
+            format!("检查更新失败: {}", stderr)
+        });
+    }
+    let body = String::from_utf8_lossy(&out.stdout);
+    parse_latest_release_json(&body, current_version)
+}
+
+/// 判定给定可执行路径是否对应允许原地更新的 `/Applications/AppCycle.app` 或 `~/Applications/AppCycle.app`。
+pub fn resolve_updatable_bundle_from_exe(exe_path: &Path) -> Option<PathBuf> {
+    let macos_dir = exe_path.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let app_bundle = contents_dir.parent()?;
+    if app_bundle.file_name()?.to_str()? != "AppCycle.app" {
+        return None;
+    }
+    let parent = app_bundle.parent()?;
+    let in_system_apps = parent == Path::new("/Applications");
+    let in_user_apps = home_dir().is_some_and(|h| parent == h.join("Applications"));
+    if !in_system_apps && !in_user_apps {
+        return None;
+    }
+    let meta = fs::symlink_metadata(app_bundle).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return None;
+    }
+    Some(app_bundle.to_path_buf())
+}
+
+/// 检测当前运行的 AppCycle 是否位于允许原地一键更新的 `.app` 路径。
+pub fn current_updatable_app_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    resolve_updatable_bundle_from_exe(&exe)
+}
+
+fn fetch_small_https_text(url: &str, label: &str) -> Result<String, String> {
+    if !is_trusted_github_asset_url(url) {
+        return Err(format!("{} 链接不受信任", label));
+    }
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-filesize",
+            MAX_SIG_FILE_BYTES,
+            "--max-time",
+            "20",
+            "-H",
+            "User-Agent: AppCycle-Updater",
+            url,
+        ])
+        .output()
+        .map_err(|e| format!("下载 {} 失败: {}", label, e))?;
+    if !out.status.success() {
+        return Err(format!("下载 {} 失败（HTTP 状态异常）", label));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn download_https_zip_with_progress<F>(
+    url: &str,
+    dest: &Path,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    if !is_trusted_github_asset_url(url) {
+        return Err("安装包下载链接不受信任".into());
+    }
+    let mut child = Command::new("/usr/bin/curl")
+        .args([
+            "-fSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-filesize",
+            MAX_ZIP_BYTES,
+            "--max-time",
+            "180",
+            "-#",
+            "-H",
+            "User-Agent: AppCycle-Updater",
+            "-o",
+        ])
+        .arg(dest)
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("启动 curl 下载失败: {}", e))?;
+
+    let prog = Arc::new(Mutex::new((
+        0.12f32,
+        "正在连接 GitHub 下载更新包…".to_string(),
+    )));
+    let stderr = child.stderr.take();
+    let p_reader = prog.clone();
+    let t = std::thread::spawn(move || {
+        let Some(mut r) = stderr else {
+            return;
+        };
+        let mut buf = [0u8; 256];
+        let mut cur = String::new();
+        while let Ok(n) = r.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let text = String::from_utf8_lossy(&buf[..n]);
+            for ch in text.chars() {
+                if ch == '\r' || ch == '\n' {
+                    let line = cur.trim().to_string();
+                    cur.clear();
+                    if let Some(pct) = crate::homebrew::parse_brew_percent(&line)
+                        && let Ok(mut g) = p_reader.lock()
+                    {
+                        g.0 = (0.14 + 0.56 * pct).clamp(g.0, 0.70);
+                        g.1 = format!("正在下载更新包 {}%", (pct * 100.0).round() as u32);
+                    }
+                } else {
+                    cur.push(ch);
+                }
+            }
+        }
+    });
+
+    let status = loop {
+        if let Ok(g) = prog.lock() {
+            on_progress(g.0, &g.1);
+        }
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) => std::thread::sleep(Duration::from_millis(120)),
+            Err(e) => return Err(format!("等待下载结束失败: {}", e)),
+        }
+    };
+    let _ = t.join();
+
+    if !status.success() {
+        return Err("下载更新包失败，请检查网络连接".into());
+    }
+    Ok(())
+}
+
+fn verify_bundle_id_and_signature(
+    app_path: &Path,
+    expected_version: &str,
+    current_version: &str,
+) -> Result<(), String> {
+    let meta = fs::symlink_metadata(app_path).map_err(|e| format!("读取新版应用失败: {}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("更新包内 AppCycle.app 非法（疑似软链接）".into());
+    }
+    let plist_val = plist::Value::from_file(app_path.join("Contents/Info.plist"))
+        .map_err(|e| format!("读取新版 Info.plist 失败: {}", e))?;
+    let dict = plist_val
+        .as_dictionary()
+        .ok_or_else(|| "新版 Info.plist 格式无效".to_string())?;
+    let bid = dict
+        .get("CFBundleIdentifier")
+        .and_then(plist::Value::as_string)
+        .unwrap_or("");
+    if bid != APPCYCLE_BUNDLE_ID {
+        return Err(format!("新版 Bundle ID 不匹配：{}", bid));
+    }
+    let Some((ver, _)) = read_app_version_info(app_path) else {
+        return Err("无法读取新版版本号".into());
+    };
+    if ver != expected_version {
+        return Err(format!(
+            "新版包内版本 ({}) 与 Release 版本 ({}) 不一致",
+            ver, expected_version
+        ));
+    }
+    if !is_newer_version(&ver, current_version) {
+        return Err(format!(
+            "拒绝降级或重复安装：新版 {} 不高于当前版本 {}",
+            ver, current_version
+        ));
+    }
+    let cs = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(app_path)
+        .output()
+        .map_err(|e| format!("执行 codesign 校验失败: {}", e))?;
+    if !cs.status.success() {
+        let stderr = String::from_utf8_lossy(&cs.stderr).trim().to_string();
+        return Err(format!("新版代码签名完整性校验失败: {}", stderr));
+    }
+    Ok(())
+}
+
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 下载、双密码学硬校验（SHA-256 + Ed25519 离线公钥）、安全解压并原子替换当前 `AppCycle.app`。
+/// 返回替换完成后的目标 `.app` 路径，调用方随后可拉起重启并退出当前进程。
+pub fn perform_self_update_with_progress<F>(
+    release: &SelfUpdateRelease,
+    current_version: &str,
+    mut on_progress: F,
+) -> Result<PathBuf, String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    let target_app = current_updatable_app_bundle().ok_or_else(|| {
+        "当前未从 /Applications/AppCycle.app 运行，无法原地替换，请前往 GitHub 下载更新".to_string()
+    })?;
+    let sha_url = release
+        .sha256_url
+        .as_deref()
+        .ok_or_else(|| "该 Release 缺少 .sha256 校验文件，已中止自动更新".to_string())?;
+    let sig_url = release
+        .sig_url
+        .as_deref()
+        .ok_or_else(|| "该 Release 缺少 Ed25519 .sig 离线签名文件，已中止自动更新".to_string())?;
+
+    if !is_newer_version(&release.version, current_version) {
+        return Err("远端版本不高于当前运行版本，拒绝更新".into());
+    }
+
+    let tmp_dir = create_secure_temp_dir("appcycle-self-update")?;
+    let _guard = TempDirGuard(tmp_dir.clone());
+
+    on_progress(0.05, "正在获取 SHA-256 与 Ed25519 签名文件…");
+    let sha_raw = fetch_small_https_text(sha_url, "SHA-256 校验文件")?;
+    let expected_sha256 = parse_sha256_file_content(&sha_raw)
+        .ok_or_else(|| "SHA-256 校验文件格式无效".to_string())?;
+    let sig_b64 = fetch_small_https_text(sig_url, "Ed25519 签名文件")?;
+    if sig_b64.is_empty() {
+        return Err("Ed25519 签名文件内容为空".into());
+    }
+
+    let zip_path = tmp_dir.join("update.zip");
+    download_https_zip_with_progress(&release.zip_url, &zip_path, &mut on_progress)?;
+
+    on_progress(0.74, "正在校验 SHA-256 与 Ed25519 离线公钥签名…");
+    verify_sha256_hex(&zip_path, &expected_sha256)?;
+    verify_ed25519_file(&zip_path, APPCYCLE_RELEASE_PUBKEY_B64, &sig_b64)?;
+
+    on_progress(0.82, "签名验证通过，正在安全解压更新包…");
+    let extract_dir = tmp_dir.join("extracted");
+    fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
+    extract_zip_with_size_limit(&zip_path, &extract_dir)?;
+
+    let new_app = extract_dir.join("AppCycle.app");
+    on_progress(0.88, "正在核验新版 Bundle ID、版本号与代码签名…");
+    verify_bundle_id_and_signature(&new_app, &release.version, current_version)?;
+
+    on_progress(0.93, "正在原子替换应用（含失败自动回滚保护）…");
+    let staged = unique_sibling_path(&target_app, "self_upd_staged")?;
+    let backup = unique_sibling_path(&target_app, "self_upd_backup")?;
+
+    let copy_status = Command::new("/usr/bin/ditto")
+        .arg(&new_app)
+        .arg(&staged)
+        .status()
+        .map_err(|e| format!("复制新版应用失败: {}", e))?;
+    if !copy_status.success() {
+        let _ = fs::remove_dir_all(&staged);
+        return Err("复制到 /Applications 失败（可能缺少写入权限）".into());
+    }
+
+    if let Err(err) = verify_bundle_id_and_signature(&staged, &release.version, current_version) {
+        let _ = fs::remove_dir_all(&staged);
+        return Err(err);
+    }
+
+    if let Err(e) = fs::rename(&target_app, &backup) {
+        let _ = fs::remove_dir_all(&staged);
+        return Err(format!("备份旧版应用失败（未改动现有版本）: {}", e));
+    }
+    if let Err(e) = fs::rename(&staged, &target_app) {
+        let _ = fs::rename(&backup, &target_app);
+        let _ = fs::remove_dir_all(&staged);
+        return Err(format!("切换新版应用失败，已自动回滚旧版: {}", e));
+    }
+    let _ = fs::remove_dir_all(&backup);
+
+    on_progress(1.0, "更新完成，准备重启 AppCycle…");
+    Ok(target_app)
+}
+
+/// 异步拉起独立轻量重启命令，待当前旧进程退出后自动打开更新后的 `AppCycle.app`。
+pub fn spawn_relaunch_helper(app_path: &Path) -> Result<(), String> {
+    Command::new("/bin/sh")
+        .args(["-c", "sleep 0.6; /usr/bin/open -n -- \"$1\"", "--"])
+        .arg(app_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("启动重启辅助进程失败: {}", e))?;
+    Ok(())
+}

@@ -424,6 +424,35 @@ impl AppCycleView {
                                     .gap(px(8.0))
                                     .child(
                                         div()
+                                            .id("btn-check-self-update")
+                                            .cursor_pointer()
+                                            .px(px(11.0))
+                                            .py(px(6.0))
+                                            .rounded(px(8.0))
+                                            .bg(p.accent_soft)
+                                            .border_1()
+                                            .border_color(p.accent)
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(p.accent_text)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if this.self_update.available.is_some() {
+                                                    this.self_update.modal_open = true;
+                                                    cx.notify();
+                                                } else {
+                                                    this.trigger_self_update_check(false, cx);
+                                                }
+                                            }))
+                                            .child(if self.self_update.checking {
+                                                "检查中…".to_string()
+                                            } else if let Some(rel) = &self.self_update.available {
+                                                format!("发现 v{}", rel.version)
+                                            } else {
+                                                "检查更新".to_string()
+                                            }),
+                                    )
+                                    .child(
+                                        div()
                                             .id("btn-clear-icon-cache")
                                             .cursor_pointer()
                                             .px(px(11.0))

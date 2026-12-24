@@ -11,6 +11,7 @@ pub mod custom_source_modal;
 pub mod discover_page;
 pub mod history_page;
 pub mod reset_modal;
+pub mod self_update_modal;
 pub mod settings_page;
 pub mod settings_shortcuts;
 pub mod shortcuts_modal;
