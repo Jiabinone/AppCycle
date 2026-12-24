@@ -1,7 +1,51 @@
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use crate::fs_utils::expand_home;
+
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW_FLAG: i32 = 0x0100;
+#[cfg(not(target_os = "macos"))]
+const O_NOFOLLOW_FLAG: i32 = 0x20000;
+
+/// 栈式遍历目录树，通过单句柄 `O_NOFOLLOW` + `fchmod` 为当前用户拥有的只读目录（如 Go `~/go/pkg/mod` 的 `0555` 目录）补齐写权限，
+/// 严禁跟随任何符号链接，避免误修改目录树外部文件权限。
+fn make_tree_writable_nofollow(root: &Path) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        let mode = meta.permissions().mode();
+        if mode & 0o200 == 0
+            && let Ok(file) = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(O_NOFOLLOW_FLAG)
+                .open(&dir)
+        {
+            let _ = file.set_permissions(std::fs::Permissions::from_mode(mode | 0o700));
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let child = entry.path();
+            let Ok(cmeta) = std::fs::symlink_metadata(&child) else {
+                continue;
+            };
+            if cmeta.file_type().is_symlink() {
+                continue;
+            }
+            if cmeta.is_dir() {
+                stack.push(child);
+            }
+        }
+    }
+}
 
 fn resolve_canonical_best_effort(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
@@ -198,11 +242,19 @@ pub fn remove_permanently(path_str: &str) -> Result<(), String> {
     let res = if meta.file_type().is_symlink() || meta.is_file() {
         std::fs::remove_file(&path)
     } else {
-        std::fs::remove_dir_all(&path)
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                // 如 Go 模块缓存（~/go/pkg/mod）等将目录设为 0555 只读；先不跟随软链补写权限再重试删除
+                make_tree_writable_nofollow(&path);
+                std::fs::remove_dir_all(&path)
+            }
+            Err(e) => Err(e),
+        }
     };
     res.map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            "无权限删除（该应用可能由管理员或安装器安装），建议在设置中开启「默认移入废纸篓」以唤起系统认证删除，或点「在 Finder 显示」手动移入废纸篓".into()
+            "无权限删除（该目录或应用可能由管理员安装），建议在设置中开启「默认移入废纸篓」以唤起系统认证删除，或点「在 Finder 显示」手动删除".into()
         } else {
             format!("永久删除失败：{}", e)
         }
@@ -233,5 +285,46 @@ pub fn reveal_in_finder(path_str: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err("在 Finder 中显示失败".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remove_permanently_deletes_readonly_go_mod_tree_without_chmod_symlink_target() {
+        let base = crate::update_verify::create_secure_temp_dir("appcycle-ro-tree")
+            .expect("create temp dir");
+        let outside = base.join("outside.txt");
+        std::fs::write(&outside, b"keep").expect("write outside");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o444))
+            .expect("chmod outside");
+
+        let mod_root = base.join("mod");
+        let pkg_dir = mod_root.join("gopkg.in/demo@v1.0.0");
+        std::fs::create_dir_all(&pkg_dir).expect("mkdir pkg");
+        let ro_file = pkg_dir.join("go.mod");
+        std::fs::write(&ro_file, b"module demo\n").expect("write ro file");
+        std::os::unix::fs::symlink(&outside, pkg_dir.join("link_outside")).expect("symlink");
+
+        // 模拟 Go mod cache：文件 0444、目录 0555
+        std::fs::set_permissions(&ro_file, std::fs::Permissions::from_mode(0o444))
+            .expect("chmod ro_file");
+        std::fs::set_permissions(&pkg_dir, std::fs::Permissions::from_mode(0o555))
+            .expect("chmod pkg_dir");
+
+        remove_permanently(&mod_root.to_string_lossy()).expect("should delete readonly tree");
+        assert!(!mod_root.exists());
+        assert!(outside.exists());
+        let out_mode = std::fs::symlink_metadata(&outside)
+            .expect("meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(out_mode, 0o444, "不得修改符号链接指向的外部文件权限");
+
+        let _ = std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

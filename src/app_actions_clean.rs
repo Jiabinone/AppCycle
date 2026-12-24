@@ -87,6 +87,7 @@ impl AppCycleView {
         let mut skipped_running = 0usize;
         let mut skipped_unsafe = 0usize;
         let mut skipped_failed = 0usize;
+        let mut first_err: Option<String> = None;
         let mut messaging_warn = 0usize;
         for item in selected {
             if !is_safe_cleanup_target(&item.path) {
@@ -100,11 +101,17 @@ impl AppCycleView {
             if is_messaging_cache(&item.path, &item.name) {
                 messaging_warn += 1;
             }
-            if remove_item(&item.path, self.settings.use_trash).is_ok() {
-                freed = freed.saturating_add(item.size_bytes);
-                removed_ids.push(item.id);
-            } else {
-                skipped_failed += 1;
+            match remove_item(&item.path, self.settings.use_trash) {
+                Ok(()) => {
+                    freed = freed.saturating_add(item.size_bytes);
+                    removed_ids.push(item.id);
+                }
+                Err(e) => {
+                    skipped_failed += 1;
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
             }
         }
         self.cleanup_items.retain(|i| !removed_ids.contains(&i.id));
@@ -156,6 +163,8 @@ impl AppCycleView {
                 format!("已拦截 {} 项超出安全白名单的路径", skipped_unsafe),
                 cx,
             );
+        } else if let Some(err) = first_err {
+            self.set_toast(format!("清理失败：{}", err), cx);
         } else {
             self.set_toast("清理失败：请检查权限或文件是否被占用", cx);
         }
