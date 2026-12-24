@@ -177,34 +177,32 @@ pub fn is_valid_brew_package_name(pkg: &str) -> bool {
         })
 }
 
-/// 真实执行单个 Homebrew Formula / Cask 升级（带实时 stdout/stderr 进度回调）。
-pub fn upgrade_homebrew_package_with_progress<F>(
-    name: &str,
+/// 判断 Homebrew upgrade 输出是否属于“未执行实际升级而被跳过”的提示。
+pub(crate) fn is_brew_upgrade_skipped(last_line: &str) -> bool {
+    last_line.contains("Not upgrading")
+        || last_line.contains("already installed")
+        || last_line.contains("no newer app version")
+}
+
+struct BrewUpgradeRun {
+    success: bool,
+    skipped: bool,
+    last_line: String,
+}
+
+fn run_brew_upgrade_once<F>(
+    brew: &str,
+    pkg: &str,
     is_cask: bool,
-    mut on_progress: F,
-) -> Result<String, String>
+    allow_auto_update: bool,
+    on_progress: &mut F,
+) -> Result<BrewUpgradeRun, String>
 where
     F: FnMut(f32, &str) + Send,
 {
     use std::io::Read;
     use std::process::Stdio;
     use std::sync::{Arc, Mutex};
-
-    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
-    let pkg = name.replace(" (Formula)", "").trim().to_string();
-    if !is_valid_brew_package_name(&pkg) {
-        return Err(format!("非法的 Homebrew 包名：{}", pkg));
-    }
-    on_progress(0.05, &format!("准备升级 {}…", pkg));
-    crate::console_log::append_console_log(
-        "Brew升级",
-        &format!(
-            "$ brew upgrade {}-- {}",
-            if is_cask { "--cask --greedy " } else { "" },
-            pkg
-        ),
-        false,
-    );
 
     let mut cmd = Command::new(brew);
     cmd.arg("upgrade");
@@ -213,12 +211,16 @@ where
         cmd.args(["--cask", "--greedy"]);
     }
     cmd.arg("--")
-        .arg(&pkg)
+        .arg(pkg)
         .env("NO_COLOR", "1")
         .env("HOMEBREW_COLOR", "0")
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if !allow_auto_update {
+        cmd.env("HOMEBREW_NO_AUTO_UPDATE", "1");
+    } else {
+        cmd.env_remove("HOMEBREW_NO_AUTO_UPDATE");
+    }
 
     let mut child = cmd
         .spawn()
@@ -323,21 +325,72 @@ where
     let _ = t2.join();
 
     let last = strip_ansi(&last_line.lock().ok().map(|l| l.clone()).unwrap_or_default());
+    let skipped = is_brew_upgrade_skipped(&last);
+    Ok(BrewUpgradeRun {
+        success: status.success(),
+        skipped,
+        last_line: last,
+    })
+}
 
-    let skipped_by_brew = last.contains("Not upgrading")
-        || last.contains("already installed")
-        || last.contains("no newer app version");
+/// 真实执行单个 Homebrew Formula / Cask 升级（带实时 stdout/stderr 进度回调）。
+/// 首次以 `HOMEBREW_NO_AUTO_UPDATE=1` 追求极速；若本机索引落后导致 Homebrew 误判无新版，
+/// 自动执行 `brew update` 刷新索引后重试一次，解决在线 Cask API 与本地缓存时间差。
+pub fn upgrade_homebrew_package_with_progress<F>(
+    name: &str,
+    is_cask: bool,
+    mut on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let pkg = name.replace(" (Formula)", "").trim().to_string();
+    if !is_valid_brew_package_name(&pkg) {
+        return Err(format!("非法的 Homebrew 包名：{}", pkg));
+    }
+    on_progress(0.05, &format!("准备升级 {}…", pkg));
+    crate::console_log::append_console_log(
+        "Brew升级",
+        &format!(
+            "$ brew upgrade {}-- {}",
+            if is_cask { "--cask --greedy " } else { "" },
+            pkg
+        ),
+        false,
+    );
 
-    if status.success() && !skipped_by_brew {
+    let mut run = run_brew_upgrade_once(brew, &pkg, is_cask, false, &mut on_progress)?;
+
+    if run.skipped {
+        on_progress(0.12, "本地索引可能落后，正在刷新 Homebrew 索引并重试…");
+        crate::console_log::append_console_log(
+            "Brew升级",
+            "$ brew update  # 本地索引未检出新版，自动刷新后重试",
+            false,
+        );
+        let _ = Command::new(brew)
+            .arg("update")
+            .env("NO_COLOR", "1")
+            .env("HOMEBREW_COLOR", "0")
+            .env_remove("HOMEBREW_NO_AUTO_UPDATE")
+            .output();
+        run = run_brew_upgrade_once(brew, &pkg, is_cask, true, &mut on_progress)?;
+    }
+
+    if run.success && !run.skipped {
         on_progress(1.0, "升级完成");
         Ok(format!("{} 升级完成", pkg))
-    } else if skipped_by_brew {
-        Err(format!("Homebrew 未执行实际升级：{}", last))
+    } else if run.skipped {
+        Err(format!(
+            "本地 Homebrew 索引已最新，但未检测到可升级的新版本（可能已由应用内升级或并非当前 Cask 安装）：{}",
+            run.last_line
+        ))
     } else {
-        Err(if last.is_empty() {
+        Err(if run.last_line.is_empty() {
             format!("{} 升级失败", pkg)
         } else {
-            last
+            run.last_line
         })
     }
 }

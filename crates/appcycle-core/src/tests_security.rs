@@ -678,7 +678,10 @@ fn snapshot_failure_stops_unattended_and_cancelled_updates() {
     use crate::sparkle::SnapshotPolicy;
     for policy in [
         SnapshotPolicy::Required,
-        SnapshotPolicy::ConfirmOnce(&|| false),
+        SnapshotPolicy::ConfirmOnce(&|reason| {
+            assert!(reason.contains("磁盘空间不足"));
+            false
+        }),
     ] {
         let err = policy
             .prepare("Demo", || Err("磁盘空间不足".into()))
@@ -692,7 +695,7 @@ fn snapshot_override_only_applies_to_this_update() {
     use crate::sparkle::SnapshotPolicy;
     let fail = || Err("空间不足".to_string());
     assert!(
-        SnapshotPolicy::ConfirmOnce(&|| true)
+        SnapshotPolicy::ConfirmOnce(&|reason| reason.contains("空间不足"))
             .prepare("Demo", fail)
             .is_ok()
     );
@@ -703,8 +706,69 @@ fn snapshot_override_only_applies_to_this_update() {
             .is_ok()
     );
     assert!(
-        SnapshotPolicy::ConfirmOnce(&|| panic!("快照成功无需询问"))
+        SnapshotPolicy::ConfirmOnce(&|_| panic!("快照成功无需询问"))
             .prepare("Demo", || Ok(()))
             .is_ok()
     );
+}
+
+#[test]
+fn electron_and_sparkle_block_yaml_and_metadata_downloads() {
+    use crate::electron::{
+        is_metadata_feed_url, parse_app_update_yml, parse_latest_mac_yml_with_sha512,
+    };
+    use crate::sparkle::{SnapshotPolicy, update_with_snapshot_policy};
+    use crate::update_verify::UpdateVerifySpec;
+
+    assert!(is_metadata_feed_url(
+        "https://cdn.example.com/latest-mac.yml?v=1"
+    ));
+    assert!(is_metadata_feed_url("https://cdn.example.com/update.YAML"));
+    assert!(is_metadata_feed_url(
+        "https://cdn.example.com/app.dmg.blockmap"
+    ));
+    assert!(!is_metadata_feed_url(
+        "https://cdn.example.com/Apifox-arm64.dmg"
+    ));
+
+    // app-update.yml 中 url 已指向具体 .yml 时，不应重复拼 /latest-mac.yml
+    let cfg =
+        parse_app_update_yml("provider: generic\nurl: https://cdn.example.com/dl/latest-mac.yml\n")
+            .expect("parse direct yml url");
+    assert_eq!(cfg.latest_url, "https://cdn.example.com/dl/latest-mac.yml");
+    assert_eq!(cfg.base_url, "https://cdn.example.com/dl");
+
+    // latest-mac.yml 仅含元数据后缀时，严禁把 .blockmap / .yml 收入下载链接
+    let yml = "version: 2.6.0\nfiles:\n  - url: Apifox.dmg.blockmap\n    sha512: abc\npath: latest-mac.yml\n";
+    let (ver, dl, _) =
+        parse_latest_mac_yml_with_sha512(yml, "https://cdn.example.com/dl").expect("parse version");
+    assert_eq!(ver, "2.6.0");
+    assert!(dl.is_none());
+
+    // 即使传入 .yml 链接，更新执行层也必须直接拒绝而非交由浏览器下载
+    let err = update_with_snapshot_policy(
+        "/Applications/Apifox.app",
+        "cn.apifox.app",
+        "Apifox",
+        "https://cdn.example.com/latest-mac.yml",
+        &UpdateVerifySpec::default(),
+        SnapshotPolicy::Disabled,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert!(err.contains("清单文件"));
+}
+
+#[test]
+fn brew_upgrade_skipped_warning_is_detected() {
+    use crate::homebrew::is_brew_upgrade_skipped;
+    assert!(is_brew_upgrade_skipped(
+        "Warning: Not upgrading only-switch, no newer app version was detected"
+    ));
+    assert!(is_brew_upgrade_skipped(
+        "Warning: foo 1.2.3 already installed"
+    ));
+    assert!(!is_brew_upgrade_skipped(
+        "only-switch was successfully upgraded!"
+    ));
 }

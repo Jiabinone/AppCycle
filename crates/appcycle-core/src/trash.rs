@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use crate::fs_utils::{escape_applescript_string, expand_home};
+use crate::fs_utils::expand_home;
 
 fn resolve_canonical_best_effort(path: &Path) -> PathBuf {
     if let Ok(c) = path.canonicalize() {
@@ -110,9 +110,34 @@ pub fn is_protected_path(path: &Path) -> bool {
     false
 }
 
+/// 经 macOS Finder 原生 AppleScript 移入废纸篓（路径经 `argv` 传递，无脚本拼接注入）：
+/// 当目标位于 `/Applications` 且属主为 `root:wheel`（常见于 `.pkg` / App Store 安装应用）时，
+/// Finder 会自动弹出原生 Touch ID / 密码认证窗口完成删除，避免纯 CLI `/usr/bin/trash` 直接 Permission denied。
+fn move_to_trash_via_finder(path: &Path) -> Result<(), String> {
+    const SCRIPT: &str = r#"on run argv
+        set targetPath to item 1 of argv
+        tell application "Finder" to delete POSIX file targetPath
+    end run"#;
+    let output = Command::new("/usr/bin/osascript")
+        .args(["-e", SCRIPT, "--"])
+        .arg(path)
+        .output()
+        .map_err(|e| format!("无法调用 osascript: {}", e))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            "移入废纸篓失败（用户取消认证或项目仍被占用）".into()
+        } else {
+            stderr
+        })
+    }
+}
+
 /// 安全移入 macOS 废纸篓：
-/// 优先使用系统内置 `/usr/bin/trash`（无阻塞式 Finder 弹窗、支持撤销还原）；
-/// 若旧系统不存在 `/usr/bin/trash`，再回退至 Finder AppleScript。
+/// 优先使用系统内置 `/usr/bin/trash`（无阻塞式弹窗、支持撤销还原）；
+/// 若遇到管理员属主权限不足或系统未提供 `/usr/bin/trash`，自动回退至 Finder 原生移入废纸篓（可自动唤起系统认证框）。
 pub fn move_to_trash(path_str: &str) -> Result<(), String> {
     if path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
         return Err("路径包含非法控制字符，拒绝删除".into());
@@ -139,34 +164,19 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
         if output.status.success() {
             return Ok(());
         }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
+        let trash_err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        // 遇到 root 属主应用（.pkg / App Store）或权限不足时，回退由 Finder 弹出原生系统认证框移入废纸篓
+        if move_to_trash_via_finder(&path).is_ok() {
+            return Ok(());
+        }
+        return Err(if trash_err.is_empty() {
             "项目正在使用中或无权限移入废纸篓".into()
         } else {
-            stderr
+            trash_err
         });
     }
 
-    let escaped = escape_applescript_string(&path.to_string_lossy());
-    let script = format!(
-        "tell application \"Finder\" to delete POSIX file \"{}\"",
-        escaped
-    );
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(&script)
-        .output()
-        .map_err(|e| format!("无法调用 osascript: {}", e))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(if stderr.is_empty() {
-            "移入废纸篓失败".into()
-        } else {
-            stderr
-        })
-    }
+    move_to_trash_via_finder(&path)
 }
 
 /// 安全永久删除（不经过废纸篓，不可还原）。
@@ -185,11 +195,18 @@ pub fn remove_permanently(path_str: &str) -> Result<(), String> {
     if is_protected_path(&path) {
         return Err(format!("受系统保护的路径，拒绝删除：{}", path.display()));
     }
-    if meta.file_type().is_symlink() || meta.is_file() {
-        std::fs::remove_file(&path).map_err(|e| format!("永久删除文件失败：{}", e))
+    let res = if meta.file_type().is_symlink() || meta.is_file() {
+        std::fs::remove_file(&path)
     } else {
-        std::fs::remove_dir_all(&path).map_err(|e| format!("永久删除目录失败：{}", e))
-    }
+        std::fs::remove_dir_all(&path)
+    };
+    res.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            "无权限删除（该应用可能由管理员或安装器安装），建议在设置中开启「默认移入废纸篓」以唤起系统认证删除，或点「在 Finder 显示」手动移入废纸篓".into()
+        } else {
+            format!("永久删除失败：{}", e)
+        }
+    })
 }
 
 /// 根据设置统一执行删除：优先移入废纸篓，或在用户显式确认关闭保护后永久删除。

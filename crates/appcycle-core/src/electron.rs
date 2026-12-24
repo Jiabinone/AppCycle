@@ -11,12 +11,37 @@ pub struct ElectronFeedConfig {
     pub base_url: String,
 }
 
+/// 判断 URL 是否指向更新清单 / 签名等元数据文件（而非实际安装包），
+/// 防止回退浏览器打开时误下载 `.yml` / `.yaml` / `.xml` / `.blockmap` 等文件。
+pub fn is_metadata_feed_url(url: &str) -> bool {
+    let clean = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .trim()
+        .to_ascii_lowercase();
+    [
+        ".yml",
+        ".yaml",
+        ".xml",
+        ".rss",
+        ".json",
+        ".blockmap",
+        ".sig",
+        ".sha256",
+        ".sha512",
+    ]
+    .iter()
+    .any(|ext| clean.ends_with(ext))
+}
+
 /// 解析 `Contents/Resources/app-update.yml`（支持 generic 与 github 两种最常见 provider）。
 pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
     let mut provider = String::new();
     let mut url = String::new();
     let mut owner = String::new();
     let mut repo = String::new();
+    let mut channel = String::new();
 
     for line in content.lines() {
         let trimmed = line.trim();
@@ -31,14 +56,38 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
                 "url" => url = val.trim_end_matches('/').to_string(),
                 "owner" => owner = val.to_string(),
                 "repo" => repo = val.to_string(),
+                "channel" => channel = val.to_string(),
                 _ => {}
             }
         }
     }
 
+    let manifest_name = if !channel.is_empty()
+        && channel.len() <= 32
+        && channel
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && !channel.contains("..")
+    {
+        format!("{}-mac.yml", channel)
+    } else {
+        "latest-mac.yml".to_string()
+    };
+
     if !url.is_empty() && is_https_url(&url) {
+        let lower = url.to_ascii_lowercase();
+        if lower.ends_with(".yml") || lower.ends_with(".yaml") {
+            let base = url
+                .rsplit_once('/')
+                .map(|(dir, _)| dir.to_string())
+                .unwrap_or_else(|| url.clone());
+            return Some(ElectronFeedConfig {
+                latest_url: url,
+                base_url: base,
+            });
+        }
         return Some(ElectronFeedConfig {
-            latest_url: format!("{}/latest-mac.yml", url),
+            latest_url: format!("{}/{}", url, manifest_name),
             base_url: url,
         });
     }
@@ -50,7 +99,7 @@ pub fn parse_app_update_yml(content: &str) -> Option<ElectronFeedConfig> {
         }
         let base = format!("https://github.com/{}/releases/latest/download", full_repo);
         return Some(ElectronFeedConfig {
-            latest_url: format!("{}/latest-mac.yml", base),
+            latest_url: format!("{}/{}", base, manifest_name),
             base_url: base,
         });
     }
@@ -95,7 +144,11 @@ pub fn parse_latest_mac_yml_with_sha512(
             if !is_https_url(&full) {
                 return;
             }
-            let lower = p.to_lowercase();
+            let lower = p
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(&p)
+                .to_ascii_lowercase();
             if lower.ends_with(".zip") {
                 if lower.contains("arm64") || first_zip.is_none() {
                     *first_zip = Some((full, sha));
@@ -104,7 +157,7 @@ pub fn parse_latest_mac_yml_with_sha512(
                 if lower.contains("arm64") || first_dmg.is_none() {
                     *first_dmg = Some((full, sha));
                 }
-            } else if fallback.is_none() {
+            } else if lower.ends_with(".pkg") && fallback.is_none() {
                 *fallback = Some((full, sha));
             }
         };
@@ -354,7 +407,7 @@ where
                             icon_text.clone(),
                             icon_color,
                             remote_ver,
-                            dl_url.or_else(|| Some(cfg.base_url.clone())),
+                            dl_url,
                             sha512,
                         ));
                     }

@@ -186,7 +186,7 @@ where
 pub enum SnapshotPolicy<'a> {
     Disabled,
     Required,
-    ConfirmOnce(&'a dyn Fn() -> bool),
+    ConfirmOnce(&'a dyn Fn(&str) -> bool),
 }
 
 impl SnapshotPolicy<'_> {
@@ -201,7 +201,7 @@ impl SnapshotPolicy<'_> {
         if let Err(err) = create() {
             let msg = format!("{name} 快照失败，{err}");
             crate::console_log::append_console_log("回滚快照", &msg, true);
-            if !matches!(self, Self::ConfirmOnce(confirm) if confirm()) {
+            if !matches!(self, Self::ConfirmOnce(confirm) if confirm(&err)) {
                 return Err(format!("{msg}。更新已停止"));
             }
             crate::console_log::append_console_log(
@@ -235,6 +235,9 @@ where
     }
 
     let Some(ext) = detect_package_ext(download_url) else {
+        if crate::electron::is_metadata_feed_url(download_url) {
+            return Err("该更新链接指向清单文件而非安装包，请直接在应用内检查更新".into());
+        }
         open_https_url(download_url)?;
         return Ok(UpdateOutcome::OpenedExternally {
             message: format!("已在浏览器打开 {} 更新页面", app_name),
@@ -744,7 +747,7 @@ where
                             icon_text.clone(),
                             icon_color,
                             remote_ver,
-                            dl_url.or_else(|| Some(feed_url.clone())),
+                            dl_url,
                             ed_sig,
                         ));
                     }

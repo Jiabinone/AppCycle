@@ -41,6 +41,8 @@ impl AppCycleView {
                 continue;
             };
             let app_name = self.apps[pos].name.clone();
+            let app_bundle_id = self.apps[pos].bundle_id.clone();
+            let app_running = self.apps[pos].running;
             let app_path = self.apps[pos].path.clone();
             let app_bin = self.apps[pos].binary_size_bytes;
             let selected_paths: Vec<(String, u64)> = self.apps[pos]
@@ -51,17 +53,22 @@ impl AppCycleView {
                 .collect();
 
             let app_path_obj = std::path::Path::new(&app_path);
+            // 允许卸载标准 .app 目录，以及位于受控目录且自身与目标均不在受保护白名单内的 .app 软链（如 Toolbox / Setapp）
             let is_valid_app_bundle = app_path_obj.extension().and_then(|e| e.to_str())
                 == Some("app")
                 && !appcycle_core::trash::is_protected_path(app_path_obj)
                 && std::fs::symlink_metadata(app_path_obj)
-                    .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir());
+                    .is_ok_and(|m| m.is_dir() || m.file_type().is_symlink());
             if !is_valid_app_bundle {
                 self.set_toast(
                     format!("卸载 {} 失败：目标应用路径异常或受保护", app_name),
                     cx,
                 );
                 continue;
+            }
+            if app_running {
+                let _ = appcycle_core::process::quit_app(&app_bundle_id, &app_name);
+                std::thread::sleep(std::time::Duration::from_millis(350));
             }
             if let Err(err) = remove_item(&app_path, self.settings.use_trash) {
                 self.set_toast(format!("卸载 {} 失败：{}", app_name, err), cx);

@@ -457,7 +457,7 @@ impl AppCycleView {
                                                         target_app_path.clone(),
                                                         target_bundle_id.clone(),
                                                     ) else {
-                                                        this.set_toast("缺少更新下载地址或应用路径", cx);
+                                                        this.set_toast("该应用未提供直链安装包，请直接在应用内检查更新", cx);
                                                         return;
                                                     };
                                                     let nm = name_copy.clone();
@@ -513,7 +513,7 @@ impl AppCycleView {
                                                     let backup_enabled = this.settings.auto_backup_before_update;
                                                     let task = cx.background_executor().spawn(
                                                         async move {
-                                                            let confirm = || super::snapshot_prompt::continue_without_snapshot(&nm_task);
+                                                            let confirm = |err: &str| super::snapshot_prompt::continue_without_snapshot(&nm_task, err);
                                                             let backup = if backup_enabled {
                                                                 SnapshotPolicy::ConfirmOnce(&confirm)
                                                             } else {

@@ -246,13 +246,27 @@ fn verify_snapshot_bundle(app: &Path, expected_id: &str) -> Result<String, Strin
             "快照 Bundle ID ({bid}) 与预期 ({expected_id}) 不一致"
         ));
     }
+    // 对已安装的旧包使用主体浅层校验（不加 Apple 已弃用的 --deep），避免 OBS 等含第三方插件/复杂子框架的应用被误判失败；
+    // 回滚恢复时仍会强制校验 Bundle ID、CDHash 与开发者 Team ID / Authority 一致。
     let result = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict", "--"])
+        .args(["--verify", "--strict", "--"])
         .arg(app)
         .output()
         .map_err(|e| format!("无法校验快照签名：{e}"))?;
     if !result.status.success() {
-        return Err("快照代码签名校验未通过".into());
+        let detail = String::from_utf8_lossy(&result.stderr)
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(120)
+            .collect::<String>();
+        return Err(if detail.is_empty() {
+            "快照代码签名校验未通过".into()
+        } else {
+            format!("快照代码签名校验未通过（{detail}）")
+        });
     }
     Ok(bid)
 }
