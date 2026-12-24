@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "${ROOT_DIR}"
+
+PUSH_MASTER=false
+RELEASE_TAG_VERSION=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -z "${local_ref:-}" ]] && continue
+  # 删除远端分支/标签不触发构建门禁
+  if [[ "${local_sha}" == "0000000000000000000000000000000000000000" ]]; then
+    continue
+  fi
+  if [[ "${remote_ref}" == "refs/heads/master" || "${remote_ref}" == "refs/heads/main" ]]; then
+    PUSH_MASTER=true
+  fi
+  if [[ "${remote_ref}" == refs/tags/v* ]]; then
+    PUSH_MASTER=true
+    RELEASE_TAG_VERSION="${remote_ref#refs/tags/v}"
+  fi
+done
+
+if [[ "${PUSH_MASTER}" == "true" ]]; then
+  echo "[pre-push] Protected ref detected (master / release tag). Running full gate..."
+  "${ROOT_DIR}/scripts/verify_guards.sh" "${RELEASE_TAG_VERSION}"
+  "${ROOT_DIR}/scripts/check.sh"
+fi

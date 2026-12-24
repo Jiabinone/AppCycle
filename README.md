@@ -143,6 +143,9 @@ brew install --cask jiabinone/tap/appcycle
 > 需安装 Xcode Metal Toolchain（如提示缺少 `metal`，先执行 `xcodebuild -downloadComponent MetalToolchain`）。
 
 ```bash
+# 启用仓库自带 Git Hooks（提交前校验格式/密钥/800行红线，推送 master/tag 前自动跑全检）
+git config core.hooksPath .githooks
+
 # 运行统一质量门禁（格式 / Lint / 单元测试）
 ./scripts/check.sh
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "${ROOT_DIR}"
+
+echo "[pre-commit] Checking staged files for secrets or key material..."
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [[ -n "${STAGED}" ]]; then
+  while IFS= read -r file; do
+    case "${file}" in
+      .env|.env.*|*.env|*.key|*.pem|*.p12|*.mobileprovision|*ed25519*)
+        echo "ERROR: Refusing to commit sensitive file: ${file}" >&2
+        exit 1
+        ;;
+    esac
+  done <<< "${STAGED}"
+fi
+
+echo "[pre-commit] Checking formatting (cargo fmt)..."
+cargo fmt --all -- --check
+
+echo "[pre-commit] Running fast repository guards..."
+"${ROOT_DIR}/scripts/verify_guards.sh"

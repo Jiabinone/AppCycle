@@ -2,12 +2,47 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-}"
 KEY_FILE="${APPCYCLE_RELEASE_KEY:-$HOME/.config/appcycle/release_ed25519.key}"
 OUT_DIR="${ROOT_DIR}/dist/release"
+TAP_REPO="${APPCYCLE_TAP_REPO:-Jiabinone/homebrew-tap}"
+
+VERSION=""
+PUBLISH=false
+KEEP_LATEST_ONLY=false
+NOTES_FILE=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --publish)
+      PUBLISH=true
+      shift
+      ;;
+    --keep-latest-only)
+      KEEP_LATEST_ONLY=true
+      shift
+      ;;
+    --notes-file)
+      NOTES_FILE="${2:-}"
+      shift 2
+      ;;
+    -h|--help)
+      echo "用法: ./scripts/release.sh <version> [--publish] [--keep-latest-only] [--notes-file <path>]"
+      exit 0
+      ;;
+    *)
+      if [[ -z "${VERSION}" ]]; then
+        VERSION="$1"
+      else
+        echo "ERROR: 未知参数: $1" >&2
+        exit 1
+      fi
+      shift
+      ;;
+  esac
+done
 
 if [[ -z "${VERSION}" ]]; then
-  echo "用法: ./scripts/release.sh <version>   (例如: ./scripts/release.sh 0.1.5)" >&2
+  echo "用法: ./scripts/release.sh <version> [--publish] [--keep-latest-only] [--notes-file <path>]" >&2
   exit 1
 fi
 
@@ -17,10 +52,22 @@ if [[ ! -f "${KEY_FILE}" ]]; then
   exit 1
 fi
 
-echo "[1/5] Running full checks..."
+cd "${ROOT_DIR}"
+
+if [[ "${PUBLISH}" == "true" ]]; then
+  if [[ -n "$(git status --porcelain)" ]]; then
+    echo "ERROR: 发布前请先确保 git 工作区干净（所有改动已提交）" >&2
+    exit 1
+  fi
+fi
+
+echo "[1/6] Running repository guards & version check (${VERSION})..."
+"${ROOT_DIR}/scripts/verify_guards.sh" "${VERSION}"
+
+echo "[2/6] Running full checks..."
 "${ROOT_DIR}/scripts/check.sh"
 
-echo "[2/5] Building release app bundle (ad-hoc + Hardened Runtime for public distribution)..."
+echo "[3/6] Building release app bundle (ad-hoc + Hardened Runtime for public distribution)..."
 APPCYCLE_CODESIGN_IDENTITY="-" "${ROOT_DIR}/scripts/bundle.sh"
 codesign --verify --deep --strict "${ROOT_DIR}/dist/AppCycle.app"
 
@@ -30,15 +77,71 @@ ZIP_PATH="${OUT_DIR}/${ZIP_NAME}"
 SHA_PATH="${ZIP_PATH}.sha256"
 SIG_PATH="${ZIP_PATH}.sig"
 
-echo "[3/5] Archiving ${ZIP_NAME}..."
+echo "[4/6] Archiving ${ZIP_NAME}..."
 rm -f "${ZIP_PATH}" "${SHA_PATH}" "${SIG_PATH}"
 ditto -c -k --sequesterRsrc --keepParent "${ROOT_DIR}/dist/AppCycle.app" "${ZIP_PATH}"
 
-echo "[4/5] Computing SHA-256 and Ed25519 offline signature..."
+echo "[5/6] Computing SHA-256 and Ed25519 offline signature..."
 (cd "${OUT_DIR}" && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
 cargo run --quiet -p appcycle-core --bin appcycle-sign -- sign "${KEY_FILE}" "${ZIP_PATH}" > "${SIG_PATH}"
+SHA256_VAL="$(awk '{print $1}' "${SHA_PATH}")"
 
-echo "[5/5] Release artifacts ready in ${OUT_DIR}:"
+echo "[6/6] Release artifacts ready in ${OUT_DIR}:"
 ls -lh "${ZIP_PATH}" "${SHA_PATH}" "${SIG_PATH}"
 cat "${SHA_PATH}"
-echo "Ed25519 sig: $(cat "${SIG_PATH}")"
+
+if [[ "${PUBLISH}" == "false" ]]; then
+  echo "Done (local build only). Add --publish to push tag, publish GitHub Release and update Homebrew Tap."
+  exit 0
+fi
+
+TAG="v${VERSION}"
+echo "[publish 1/4] Pushing master and tag ${TAG}..."
+git push origin master
+if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+  git tag -a "${TAG}" -m "AppCycle ${TAG}"
+fi
+git push origin "${TAG}"
+
+echo "[publish 2/4] Creating GitHub Release ${TAG}..."
+if [[ -n "${NOTES_FILE}" && -f "${NOTES_FILE}" ]]; then
+  gh release create "${TAG}" \
+    --title "AppCycle ${TAG}" \
+    --notes-file "${NOTES_FILE}" \
+    "${ZIP_PATH}" "${SHA_PATH}" "${SIG_PATH}"
+else
+  gh release create "${TAG}" \
+    --title "AppCycle ${TAG}" \
+    --generate-notes \
+    "${ZIP_PATH}" "${SHA_PATH}" "${SIG_PATH}"
+fi
+
+echo "[publish 3/4] Updating Homebrew Tap (${TAP_REPO})..."
+TMP_TAP="$(mktemp -d)"
+trap 'rm -rf "${TMP_TAP}"' EXIT
+gh repo clone "${TAP_REPO}" "${TMP_TAP}" -- --depth 1
+python3 - "${TMP_TAP}/Casks/appcycle.rb" "${VERSION}" "${SHA256_VAL}" <<'PY'
+import re, sys
+
+path, ver, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+txt = open(path, "r", encoding="utf-8").read()
+txt = re.sub(r'version\s+"[^"]+"', f'version "{ver}"', txt, count=1)
+txt = re.sub(r'sha256\s+"[^"]+"', f'sha256 "{sha}"', txt, count=1)
+open(path, "w", encoding="utf-8").write(txt)
+PY
+git -C "${TMP_TAP}" add Casks/appcycle.rb
+git -C "${TMP_TAP}" commit -m "chore: bump appcycle to ${TAG}"
+git -C "${TMP_TAP}" push origin main
+
+if [[ "${KEEP_LATEST_ONLY}" == "true" ]]; then
+  echo "[publish 4/4] Cleaning up older releases and tags (keeping only ${TAG})..."
+  while IFS= read -r old_tag; do
+    [[ -z "${old_tag}" || "${old_tag}" == "${TAG}" ]] && continue
+    gh release delete "${old_tag}" --cleanup-tag -y || true
+    git tag -d "${old_tag}" 2>/dev/null || true
+  done < <(gh release list --limit 50 --json tagName --jq '.[].tagName')
+else
+  echo "[publish 4/4] Keeping existing releases."
+fi
+
+echo "Published AppCycle ${TAG} and updated ${TAP_REPO}!"
