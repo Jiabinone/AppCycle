@@ -1,33 +1,51 @@
+mod admin_helper_script;
+pub mod admin_session;
 pub mod adopt;
 pub mod appstore;
 pub mod autostart;
 pub mod brew_api;
+pub mod brew_manage;
 pub mod cache;
 pub mod cleanup;
+pub mod cleanup_special;
+pub mod console_log;
+pub mod default_apps;
 pub mod discover;
 pub mod discover_hot;
 pub mod electron;
+pub mod extensions;
+mod extensions_clean;
 pub mod fs_utils;
 pub mod history;
 pub mod homebrew;
 pub mod icon;
+pub mod migration;
 pub mod models;
 pub mod orphans;
 pub mod process;
+pub mod project_purge;
 pub mod residuals;
+pub mod rollback;
 pub mod scanner;
+pub mod security_profile;
 pub mod self_update;
 pub mod settings;
 pub mod slimmer;
+pub mod space_lens;
 pub mod sparkle;
 mod sparkle_xml;
 pub mod startup;
+pub mod toolchain;
 pub mod trash;
 pub mod update_verify;
 pub mod watcher;
 
 pub use models::*;
 pub use settings::AppSettings;
+
+pub fn serialize_pretty_json<T: serde::Serialize>(val: &T) -> Result<String, String> {
+    serde_json::to_string_pretty(val).map_err(|e| format!("JSON 序列化失败：{}", e))
+}
 
 use appstore::check_app_store_updates_with_progress;
 use brew_api::check_online_cask_updates;
@@ -95,10 +113,11 @@ pub fn scan_local_full(settings: &AppSettings) -> SystemSnapshot {
     scan_local_full_with_progress(settings, |_, _, _| {})
 }
 
-/// 阶段 3：独立后台并发网络更新检测（4 大更新源同时并行，并按 app_id 自动去重）。
-pub fn scan_updates_for_apps_with_progress<F>(
+/// 阶段 3：独立后台并发网络更新检测（含可选的多语言开发工具链更新通道）。
+pub fn scan_updates_for_apps_full_with_progress<F>(
     mut apps: Vec<AppEntry>,
     check_brew: bool,
+    check_toolchain: bool,
     on_progress: F,
 ) -> (Vec<UpdateItem>, Vec<(usize, String)>)
 where
@@ -116,7 +135,7 @@ where
 
     notify(0.83, "并发检测 Homebrew / Sparkle / Electron / Cask API…");
 
-    // 更新检测仅需元数据，先剥离庞大的 residuals 列表，避免 4 份无谓堆克隆
+    // 更新检测仅需元数据，先剥离庞大的 residuals 列表，避免无谓堆克隆
     for app in &mut apps {
         app.residuals.clear();
         app.residuals.shrink_to_fit();
@@ -128,52 +147,66 @@ where
     let mut apps_appstore = apps.clone();
     let mut apps_cask = apps.clone();
 
-    let (brew_updates, sparkle_updates, electron_updates, appstore_updates, cask_updates) =
-        std::thread::scope(|s| {
-            let h_brew = s.spawn(|| {
-                if check_brew {
-                    check_homebrew_updates(&mut apps_brew)
-                } else {
-                    Vec::new()
-                }
-            });
-            let h_sparkle = s.spawn(|| {
-                check_sparkle_updates_with_progress(&mut apps_sparkle, 1, |cur, total, name| {
-                    let r = 0.85 + 0.04 * (cur as f32 / total.max(1) as f32);
-                    notify(r, &format!("Sparkle {}/{} · {}", cur, total, name));
-                })
-            });
-            let h_electron = s.spawn(|| {
-                check_electron_updates_with_progress(&mut apps_electron, 1, |cur, total, name| {
-                    let r = 0.89 + 0.04 * (cur as f32 / total.max(1) as f32);
-                    notify(r, &format!("Electron {}/{} · {}", cur, total, name));
-                })
-            });
-            let h_appstore = s.spawn(|| {
-                check_app_store_updates_with_progress(&mut apps_appstore, 1, |cur, total, name| {
-                    let r = 0.93 + 0.04 * (cur as f32 / total.max(1) as f32);
-                    notify(r, &format!("App Store {}/{} · {}", cur, total, name));
-                })
-            });
-            let h_cask = s.spawn(|| {
-                if check_brew {
-                    check_online_cask_updates(&mut apps_cask, 1)
-                } else {
-                    Vec::new()
-                }
-            });
-            (
-                h_brew.join().unwrap_or_default(),
-                h_sparkle.join().unwrap_or_default(),
-                h_electron.join().unwrap_or_default(),
-                h_appstore.join().unwrap_or_default(),
-                h_cask.join().unwrap_or_default(),
-            )
+    let (
+        brew_updates,
+        sparkle_updates,
+        electron_updates,
+        appstore_updates,
+        cask_updates,
+        toolchain_updates,
+    ) = std::thread::scope(|s| {
+        let h_brew = s.spawn(|| {
+            if check_brew {
+                check_homebrew_updates(&mut apps_brew)
+            } else {
+                Vec::new()
+            }
         });
+        let h_sparkle = s.spawn(|| {
+            check_sparkle_updates_with_progress(&mut apps_sparkle, 1, |cur, total, name| {
+                let r = 0.85 + 0.04 * (cur as f32 / total.max(1) as f32);
+                notify(r, &format!("Sparkle {}/{} · {}", cur, total, name));
+            })
+        });
+        let h_electron = s.spawn(|| {
+            check_electron_updates_with_progress(&mut apps_electron, 1, |cur, total, name| {
+                let r = 0.89 + 0.04 * (cur as f32 / total.max(1) as f32);
+                notify(r, &format!("Electron {}/{} · {}", cur, total, name));
+            })
+        });
+        let h_appstore = s.spawn(|| {
+            check_app_store_updates_with_progress(&mut apps_appstore, 1, |cur, total, name| {
+                let r = 0.93 + 0.04 * (cur as f32 / total.max(1) as f32);
+                notify(r, &format!("App Store {}/{} · {}", cur, total, name));
+            })
+        });
+        let h_cask = s.spawn(|| {
+            if check_brew {
+                check_online_cask_updates(&mut apps_cask, 1)
+            } else {
+                Vec::new()
+            }
+        });
+        let h_toolchain = s.spawn(|| {
+            if check_toolchain {
+                toolchain::check_toolchain_updates(1)
+            } else {
+                Vec::new()
+            }
+        });
+        (
+            h_brew.join().unwrap_or_default(),
+            h_sparkle.join().unwrap_or_default(),
+            h_electron.join().unwrap_or_default(),
+            h_appstore.join().unwrap_or_default(),
+            h_cask.join().unwrap_or_default(),
+            h_toolchain.join().unwrap_or_default(),
+        )
+    });
 
     notify(0.98, "汇总去重更新结果…");
 
-    // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > Homebrew 在线 Cask API
+    // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > Cask API > 开发工具链
     let mut updates = Vec::new();
     let mut seen_app_ids = HashSet::new();
     let mut next_id = 1usize;
@@ -184,6 +217,7 @@ where
         .chain(electron_updates)
         .chain(appstore_updates)
         .chain(cask_updates)
+        .chain(toolchain_updates)
     {
         if let Some(aid) = item.app_id {
             if !seen_app_ids.insert(aid) {
@@ -203,6 +237,18 @@ where
         .filter_map(|a| a.new_version.map(|v| (a.id, v)))
         .collect();
     (updates, version_patches)
+}
+
+/// 阶段 3：独立后台并发网络更新检测（兼容旧调用签名，默认不开启开发工具链检测）。
+pub fn scan_updates_for_apps_with_progress<F>(
+    apps: Vec<AppEntry>,
+    check_brew: bool,
+    on_progress: F,
+) -> (Vec<UpdateItem>, Vec<(usize, String)>)
+where
+    F: FnMut(f32, &str) + Send,
+{
+    scan_updates_for_apps_full_with_progress(apps, check_brew, false, on_progress)
 }
 
 pub fn scan_updates_for_apps(
@@ -250,6 +296,8 @@ pub fn scan_system() -> SystemSnapshot {
 mod tests;
 #[cfg(test)]
 mod tests_adopt;
+#[cfg(test)]
+mod tests_roadmap;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]

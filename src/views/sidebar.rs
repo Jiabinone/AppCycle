@@ -82,60 +82,33 @@ impl AppCycleView {
                     .pb(px(16.0))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
+                    .gap(px(10.0))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(
-                                img(bundled_asset_path(match self.theme {
-                                    ThemeMode::Dark => "icon_dark_128.png",
-                                    ThemeMode::Light => "icon_128.png",
-                                }))
-                                .w(px(34.0))
-                                .h(px(34.0))
-                                .flex_shrink_0(),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.text)
-                                            .child("AppCycle"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_subtle)
-                                            .child("macOS 软件生命周期"),
-                                    ),
-                            ),
+                        img(bundled_asset_path(match self.theme {
+                            ThemeMode::Dark => "icon_dark_128.png",
+                            ThemeMode::Light => "icon_128.png",
+                        }))
+                        .w(px(34.0))
+                        .h(px(34.0))
+                        .flex_shrink_0(),
                     )
                     .child(
                         div()
-                            .id("rescan-btn")
-                            .cursor_pointer()
-                            .px(px(7.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
-                            .bg(p.surface)
-                            .border_1()
-                            .border_color(p.border)
-                            .text_size(px(11.0))
-                            .text_color(p.text_muted)
-                            .hover(|s| s.bg(p.surface_hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.scanning {
-                                    this.trigger_scan(cx);
-                                }
-                            }))
-                            .child(if self.scanning { "…" } else { "↻" }),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child("AppCycle"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_subtle)
+                                    .child("macOS 软件生命周期"),
+                            ),
                     ),
             )
             .child(
@@ -424,11 +397,20 @@ impl AppCycleView {
                                         p.warning_soft
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        let now_granted =
+                                            appcycle_core::fs_utils::check_full_disk_access();
+                                        if now_granted != this.fda_granted {
+                                            this.fda_granted = now_granted;
+                                            cx.notify();
+                                        }
                                         if !this.fda_granted {
                                             let _ = std::process::Command::new("/usr/bin/open")
                                                 .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
                                                 .status();
-                                            this.set_toast("已打开系统设置 → 完全磁盘访问权限", cx);
+                                            this.set_toast(
+                                                "已打开完全磁盘访问设置：若刚升级版本，请先删旧 AppCycle 条目再重新添加并重启生效",
+                                                cx,
+                                            );
                                         } else {
                                             this.set_toast("已检测到完全磁盘访问权限", cx);
                                         }
@@ -459,6 +441,7 @@ impl AppCycleView {
                                             }),
                                     ),
                             )
+                            .child(self.render_console_toggle_btn("sidebar-console-btn", cx))
                             .child(
                                 div()
                                     .id("theme-toggle")

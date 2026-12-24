@@ -33,6 +33,19 @@ impl AppCycleView {
             .iter()
             .filter(|i| i.kind == CleanupKind::Installer)
             .count();
+        let ai_cnt = selected
+            .iter()
+            .filter(|i| i.kind == CleanupKind::AiModel)
+            .count();
+        let xcode_cnt = selected
+            .iter()
+            .filter(|i| i.kind == CleanupKind::Xcode)
+            .count();
+        let container_cnt = selected
+            .iter()
+            .filter(|i| i.kind == CleanupKind::Container)
+            .count();
+        let special_cnt = ai_cnt + xcode_cnt + container_cnt;
 
         let running_apps: Vec<(String, String)> = self
             .apps
@@ -62,6 +75,15 @@ impl AppCycleView {
         }
         if inst_cnt > 0 {
             summary_parts.push(format!("安装包 {} 项", inst_cnt));
+        }
+        if ai_cnt > 0 {
+            summary_parts.push(format!("AI 模型 {} 项", ai_cnt));
+        }
+        if xcode_cnt > 0 {
+            summary_parts.push(format!("Xcode/模拟器 {} 项", xcode_cnt));
+        }
+        if container_cnt > 0 {
+            summary_parts.push(format!("Docker/容器 {} 项", container_cnt));
         }
 
         div()
@@ -134,6 +156,22 @@ impl AppCycleView {
                                 }
                             )),
                     )
+                    .when(special_cnt > 0, |d| {
+                        d.child(
+                            div()
+                                .p(px(10.0))
+                                .rounded(px(8.0))
+                                .bg(p.danger_soft)
+                                .border_1()
+                                .border_color(p.danger)
+                                .text_size(px(11.0))
+                                .text_color(p.danger)
+                                .child(format!(
+                                    "高危专项提醒：已勾选 {} 项 AI 本地模型 / Xcode 模拟器 / 容器数据，删除后可能需要重新下载数十 GB 镜像或丢失未提交容器卷，请先退出 Docker / OrbStack / Xcode 并确认无误！",
+                                    special_cnt
+                                )),
+                        )
+                    })
                     .when(running_skip_cnt > 0 || msg_cnt > 0, |d| {
                         d.child(
                             div()
@@ -178,7 +216,10 @@ impl AppCycleView {
                             .children(preview_items.into_iter().map(|it| {
                                 let (bg, fg) = match it.kind {
                                     CleanupKind::Cache => (p.accent_soft, p.accent_text),
-                                    CleanupKind::Orphan => (p.warning_soft, p.warning),
+                                    CleanupKind::Orphan
+                                    | CleanupKind::Xcode
+                                    | CleanupKind::Container => (p.warning_soft, p.warning),
+                                    CleanupKind::AiModel => (p.danger_soft, p.danger),
                                     CleanupKind::Installer => (p.track, p.text_muted),
                                 };
                                 div()

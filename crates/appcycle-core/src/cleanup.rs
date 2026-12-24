@@ -97,7 +97,10 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
     }
 
     for (label, path, default_selected) in known_caches {
-        if !path.exists() || !seen_paths.insert(path.clone()) {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() || !seen_paths.insert(path.clone()) {
             continue;
         }
         let size_bytes = dir_size_bounded(&path, 25_000);
@@ -128,7 +131,10 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if !path.is_dir() || seen_paths.contains(&path) {
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_dir() || seen_paths.contains(&path) {
                 continue;
             }
             let raw_name = entry.file_name().to_string_lossy().to_string();
@@ -169,6 +175,10 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
             collect_installers_recursive(&root, 5, &mut seen_paths, &mut items, &mut next_id);
         }
     }
+
+    // 专项扫描 Xcode 归档/模拟器、Docker/OrbStack 与 AI 本地模型（全部默认不勾选）
+    let special = crate::cleanup_special::scan_special_cleanup_items(next_id, &mut seen_paths);
+    items.extend(special);
 
     items.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
     items
@@ -247,13 +257,14 @@ fn collect_installers_recursive(
     }
 }
 
-/// 跳过自身与 macOS 受保护系统缓存，避免误清。
+/// 跳过自身、临时提权运行时目录与 macOS 受保护系统缓存，避免误清。
 pub fn should_skip_dynamic_cache(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower.is_empty()
         || lower.starts_with('.')
         || lower.starts_with("com.apple.")
         || lower == "com.appcycle.desktop"
+        || lower == "ac_r"
         || lower == "cloudkit"
         || lower == "familycircle"
         || lower == "geoservices"
@@ -266,6 +277,9 @@ pub fn cleanup_group_label(item: &CleanupItem) -> &'static str {
     match item.kind {
         CleanupKind::Orphan => "孤儿残留",
         CleanupKind::Installer => "安装包",
+        CleanupKind::AiModel => "AI 本地模型（高危 · 手动勾选）",
+        CleanupKind::Xcode => "Xcode / 模拟器（谨慎）",
+        CleanupKind::Container => "Docker / 容器数据（谨慎）",
         CleanupKind::Cache => {
             let p = item.path.to_lowercase();
             let n = item.name.to_lowercase();
@@ -365,7 +379,10 @@ pub fn is_safe_cleanup_path(short_or_abs_path: &str) -> bool {
         let exact_or_child_prefixes = [
             "library/logs",
             "library/developer/xcode/deriveddata",
+            "library/developer/xcode/archives",
+            "library/developer/xcode/ios devicesupport",
             "library/developer/coresimulator/caches",
+            "library/developer/coresimulator/devices",
             "library/pnpm/store",
             ".cargo/git/checkouts",
             ".rustup/downloads",
@@ -378,6 +395,10 @@ pub fn is_safe_cleanup_path(short_or_abs_path: &str) -> bool {
             ".m2/repository",
             ".pub-cache",
             "go/pkg/mod",
+            ".ollama/models/blobs",
+            ".lmstudio/models",
+            ".orbstack/data",
+            ".docker/buildx",
         ];
         let rel_trimmed = rel.trim_end_matches('/');
         if (rel_trimmed.starts_with("documents/") || rel_trimmed.starts_with("desktop/"))

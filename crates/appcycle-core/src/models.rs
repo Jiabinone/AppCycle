@@ -447,6 +447,7 @@ pub enum UpdateSource {
     Homebrew,
     AppStore,
     Sparkle,
+    Toolchain,
 }
 
 impl UpdateSource {
@@ -456,6 +457,7 @@ impl UpdateSource {
             Self::Homebrew => "Homebrew",
             Self::AppStore => "App Store",
             Self::Sparkle => "Sparkle",
+            Self::Toolchain => "开发工具链",
         }
     }
 }
@@ -514,6 +516,9 @@ pub enum CleanupKind {
     Cache,
     Orphan,
     Installer,
+    AiModel,
+    Xcode,
+    Container,
 }
 
 impl CleanupKind {
@@ -522,6 +527,9 @@ impl CleanupKind {
             Self::Cache => "应用缓存",
             Self::Orphan => "孤儿残留",
             Self::Installer => "下载安装包",
+            Self::AiModel => "AI 本地模型",
+            Self::Xcode => "Xcode / 模拟器",
+            Self::Container => "Docker / 容器",
         }
     }
 }

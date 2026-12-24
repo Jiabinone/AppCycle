@@ -1,130 +1,82 @@
 # AppCycle
 
-纯 Rust + **GPUI 0.3.0** 构建的原生 macOS 软件生命周期管理工具，覆盖**「发现 → 安装 → 体检 → 管理 → 更新 → 清理/重置 → 卸载」**完整闭环。无 Electron / WebView 负担，Release 安装包体积 **`6.2M`**。
+纯 Rust + **GPUI 0.3.0** 构建的原生 macOS 软件全生命周期管理工具，覆盖**「发现 → 安装 → 接管 → 体检 → 更新/回滚 → 清理/重置 → 卸载 → 换机迁移」**完整闭环。无 Electron / WebView 负担，零遥测，Release 安装包体积约 **`6.8M`**。
+
+---
 
 ## 核心特性
 
-### 1. 发现软件（4 源聚合）
-- **Homebrew Cask**：基于本地 6 小时压缩缓存快速检索（实测 `7,974` 款），支持权重打分、弃用过滤与已安装标注；有本地 `brew` 时优先调用 `brew install --cask`，否则打开直链。
-- **CLI Formula 工具**：基于本地 `formula.json` 压缩缓存（实测 `8,802` 款），直接扫描 `/opt/homebrew/Cellar` 与 `/usr/local/Cellar` 毫秒级标注「已安装」状态，支持一键 `brew install`。
-- **GitHub Releases**：实时调用 GitHub Search API，展示 Star 数与语言；点击下载自动挑选最新 Release 中最适合本机的 macOS 安装包（优先 `arm64` `.dmg` / `.pkg` / `.zip`）。
-- **自定义源（可视化管理）**：内置默认条目（含 **AppCycle** 与 **Ghostty** 示例），右上角「管理自定义源」弹窗支持**增删改表单（含原生中文 IME 输入法）、按名称去重合并导入 JSON、导出美化 JSON 备份**及 Finder 定位源文件。
-- **动态热搜与缓存刷新**：
-  - 热搜混排**本地搜索历史**（最多前 3 项，高亮显示）与 **Homebrew 近 30 天实时安装榜**（`analytics/cask-install/30d.json`）。
-  - 所有 JSON 缓存均采用 `--compressed` 加速、临时文件 `.json.tmp` 原子替换与首尾完整性校验，防止下载中断污染缓存；支持右上角一键「刷新目录」。
-  - 筛选胶囊实时显示各来源命中数量；在「CLI 工具」下结果较少时自动提示部分 CLI 工具（如 `codex`）打包在 Cask 中并提供一键切换。
+### 1. 发现软件 & Homebrew 深度控制台
+- **4 源聚合发现**：Homebrew Cask、CLI Formula（毫秒级扫描本地 Cellar 标注已安装）、GitHub Releases（自动匹配 `arm64` 安装包）与可视化自定义源（原生中文 IME 表单、JSON 导入导出）。
+- **Homebrew 深度控制台**（「发现软件 → Homebrew 控制台」）：区分主动安装（`brew leaves`）、自动依赖、已装 Cask、`brew services` 与第三方 `Tap 源`（支持原生中文搜索、跨组实时命中计数与空态直达），支持一键 `brew autoremove` 清理孤儿依赖、`brew cleanup` 清理下载缓存、卸载包与安全移出第三方 Tap（二次确认）以及服务启停重启。
+- **底部实时 Console 日志抽屉**：点击左下角「日志」随时展开/收起，完整查看并一键复制 Homebrew 升级、接管、迁移与工具链更新原始输出。
 
-### 2. 五源并发软件更新
-- 并发检测 **Homebrew（CLI Formula / Cask）**、**Sparkle XML Appcast**、**Electron**、**Mac App Store（Apple iTunes Lookup API）** 与 **在线 Cask API**，按优先级自动去重。
-- **Mac App Store 零依赖检测**：无需安装 `mas` 或登录，直接并发查询 `itunes.apple.com/lookup`（国区优先，美区兜底），按钮点击直达 `macappstore://` 对应应用页。
-- **Sparkle 安全更新与 `.pkg` 兼容**：
-  - 普通 `.app` 更新前校验新旧版本 **`TeamIdentifier`** 一致性，替换前原子备份为 `.app.appcycle_backup`，安装失败自动回滚。
-  - 自动识别 DMG / ZIP 内嵌的 `.pkg` / `.mpkg` 安装器（如 `sparkle:installationType="package"`），复制到 `~/Downloads` 后拉起系统安装器。
-  - 外部 `.pkg` 或 Mac App Store 唤起后自动轻量轮询对应应用 `Info.plist`（每 `3s`，最多 `3` 分钟），完成后自动剔除旧条目、持久化快照并记录更新历史。
-- **原生通知提醒**：已接入 macOS `UNUserNotificationCenter`，后台定时检测发现新版本时弹出带 **AppCycle 应用图标** 的系统横幅通知，并联动托盘数字角标（支持忽略与跳过指定版本）。
+### 2. 多源并发软件更新 & APFS 毫秒快照回滚
+- **六源并发检测**：本地 Homebrew（Cask / Formula）、Sparkle XML Appcast、Electron、Mac App Store（iTunes Lookup API 零登录直查）、在线 Cask API，以及可选开启的**多语言开发工具链**（`rustup` / `npm -g` / `pnpm -g` / `cargo-update`）。
+- **Homebrew 批量升级实时进度** & 外部 `.pkg` / App Store 自动完成监听；原生 `UNUserNotificationCenter` 系统横幅通知与托盘计数联动。
+- **APFS CoW 更新前快照与一键回滚**：Sparkle/Electron 直链更新前自动（或在应用详情页手动）调用 `/bin/cp -cR` 创建 Copy-on-Write 快照（同卷近乎零额外占用，每应用默认保留 3 份），支持隔离 `stage` 的 `Bundle ID`、`Team ID`/签名身份与 `codesign --deep --strict` 全量校验后一键原子回滚。
 
-### 3. 全部应用与套件管理
-- **极速启动 + 并发扫描**：基于快照缓存秒开界面，后台并行扫描 `/Applications`、`~/Applications`、`/System/Applications`（可选）。
-- **精准体积计算**：采用 `st_blocks * 512` 统计真实物理占用，避免 APFS 稀疏文件（如虚拟机镜像）虚高。
-- **套件分组与智能筛选**：按厂商/套件自动折叠去重；支持 **`全部` / `运行中` / `需更新` / `仅 Intel` / `Universal` / `大体积` / `久未打开` / `网页应用`**（存在 Safari Web App 时自动出现）。
-- **Safari 网页应用专项识别**：独立识别 `com.apple.Safari.WebApp.*`，归入独立 **`Safari 网页应用`** 组、标记 `Web 容器` 并读取 `Manifest.start_url` 一键打开。
-- **拖入 `.app` 即定位**：将任意 `.app` 拖入窗口即可定位管理。
-- **应用级高频工具**：深度专业模式、重置配置（保留 `.app` 本体）、Universal `lipo -thin arm64` 一键瘦身、签名/Gatekeeper 公证体检、优雅退出、Finder 定位与关联套件一并卸载。
+### 3. 全部应用、Homebrew 接管与安全画像
+- **Homebrew 软件接管**：采用 `CFBundleIdentifier` + `/Applications/<Name>.app` 双重校验，支持单应用或批量将手动安装软件无损接管到 Homebrew 统一管理。
+- **全系列网页应用识别**：自动归组 Safari 与 Chrome / Edge / Brave / Vivaldi / Arc / Opera / 豆包 / Chromium 网页应用，读取绑定网址一键直达。
+- **应用安全画像与 TCC 权限排障**：在详情页按需深度核验 Apple 公证状态（`spctl`）、`Team ID`、`Hardened Runtime`、`App Sandbox`、`plist` 真实 Entitlements 声明与关联扩展数，支持一键跳转隐私设置或按项重置 TCC 权限。
+- **高频工具**：深度专业模式、重置配置、Universal `lipo -thin arm64` 一键瘦身、优雅退出、拖入 `.app` 即定位、关联套件一并卸载。
 
-### 4. 深度清理
-- 覆盖 26+ 项开发/包管理缓存规则与动态 `~/Library/Caches` / `~/.cache`（`>= 10 MB`），递归扫描 `~/Downloads` / `~/Desktop` / `~/Documents` 下安装包（`.dmg/.pkg/.iso/.mpkg`）并自动跳过开发目录。
-- 默认不勾选保护，区分 `仅选安全缓存` / `全选当前` / `清空`，执行前强制弹出防穿透二次确认弹窗。
-- **SmartDelete 驻留监听**：手动将 App 移入废纸篓时自动推送原生通知并提供顶部一键清理残留入口。
+### 4. 深度清理、Project Purge 与 GPUI 空间透视
+- **系统与专项清理**：26+ 项开发缓存、动态 `~/Library/Caches` / `~/.cache`、安装包、孤儿残留，以及 **AI 本地模型（Ollama / HuggingFace / LM Studio）、Xcode 归档与模拟器、Docker / OrbStack** 专项识别（专项默认不勾选、排除自动清理与一键全选，强制二次确认）。
+- **项目构建产物清理（Project Purge）**：可配置多个代码根目录，精准识别静置超过阈值天数（0/7/14/30 天）且含项目标记文件的 `target`、`node_modules`、`.venv`、`.next`、`.gradle`、`Pods`、`dist`、`build`，按项目分组展示真实物理占用（`st_blocks * 512`）并安全清理。
+- **GPUI 原生空间透视（Space Lens）**：并行统计目录真实磁盘占用，渲染彩色比例 Treemap 与占比排行，支持点击逐层下钻、面包屑返回、Finder 定位与安全移除（内置系统目录及 `.ssh`/`Keychains`/`Mail`/`Messages`/主流浏览器配置等高敏目录保护）。
+- **SmartDelete 驻留监听**：手动将应用拖入废纸篓后自动弹出残留提醒横幅与系统通知。
 
-### 5. 自启动与后台驻留项
-- 真实读取 `~/Library/LaunchAgents` 与 `/Library/LaunchDaemons`，自动复用关联 `.app` 图标或分类色标徽标（`HB` / `JB` / `SY`）。
-- 解析 `launchctl list` 实时显示 **`运行中 · PID xxx`**，置顶标记可执行文件缺失的 **`目标已失效`** 条目。
-- 支持状态筛选、`应用` 跳转、`Finder` 定位与 `移除`（二次确认 + 管理员提权支持）。
+### 5. 自启动、BTM 后台许可与扩展插件统一管理
+- **launchd 自启动**：支持用户级 `LaunchAgents`（含中文文件名）与系统级 `LaunchDaemons`，通过 `launchctl print system` 与 `print-disabled` 准确显示 PID、运行状态与失效目标。
+- **5 分钟会话级临时管理员授权 + 多选批量移除**：
+  - 首次启停/移除系统级 `LaunchDaemon`、清理系统级残留扩展或刷新 BTM 数据库时弹出一次 macOS 原生管理员授权框，开启受限临时会话（5 分钟无操作自动过期、支持顶部「立即锁定」、退出 AppCycle 立即销毁）；
+  - 会话有效期内**单个操作或批量移除多个系统级项均无需重复输密码**；
+  - 绝不缓存用户密码、不向 `/Library/PrivilegedHelperTools` 安装任何持久化 root 服务；子进程强制 `env -i` 最小环境变量隔离，私有 `0700` 目录 + 一次性 256-bit 随机令牌（经 `0600` 临时文件读入后即刻销毁）+ `LOCAL_PEERCRED` 对端 UID 校验 + 严格操作白名单（仅限 `TOGGLE` / `REMOVE` / `REMOVE_EXT` / `DUMP_BTM`，强制 `O_NOFOLLOW`、`plutil` 真实属性核验与拦截 `com.apple.*`）。
+- **macOS BTM 后台许可**：经 5 分钟会话级临时管理员授权只读解析 `sfltool dumpbtm`，自动按宿主分组、提取真实应用图标并支持中文搜索、还原系统匿名 `/Users/<uid>/` 路径，与本地应用/`launchd` 精确全路径交叉联动直管启停与移除；高破坏性的「重置 BTM 数据库（`sfltool resetbtm`）」不复用临时会话，始终独立要求管理员密码与强确认。
+- **Brew 服务 & 扩展与插件**：同一页面联动 `brew services` 启停，集中查看系统扩展（`systemextensionsctl`）、App 插件（`pluginkit`）、输入法、QuickLook/Spotlight 及 Chrome/Edge/Brave/Arc 浏览器扩展（含真实扩展图标、宿主分组收缩与中文搜索，支持安全移除独立残留插件）。
 
-### 6. 菜单栏常驻、外观与操作记录
-- 原生 Retina Template 菜单栏图标，自动适配深浅系统菜单栏；按 `⌘W` 或点击红叉隐藏窗口并移出 Dock（保留托盘图标，规避 GPUI 关窗 TouchBar KVO 崩溃）。
-- 操作记录页追踪清理、卸载、重置、瘦身、安装与更新历史；侧边栏空间卡片实时显示数据卷真实可用容量。
-- 深浅色双主题，响应式三栏布局（最小窗口 `1080×640`）。
+### 6. 换机迁移、默认打开方式、托盘快捷面板与无头 CLI
+- **换机迁移中心（Brewfile & JSON）**：一键生成含 Tap / `brew leaves` / Cask / App Store 注释的完整 `Brewfile` 与 `appcycle-apps.json` 清单；导入支持自动识别 Brewfile 与 AppCycle JSON 清单并与本机精准比对差异（Homebrew 项可批量自动安装，第三方 Tap 默认不自动勾选，手动/App Store 项按清单核对）。
+- **默认打开方式管理**：通过 macOS CoreServices 原生接口一键查看与切换浏览器（HTTPS）、邮件、Markdown、JSON、纯文本、源码、PDF、图片、视频与压缩包的默认应用。
+- **菜单栏常驻 & 快捷状态面板（Popover）**：原生 Retina Template 图标，支持弹出紧凑快捷面板查看本机空间、待更新速览、一键直达常用模块与切换深浅主题。
+- **无头命令行伴侣（`appcycle` CLI）**：复用同一二进制，支持脚本化零弹窗调用（在「设置」可一键复制全局链接命令）：
+  ```bash
+  ln -sf /Applications/AppCycle.app/Contents/MacOS/AppCycle /opt/homebrew/bin/appcycle
+
+  appcycle scan [--json]
+  appcycle updates [--json] [--toolchain]
+  appcycle adopt [--json]
+  appcycle purge [--days 14] [--apply] [--yes] [--json]
+  appcycle export brewfile|json
+  appcycle brew [inventory|autoremove|cleanup]
+  appcycle extensions [--json]
+  appcycle space [PATH] [--json]
+  appcycle rollbacks [--json]
+  appcycle defaults [--json]
+  ```
+
+---
 
 ## 键盘快捷键与命令面板
 
-- **原生中文 IME**：主搜索框、`发现软件` 搜索框、`⌘K` 命令面板以及「管理自定义源」表单全部基于 GPUI `EntityInputHandler` / `ElementInputHandler` 实现，完整支持拼音预编辑与选词上屏。
-- 可在「设置 → 键盘快捷键」开启/关闭全局快捷键、录制改键（内置冲突检测）或一键恢复默认。
+全应用输入框（主搜索、发现搜索、Homebrew 控制台搜索、扩展与插件搜索、BTM 搜索、`⌘K` 命令面板、自定义源表单）均接入原生 macOS 中文 IME 输入法。
 
 | 快捷键 | 功能 |
 | :--- | :--- |
-| `⌘K` | 打开 / 关闭 **命令面板**（模糊搜索动作或直达应用，支持中文） |
+| `⌘K` | 打开 / 关闭 **命令面板**（模糊直达应用、换机迁移、Purge、空间透视、Brew 控制台、日志等） |
 | `⌘/` | 呼出 / 关闭 **快捷键速查浮层** |
-| `⌘W` | 关闭主窗口（常驻模式下隐藏至托盘，与点击红叉一致） |
-| `⌘F`（可改） | 切换至「全部应用」并聚焦全选搜索框 |
-| `⌘R`（可改） | 重新扫描本机应用与更新 |
-| `⌘,`（可改） | 打开「设置」页面 |
-| `⌘1` ~ `⌘5` | 快速切换 全部应用 / 软件更新 / 深度清理 / 自启动项 / 操作记录 |
-| `↑` / `↓` | 列表上下切换选中项 |
-| `Esc` | 关闭当前浮层/弹窗或清空搜索 |
+| `⌘W` | 关闭主窗口（常驻模式下隐藏至托盘） |
+| `⌘F` / `⌘R` / `⌘,`（可改） | 聚焦搜索 / 重新扫描 / 打开设置 |
+| `⌘1` ~ `⌘5` | 切换 全部应用 / 软件更新 / 深度清理 / 自启动项 / 操作记录 |
+| `Esc` | 关闭当前弹窗/浮层或清空搜索 |
 
-## 项目结构
-
-```text
-AppCycle/
-├── Cargo.toml                  # Workspace 根目录（Release 启用 opt-level="z" + fat LTO + strip）
-├── crates/
-│   └── appcycle-core/          # 与 UI 解耦的核心系统能力库
-│       └── src/
-│           ├── discover.rs     # 4 源聚合搜索、安装、Cellar 已安装检测与自定义源 CRUD/导入导出
-│           ├── discover_hot.rs # 动态热搜（本地搜索历史 + Homebrew 30 天安装榜）
-│           ├── brew_api.rs     # Cask/Formula 压缩缓存原子加载与在线 Cask 更新探测
-│           ├── homebrew.rs     # brew 检测、Formula/Cask 过期检测与升级
-│           ├── appstore.rs     # Mac App Store iTunes Lookup API 并发更新检测
-│           ├── sparkle.rs      # Sparkle Appcast、DMG 内嵌 .pkg 识别、Team ID 校验与回滚
-│           ├── electron.rs     # Electron 应用更新检测
-│           ├── scanner.rs      # 并发应用扫描、Info.plist 与 Safari Web App URL 解析
-│           ├── icon.rs         # .icns 提取与 PNG 图标缓存
-│           ├── residuals.rs    # 关联残留与嵌套厂商残留扫描
-│           ├── orphans.rs      # 孤儿残留保守扫描
-│           ├── cleanup.rs      # 开发缓存与安装包递归扫描
-│           ├── slimmer.rs      # Universal lipo 瘦身与签名/公证体检
-│           ├── startup.rs      # LaunchAgents/Daemons 解析、白名单校验、PID 与启停/移除
-│           ├── trash.rs        # /usr/bin/trash 废纸篓、受保护路径校验与永久删除
-│           ├── watcher.rs      # SmartDelete 删除监听
-│           ├── process.rs      # 应用优雅退出、codesign 验签与剪贴板
-│           ├── fs_utils.rs     # 真实物理占用、容量统计与 AppleScript 安全转义
-│           ├── cache.rs        # 启动快照缓存
-│           ├── settings.rs     # 设置持久化（JSON 向后兼容）
-│           ├── history.rs      # 操作记录持久化
-│           └── models.rs       # 领域模型、套件分组与 Safari Web App 逻辑
-├── src/                        # GPUI 原生桌面界面
-│   ├── main.rs                 # 应用入口、常驻托盘与窗口生命周期
-│   ├── app_view.rs             # 根视图状态、后台调度与 .app 拖入处理
-│   ├── app_actions.rs          # 扫描、缓存清理、批量更新与 .pkg/商店更新完成监测
-│   ├── search_input.rs         # 快捷键路由、录制模式与多输入框统一 IME Handler
-│   ├── notify.rs               # macOS 原生 UNUserNotificationCenter 通知封装
-│   ├── tray.rs                 # 原生 Template 菜单栏图标与 Dock/窗口显隐控制
-│   ├── theme.rs                # 深浅色主题配色
-│   ├── ui.rs                   # 复用基础组件
-│   └── views/                  # 全部页面与弹窗（apps/discover/updates/cleanup/startup/history/settings/modals）
-├── assets/                     # 应用图标 .icns 与单色 Template 托盘图标
-└── scripts/
-    ├── check.sh                # 质量门禁：fmt + clippy -D warnings + test
-    ├── bundle.sh               # Release 构建、固定证书签名与体积阈值守护（<= 7.0M）
-    └── install.sh              # 一键构建并覆盖安装至 /Applications/AppCycle.app
-```
-
-## 质量与安全基线
-
-- **包体积**：`/Applications/AppCycle.app` **`6.2M`**（`bundle.sh` 守护阈值 `<= 7.0M`）。
-- **代码规模**：**`54`** 个 `.rs` 源文件，共 **`19,303`** 行 Rust 代码，单文件最大 **`796`** 行（严守 `<= 800` 行）；生产代码 `.unwrap()` / `.expect()` / `panic!()` 为 **`0`**。
-- **质量门禁**：`./scripts/check.sh` 覆盖 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`（0 warnings）与 **`76 passed; 0 failed`**（`appcycle` `4` + `appcycle-core` `72`）。
-- **安全边界**：
-  - 统一 `fs_utils::escape_applescript_string()` 过滤控制字符并转义引号与反斜杠。
-  - `trash::is_protected_path()` 拦截 `..` 路径穿越、`/`、`/System/`、`/usr/`、`/bin/`、`/sbin/`、`/Library/Apple/`、`/private/var/db/` 与 `Safari.app`。
-  - `startup::is_allowed_startup_plist()` 严格限定仅允许操作 `~/Library/LaunchAgents/` 与 `/Library/LaunchDaemons/` 下的 `.plist`。
-  - `brew_api::is_valid_cask_token()` 严格校验 Cask / Formula 名称，防止命令注入；自定义源表单强制校验 `http(s)://` 与 Token 合法性。
-  - 默认优先调用 `/usr/bin/trash` 移入废纸篓；关闭废纸篓保护需经高危二次确认弹窗。
+---
 
 ## 安装与构建
 
-### 方式一：通过 Homebrew Tap 安装（推荐）
+### 方式一：通过 Homebrew Tap 安装
 
 ```bash
 brew tap jiabinone/tap
@@ -135,35 +87,59 @@ brew install --cask jiabinone/tap/appcycle
 
 ### 方式二：GitHub Releases 与应用内自更新
 
-- 直接在 [GitHub Releases](https://github.com/Jiabinone/AppCycle/releases) 下载 `AppCycle-<ver>-arm64-macos.zip` 并对照 `.sha256` 校验。
-- 已安装用户可在「设置 → 检查更新」或侧边栏新版提示中执行应用内一键更新（强制通过 **SHA-256 + Ed25519 离线公钥** 双重验签，原子替换并自动重启）。
+- 在 [GitHub Releases](https://github.com/Jiabinone/AppCycle/releases) 下载最新 `AppCycle-<ver>-arm64-macos.zip` 并校验 `.sha256`。
+- 应用内支持在线检查更新（强制 **SHA-256 + Ed25519 离线公钥** 双验签 + 原子替换回滚）。
 
-### 方式三：从源码构建
+### 方式三：从源码自编译（推荐极客用户，可零成本永久保留磁盘权限）
 
 > 需安装 Xcode Metal Toolchain（如提示缺少 `metal`，先执行 `xcodebuild -downloadComponent MetalToolchain`）。
 
 ```bash
-# 启用仓库自带 Git Hooks（提交前校验格式/密钥/800行红线，推送 master/tag 前自动跑全检）
+# 1. 启用仓库自带 Git Hooks（提交前校验格式/密钥/800行红线）
 git config core.hooksPath .githooks
 
-# 运行统一质量门禁（格式 / Lint / 单元测试）
-./scripts/check.sh
+# 2. 运行全量质量门禁（红线守卫 / 格式 / Clippy / 单元测试）
+./scripts/verify_guards.sh && ./scripts/check.sh
 
-# 开发模式运行
-cargo run
-
-# 构建 Release 并打包签名至 dist/AppCycle.app
-./scripts/bundle.sh
-
-# 一键构建并覆盖安装到 /Applications/AppCycle.app（自动重启）
+# 3. 构建并覆盖安装到 /Applications/AppCycle.app
 ./scripts/install.sh
 ```
 
-## 隐私与签名提示
+---
 
-- 所有扫描、解析、设置与操作记录均在**本地完成**（配置位于 `~/Library/Application Support/com.appcycle.desktop/`），无任何遥测上报。
-- 扫描 `~/Library/Containers` 等受保护目录可能需要开启 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**。
-- **避免重装重新授权**：在「钥匙串访问」创建一个名为 `AppCycle Local Dev` 的自签名代码签名证书后，`scripts/bundle.sh` 会自动优先使用该证书签名（也可通过 `APPCYCLE_CODESIGN_IDENTITY="证书名" ./scripts/install.sh` 指定），确保跨版本重装后 macOS TCC 权限持续有效。
+## 隐私、完全磁盘访问权限（FDA）与零成本本地签名指南
+
+- **零遥测与本地存储**：所有扫描、设置、快照与操作记录均保存在本机 `~/Library/Application Support/com.appcycle.desktop/`，无任何数据上传。
+- **完全磁盘访问权限检测**：AppCycle 直接探测系统级受 TCC 保护文件 `/Library/Application Support/com.apple.TCC/TCC.db` 及多路受保护目录，并在后台自动刷新授权状态。
+
+### 为什么直接下载的开源版升级后会掉「完全磁盘访问权限」？
+由于开源版本目前未购买付费 Apple Developer Program（\$99/年）官方公证证书，GitHub Releases 与 Homebrew 发布的二进制采用 **ad-hoc 签名（`codesign --sign -`）**。macOS TCC 对 ad-hoc 签名应用绑定的是每次编译都会变化的二进制 `CDHash`，因此：
+- **直接下载版用户**：覆盖升级新版本后，若左下角仍提示「去开启权限」，请打开 **系统设置 → 隐私与安全性 → 完全磁盘访问权限**，**先选中旧的 `AppCycle` 点左下角 `-` 删除，再点 `+` 重新添加 `/Applications/AppCycle.app` 并完全重启 AppCycle** 即可生效（仅关闭再打开开关有时仍会绑定旧签名）。
+
+### 零成本永久不掉权限：本地自签名证书自编译步骤（一次配置，终身有效）
+如果你希望**每次更新源码重装都永远不掉完全磁盘访问权限**，只需在本机钥匙串花 1 分钟建一张本地代码签名证书：
+
+1. 打开 macOS 自带的 **「钥匙串访问」（Keychain Access）**；
+2. 顶部菜单栏点击：**钥匙串访问 → 证书助理 → 创建证书…（Certificate Assistant → Create a Certificate…）**；
+3. 按以下三项填写后点击「创建」：
+   - **名称（Name）**：`AppCycle Local Dev`（强烈建议用这个默认名，脚本会自动识别）
+   - **身份类型（Identity Type）**：`自签名根证书（Self Signed Root）`
+   - **证书类型（Certificate Type）**：`代码签名（Code Signing）`
+4. 在「登录（login）」钥匙串中找到刚创建的 `AppCycle Local Dev` 证书，双击展开「信任（Trust）」，将 **代码签名（Code Signing）** 设为 **「始终信任（Always Trust）」**；
+5. 回到 AppCycle 仓库目录执行打包安装：
+   ```bash
+   ./scripts/install.sh
+   ```
+   `scripts/bundle.sh` 会自动检测到钥匙串中的 `AppCycle Local Dev` 证书并用它签名（若你起了其他名字，可运行 `APPCYCLE_CODESIGN_IDENTITY="你的证书名" ./scripts/install.sh`）；
+6. 在系统设置里给 AppCycle 授予一次「完全磁盘访问权限」后，**此后无论重新编译升级多少次，macOS TCC 都会持续信任同一张证书，不再反复掉权限**。
+
+---
+
+## 质量与安全基线
+
+- **包体积**：`/Applications/AppCycle.app` 约 **`6.8M`**（`scripts/bundle.sh` 体积告警阈值 `<= 7.0M`）。
+- **工程门禁**：`./scripts/verify_guards.sh` 强制校验全仓单文件 `<= 800` 行、版本一致、生产代码 **0** `.unwrap()` / `.expect()` / `panic!()` / `xattr`；`./scripts/check.sh` 强制通过 `cargo fmt`、`clippy -D warnings` 与全量单元测试。
+- **核心安全约束**：禁止任何 `xattr` 绕过 Gatekeeper 行为；绝不缓存管理员密码或安装持久化 root Helper；所有删除动作强制经过白名单、拒软链与受保护路径校验，默认走废纸篓且高危操作二次确认。
 
 ## 社区与致谢
 

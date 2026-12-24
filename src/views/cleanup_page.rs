@@ -13,10 +13,34 @@ use gpui::{
 
 use crate::app_view::AppCycleView;
 use crate::ui::{badge, card, checkbox, progress_bar, section_header};
+use crate::views::roadmap_state::CleanupSubTab;
 
 impl AppCycleView {
     pub(crate) fn render_cleanup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        if self.roadmap.cleanup_tab != CleanupSubTab::System {
+            let body: gpui::AnyElement = match self.roadmap.cleanup_tab {
+                CleanupSubTab::ProjectPurge => self.render_purge_view(cx).into_any_element(),
+                CleanupSubTab::SpaceLens => self.render_space_lens_view(cx).into_any_element(),
+                CleanupSubTab::System => div().into_any_element(),
+            };
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .overflow_hidden()
+                .child(section_header(
+                    "深度清理",
+                    "系统开发缓存、AI/Xcode/Docker 专项清理、项目产物 Purge 与空间透视".into(),
+                    None,
+                    p,
+                ))
+                .child(self.render_cleanup_sub_tabs(cx))
+                .child(body)
+                .into_any_element();
+        }
         let selected_bytes: u64 = self
             .cleanup_items
             .iter()
@@ -26,23 +50,19 @@ impl AppCycleView {
         let selected_count = self.cleanup_items.iter().filter(|i| i.selected).count();
 
         let count_all = self.cleanup_items.len();
-        let count_cache = self
-            .cleanup_items
-            .iter()
-            .filter(|i| i.kind == CleanupKind::Cache)
-            .count();
-        let count_orphan = self
-            .cleanup_items
-            .iter()
-            .filter(|i| i.kind == CleanupKind::Orphan)
-            .count();
-        let count_installer = self
-            .cleanup_items
-            .iter()
-            .filter(|i| i.kind == CleanupKind::Installer)
-            .count();
+        let cnt = |k: CleanupKind| self.cleanup_items.iter().filter(|i| i.kind == k).count();
+        let (count_cache, count_orphan, count_installer) = (
+            cnt(CleanupKind::Cache),
+            cnt(CleanupKind::Orphan),
+            cnt(CleanupKind::Installer),
+        );
+        let (count_ai, count_xcode, count_container) = (
+            cnt(CleanupKind::AiModel),
+            cnt(CleanupKind::Xcode),
+            cnt(CleanupKind::Container),
+        );
 
-        let tabs = [
+        let mut tabs = vec![
             (None, format!("全部 ({})", count_all)),
             (
                 Some(CleanupKind::Cache),
@@ -57,6 +77,21 @@ impl AppCycleView {
                 format!("安装包 ({})", count_installer),
             ),
         ];
+        if count_ai > 0 {
+            tabs.push((
+                Some(CleanupKind::AiModel),
+                format!("AI 模型 ({})", count_ai),
+            ));
+        }
+        if count_xcode > 0 {
+            tabs.push((Some(CleanupKind::Xcode), format!("Xcode ({})", count_xcode)));
+        }
+        if count_container > 0 {
+            tabs.push((
+                Some(CleanupKind::Container),
+                format!("容器 ({})", count_container),
+            ));
+        }
 
         let items: Vec<CleanupItem> = self
             .cleanup_items
@@ -106,11 +141,11 @@ impl AppCycleView {
             .overflow_hidden()
             .child(section_header(
                 "深度清理",
-                "分类折叠管理开发缓存、应用缓存、孤儿残留与安装包 · 清理前二次确认"
-                    .into(),
+                "分类折叠管理开发缓存、AI/Xcode/Docker 专项、孤儿残留与项目构建产物".into(),
                 None,
                 p,
             ))
+            .child(self.render_cleanup_sub_tabs(cx))
             .child(
                 card(p)
                     .p(px(16.0))
@@ -210,12 +245,7 @@ impl AppCycleView {
                                     .text_color(p.text_muted)
                                     .hover(|s| s.bg(p.surface_hover))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        for item in &mut this.cleanup_items {
-                                            if visible_ids.contains(&item.id) {
-                                                item.selected = true;
-                                            }
-                                        }
-                                        cx.notify();
+                                        this.select_visible_cleanup_non_special(&visible_ids, cx);
                                     }))
                                     .child("全选当前"),
                             )
@@ -534,6 +564,7 @@ impl AppCycleView {
                                                             .hover(|s| s.border_color(p.accent))
                                                             .on_click(cx.listener(
                                                                 move |this, _, _, cx| {
+                                                                    cx.stop_propagation();
                                                                     let next_val =
                                                                         !grp_all_selected;
                                                                     for item in
@@ -574,7 +605,12 @@ impl AppCycleView {
                                                 && is_messaging_cache(&item.path, &item.name);
                                             let (bg, fg) = match item.kind {
                                                 CleanupKind::Cache => (p.accent_soft, p.accent_text),
-                                                CleanupKind::Orphan => (p.warning_soft, p.warning),
+                                                CleanupKind::Orphan
+                                                | CleanupKind::Xcode
+                                                | CleanupKind::Container => {
+                                                    (p.warning_soft, p.warning)
+                                                }
+                                                CleanupKind::AiModel => (p.danger_soft, p.danger),
                                                 CleanupKind::Installer => (p.track, p.text_muted),
                                             };
                                             div()
@@ -691,6 +727,7 @@ impl AppCycleView {
                                                                 .hover(|s| s.border_color(p.accent))
                                                                 .on_click(cx.listener(
                                                                     move |this, _, _, cx| {
+                                                                        cx.stop_propagation();
                                                                         if let Err(e) =
                                                                             reveal_in_finder(
                                                                                 &finder_path,
@@ -741,5 +778,6 @@ impl AppCycleView {
                             })),
                     ),
             )
+            .into_any_element()
     }
 }

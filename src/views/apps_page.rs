@@ -266,7 +266,51 @@ impl AppCycleView {
                         intel_count
                     )
                 },
-                Some(search_bar.into_any_element()),
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(search_bar)
+                        .child(
+                            div()
+                                .id("apps-rescan-btn")
+                                .flex_shrink_0()
+                                .h(px(34.0))
+                                .px(px(11.0))
+                                .rounded(px(8.0))
+                                .bg(if self.scanning {
+                                    p.accent_soft
+                                } else {
+                                    p.surface
+                                })
+                                .border_1()
+                                .border_color(if self.scanning { p.accent } else { p.border })
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .text_size(px(12.0))
+                                .text_color(if self.scanning {
+                                    p.accent_text
+                                } else {
+                                    p.text_muted
+                                })
+                                .when(!self.scanning, |d| {
+                                    d.cursor_pointer().hover(|s| s.bg(p.surface_hover))
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.scanning {
+                                        this.trigger_scan(cx);
+                                    }
+                                }))
+                                .child(if self.scanning {
+                                    "扫描中…"
+                                } else {
+                                    "↻ 刷新"
+                                }),
+                        )
+                        .into_any_element(),
+                ),
                 p,
             ))
             .child(

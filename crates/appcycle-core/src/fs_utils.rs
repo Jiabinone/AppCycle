@@ -18,6 +18,11 @@ pub fn shorten_home(path: &Path) -> String {
 }
 
 pub fn expand_home(path: &str) -> PathBuf {
+    if path == "~"
+        && let Some(home) = home_dir()
+    {
+        return home;
+    }
     if let Some(rest) = path.strip_prefix("~/")
         && let Some(home) = home_dir()
     {
@@ -44,6 +49,72 @@ pub fn allocated_file_bytes(meta: &std::fs::Metadata) -> u64 {
     {
         meta.len()
     }
+}
+
+/// 零依赖标准 Base64 编码（用于安全透传脚本载荷，避免多行与引号转义损坏）。
+pub fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[b2 & 0x3f] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// 零依赖标准 Base64 解码（用于安全还原守护进程单行透传的大段只读输出）。
+pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
+        return Err("Base64 长度无效".into());
+    }
+    let val_of = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for (idx, chunk) in clean.as_chunks::<4>().0.iter().enumerate() {
+        let is_last = (idx + 1) * 4 == clean.len();
+        let a = val_of(chunk[0]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        let b = val_of(chunk[1]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] == b'=' {
+            if !is_last || chunk[3] != b'=' {
+                return Err("Base64 填充位无效".into());
+            }
+            break;
+        }
+        let c = val_of(chunk[2]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        out.push((b << 4) | (c >> 2));
+        if chunk[3] == b'=' {
+            if !is_last {
+                return Err("Base64 填充位无效".into());
+            }
+            break;
+        }
+        let d = val_of(chunk[3]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        out.push((c << 6) | d);
+    }
+    Ok(out)
 }
 
 /// 安全转义 AppleScript 双引号字符串：过滤控制字符并转义反斜杠与双引号。
@@ -128,17 +199,35 @@ pub fn now_timestamp_label() -> String {
     format!("今天 {:02}:{:02}", hours, mins)
 }
 
-/// 通过探测 `~/Library/Safari` 等受 TCC 保护的目录估算完全磁盘访问权限状态。
+/// 精准探测完全磁盘访问权限（FDA）状态：
+/// 优先打开全系统必存在的受 TCC 保护文件 `/Library/Application Support/com.apple.TCC/TCC.db`，
+/// 并兼容探测多路用户级 TCC 文件/目录，避免未用过 Safari 的机器误判未授权。
 pub fn check_full_disk_access() -> bool {
-    let Some(home) = home_dir() else {
-        return false;
-    };
-    let probes = [
-        home.join("Library/Safari"),
-        home.join("Library/Application Support/com.apple.TCC"),
-    ];
-    for p in probes {
-        if p.exists() && std::fs::read_dir(&p).is_ok() {
+    let mut file_probes = vec![PathBuf::from(
+        "/Library/Application Support/com.apple.TCC/TCC.db",
+    )];
+    let mut dir_probes = Vec::new();
+    if let Some(home) = home_dir() {
+        file_probes.extend([
+            home.join("Library/Safari/CloudTabs.db"),
+            home.join("Library/Cookies/Cookies.binarycookies"),
+            home.join("Library/Preferences/com.apple.TimeMachine.plist"),
+        ]);
+        dir_probes.extend([
+            home.join("Library/Safari"),
+            home.join("Library/Mail"),
+            home.join("Library/Messages"),
+            home.join("Library/Application Support/com.apple.TCC"),
+            home.join("Library/Application Support/MobileSync"),
+        ]);
+    }
+    for f in file_probes {
+        if std::fs::File::open(&f).is_ok() {
+            return true;
+        }
+    }
+    for d in dir_probes {
+        if d.is_dir() && std::fs::read_dir(&d).is_ok() {
             return true;
         }
     }

@@ -72,7 +72,7 @@ pub fn force_quit_app(app_path: &str) -> Result<(), String> {
 /// 读取 `.app` 真实 `codesign` 签名开发者与公证摘要（按需调用，避免全量启动变慢）。
 pub fn inspect_codesign(app_path: &Path) -> Option<String> {
     let out = Command::new("/usr/bin/codesign")
-        .args(["-dv", "--verbose=2"])
+        .args(["-dv", "--verbose=2", "--"])
         .arg(app_path)
         .output()
         .ok()?;

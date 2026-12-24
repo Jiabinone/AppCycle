@@ -7,35 +7,54 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
-use crate::app_view::{AppCycleView, NavSection};
+use crate::app_view::AppCycleView;
 use crate::theme::{Palette, ThemeMode};
 use crate::ui::{badge, card, divider_h, section_header, toggle_switch};
+use crate::views::roadmap_state::SettingsSubTab;
 
 impl AppCycleView {
     pub(crate) fn render_settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
-        let s = &self.settings;
-        let settings_path_label = AppSettings::settings_path()
-            .map(|p| appcycle_core::fs_utils::shorten_home(&p))
-            .unwrap_or_else(|| "不可用".into());
-
-        let apply_btn = div()
-            .id("settings-rescan-btn")
+        let migration_btn = div()
+            .id("btn-settings-open-migration")
             .cursor_pointer()
             .px(px(12.0))
             .py(px(7.0))
             .rounded(px(8.0))
-            .bg(p.accent)
+            .bg(p.surface_elevated)
+            .border_1()
+            .border_color(p.border_strong)
+            .hover(|s| s.bg(p.surface_hover))
             .text_size(px(12.0))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(0xffffff))
+            .text_color(p.text)
             .on_click(cx.listener(|this, _, _, cx| {
-                if !this.loading {
-                    this.nav = NavSection::Apps;
-                    this.trigger_scan(cx);
-                }
+                this.open_migration_modal(cx);
             }))
-            .child("立即重新扫描");
+            .child("换机迁移");
+
+        if self.roadmap.settings_tab == SettingsSubTab::DefaultApps {
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(section_header(
+                    "设置",
+                    "管理常用文件类型与协议的默认打开方式".into(),
+                    Some(migration_btn.into_any_element()),
+                    p,
+                ))
+                .child(self.render_settings_sub_tabs(cx))
+                .child(self.render_default_apps_view(cx))
+                .into_any_element();
+        }
+        let s = &self.settings;
+        let settings_path_label = AppSettings::settings_path()
+            .map(|p| appcycle_core::fs_utils::shorten_home(&p))
+            .unwrap_or_else(|| "不可用".into());
 
         div()
             .flex_1()
@@ -47,9 +66,10 @@ impl AppCycleView {
             .child(section_header(
                 "设置",
                 format!("配置自动持久化保存至 {}", settings_path_label),
-                Some(apply_btn.into_any_element()),
+                Some(migration_btn.into_any_element()),
                 p,
             ))
+            .child(self.render_settings_sub_tabs(cx))
             .child(
                 div()
                     .id("settings-scroll")
@@ -131,11 +151,15 @@ impl AppCycleView {
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     let next = !this.settings.menu_bar_resident;
-                                    this.settings.menu_bar_resident = next;
                                     if next {
-                                        this.enable_tray(cx);
-                                        this.set_toast("已开启顶部菜单栏常驻图标", cx);
+                                        if this.enable_tray(cx) {
+                                            this.settings.menu_bar_resident = true;
+                                            this.set_toast("已开启顶部菜单栏常驻图标", cx);
+                                        } else {
+                                            this.settings.menu_bar_resident = false;
+                                        }
                                     } else {
+                                        this.settings.menu_bar_resident = false;
                                         this.disable_tray(cx);
                                         this.set_toast("已关闭菜单栏图标", cx);
                                     }
@@ -381,6 +405,34 @@ impl AppCycleView {
                                     this.set_toast("已保存开发缓存扫描开关", cx);
                                 }),
                             ),
+                            self.setting_toggle_row(
+                                "set-auto-backup",
+                                "更新前自动创建 APFS CoW 快照备份",
+                                "Sparkle/Electron 直链更新前零额外空间克隆旧版 .app（每应用保留 3 份，可在详情页一键回滚）。",
+                                Some("APFS CoW"),
+                                s.auto_backup_before_update,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings.auto_backup_before_update =
+                                        !this.settings.auto_backup_before_update;
+                                    this.save_settings(cx);
+                                }),
+                            ),
+                            self.setting_toggle_row(
+                                "set-toolchain-upd",
+                                "检测多语言全局工具链更新（rustup / npm / pnpm / cargo）",
+                                "默认关闭以保持极速扫描；开启后将在「软件更新 → 开发工具链」展示更新并支持一键升级。",
+                                Some("可选"),
+                                s.check_toolchain_updates,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings.check_toolchain_updates =
+                                        !this.settings.check_toolchain_updates;
+                                    this.save_settings(cx);
+                                    this.set_toast("已保存开发工具链检测开关，重扫后生效", cx);
+                                }),
+                            ),
+                            self.render_cli_companion_row(cx),
                         ],
                         p,
                     ))
@@ -507,6 +559,7 @@ impl AppCycleView {
                             ),
                     ),
             )
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]

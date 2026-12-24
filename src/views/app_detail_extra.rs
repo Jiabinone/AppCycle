@@ -1,0 +1,604 @@
+use std::path::PathBuf;
+
+use appcycle_core::extensions::count_extensions_for_app;
+use appcycle_core::rollback::{
+    RollbackSnapshot, create_apfs_snapshot, delete_rollback_snapshot, list_rollbacks_for_bundle,
+    restore_rollback_snapshot,
+};
+use appcycle_core::security_profile::{
+    TccService, inspect_app_security_profile, open_privacy_settings_pane, reset_tcc_permission,
+};
+use appcycle_core::{AppEntry, HistoryKind, format_size};
+use gpui::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
+};
+
+use crate::app_view::AppCycleView;
+use crate::ui::badge;
+use crate::views::roadmap_state::PendingRoadmapConfirm;
+
+impl AppCycleView {
+    pub(crate) fn trigger_refresh_rollbacks_for_bundle(
+        &mut self,
+        bundle_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if bundle_id.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let bid_c = bundle_id.clone();
+            let snaps = cx
+                .background_executor()
+                .spawn(async move { list_rollbacks_for_bundle(&bid_c) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.rollbacks.insert(bundle_id, snaps);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn trigger_reset_tcc_async(
+        &mut self,
+        svc: TccService,
+        bundle_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let bid_c = bundle_id.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { reset_tcc_permission(svc, &bid_c) })
+                .await;
+            let _ = this.update(cx, |view, cx| match res {
+                Ok(msg) => {
+                    view.push_history(HistoryKind::Config, msg.clone(), bundle_id, None);
+                    view.set_toast(msg, cx);
+                }
+                Err(e) => view.set_toast(e, cx),
+            });
+        })
+        .detach();
+    }
+    pub(crate) fn trigger_load_security_profile(&mut self, app: &AppEntry, cx: &mut Context<Self>) {
+        let bid = app.bundle_id.clone();
+        if bid.is_empty() || self.roadmap.security_loading.contains(&bid) {
+            return;
+        }
+        let path = PathBuf::from(&app.path);
+        self.roadmap.security_loading.insert(bid.clone());
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let bid_c = bid.clone();
+            let (profile, snaps) = cx
+                .background_executor()
+                .spawn(async move {
+                    let p = inspect_app_security_profile(&path, &bid_c);
+                    let r = list_rollbacks_for_bundle(&bid_c);
+                    (p, r)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.security_loading.remove(&bid);
+                view.roadmap.security_profiles.insert(bid.clone(), profile);
+                view.roadmap.rollbacks.insert(bid, snaps);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn trigger_create_manual_snapshot(
+        &mut self,
+        app: &AppEntry,
+        cx: &mut Context<Self>,
+    ) {
+        if self.roadmap.rollback_busy.is_some() {
+            return;
+        }
+        let path = PathBuf::from(&app.path);
+        let bid = app.bundle_id.clone();
+        let name = app.name.clone();
+        let ver = app.version.clone();
+        self.roadmap.rollback_busy = Some(format!("正在为 {} 创建 APFS 快照…", name));
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let bid_c = bid.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let snap = create_apfs_snapshot(&path, &bid_c, &name, &ver)?;
+                    let list = list_rollbacks_for_bundle(&bid_c);
+                    Ok::<(RollbackSnapshot, Vec<RollbackSnapshot>), String>((snap, list))
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.rollback_busy = None;
+                match res {
+                    Ok((snap, list)) => {
+                        view.roadmap.rollbacks.insert(bid, list);
+                        view.push_history(
+                            HistoryKind::Config,
+                            format!("创建 APFS 快照 · {}", snap.app_name),
+                            format!("版本 {}（CoW 零额外占用）", snap.version),
+                            None,
+                        );
+                        view.set_toast(
+                            format!(
+                                "已为 {} ({}) 创建 APFS 毫秒快照",
+                                snap.app_name, snap.version
+                            ),
+                            cx,
+                        );
+                    }
+                    Err(e) => view.set_toast(e, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn trigger_restore_snapshot(
+        &mut self,
+        snap: RollbackSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        if self.roadmap.rollback_busy.is_some() {
+            return;
+        }
+        let bid = snap.bundle_id.clone();
+        self.roadmap.rollback_busy =
+            Some(format!("正在回滚 {} 到 {}…", snap.app_name, snap.version));
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let snap_c = snap.clone();
+            let bid_c = bid.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let msg = restore_rollback_snapshot(&snap_c)?;
+                    let updated = list_rollbacks_for_bundle(&bid_c);
+                    Ok::<_, String>((msg, updated))
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.rollback_busy = None;
+                match res {
+                    Ok((msg, updated)) => {
+                        view.push_history(
+                            HistoryKind::Update,
+                            format!("应用版本回滚 · {}", snap.app_name),
+                            msg.clone(),
+                            None,
+                        );
+                        view.set_toast(msg, cx);
+                        view.roadmap.rollbacks.insert(bid.clone(), updated);
+                        view.trigger_scan(cx);
+                    }
+                    Err(e) => view.set_toast(format!("回滚失败：{}", e), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn trigger_delete_snapshot(
+        &mut self,
+        snap: RollbackSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        if self.roadmap.rollback_busy.is_some() {
+            return;
+        }
+        let bid = snap.bundle_id.clone();
+        let app_name = snap.app_name.clone();
+        let ver = snap.version.clone();
+        self.roadmap.rollback_busy = Some(format!("正在删除 {} ({}) 快照…", app_name, ver));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let bid_c = bid.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    delete_rollback_snapshot(&snap)?;
+                    Ok::<_, String>(list_rollbacks_for_bundle(&bid_c))
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.rollback_busy = None;
+                match res {
+                    Ok(list) => {
+                        view.roadmap.rollbacks.insert(bid, list);
+                        view.set_toast(format!("已删除 {} ({}) 快照", app_name, ver), cx);
+                    }
+                    Err(e) => view.set_toast(e, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 渲染应用详情底部的「安全画像 / TCC 隐私排障 / APFS 版本快照回滚」增强区。
+    pub(crate) fn render_app_detail_extra(
+        &self,
+        app: &AppEntry,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = self.p();
+        let bid = app.bundle_id.clone();
+        let profile = self.roadmap.security_profiles.get(&bid).cloned();
+        let loading_prof = self.roadmap.security_loading.contains(&bid);
+        let snaps = self
+            .roadmap
+            .rollbacks
+            .get(&bid)
+            .cloned()
+            .unwrap_or_default();
+        let snaps_loaded = self.roadmap.rollbacks.contains_key(&bid);
+        let app_name_tcc = app.name.clone();
+        let bid_snap_refresh = bid.clone();
+        let ext_count = count_extensions_for_app(&self.roadmap.extensions, &bid);
+        let app_clone_1 = app.clone();
+        let app_clone_2 = app.clone();
+        let busy = self.roadmap.rollback_busy.clone();
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            // 1. 安全画像与 TCC 权限排障卡片
+            .child(
+                div()
+                    .p(px(12.0))
+                    .rounded(px(10.0))
+                    .bg(p.surface_elevated)
+                    .border_1()
+                    .border_color(p.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child("安全画像与隐私排障"),
+                                    )
+                                    .children((ext_count > 0).then(|| {
+                                        badge(
+                                            format!("关联扩展 {}", ext_count),
+                                            p.accent_soft,
+                                            p.accent_text,
+                                        )
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-inspect-security-profile")
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(4.0))
+                                    .rounded(px(7.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border_strong)
+                                    .text_size(px(11.0))
+                                    .text_color(p.text)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.trigger_load_security_profile(&app_clone_1, cx);
+                                    }))
+                                    .child(if loading_prof {
+                                        "深度验签中…"
+                                    } else if profile.is_some() {
+                                        "重新深度核验"
+                                    } else {
+                                        "深度核验公证与权限"
+                                    }),
+                            ),
+                    )
+                    .children(profile.map(|prof| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.0))
+                                    .child(badge(
+                                        prof.notarized_status,
+                                        if prof.notarized_ok {
+                                            p.success_soft
+                                        } else {
+                                            p.warning_soft
+                                        },
+                                        if prof.notarized_ok {
+                                            p.success
+                                        } else {
+                                            p.warning
+                                        },
+                                    ))
+                                    .children((!prof.team_id.is_empty()).then(|| {
+                                        badge(
+                                            format!("Team {}", prof.team_id),
+                                            p.surface,
+                                            p.text_muted,
+                                        )
+                                    }))
+                                    .child(badge(
+                                        if prof.hardened_runtime {
+                                            "Hardened Runtime"
+                                        } else {
+                                            "无 Hardened Runtime"
+                                        },
+                                        p.surface,
+                                        if prof.hardened_runtime {
+                                            p.success
+                                        } else {
+                                            p.text_subtle
+                                        },
+                                    ))
+                                    .child(badge(
+                                        if prof.sandboxed {
+                                            "App Sandbox"
+                                        } else {
+                                            "非沙盒"
+                                        },
+                                        p.surface,
+                                        p.text_muted,
+                                    ))
+                                    .children(prof.has_system_extension.then(|| {
+                                        badge("含系统/网络扩展", p.warning_soft, p.warning)
+                                    })),
+                            )
+                            .children((!prof.sensitive_entitlements.is_empty()).then(|| {
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .child(format!(
+                                        "声明能力：{}",
+                                        prof.sensitive_entitlements.join(" · ")
+                                    ))
+                            }))
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .id("btn-open-privacy-fda")
+                                    .cursor_pointer()
+                                    .px(px(8.0))
+                                    .py(px(3.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(10.0))
+                                    .text_color(p.text_muted)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Err(e) = open_privacy_settings_pane("fda") {
+                                            this.set_toast(e, cx);
+                                        }
+                                    }))
+                                    .child("打开隐私设置 ↗"),
+                            )
+                            .children([
+                                ("tcc-acc", TccService::Accessibility, "重置辅助功能"),
+                                ("tcc-scr", TccService::ScreenCapture, "重置录屏"),
+                                ("tcc-all", TccService::All, "重置全部 TCC"),
+                            ].into_iter().map(|(id, svc, label)| {
+                                let bid_c = bid.clone();
+                                let name_c = app_name_tcc.clone();
+                                div()
+                                    .id(id)
+                                    .cursor_pointer()
+                                    .px(px(8.0))
+                                    .py(px(3.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(10.0))
+                                    .text_color(p.text_muted)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if svc == TccService::All {
+                                            this.roadmap.pending_confirm = Some(
+                                                PendingRoadmapConfirm::ResetAllTcc {
+                                                    app_name: name_c.clone(),
+                                                    bundle_id: bid_c.clone(),
+                                                },
+                                            );
+                                            cx.notify();
+                                        } else {
+                                            this.trigger_reset_tcc_async(svc, bid_c.clone(), cx);
+                                        }
+                                    }))
+                                    .child(label)
+                            })),
+                    ),
+            )
+            // 2. APFS CoW 更新前快照与一键回滚卡片
+            .child(
+                div()
+                    .p(px(12.0))
+                    .rounded(px(10.0))
+                    .bg(p.surface_elevated)
+                    .border_1()
+                    .border_color(p.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child(format!("APFS 版本快照与回滚 ({})", snaps.len())),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.0))
+                                            .text_color(p.text_subtle)
+                                            .child(busy.unwrap_or_else(|| {
+                                                "采用 APFS Copy-on-Write 克隆，同卷备份几乎不占额外空间（每应用保留最近 3 份）".into()
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .id("btn-refresh-apfs-snaps")
+                                            .cursor_pointer()
+                                            .px(px(8.0))
+                                            .py(px(4.0))
+                                            .rounded(px(7.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.trigger_refresh_rollbacks_for_bundle(
+                                                    bid_snap_refresh.clone(),
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(if snaps_loaded {
+                                                "刷新快照"
+                                            } else {
+                                                "加载历史快照"
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-create-apfs-snap")
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(4.0))
+                                            .rounded(px(7.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.border_strong)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.trigger_create_manual_snapshot(
+                                                    &app_clone_2,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child("立即快照备份"),
+                                    ),
+                            ),
+                    )
+                    .children(snaps.into_iter().enumerate().map(|(i, snap)| {
+                        let snap_r = snap.clone();
+                        let snap_d = snap.clone();
+                        div()
+                            .id(("snap-row", i))
+                            .px(px(9.0))
+                            .py(px(6.0))
+                            .rounded(px(7.0))
+                            .bg(p.surface)
+                            .border_1()
+                            .border_color(p.border)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(badge(
+                                        format!("v{}", snap.version),
+                                        p.accent_soft,
+                                        p.accent_text,
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .child(format!(
+                                                "{} · {}",
+                                                snap.created_label,
+                                                format_size(snap.size_bytes)
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .id(("btn-snap-restore", i))
+                                            .cursor_pointer()
+                                            .px(px(8.0))
+                                            .py(px(3.0))
+                                            .rounded(px(6.0))
+                                            .bg(p.warning_soft)
+                                            .text_size(px(11.0))
+                                            .text_color(p.warning)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.trigger_restore_snapshot(snap_r.clone(), cx);
+                                            }))
+                                            .child("一键回滚"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(("btn-snap-del", i))
+                                            .cursor_pointer()
+                                            .px(px(7.0))
+                                            .py(px(3.0))
+                                            .rounded(px(6.0))
+                                            .bg(p.surface_elevated)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_subtle)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.trigger_delete_snapshot(snap_d.clone(), cx);
+                                            }))
+                                            .child("删除"),
+                                    ),
+                            )
+                    })),
+            )
+    }
+}

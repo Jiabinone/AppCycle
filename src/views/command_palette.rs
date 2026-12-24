@@ -8,11 +8,19 @@ use crate::app_view::{AppCycleView, NavSection};
 use crate::search_input::clamp_char_boundary;
 use crate::theme::ThemeMode;
 use crate::ui::app_icon;
+use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab, SettingsSubTab, StartupSubTab};
 use crate::views::shortcuts_modal::keycap;
 
 #[derive(Clone)]
 pub(crate) enum PaletteAction {
     Navigate(NavSection),
+    OpenMigration,
+    OpenBrewHub,
+    OpenPurge,
+    OpenSpaceLens,
+    OpenExtensions,
+    OpenDefaultApps,
+    ToggleConsole,
     Rescan,
     ToggleTheme,
     OpenShortcuts,
@@ -83,6 +91,48 @@ impl AppCycleView {
                 PaletteAction::ToggleTheme,
             ),
             (
+                "换机迁移 · Brewfile 导入与导出",
+                "导出当前软件栈 Brewfile 或导入差异安装",
+                "迁移",
+                PaletteAction::OpenMigration,
+            ),
+            (
+                "打开 Homebrew 深度控制台",
+                "查看 leaves 主动包、孤儿依赖 autoremove 与服务启停",
+                "Brew",
+                PaletteAction::OpenBrewHub,
+            ),
+            (
+                "项目构建产物清理 (Project Purge)",
+                "扫描 node_modules / target / .venv / Pods 释放数十 GB",
+                "清理",
+                PaletteAction::OpenPurge,
+            ),
+            (
+                "空间透视 (Space Lens)",
+                "图形化 Treemap 钻取目录真实物理磁盘占用",
+                "空间",
+                PaletteAction::OpenSpaceLens,
+            ),
+            (
+                "系统扩展与浏览器插件管理",
+                "查看 systemextensions / pluginkit / 浏览器扩展",
+                "扩展",
+                PaletteAction::OpenExtensions,
+            ),
+            (
+                "默认打开方式管理",
+                "一键切换浏览器、Markdown、JSON 与 PDF 默认应用",
+                "系统",
+                PaletteAction::OpenDefaultApps,
+            ),
+            (
+                "展开 / 收起实时控制台日志 (Console)",
+                "查看 brew 升级、迁移与工具链原始终端输出",
+                "日志",
+                PaletteAction::ToggleConsole,
+            ),
+            (
                 "打开 快捷键速查",
                 "查看所有应用内效率快捷键",
                 "帮助",
@@ -141,6 +191,53 @@ impl AppCycleView {
         match action {
             PaletteAction::Navigate(nav) => {
                 self.nav = nav;
+                cx.notify();
+            }
+            PaletteAction::OpenMigration => {
+                self.open_migration_modal(cx);
+            }
+            PaletteAction::OpenBrewHub => {
+                self.nav = NavSection::Discover;
+                self.roadmap.discover_tab = DiscoverSubTab::BrewHub;
+                if self.roadmap.brew_hub.inventory.is_none() {
+                    self.refresh_brew_hub(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenPurge => {
+                self.nav = NavSection::Cleanup;
+                self.roadmap.cleanup_tab = CleanupSubTab::ProjectPurge;
+                if !self.roadmap.purge.scanned_once {
+                    self.trigger_purge_scan(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenSpaceLens => {
+                self.nav = NavSection::Cleanup;
+                self.roadmap.cleanup_tab = CleanupSubTab::SpaceLens;
+                if self.roadmap.space.snapshot.is_none() {
+                    self.trigger_space_scan("~".into(), cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenExtensions => {
+                self.nav = NavSection::Startup;
+                self.roadmap.startup_tab = StartupSubTab::Extensions;
+                if self.roadmap.extensions.is_empty() {
+                    self.refresh_extensions(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenDefaultApps => {
+                self.nav = NavSection::Settings;
+                self.roadmap.settings_tab = SettingsSubTab::DefaultApps;
+                if self.roadmap.default_apps.is_empty() {
+                    self.refresh_default_apps(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::ToggleConsole => {
+                self.roadmap.console_open = !self.roadmap.console_open;
                 cx.notify();
             }
             PaletteAction::Rescan => {

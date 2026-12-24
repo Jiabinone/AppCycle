@@ -17,6 +17,7 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::search_input::clamp_char_boundary;
 use crate::ui::{app_icon_badge, badge, card, section_header};
+use crate::views::roadmap_state::DiscoverSubTab;
 
 fn format_stars(n: u64) -> String {
     if n >= 1000 {
@@ -66,6 +67,25 @@ impl AppCycleView {
 
     pub(crate) fn render_discover_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        if self.roadmap.discover_tab == DiscoverSubTab::BrewHub {
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(section_header(
+                    "发现与 Homebrew 管理",
+                    "多源发现新软件 · 深度管理 Homebrew 主动包、孤儿依赖、下载缓存与后台服务"
+                        .into(),
+                    None,
+                    p,
+                ))
+                .child(self.render_discover_sub_tabs(cx))
+                .child(self.render_brew_hub_view(cx))
+                .into_any_element();
+        }
         let ime_entity = cx.entity().clone();
         let ime_focus = self.focus_handle.clone();
 
@@ -408,6 +428,7 @@ impl AppCycleView {
                 Some(header_actions),
                 p,
             ))
+            .child(self.render_discover_sub_tabs(cx))
             .child(search_row)
             .child(source_row)
             .child(
@@ -742,5 +763,6 @@ impl AppCycleView {
                             )
                     })),
             )
+            .into_any_element()
     }
 }

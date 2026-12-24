@@ -387,6 +387,22 @@ where
     verify_app_signature_and_notarization(&new_app_path)?;
     verify_team_id_match(app_path, &new_app_path)?;
 
+    if crate::settings::AppSettings::load().auto_backup_before_update {
+        on_progress(0.88, "正在创建更新前 APFS 快照备份…");
+        let old_ver = read_app_version_info(app_path)
+            .map(|(v, _)| v)
+            .unwrap_or_else(|| "unknown".into());
+        if let Err(err) =
+            crate::rollback::create_apfs_snapshot(app_path, expected_bundle_id, app_name, &old_ver)
+        {
+            crate::console_log::append_console_log(
+                "回滚快照",
+                &format!("跳过 {} 更新前快照：{}", app_name, err),
+                false,
+            );
+        }
+    }
+
     on_progress(0.91, "正在暂存新版并退出旧版…");
     let staged_path = unique_sibling_path(app_path, "appcycle_staged")?;
     let stage = Command::new("/usr/bin/ditto")

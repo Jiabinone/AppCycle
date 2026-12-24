@@ -22,6 +22,7 @@ impl AppCycleView {
             UpdateSource::Homebrew,
             UpdateSource::AppStore,
             UpdateSource::Sparkle,
+            UpdateSource::Toolchain,
         ];
         let visible_all = self.visible_updates();
         let ignored_total = self.settings.ignored_count();
@@ -210,6 +211,7 @@ impl AppCycleView {
                                     UpdateSource::Homebrew => "没有待更新的 Homebrew 软件（或未安装 brew）",
                                     UpdateSource::AppStore => "没有待更新的 App Store 软件（或未安装 mas）",
                                     UpdateSource::Sparkle => "没有待更新的 Sparkle / 直链应用",
+                                    UpdateSource::Toolchain => "没有待更新的开发工具链（可在设置开启 rustup/npm/pnpm/cargo 检测）",
                                 }),
                         )
                     })
@@ -225,6 +227,7 @@ impl AppCycleView {
                         let is_cask = item.is_cask;
                         let is_sparkle = item.source == UpdateSource::Sparkle;
                         let is_appstore = item.source == UpdateSource::AppStore;
+                        let is_toolchain = item.source == UpdateSource::Toolchain;
                         let dl_url = item.download_url.clone();
                         let dl_url_browser = item.download_url.clone();
                         let verify_spec = item.verify_spec();
@@ -427,6 +430,10 @@ impl AppCycleView {
                                             .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 if this.active_updates.contains_key(&ukey) {
+                                                    return;
+                                                }
+                                                if is_toolchain {
+                                                    this.trigger_toolchain_upgrade(ukey.clone(), pkg_name.clone(), name_copy.clone(), cx);
                                                     return;
                                                 }
                                                 if is_appstore {

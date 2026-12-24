@@ -193,6 +193,15 @@ where
         return Err(format!("非法的 Homebrew 包名：{}", pkg));
     }
     on_progress(0.05, &format!("准备升级 {}…", pkg));
+    crate::console_log::append_console_log(
+        "Brew升级",
+        &format!(
+            "$ brew upgrade {}-- {}",
+            if is_cask { "--cask --greedy " } else { "" },
+            pkg
+        ),
+        false,
+    );
 
     let mut cmd = Command::new(brew);
     cmd.arg("upgrade");
@@ -244,6 +253,7 @@ where
                         if let Ok(mut l) = last.lock() {
                             *l = line.clone();
                         }
+                        crate::console_log::append_console_log("Brew升级", &line, false);
                         if let Ok(mut st) = state.lock() {
                             if let Some(pct) = parse_brew_percent(&line) {
                                 st.0 = (0.20 + 0.52 * pct).clamp(st.0, 0.72);
@@ -364,7 +374,9 @@ pub fn export_brewfile_preview(apps: &[AppEntry]) -> String {
     for app in apps {
         if app.source == crate::models::AppSource::Homebrew {
             let slug = app.name.to_lowercase().replace(' ', "-");
-            lines.push(format!("cask \"{}\"", slug));
+            if is_valid_brew_package_name(&slug) {
+                lines.push(format!("cask \"{}\"", slug));
+            }
         }
     }
     lines.join("\n")

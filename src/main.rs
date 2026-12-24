@@ -1,6 +1,9 @@
 mod app_actions;
+mod app_actions_clean;
 mod app_view;
+mod cli;
 mod notify;
+mod search_ime;
 mod search_input;
 mod theme;
 mod tray;
@@ -8,27 +11,86 @@ mod ui;
 mod views;
 
 use std::cell::{Cell, RefCell};
+use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Duration;
 
 use app_view::{AppCycleView, NavSection};
 use gpui::{
     App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, px, size,
+    WindowKind, WindowOptions, px, size,
 };
 use tray::{TrayAction, TrayController, hide_all_windows, set_dock_icon_visible, show_main_window};
+use views::tray_popover::TrayPopoverView;
 
 #[derive(Clone)]
 pub(crate) struct GlobalTrayState {
     pub(crate) controller: Rc<RefCell<Option<TrayController>>>,
     pub(crate) main_window: Rc<RefCell<Option<WindowHandle<AppCycleView>>>>,
     pub(crate) main_entity: Rc<RefCell<Option<Entity<AppCycleView>>>>,
+    pub(crate) popover_window: Rc<RefCell<Option<WindowHandle<TrayPopoverView>>>>,
+    pub(crate) popover_opening: Rc<Cell<bool>>,
     pub(crate) has_launched_once: Rc<Cell<bool>>,
 }
 
 impl Global for GlobalTrayState {}
 
-fn open_or_focus_main_window(cx: &mut App, nav_override: Option<NavSection>, rescan: bool) {
+pub(crate) fn close_tray_popover(cx: &mut App) {
+    if let Some(state) = cx.try_global::<GlobalTrayState>().cloned() {
+        state.popover_opening.set(false);
+        if let Some(pop) = state.popover_window.borrow_mut().take() {
+            let _ = pop.update(cx, |_, window, _| {
+                window.remove_window();
+            });
+        }
+    }
+}
+
+pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
+    let state = cx.global::<GlobalTrayState>().clone();
+    if state.popover_opening.get() {
+        return;
+    }
+    if let Some(pop) = state.popover_window.borrow_mut().take() {
+        let alive = pop
+            .update(cx, |_, window, _| {
+                window.remove_window();
+            })
+            .is_ok();
+        if alive {
+            return;
+        }
+    }
+    state.popover_opening.set(true);
+    let bounds = Bounds::centered(None, size(px(360.0), px(420.0)), cx);
+    let pop_slot = state.popover_window.clone();
+    let opening = state.popover_opening.clone();
+    let task = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            kind: WindowKind::PopUp,
+            titlebar: None,
+            is_resizable: false,
+            focus: true,
+            ..Default::default()
+        },
+        |_window, cx| cx.new(TrayPopoverView::new),
+    );
+    cx.spawn(async move |_cx| {
+        if let Ok(handle) = task.await {
+            *pop_slot.borrow_mut() = Some(handle);
+        }
+        opening.set(false);
+    })
+    .detach();
+    cx.activate(true);
+}
+
+pub(crate) fn open_or_focus_main_window(
+    cx: &mut App,
+    nav_override: Option<NavSection>,
+    rescan: bool,
+) {
     set_dock_icon_visible(true);
     let state = cx.global::<GlobalTrayState>().clone();
 
@@ -111,7 +173,10 @@ fn open_or_focus_main_window(cx: &mut App, nav_override: Option<NavSection>, res
     cx.activate(true);
 }
 
-fn main() {
+fn main() -> ExitCode {
+    if let Some(code) = cli::try_run_cli() {
+        return code;
+    }
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         open_or_focus_main_window(cx, None, false);
@@ -121,9 +186,16 @@ fn main() {
             controller: Rc::new(RefCell::new(None)),
             main_window: Rc::new(RefCell::new(None)),
             main_entity: Rc::new(RefCell::new(None)),
+            popover_window: Rc::new(RefCell::new(None)),
+            popover_opening: Rc::new(Cell::new(false)),
             has_launched_once: Rc::new(Cell::new(false)),
         };
         cx.set_global(tray_state.clone());
+        cx.on_app_quit(|_cx| {
+            appcycle_core::admin_session::lock_admin_session();
+            async {}
+        })
+        .detach();
         notify::request_notification_permission();
 
         // 全局托盘轮询器：不随主窗口销毁而停止，确保待机态点击托盘随时可唤回
@@ -141,12 +213,35 @@ fn main() {
                     continue;
                 };
                 cx.update(|cx| match act {
+                    TrayAction::OpenPopover => open_or_toggle_tray_popover(cx),
                     TrayAction::Show => open_or_focus_main_window(cx, None, false),
                     TrayAction::OpenUpdates => {
                         open_or_focus_main_window(cx, Some(NavSection::Updates), false);
                     }
+                    TrayAction::OpenMigration => {
+                        open_or_focus_main_window(cx, Some(NavSection::Apps), false);
+                        if let Some(ent) = tray_state.main_entity.borrow().clone() {
+                            ent.update(cx, |view, cx| view.open_migration_modal(cx));
+                        }
+                    }
+                    TrayAction::ToggleTheme => {
+                        if let Some(ent) = tray_state.main_entity.borrow().clone() {
+                            ent.update(cx, |view, cx| {
+                                view.settings.dark_mode = !view.settings.dark_mode;
+                                view.theme = if view.settings.dark_mode {
+                                    theme::ThemeMode::Dark
+                                } else {
+                                    theme::ThemeMode::Light
+                                };
+                                view.save_settings(cx);
+                            });
+                        }
+                    }
                     TrayAction::Rescan => open_or_focus_main_window(cx, None, true),
-                    TrayAction::Quit => cx.quit(),
+                    TrayAction::Quit => {
+                        appcycle_core::admin_session::lock_admin_session();
+                        cx.quit();
+                    }
                 });
             }
         })
@@ -154,4 +249,5 @@ fn main() {
 
         open_or_focus_main_window(cx, None, false);
     });
+    ExitCode::SUCCESS
 }

@@ -34,6 +34,11 @@ pub struct AppSettings {
     // 定时更新检测与通知
     pub auto_check_updates_hours: u64,
     pub notify_on_new_updates: bool,
+    pub auto_backup_before_update: bool,
+    pub check_toolchain_updates: bool,
+
+    // 项目构建产物清理根目录
+    pub purge_roots: Vec<String>,
 
     // 键盘快捷键配置
     pub shortcuts_enabled: bool,
@@ -67,6 +72,9 @@ impl Default for AppSettings {
             auto_clean_interval_hours: 168,
             auto_check_updates_hours: 6,
             notify_on_new_updates: true,
+            auto_backup_before_update: true,
+            check_toolchain_updates: false,
+            purge_roots: Vec::new(),
             shortcuts_enabled: true,
             shortcut_search: "f".to_string(),
             shortcut_rescan: "r".to_string(),

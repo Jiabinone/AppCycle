@@ -264,7 +264,20 @@ impl AppCycleView {
                             .border_color(p.border)
                             .text_size(px(11.0))
                             .text_color(p.text_subtle)
-                            .child(format!("Bundle ID：{}", modal.bundle_id)),
+                            .child({
+                                let ext_cnt = appcycle_core::extensions::count_extensions_for_app(
+                                    &self.roadmap.extensions,
+                                    &modal.bundle_id,
+                                );
+                                if ext_cnt > 0 {
+                                    format!(
+                                        "Bundle ID：{} · 含 {} 项关联系统/应用扩展（可在自启动项→扩展与插件查看）",
+                                        modal.bundle_id, ext_cnt
+                                    )
+                                } else {
+                                    format!("Bundle ID：{}", modal.bundle_id)
+                                }
+                            }),
                     )
                     .when(!modal.related_apps.is_empty(), |d| {
                         d.child(

@@ -125,6 +125,7 @@ pub struct AppCycleView {
     pub(crate) reset_confirm_app_id: Option<usize>,
     pub(crate) adopt: crate::views::adopt_actions::AdoptUiState,
     pub(crate) self_update: crate::views::self_update_modal::SelfUpdateUiState,
+    pub(crate) roadmap: crate::views::roadmap_state::RoadmapUiState,
     pub(crate) discover_query: String,
     pub(crate) discover_cursor: usize,
     pub(crate) discover_marked_range: Option<Range<usize>>,
@@ -225,6 +226,7 @@ impl AppCycleView {
             reset_confirm_app_id: None,
             adopt: Default::default(),
             self_update: Default::default(),
+            roadmap: crate::views::roadmap_state::RoadmapUiState::new(),
             discover_query: String::new(),
             discover_cursor: 0,
             discover_marked_range: None,
@@ -264,6 +266,7 @@ impl AppCycleView {
             view.enable_tray(cx);
         }
         view.start_trash_watcher(cx);
+        view.start_status_poller(cx);
         view.start_update_scheduler(cx);
         view.trigger_self_update_check(true, cx);
         view
@@ -292,7 +295,7 @@ impl AppCycleView {
         cx.notify();
     }
 
-    pub(crate) fn enable_tray(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn enable_tray(&mut self, cx: &mut Context<Self>) -> bool {
         let refs: Vec<&AppEntry> = self.apps.iter().collect();
         let managed = deduped_total_bytes(&refs);
         let upd = self.visible_updates().len();
@@ -300,20 +303,23 @@ impl AppCycleView {
             let mut guard = state.controller.borrow_mut();
             if let Some(ctrl) = guard.as_ref() {
                 ctrl.update_status(&format_size(managed), upd);
-                return;
+                return true;
             }
             match TrayController::new(&format_size(managed), upd) {
                 Ok(ctrl) => {
                     *guard = Some(ctrl);
                     drop(guard);
                     cx.notify();
+                    return true;
                 }
                 Err(err) => {
                     drop(guard);
                     self.set_toast(err, cx);
+                    return false;
                 }
             }
         }
+        false
     }
 
     pub(crate) fn disable_tray(&mut self, cx: &mut Context<Self>) {
@@ -338,18 +344,17 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(6)).await;
-                let maybe_snap = this
-                    .update(cx, |view, _| {
-                        if !view.settings.watch_trash_for_residuals
-                            || view.loading
-                            || view.app_snapshot_map.is_empty()
-                        {
-                            return None;
-                        }
-                        Some(view.app_snapshot_map.clone())
-                    })
-                    .ok()
-                    .flatten();
+                let Ok(maybe_snap) = this.update(cx, |view, _| {
+                    if !view.settings.watch_trash_for_residuals
+                        || view.loading
+                        || view.app_snapshot_map.is_empty()
+                    {
+                        return None;
+                    }
+                    Some(view.app_snapshot_map.clone())
+                }) else {
+                    break;
+                };
 
                 let Some(snap) = maybe_snap else {
                     continue;
@@ -364,9 +369,14 @@ impl AppCycleView {
                     continue;
                 }
 
-                let _ = this.update(cx, |view, cx| {
-                    view.handle_external_removals(removed, cx);
-                });
+                if this
+                    .update(cx, |view, cx| {
+                        view.handle_external_removals(removed, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
             }
         })
         .detach();
@@ -378,25 +388,29 @@ impl AppCycleView {
                 cx.background_executor()
                     .timer(Duration::from_secs(60))
                     .await;
-                let should_check = this
-                    .update(cx, |view, _| {
-                        let hours = view.settings.auto_check_updates_hours;
-                        if hours == 0
-                            || view.scanning
-                            || view.loading
-                            || view.upgrading_all
-                            || !view.active_updates.is_empty()
-                            || view.apps.is_empty()
-                        {
-                            return false;
-                        }
-                        view.last_update_check.elapsed() >= Duration::from_secs(hours * 3600)
-                    })
-                    .unwrap_or(false);
-                if should_check {
-                    let _ = this.update(cx, |view, cx| {
-                        view.trigger_updates_only_scan(cx);
-                    });
+                let Ok(should_check) = this.update(cx, |view, _| {
+                    let hours = view.settings.auto_check_updates_hours;
+                    if hours == 0
+                        || view.scanning
+                        || view.loading
+                        || view.upgrading_all
+                        || !view.active_updates.is_empty()
+                        || view.apps.is_empty()
+                    {
+                        return false;
+                    }
+                    view.last_update_check.elapsed() >= Duration::from_secs(hours * 3600)
+                }) else {
+                    break;
+                };
+                if should_check
+                    && this
+                        .update(cx, |view, cx| {
+                            view.trigger_updates_only_scan(cx);
+                        })
+                        .is_err()
+                {
+                    break;
                 }
             }
         })
@@ -704,44 +718,9 @@ impl Render for AppCycleView {
                             .flex()
                             .flex_col()
                             .child(main_content),
-                    ),
+                    )
+                    .child(self.render_console_drawer(cx)),
             )
-            .when_some(self.toast.clone(), |d, msg| {
-                d.child(
-                    div()
-                        .id("toast-banner")
-                        .cursor_pointer()
-                        .absolute()
-                        .bottom(px(72.0))
-                        .right(px(32.0))
-                        .max_w(px(580.0))
-                        .px(px(14.0))
-                        .py(px(9.0))
-                        .rounded(px(10.0))
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.accent)
-                        .text_size(px(12.0))
-                        .text_color(p.text)
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toast = None;
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .w(px(6.0))
-                                .h(px(6.0))
-                                .flex_shrink_0()
-                                .rounded_full()
-                                .bg(p.accent),
-                        )
-                        .child(div().flex_1().min_w(px(0.0)).overflow_hidden().child(msg))
-                        .child(div().flex_shrink_0().text_color(p.text_subtle).child("×")),
-                )
-            })
             .when_some(self.modal.clone(), |d, modal| {
                 d.child(self.render_modal(&modal, cx))
             })
@@ -770,5 +749,14 @@ impl Render for AppCycleView {
             )
             .when_some(self.render_adopt_modals(cx), |d, modal| d.child(modal))
             .when_some(self.render_self_update_modal(cx), |d, modal| d.child(modal))
+            .when(self.roadmap.migration.open, |d| {
+                d.child(self.render_migration_modal(cx))
+            })
+            .when(self.roadmap.pending_confirm.is_some(), |d| {
+                d.child(self.render_roadmap_confirm_modal(cx))
+            })
+            .when_some(self.toast.clone(), |d, msg| {
+                d.child(self.render_toast_banner(msg, cx))
+            })
     }
 }

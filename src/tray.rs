@@ -5,8 +5,11 @@ const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_icon_36.rgba");
 const TRAY_ICON_SIZE: u32 = 36;
 
 pub enum TrayAction {
+    OpenPopover,
     Show,
     OpenUpdates,
+    OpenMigration,
+    ToggleTheme,
     Rescan,
     Quit,
 }
@@ -15,8 +18,11 @@ pub struct TrayController {
     tray: TrayIcon,
     stats_item: MenuItem,
     updates_item: MenuItem,
+    popover_id: MenuId,
     show_id: MenuId,
     updates_id: MenuId,
+    migration_id: MenuId,
+    theme_id: MenuId,
     rescan_id: MenuId,
     quit_id: MenuId,
 }
@@ -24,24 +30,34 @@ pub struct TrayController {
 impl TrayController {
     pub fn new(managed_size: &str, update_count: usize) -> Result<Self, String> {
         let menu = Menu::new();
-        let show_item = MenuItem::new("打开 AppCycle", true, None);
+        let popover_item = MenuItem::new("打开快捷状态面板", true, None);
+        let show_item = MenuItem::new("打开 AppCycle 主窗口", true, None);
         let updates_label = if update_count > 0 {
             format!("查看可用更新 ({} 项)", update_count)
         } else {
             "当前无可用更新".to_string()
         };
         let updates_item = MenuItem::new(updates_label, update_count > 0, None);
+        let migration_item = MenuItem::new("换机迁移 (Brewfile)…", true, None);
+        let theme_item = MenuItem::new("切换深色 / 浅色模式", true, None);
         let rescan_item = MenuItem::new("立即重新扫描", true, None);
         let stats_item = MenuItem::new(format!("已管理空间：{}", managed_size), false, None);
         let quit_item = MenuItem::new("退出 AppCycle", true, None);
 
+        let popover_id = popover_item.id().clone();
         let show_id = show_item.id().clone();
         let updates_id = updates_item.id().clone();
+        let migration_id = migration_item.id().clone();
+        let theme_id = theme_item.id().clone();
         let rescan_id = rescan_item.id().clone();
         let quit_id = quit_item.id().clone();
 
+        let _ = menu.append(&popover_item);
         let _ = menu.append(&show_item);
         let _ = menu.append(&updates_item);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&migration_item);
+        let _ = menu.append(&theme_item);
         let _ = menu.append(&rescan_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&stats_item);
@@ -81,8 +97,11 @@ impl TrayController {
             tray,
             stats_item,
             updates_item,
+            popover_id,
             show_id,
             updates_id,
+            migration_id,
+            theme_id,
             rescan_id,
             quit_id,
         })
@@ -111,10 +130,16 @@ impl TrayController {
 
     pub fn poll_action(&self) -> Option<TrayAction> {
         let ev = MenuEvent::receiver().try_recv().ok()?;
-        if ev.id == self.show_id {
+        if ev.id == self.popover_id {
+            Some(TrayAction::OpenPopover)
+        } else if ev.id == self.show_id {
             Some(TrayAction::Show)
         } else if ev.id == self.updates_id {
             Some(TrayAction::OpenUpdates)
+        } else if ev.id == self.migration_id {
+            Some(TrayAction::OpenMigration)
+        } else if ev.id == self.theme_id {
+            Some(TrayAction::ToggleTheme)
         } else if ev.id == self.rescan_id {
             Some(TrayAction::Rescan)
         } else if ev.id == self.quit_id {

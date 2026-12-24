@@ -1,0 +1,643 @@
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::console_log::append_console_log;
+use crate::fs_utils::{
+    dir_size_bounded, home_dir, now_timestamp_label, write_file_atomic_nofollow,
+};
+
+const MAX_SNAPSHOTS_PER_APP: usize = 3;
+const MAX_META_JSON_BYTES: u64 = 256 * 1024;
+static SNAP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(target_os = "macos")]
+const O_NOFOLLOW_FLAG: i32 = 0x0100;
+#[cfg(not(target_os = "macos"))]
+const O_NOFOLLOW_FLAG: i32 = 0x20000;
+
+fn read_text_nofollow_bounded(path: &Path, max_bytes: u64) -> Option<String> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW_FLAG)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > max_bytes {
+        return None;
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    String::from_utf8(buf).ok()
+}
+
+fn read_bundle_id_from_app(app_path: &Path) -> Option<String> {
+    let val = plist::Value::from_file(app_path.join("Contents/Info.plist")).ok()?;
+    let bid = val
+        .as_dictionary()?
+        .get("CFBundleIdentifier")?
+        .as_string()?
+        .trim();
+    if bid.is_empty() {
+        None
+    } else {
+        Some(bid.to_string())
+    }
+}
+
+fn has_app_ancestor(parent: &Path) -> bool {
+    parent.components().any(|c| {
+        Path::new(c.as_os_str())
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RollbackSnapshot {
+    pub id: String,
+    pub app_name: String,
+    pub bundle_id: String,
+    pub version: String,
+    pub original_path: String,
+    pub snapshot_app_path: String,
+    pub created_ts: u64,
+    pub created_label: String,
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub cdhash: Option<String>,
+}
+
+/// 从 `codesign -dvv` 输出中提取真实签名证书 `Authority`（显式排除 `Signature=adhoc`）与 `CDHash`。
+fn parse_authority_and_cdhash(output: &str) -> (Option<String>, Option<String>) {
+    let mut authority: Option<String> = None;
+    let mut cdhash: Option<String> = None;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if authority.is_none()
+            && let Some(rest) = trimmed.strip_prefix("Authority=")
+        {
+            let val = rest.trim();
+            if !val.is_empty() {
+                authority = Some(val.to_string());
+            }
+        } else if cdhash.is_none()
+            && let Some(rest) = trimmed.strip_prefix("CDHash=")
+        {
+            let val = rest.trim();
+            if !val.is_empty() && val.bytes().all(|b| b.is_ascii_hexdigit()) {
+                cdhash = Some(val.to_ascii_lowercase());
+            }
+        }
+    }
+    (authority, cdhash)
+}
+
+fn extract_signing_authority_and_cdhash(app_path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(out) = Command::new("/usr/bin/codesign")
+        .args(["-dvv", "--"])
+        .arg(app_path)
+        .output()
+    else {
+        return (None, None);
+    };
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    parse_authority_and_cdhash(&combined)
+}
+
+/// 核验回滚开发者身份：
+/// 1. 任一侧存在 Team ID：要求双侧均非空且严格一致；
+/// 2. 两侧均无 Team ID：若两侧均有真实证书 `Authority` 且严格一致，允许回滚；
+/// 3. 无真实证书（含 Ad-hoc）：绝不允许仅凭相同 Bundle ID 放行，必须 `stage` 的 `CDHash` 与快照记录一致。
+fn verify_rollback_identity(
+    target_team: Option<&str>,
+    stage_team: Option<&str>,
+    target_authority: Option<&str>,
+    stage_authority: Option<&str>,
+    expected_cdhash: Option<&str>,
+    stage_cdhash: Option<&str>,
+) -> Result<(), String> {
+    if target_team.is_some() || stage_team.is_some() {
+        return crate::update_verify::verify_team_id_match_values(target_team, stage_team)
+            .map_err(|e| format!("回滚开发者身份校验失败：{}", e));
+    }
+    if let (Some(ta), Some(sa)) = (target_authority, stage_authority)
+        && ta == sa
+    {
+        return Ok(());
+    }
+    if let (Some(exp), Some(actual)) = (expected_cdhash, stage_cdhash)
+        && !exp.is_empty()
+        && exp.eq_ignore_ascii_case(actual)
+    {
+        return Ok(());
+    }
+    Err("无 Team ID 且缺少一致的真实证书 Authority 或快照 CDHash，已拒绝 Ad-hoc 泛匹配回滚".into())
+}
+
+pub fn rollbacks_root_dir() -> Option<PathBuf> {
+    Some(home_dir()?.join("Library/Application Support/com.appcycle.desktop/rollbacks"))
+}
+
+fn sanitize_segment(input: &str) -> String {
+    let cleaned: String = input
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "unknown".to_string()
+    } else {
+        cleaned.chars().take(96).collect()
+    }
+}
+
+/// 严格校验目标 `.app` 路径：父目录规范化后必须仍位于 `/Applications` 或 `~/Applications`，防中间符号链接绕过。
+pub(crate) fn is_valid_app_target(path: &Path) -> bool {
+    if !path.is_absolute()
+        || path.extension().and_then(|e| e.to_str()) != Some("app")
+        || crate::trash::is_protected_path(path)
+    {
+        return false;
+    }
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Ok(canon_parent) = parent.canonicalize() else {
+        return false;
+    };
+    if has_app_ancestor(&canon_parent) {
+        return false;
+    }
+    let mut allowed_roots = Vec::new();
+    if let Ok(sys_apps) = Path::new("/Applications").canonicalize() {
+        allowed_roots.push(sys_apps);
+    }
+    if let Some(home) = home_dir()
+        && let Ok(user_apps) = home.join("Applications").canonicalize()
+    {
+        allowed_roots.push(user_apps);
+    }
+    allowed_roots.iter().any(|r| canon_parent.starts_with(r))
+}
+
+/// 统一校验快照 `.app` 与其快照目录均非软链且严格位于 `rollbacks_root_dir()` 之内。
+fn canonical_snapshot_paths_in_root(
+    snapshot_app_path: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
+    let root = rollbacks_root_dir().ok_or_else(|| "无法定位快照根目录".to_string())?;
+    let canon_root = root
+        .canonicalize()
+        .map_err(|e| format!("校验快照根目录失败：{}", e))?;
+    let app_meta = std::fs::symlink_metadata(snapshot_app_path)
+        .map_err(|e| format!("无法访问快照应用包：{}", e))?;
+    if app_meta.file_type().is_symlink() || !app_meta.is_dir() {
+        return Err("快照应用包无效或为符号链接".into());
+    }
+    let snap_dir = snapshot_app_path
+        .parent()
+        .ok_or_else(|| "无效快照目录".to_string())?;
+    let dir_meta =
+        std::fs::symlink_metadata(snap_dir).map_err(|e| format!("无法访问快照目录：{}", e))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return Err("快照目录无效或为符号链接".into());
+    }
+    let canon_app = snapshot_app_path
+        .canonicalize()
+        .map_err(|e| format!("规范化快照应用路径失败：{}", e))?;
+    let canon_dir = snap_dir
+        .canonicalize()
+        .map_err(|e| format!("规范化快照目录失败：{}", e))?;
+    if !canon_dir.starts_with(&canon_root)
+        || canon_dir == canon_root
+        || !canon_app.starts_with(&canon_dir)
+    {
+        return Err("快照路径越界，已拒绝操作".into());
+    }
+    Ok((canon_dir, canon_app))
+}
+
+/// 更新前为 `.app` 创建 APFS Copy-on-Write (`cp -cR`) 毫秒级零额外空间快照。
+pub fn create_apfs_snapshot(
+    app_path: &Path,
+    bundle_id: &str,
+    app_name: &str,
+    version: &str,
+) -> Result<RollbackSnapshot, String> {
+    if !is_valid_app_target(app_path) {
+        return Err(format!(
+            "拒绝为非标准应用路径创建快照：{}",
+            app_path.display()
+        ));
+    }
+    let meta =
+        std::fs::symlink_metadata(app_path).map_err(|e| format!("无法读取原应用路径：{}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("原应用路径无效或为符号链接，已跳过快照".into());
+    }
+    let root = rollbacks_root_dir().ok_or_else(|| "无法定位快照目录".to_string())?;
+    let safe_bid = sanitize_segment(bundle_id);
+    let bundle_dir = root.join(&safe_bid);
+    std::fs::create_dir_all(&bundle_dir).map_err(|e| format!("创建快照目录失败：{}", e))?;
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let seq = SNAP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let id = format!(
+        "{}-{}-{}-{}-{}",
+        ts,
+        nanos,
+        std::process::id(),
+        seq,
+        sanitize_segment(version)
+    );
+    let snap_dir = bundle_dir.join(&id);
+    // 排他创建，杜绝覆盖已有快照或跟随预置软链
+    std::fs::create_dir(&snap_dir).map_err(|e| format!("创建唯一快照目录失败：{}", e))?;
+
+    let app_file_name = app_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "无法提取 .app 目录名".to_string())?;
+    let snap_app_path = snap_dir.join(app_file_name);
+
+    let out = Command::new("/bin/cp")
+        .args(["-cR", "--"])
+        .arg(app_path)
+        .arg(&snap_app_path)
+        .output()
+        .map_err(|e| format!("调用 APFS 克隆失败：{}", e))?;
+    if !out.status.success() {
+        let _ = std::fs::remove_dir_all(&snap_dir);
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "APFS CoW 快照失败（可能跨卷或权限不足）".into()
+        } else {
+            format!("APFS CoW 快照失败：{}", err)
+        });
+    }
+
+    let size_bytes = dir_size_bounded(&snap_app_path, 40_000);
+    let (_, cdhash) = extract_signing_authority_and_cdhash(&snap_app_path);
+    let snap = RollbackSnapshot {
+        id: format!("{}/{}", safe_bid, id),
+        app_name: app_name.to_string(),
+        bundle_id: bundle_id.to_string(),
+        version: version.to_string(),
+        original_path: app_path.to_string_lossy().to_string(),
+        snapshot_app_path: snap_app_path.to_string_lossy().to_string(),
+        created_ts: ts,
+        created_label: now_timestamp_label(),
+        size_bytes,
+        cdhash,
+    };
+
+    let meta_json =
+        serde_json::to_string_pretty(&snap).map_err(|e| format!("序列化快照元数据失败：{}", e))?;
+    write_file_atomic_nofollow(&snap_dir.join("meta.json"), meta_json.as_bytes(), 0o644)?;
+
+    prune_old_snapshots(&bundle_dir, MAX_SNAPSHOTS_PER_APP);
+    append_console_log(
+        "回滚快照",
+        &format!("已为 {} ({}) 创建 APFS CoW 更新前快照", app_name, version),
+        false,
+    );
+    Ok(snap)
+}
+
+fn prune_old_snapshots(bundle_dir: &Path, keep: usize) {
+    let mut snaps = read_snapshots_in_bundle_dir(bundle_dir);
+    snaps.sort_by_key(|s| std::cmp::Reverse(s.created_ts));
+    for old in snaps.into_iter().skip(keep) {
+        if let Ok((canon_dir, _)) =
+            canonical_snapshot_paths_in_root(Path::new(&old.snapshot_app_path))
+        {
+            let _ = std::fs::remove_dir_all(&canon_dir);
+        }
+    }
+}
+
+fn read_snapshots_in_bundle_dir(bundle_dir: &Path) -> Vec<RollbackSnapshot> {
+    let Ok(entries) = std::fs::read_dir(bundle_dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        let meta_path = dir.join("meta.json");
+        let Some(raw) = read_text_nofollow_bounded(&meta_path, MAX_META_JSON_BYTES) else {
+            continue;
+        };
+        let Ok(snap) = serde_json::from_str::<RollbackSnapshot>(&raw) else {
+            continue;
+        };
+        if canonical_snapshot_paths_in_root(Path::new(&snap.snapshot_app_path)).is_ok() {
+            out.push(snap);
+        }
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.created_ts));
+    out
+}
+
+pub fn list_rollbacks_for_bundle(bundle_id: &str) -> Vec<RollbackSnapshot> {
+    let Some(root) = rollbacks_root_dir() else {
+        return Vec::new();
+    };
+    let dir = root.join(sanitize_segment(bundle_id));
+    read_snapshots_in_bundle_dir(&dir)
+}
+
+pub fn list_all_rollbacks() -> Vec<RollbackSnapshot> {
+    let Some(root) = rollbacks_root_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if std::fs::symlink_metadata(&p).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir()) {
+            all.extend(read_snapshots_in_bundle_dir(&p));
+        }
+    }
+    all.sort_by_key(|s| std::cmp::Reverse(s.created_ts));
+    all
+}
+
+pub fn delete_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<(), String> {
+    let (canon_dir, _) = canonical_snapshot_paths_in_root(Path::new(&snapshot.snapshot_app_path))?;
+    std::fs::remove_dir_all(&canon_dir).map_err(|e| format!("删除快照失败: {}", e))
+}
+
+/// 使用同级 staging + 备份原子替换将应用回滚到指定 APFS 快照；
+/// 先复制到独立 staging 目录再对 staging 执行 Bundle ID 与严格签名校验，消除 TOCTOU 窗口。
+pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, String> {
+    let (_, canon_snap_app) =
+        canonical_snapshot_paths_in_root(Path::new(&snapshot.snapshot_app_path))?;
+    let target_app = PathBuf::from(&snapshot.original_path);
+
+    if !is_valid_app_target(&target_app) {
+        return Err("目标应用路径不在受信任的 Applications 目录下".into());
+    }
+    if let Ok(tmeta) = std::fs::symlink_metadata(&target_app)
+        && tmeta.file_type().is_symlink()
+    {
+        return Err("目标应用路径为符号链接，已拒绝覆盖".into());
+    }
+
+    let parent = target_app
+        .parent()
+        .ok_or_else(|| "无法定位目标父目录".to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SNAP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let stage = parent.join(format!(
+        ".appcycle_rb_stage_{}_{}_{}.app",
+        std::process::id(),
+        stamp,
+        seq
+    ));
+    let backup = parent.join(format!(
+        ".appcycle_rb_prev_{}_{}_{}.app",
+        std::process::id(),
+        stamp,
+        seq
+    ));
+
+    let cp_out = Command::new("/bin/cp")
+        .args(["-cR", "--"])
+        .arg(&canon_snap_app)
+        .arg(&stage)
+        .output()
+        .map_err(|e| format!("准备回滚暂存包失败：{}", e))?;
+    if !cp_out.status.success() {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err("无法复制快照到目标目录（请确认权限或是否跨卷）".into());
+    }
+
+    // 对已隔离的 stage 副本执行 fail-closed Bundle ID、开发者身份与严格代码签名校验，消除 TOCTOU
+    let Some(snap_bid) = read_bundle_id_from_app(&stage) else {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err("快照应用缺少有效的 CFBundleIdentifier，已中止回滚".into());
+    };
+    if snapshot.bundle_id.trim().is_empty()
+        || !snap_bid.eq_ignore_ascii_case(snapshot.bundle_id.trim())
+    {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(format!(
+            "快照 Bundle ID ({}) 与快照记录 ({}) 不一致，已中止回滚",
+            snap_bid, snapshot.bundle_id
+        ));
+    }
+    let cs = Command::new("/usr/bin/codesign")
+        .args(["-v", "--deep", "--strict", "--"])
+        .arg(&stage)
+        .output()
+        .map_err(|e| {
+            let _ = std::fs::remove_dir_all(&stage);
+            format!("执行 codesign 校验失败：{}", e)
+        })?;
+    if !cs.status.success() {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err("快照代码签名校验未通过，已拒绝回滚".into());
+    }
+
+    let had_existing = target_app.exists();
+    if had_existing {
+        let Some(target_bid) = read_bundle_id_from_app(&target_app) else {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err("无法读取当前应用的 CFBundleIdentifier，已中止覆盖".into());
+        };
+        if !target_bid.eq_ignore_ascii_case(&snap_bid) {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(format!(
+                "目标应用 Bundle ID ({}) 与快照 ({}) 不一致，已拒绝覆盖",
+                target_bid, snap_bid
+            ));
+        }
+        let target_team = crate::update_verify::extract_team_id(&target_app);
+        let stage_team = crate::update_verify::extract_team_id(&stage);
+        let (target_auth, _) = extract_signing_authority_and_cdhash(&target_app);
+        let (stage_auth, stage_cdhash) = extract_signing_authority_and_cdhash(&stage);
+        if let Err(e) = verify_rollback_identity(
+            target_team.as_deref(),
+            stage_team.as_deref(),
+            target_auth.as_deref(),
+            stage_auth.as_deref(),
+            snapshot.cdhash.as_deref(),
+            stage_cdhash.as_deref(),
+        ) {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(e);
+        }
+    }
+
+    if had_existing && let Err(e) = std::fs::rename(&target_app, &backup) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(format!("移出当前版本失败（请先退出应用）：{}", e));
+    }
+
+    if let Err(e) = std::fs::rename(&stage, &target_app) {
+        if had_existing {
+            let _ = std::fs::rename(&backup, &target_app);
+        }
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(format!("原子回滚替换失败，已恢复原状：{}", e));
+    }
+
+    if had_existing {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+
+    append_console_log(
+        "回滚快照",
+        &format!(
+            "已成功回滚 {} 到版本 {}",
+            snapshot.app_name, snapshot.version
+        ),
+        false,
+    );
+    Ok(format!(
+        "已将 {} 回滚到版本 {}",
+        snapshot.app_name, snapshot.version
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_app_target_rejects_nested_app_and_system_dirs() {
+        assert!(!is_valid_app_target(Path::new(
+            "/System/Applications/Safari.app"
+        )));
+        assert!(!is_valid_app_target(Path::new("/tmp/Evil.app")));
+        assert!(!is_valid_app_target(Path::new(
+            "/Applications/AppCycle.app/Contents/Helpers/Nested.app"
+        )));
+        assert!(has_app_ancestor(Path::new(
+            "/Applications/Demo.app/Contents/Library/LoginItems"
+        )));
+        assert!(!has_app_ancestor(Path::new("/Applications/Utilities")));
+    }
+
+    #[test]
+    fn meta_json_reader_rejects_symlink_and_oversized_file() {
+        let tmp = crate::update_verify::create_secure_temp_dir("appcycle-rb-test")
+            .expect("create temp dir");
+        let real_file = tmp.join("real.json");
+        std::fs::write(&real_file, br#"{"ok":true}"#).expect("write real");
+        assert!(read_text_nofollow_bounded(&real_file, 1024).is_some());
+
+        let sym = tmp.join("meta.json");
+        std::os::unix::fs::symlink(&real_file, &sym).expect("symlink");
+        assert!(read_text_nofollow_bounded(&sym, 1024).is_none());
+
+        let big = tmp.join("big.json");
+        std::fs::write(&big, vec![b'a'; 2048]).expect("write big");
+        assert!(read_text_nofollow_bounded(&big, 1024).is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn canonical_snapshot_paths_rejects_outside_root() {
+        let tmp = crate::update_verify::create_secure_temp_dir("appcycle-rb-out")
+            .expect("create temp dir");
+        let fake_app = tmp.join("Fake.app");
+        std::fs::create_dir_all(&fake_app).expect("mkdir");
+        assert!(canonical_snapshot_paths_in_root(&fake_app).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sanitize_segment_blocks_traversal_and_special_chars() {
+        assert_eq!(sanitize_segment(".."), "unknown");
+        assert_eq!(sanitize_segment("."), "unknown");
+        assert_eq!(sanitize_segment(""), "unknown");
+        assert_eq!(sanitize_segment("com.foo/../../bar"), "com.foo_.._.._bar");
+    }
+
+    #[test]
+    fn rollback_identity_blocks_adhoc_wildcard_and_verifies_cert_or_cdhash() {
+        let (auth, cdhash) =
+            parse_authority_and_cdhash("Signature=adhoc\nCDHash=deadbeef0123456789abcdef\n");
+        assert!(auth.is_none());
+        assert_eq!(cdhash.as_deref(), Some("deadbeef0123456789abcdef"));
+
+        // 两个 Ad-hoc 应用缺少一致快照 CDHash 时必须拒绝
+        assert!(verify_rollback_identity(None, None, None, None, None, Some("aaaa")).is_err());
+        assert!(
+            verify_rollback_identity(None, None, None, None, Some("bbbb"), Some("aaaa")).is_err()
+        );
+        // 快照记录的 CDHash 与 stage 实测一致时放行
+        assert!(
+            verify_rollback_identity(None, None, None, None, Some("aaaa"), Some("AAAA")).is_ok()
+        );
+        // 本地自签真实证书一致时放行，不一致时拒绝
+        assert!(
+            verify_rollback_identity(
+                None,
+                None,
+                Some("AppCycle Local Dev"),
+                Some("AppCycle Local Dev"),
+                None,
+                None
+            )
+            .is_ok()
+        );
+        assert!(
+            verify_rollback_identity(
+                None,
+                None,
+                Some("AppCycle Local Dev"),
+                Some("Other Cert"),
+                None,
+                None
+            )
+            .is_err()
+        );
+        // Team ID 不一致或单侧缺失必须拒绝
+        assert!(
+            verify_rollback_identity(Some("TEAM1"), Some("TEAM2"), None, None, None, None).is_err()
+        );
+        assert!(verify_rollback_identity(Some("TEAM1"), None, None, None, None, None).is_err());
+        assert!(
+            verify_rollback_identity(Some("TEAM1"), Some("TEAM1"), None, None, None, None).is_ok()
+        );
+    }
+}

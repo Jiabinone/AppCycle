@@ -138,7 +138,7 @@ pub fn open_store_url(url: &str) -> Result<(), String> {
 /// 读取 `.app` 的 `TeamIdentifier`（排除空值与 `not set`）。
 pub fn extract_team_id(app_path: &Path) -> Option<String> {
     let out = Command::new("/usr/bin/codesign")
-        .args(["-dv", "--verbose=2"])
+        .args(["-dv", "--verbose=2", "--"])
         .arg(app_path)
         .output()
         .ok()?;
@@ -173,7 +173,7 @@ pub fn read_sparkle_public_ed_key(app_path: &Path) -> Option<String> {
 /// 严格校验 `.app` 代码签名完整性（`--deep --strict`）与 Gatekeeper 公证状态。
 pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), String> {
     let sig = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict"])
+        .args(["--verify", "--deep", "--strict", "--"])
         .arg(app_path)
         .output()
         .map_err(|e| format!("签名校验执行失败: {}", e))?;
@@ -182,7 +182,7 @@ pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), Stri
     }
 
     let spctl = Command::new("/usr/sbin/spctl")
-        .args(["--assess", "--type", "execute"])
+        .args(["--assess", "--type", "execute", "--"])
         .arg(app_path)
         .output()
         .map_err(|e| format!("公证校验执行失败: {}", e))?;

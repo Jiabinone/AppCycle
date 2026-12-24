@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::brew_api::{
     extract_cask_bundle_ids, is_valid_cask_token, load_or_fetch_cached_json_array,
@@ -21,7 +21,7 @@ use crate::trash::is_protected_path;
 const CASK_API_URL: &str = "https://formulae.brew.sh/api/cask.json";
 
 /// 可接管至 Homebrew Cask 的本地应用匹配结果。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AdoptCandidate {
     pub token: String,
     pub cask_name: String,

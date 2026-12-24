@@ -4,7 +4,7 @@ use std::process::Command;
 
 use plist::Value;
 
-use crate::fs_utils::{escape_applescript_string, expand_home, home_dir, shorten_home};
+use crate::fs_utils::{expand_home, home_dir, shorten_home};
 use crate::models::{StartupItem, StartupScope};
 use crate::trash::remove_item;
 
@@ -378,7 +378,9 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
     ensure_regular_startup_plist(&path)?;
-    let effective_label = read_plist_real_label(&path).unwrap_or_else(|| label.to_string());
+    let Some(effective_label) = read_plist_real_label(&path) else {
+        return Err("无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）".into());
+    };
     if effective_label.to_lowercase().starts_with("com.apple.") {
         return Err("目标 plist 属于 Apple 系统核心服务，禁止移除".into());
     }
@@ -387,46 +389,8 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
             return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
         }
         ensure_root_owned_daemons_dir()?;
-        // 使用系统内置 /usr/bin/perl 的 lstat + O_NOFOLLOW 消除检查与执行间的软链竞态
-        let perl_src = r#"use strict; use warnings; use Fcntl qw(O_RDONLY O_NOFOLLOW);
-my ($p, $lbl) = @ARGV;
-my @ds = lstat('/Library/LaunchDaemons') or die "lstat dir failed\n";
-die "dir symlink or non-root\n" if (-l _ || !-d _ || $ds[4] != 0 || ($ds[2] & 0022));
-sysopen(my $fh, $p, O_RDONLY | O_NOFOLLOW) or die "open failed\n";
-my @fs = stat($fh) or die "stat failed\n";
-die "not regular file\n" unless -f _;
-close($fh);
-system('/bin/launchctl', 'bootout', "system/$lbl");
-unlink($p) or die "unlink failed: $!\n";"#;
-        let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
-        let escaped_label = effective_label.replace('\'', "'\\''");
-        let shell_cmd = format!(
-            "/usr/bin/perl -e '{}' -- '{}' '{}'",
-            perl_src.replace('\'', "'\\''"),
-            escaped_path,
-            escaped_label
-        );
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            escape_applescript_string(&shell_cmd)
-        );
-        let out = Command::new("/usr/bin/osascript")
-            .arg("-e")
-            .arg(&script)
-            .output()
-            .map_err(|e| format!("无法发起管理员授权: {}", e))?;
-        if out.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if stderr.contains("User canceled") || stderr.contains("-128") {
-            return Err("已取消管理员授权".into());
-        }
-        return Err(if stderr.is_empty() {
-            "移除系统级 LaunchDaemon 失败".into()
-        } else {
-            stderr
-        });
+        crate::admin_session::session_remove_system_daemons(&[(path, effective_label)])?;
+        return Ok(());
     }
 
     let _ = Command::new("/bin/launchctl")
@@ -434,6 +398,74 @@ unlink($p) or die "unlink failed: $!\n";"#;
         .arg(&path)
         .output();
     remove_item(&path.to_string_lossy(), use_trash)
+}
+
+/// 批量移除多个自启动项：
+/// - 用户级 LaunchAgents 直接逐项免密卸载移除；
+/// - 系统级 `/Library/LaunchDaemons/` 项经逐项白名单、拒软链与 Label 校验后，
+///   合并为**单次**管理员授权调用（仅需输入一次密码）执行 `O_NOFOLLOW` 安全移除。
+pub fn remove_startup_items_batch(
+    items: &[(String, String)],
+    use_trash: bool,
+) -> Result<(usize, Vec<String>), String> {
+    let mut user_targets: Vec<PathBuf> = Vec::new();
+    let mut sys_targets: Vec<(PathBuf, String)> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+
+    for (path_str, label) in items {
+        if label.to_lowercase().starts_with("com.apple.") {
+            errors.push(format!("{}：受系统保护，已跳过", label));
+            continue;
+        }
+        let path = expand_home(path_str);
+        if !is_allowed_startup_plist(&path) {
+            errors.push(format!("{}：非白名单路径，已跳过", path_str));
+            continue;
+        }
+        if let Err(e) = ensure_regular_startup_plist(&path) {
+            errors.push(format!("{}：{}", label, e));
+            continue;
+        }
+        let Some(effective_label) = read_plist_real_label(&path) else {
+            errors.push(format!("{}：无法解析真实 Label，已拒绝", label));
+            continue;
+        };
+        if effective_label.to_lowercase().starts_with("com.apple.") {
+            errors.push(format!("{}：Apple 系统服务，已跳过", effective_label));
+            continue;
+        }
+        if path.to_string_lossy().starts_with("/Library/") {
+            if !is_valid_launchd_label(&effective_label) {
+                errors.push(format!("{}：非法 Label，已跳过", effective_label));
+                continue;
+            }
+            sys_targets.push((path, effective_label));
+        } else {
+            user_targets.push(path);
+        }
+    }
+
+    let mut removed = 0usize;
+
+    // 1. 先免密处理所有用户级 LaunchAgent
+    for path in user_targets {
+        let _ = Command::new("/bin/launchctl")
+            .args(["unload", "-w"])
+            .arg(&path)
+            .output();
+        match remove_item(&path.to_string_lossy(), use_trash) {
+            Ok(()) => removed += 1,
+            Err(e) => errors.push(format!("{}：{}", path.display(), e)),
+        }
+    }
+
+    // 2. 所有系统级 LaunchDaemon 通过 5 分钟会话级临时管理员通道一次授权执行
+    if !sys_targets.is_empty() {
+        ensure_root_owned_daemons_dir()?;
+        removed += crate::admin_session::session_remove_system_daemons(&sys_targets)?;
+    }
+
+    Ok((removed, errors))
 }
 
 /// 真实启用/禁用用户级 LaunchAgent（通过 `launchctl` + plist `Disabled` 字段）。
@@ -446,7 +478,9 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
         return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
     }
     ensure_regular_startup_plist(&path)?;
-    let effective_label = read_plist_real_label(&path).unwrap_or_else(|| label.to_string());
+    let Some(effective_label) = read_plist_real_label(&path) else {
+        return Err("无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）".into());
+    };
     if effective_label.to_lowercase().starts_with("com.apple.") {
         return Err("目标 plist 属于 Apple 系统核心服务，禁止操作".into());
     }
@@ -455,70 +489,7 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
             return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
         }
         ensure_root_owned_daemons_dir()?;
-        let disabled_val = if enable { "false" } else { "true" };
-        let perl_src = r#"use strict; use warnings; use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
-my ($p, $lbl, $dis, $en) = @ARGV;
-my @ds = lstat('/Library/LaunchDaemons') or die "lstat dir failed\n";
-die "dir symlink or non-root\n" if (-l _ || !-d _ || $ds[4] != 0 || ($ds[2] & 0022));
-sysopen(my $in, $p, O_RDONLY | O_NOFOLLOW) or die "open failed\n";
-my @st = stat($in) or die "stat failed\n";
-die "not regular file\n" unless -f _;
-my $orig_mode = $st[2] & 0777;
-my $orig_uid = $st[4];
-my $orig_gid = $st[5];
-local $/;
-my $data = <$in>;
-close($in);
-my $tmp = "$p.appcycle.$$";
-sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "tmp failed\n";
-print $out $data or die "write failed\n";
-close($out);
-my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, $tmp);
-if ($rc != 0) { unlink($tmp); die "plutil failed\n"; }
-sysopen(my $tfh, $tmp, O_RDONLY | O_NOFOLLOW) or do { unlink($tmp); die "reopen tmp failed\n"; };
-chown($orig_uid, $orig_gid, $tfh) == 1 or do { close($tfh); unlink($tmp); die "fchown failed\n"; };
-chmod($orig_mode, $tfh) == 1 or do { close($tfh); unlink($tmp); die "fchmod failed\n"; };
-close($tfh);
-rename($tmp, $p) or do { unlink($tmp); die "rename failed\n"; };
-if ($en eq '1') {
-  system('/bin/launchctl', 'enable', "system/$lbl");
-  system('/bin/launchctl', 'bootstrap', 'system', $p);
-} else {
-  system('/bin/launchctl', 'disable', "system/$lbl");
-  system('/bin/launchctl', 'bootout', "system/$lbl");
-}"#;
-        let escaped_path = path.to_string_lossy().replace('\'', "'\\''");
-        let escaped_label = effective_label.replace('\'', "'\\''");
-        let en_flag = if enable { "1" } else { "0" };
-        let shell_cmd = format!(
-            "/usr/bin/perl -e '{}' -- '{}' '{}' '{}' '{}'",
-            perl_src.replace('\'', "'\\''"),
-            escaped_path,
-            escaped_label,
-            disabled_val,
-            en_flag
-        );
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            escape_applescript_string(&shell_cmd)
-        );
-        let out = Command::new("/usr/bin/osascript")
-            .arg("-e")
-            .arg(&script)
-            .output()
-            .map_err(|e| format!("无法发起管理员授权: {}", e))?;
-        if out.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        if stderr.contains("User canceled") || stderr.contains("-128") {
-            return Err("已取消管理员授权".into());
-        }
-        return Err(if stderr.is_empty() {
-            "系统级 LaunchDaemon 切换失败".into()
-        } else {
-            stderr
-        });
+        return crate::admin_session::session_toggle_system_daemon(&path, &effective_label, enable);
     }
 
     // 更新 plist 的 Disabled 字段

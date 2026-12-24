@@ -521,38 +521,23 @@ impl AppCycleView {
                                             .child(format_size(res.size_bytes)),
                                     )
                             })),
-                    ),
+                    )
+                    .child(self.render_app_detail_extra(app, cx)),
             )
             .child(divider_h(p))
             .child(
                 div()
-                    .flex_shrink_0()
-                    .px(px(16.0))
-                    .py(px(10.0))
-                    .bg(p.surface_elevated)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .when_some(self.render_detail_adopt_progress(app_id), |d, bar| {
-                        d.child(bar)
-                    })
+                    .flex_shrink_0().px(px(16.0)).py(px(10.0)).bg(p.surface_elevated)
+                    .flex().flex_col().gap(px(8.0))
+                    .when_some(self.render_detail_adopt_progress(app_id), |d, bar| d.child(bar))
                     .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(px(6.0))
+                            .flex().flex_wrap().items_center().gap(px(6.0))
                             .child(
                                 div()
-                                    .id("btn-reveal")
-                                    .flex_shrink_0()
-                                    .cursor_pointer()
-                                    .px(px(10.0))
-                                    .py(px(4.0))
-                                    .rounded(px(6.0))
-                                    .bg(p.surface)
-                                    .border_1()
-                                    .border_color(p.border)
+                                    .id("btn-reveal").flex_shrink_0().cursor_pointer()
+                                    .px(px(10.0)).py(px(4.0)).rounded(px(6.0))
+                                    .bg(p.surface).border_1().border_color(p.border)
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
                                     .hover(|s| s.bg(p.surface_hover).text_color(p.text))

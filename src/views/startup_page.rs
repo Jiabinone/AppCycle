@@ -8,7 +8,8 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, StartupFilter};
-use crate::ui::{app_icon, badge, card, section_header, toggle_switch};
+use crate::ui::{app_icon, badge, card, checkbox, section_header, toggle_switch};
+use crate::views::roadmap_state::StartupSubTab;
 
 fn find_linked_app<'a>(item: &StartupItem, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
     if let Some(bundle_path) = item.linked_app_bundle_path() {
@@ -27,6 +28,33 @@ fn find_linked_app<'a>(item: &StartupItem, apps: &'a [AppEntry]) -> Option<&'a A
 impl AppCycleView {
     pub(crate) fn render_startup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        if self.roadmap.startup_tab != StartupSubTab::Launchd {
+            let body: gpui::AnyElement = match self.roadmap.startup_tab {
+                StartupSubTab::Btm => self.render_btm_tab_view(cx).into_any_element(),
+                StartupSubTab::BrewServices => {
+                    self.render_brew_services_tab_view(cx).into_any_element()
+                }
+                StartupSubTab::Extensions => self.render_extensions_tab_view(cx).into_any_element(),
+                StartupSubTab::Launchd => div().into_any_element(),
+            };
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(section_header(
+                    "自启动与后台驻留项",
+                    "统一管理 launchd 自启动、macOS BTM 后台许可、Homebrew 服务与系统/浏览器扩展"
+                        .into(),
+                    None,
+                    p,
+                ))
+                .child(self.render_startup_sub_tabs(cx))
+                .child(body)
+                .into_any_element();
+        }
         let total_count = self.startup_items.len();
         let enabled_count = self.startup_items.iter().filter(|i| i.enabled).count();
         let disabled_count = total_count.saturating_sub(enabled_count);
@@ -65,6 +93,8 @@ impl AppCycleView {
             })
             .collect();
 
+        let sub_tabs = self.render_startup_sub_tabs(cx);
+        let batch_bar = self.render_startup_batch_bar(missing_count, cx);
         let filter_pill = |id: &'static str, filter: StartupFilter, label: String, danger: bool| {
             let active = self.startup_filter == filter;
             div()
@@ -158,6 +188,7 @@ impl AppCycleView {
                 Some(refresh_btn),
                 p,
             ))
+            .child(sub_tabs)
             .child(
                 div()
                     .flex()
@@ -209,6 +240,7 @@ impl AppCycleView {
                         ))
                     }),
             )
+            .child(batch_bar)
             .child(
                 div()
                     .id("startup-scroll")
@@ -236,6 +268,7 @@ impl AppCycleView {
                     .children(filtered.into_iter().map(|item| {
                         let id = item.id;
                         let protected = item.protected;
+                        let is_batch_selected = self.roadmap.startup_selected_ids.contains(&id);
                         let missing = item.missing_binary;
                         let running_pid = item.running_pid;
                         let item_path = item.path.clone();
@@ -279,6 +312,23 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .gap(px(12.0))
+                                    .when(!protected, |d| {
+                                        d.child(
+                                            div()
+                                                .id(("st-chk", id))
+                                                .cursor_pointer()
+                                                .flex_shrink_0()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let set =
+                                                        &mut this.roadmap.startup_selected_ids;
+                                                    if !set.remove(&id) {
+                                                        set.insert(id);
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                                .child(checkbox(is_batch_selected, p)),
+                                        )
+                                    })
                                     .child(app_icon(icon_png, fallback_text, fallback_color, 34.0))
                                     .child(
                                         div()
@@ -477,43 +527,61 @@ impl AppCycleView {
                                                 let target_enable =
                                                     !this.startup_items[idx].enabled;
                                                 let label = this.startup_items[idx].name.clone();
-                                                match toggle_startup_item(
-                                                    &item_path,
-                                                    &label,
-                                                    target_enable,
-                                                ) {
-                                                    Ok(()) => {
-                                                        this.startup_items[idx].enabled =
-                                                            target_enable;
-                                                        let act = if target_enable {
-                                                            "启用"
-                                                        } else {
-                                                            "禁用"
-                                                        };
-                                                        this.push_history(
-                                                            HistoryKind::Config,
-                                                            format!("{}自启动项 {}", act, label),
-                                                            format!("已更新 {}", item_path),
-                                                            None,
-                                                        );
-                                                        this.set_toast(
-                                                            format!("已{} {}", act, label),
-                                                            cx,
-                                                        );
-                                                    }
-                                                    Err(err) => {
-                                                        if item_path.starts_with("/Library/") {
-                                                            let _ = reveal_in_finder(&item_path);
+                                                let path_bg = item_path.clone();
+                                                let path_ui = item_path.clone();
+                                                let label_bg = label.clone();
+                                                cx.spawn(async move |this, cx| {
+                                                    let res = cx
+                                                        .background_executor()
+                                                        .spawn(async move {
+                                                            toggle_startup_item(
+                                                                &path_bg,
+                                                                &label_bg,
+                                                                target_enable,
+                                                            )
+                                                        })
+                                                        .await;
+                                                    let _ = this.update(cx, |view, cx| match res {
+                                                        Ok(()) => {
+                                                            if let Some(slot) = view
+                                                                .startup_items
+                                                                .iter_mut()
+                                                                .find(|i| i.id == id)
+                                                            {
+                                                                slot.enabled = target_enable;
+                                                            }
+                                                            let act = if target_enable {
+                                                                "启用"
+                                                            } else {
+                                                                "禁用"
+                                                            };
+                                                            view.push_history(
+                                                                HistoryKind::Config,
+                                                                format!(
+                                                                    "{}自启动项 {}",
+                                                                    act, label
+                                                                ),
+                                                                format!("已更新 {}", path_ui),
+                                                                None,
+                                                            );
+                                                            view.set_toast(
+                                                                format!("已{} {}", act, label),
+                                                                cx,
+                                                            );
                                                         }
-                                                        this.set_toast(err, cx);
-                                                    }
-                                                }
+                                                        Err(err) => {
+                                                            view.set_toast(err, cx);
+                                                        }
+                                                    });
+                                                })
+                                                .detach();
                                             }))
                                             .child(toggle_switch(item.enabled, protected, p)),
                                     ),
                             )
                     })),
             )
+            .into_any_element()
     }
 
     pub(crate) fn render_startup_delete_modal(
@@ -626,34 +694,46 @@ impl AppCycleView {
                                     .text_color(rgb(0xffffff))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.startup_delete_confirm = None;
-                                        match remove_startup_item(
-                                            &target_path,
-                                            &target_label,
-                                            this.settings.use_trash,
-                                        ) {
-                                            Ok(()) => {
-                                                this.startup_items.retain(|i| i.id != target_id);
-                                                let mode = if is_system || !this.settings.use_trash
-                                                {
-                                                    "已永久删除"
-                                                } else {
-                                                    "已移入废纸篓"
-                                                };
-                                                this.push_history(
-                                                    HistoryKind::Clean,
-                                                    format!("移除自启动项 {}", display_name),
-                                                    format!("{} · {}", mode, target_path),
-                                                    None,
-                                                );
-                                                this.set_toast(
-                                                    format!("{} {}", mode, display_name),
-                                                    cx,
-                                                );
-                                            }
-                                            Err(err) => {
-                                                this.set_toast(err, cx);
-                                            }
-                                        }
+                                        let use_trash = this.settings.use_trash;
+                                        let p_bg = target_path.clone();
+                                        let l_bg = target_label.clone();
+                                        let disp = display_name.clone();
+                                        let p_hist = target_path.clone();
+                                        cx.notify();
+                                        cx.spawn(async move |this, cx| {
+                                            let res = cx
+                                                .background_executor()
+                                                .spawn(async move {
+                                                    remove_startup_item(&p_bg, &l_bg, use_trash)
+                                                })
+                                                .await;
+                                            let _ = this.update(cx, |view, cx| match res {
+                                                Ok(()) => {
+                                                    view.startup_items
+                                                        .retain(|i| i.id != target_id);
+                                                    view.roadmap
+                                                        .startup_selected_ids
+                                                        .remove(&target_id);
+                                                    let mode = if is_system || !use_trash {
+                                                        "已永久删除"
+                                                    } else {
+                                                        "已移入废纸篓"
+                                                    };
+                                                    view.push_history(
+                                                        HistoryKind::Clean,
+                                                        format!("移除自启动项 {}", disp),
+                                                        format!("{} · {}", mode, p_hist),
+                                                        None,
+                                                    );
+                                                    view.set_toast(
+                                                        format!("{} {}", mode, disp),
+                                                        cx,
+                                                    );
+                                                }
+                                                Err(err) => view.set_toast(err, cx),
+                                            });
+                                        })
+                                        .detach();
                                     }))
                                     .child(if is_system {
                                         "授权并移除"
