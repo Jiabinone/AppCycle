@@ -127,8 +127,13 @@ impl AppCycleView {
             return;
         }
 
-        // macOS 全局效率快捷键（⌘/ 随时呼出速查浮层，⌘W 与点红叉一致：常驻模式下隐藏窗口保留托盘）
+        // macOS 全局效率快捷键（⌘Q 退出应用，⌘/ 随时呼出速查浮层，⌘W 与点红叉一致：常驻模式下隐藏窗口保留托盘）
         if cmd {
+            if key == "q" {
+                appcycle_core::admin_session::lock_admin_session();
+                cx.quit();
+                return;
+            }
             if key == "w" {
                 let keep_resident = self.settings.menu_bar_resident
                     && cx

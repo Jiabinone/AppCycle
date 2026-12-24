@@ -17,9 +17,11 @@ use std::time::Duration;
 
 use app_view::{AppCycleView, NavSection};
 use gpui::{
-    App, AppContext, Bounds, Entity, Global, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, point, px, size,
+    App, AppContext, Bounds, Entity, Global, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
 };
+
+actions!(appcycle, [QuitApp]);
 use tray::{
     POPOVER_HEIGHT, POPOVER_WIDTH, POPOVER_WINDOW_TITLE, TrayAction, TrayController,
     compute_tray_popover_gpui_origin, hide_all_windows, hide_tray_popover_window,
@@ -226,6 +228,12 @@ fn main() -> ExitCode {
             async {}
         })
         .detach();
+        cx.on_action(|_: &QuitApp, cx| {
+            appcycle_core::admin_session::lock_admin_session();
+            cx.quit();
+        });
+        cx.bind_keys([KeyBinding::new("cmd-q", QuitApp, None)]);
+        cx.set_menus([Menu::new("AppCycle").items([MenuItem::action("退出 AppCycle", QuitApp)])]);
         notify::request_notification_permission();
 
         // 全局托盘轮询器：不随主窗口销毁而停止，确保待机态点击托盘随时可唤回

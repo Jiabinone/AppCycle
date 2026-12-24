@@ -198,7 +198,12 @@ impl Render for TrayPopoverView {
 
         div()
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, _cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                if event.keystroke.modifiers.platform && event.keystroke.key == "q" {
+                    appcycle_core::admin_session::lock_admin_session();
+                    cx.quit();
+                    return;
+                }
                 if event.keystroke.key == "escape" {
                     this.was_active = false;
                     crate::close_tray_popover();

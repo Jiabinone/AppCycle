@@ -38,6 +38,7 @@ impl AppCycleView {
             ("重新扫描本机应用", format_cmd_key(&s.shortcut_rescan)),
             ("打开设置页面", format_cmd_key(&s.shortcut_settings)),
             ("关闭窗口（保留托盘）", "⌘ W".into()),
+            ("完全退出 AppCycle", "⌘ Q".into()),
             ("打开命令面板", "⌘ K".into()),
             ("呼出 / 关闭快捷键速查", "⌘ /".into()),
             ("切换 全部应用", "⌘ 1".into()),
