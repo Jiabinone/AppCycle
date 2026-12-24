@@ -636,3 +636,162 @@ fn test_should_skip_dynamic_cache() {
         "com.google.antigravity"
     ));
 }
+
+#[test]
+fn test_chromium_series_web_apps_grouping_and_labels() {
+    let make_pwa = |name: &str, bid: &str, path: &str, url: Option<&str>| AppEntry {
+        id: 1,
+        name: name.into(),
+        icon_text: "PW".into(),
+        icon_color: 0x3b82f6,
+        icon_png_path: None,
+        bundle_id: bid.into(),
+        version: "1.0".into(),
+        build_version: None,
+        new_version: None,
+        sparkle_feed: None,
+        source: AppSource::Manual,
+        arch: Arch::Universal,
+        signed_by: "Ad-hoc".into(),
+        path: path.into(),
+        binary_size_bytes: 512 * 1024,
+        last_opened_days: 0,
+        last_opened_label: "今天".into(),
+        running: false,
+        protected: false,
+        web_app_url: url.map(str::to_string),
+        residuals: Vec::new(),
+    };
+
+    let chrome = make_pwa(
+        "YouTube",
+        "com.google.Chrome.app.agimnkijcaahngcdmfeangaknmldooml",
+        "/Users/demo/Applications/Chrome Apps.localized/YouTube.app",
+        Some("https://www.youtube.com/"),
+    );
+    assert!(chrome.is_web_app());
+    assert!(!chrome.is_safari_web_app());
+    assert_eq!(chrome.web_app_kind(), Some(WebAppKind::Chrome));
+    assert_eq!(chrome.source_label(), "Chrome 网页应用");
+    assert_eq!(chrome.arch_short_label(), "Web 容器");
+    assert_eq!(chrome.arch_label(), "Chrome 网页应用容器");
+    assert_eq!(chrome.suite_key(), "chrome-webapp");
+    assert_eq!(
+        suite_display_name(&[&chrome], "chrome-webapp"),
+        "Chrome 网页应用"
+    );
+
+    let edge = make_pwa(
+        "Teams Web",
+        "com.microsoft.edgemac.app.cifhbcnohmdccbgoicgdjpfamggdegmo",
+        "/Users/demo/Applications/Edge Apps.localized/Teams Web.app",
+        Some("https://teams.microsoft.com/"),
+    );
+    assert_eq!(edge.web_app_kind(), Some(WebAppKind::Edge));
+    assert_eq!(edge.source_label(), "Edge 网页应用");
+    assert_eq!(
+        suite_display_name(&[&edge], &edge.suite_key()),
+        "Edge 网页应用"
+    );
+
+    let brave = make_pwa(
+        "Linear",
+        "com.brave.Browser.app.abcdefg",
+        "/Users/demo/Applications/Brave Browser Apps.localized/Linear.app",
+        None,
+    );
+    assert_eq!(brave.web_app_kind(), Some(WebAppKind::Brave));
+    assert_eq!(brave.source_label(), "Brave 网页应用");
+
+    let doubao = make_pwa(
+        "豆包",
+        "com.bytedance.doubao.app.xyz",
+        "/Users/demo/Applications/Doubao Apps.localized/豆包.app",
+        Some("https://www.doubao.com/"),
+    );
+    assert_eq!(doubao.web_app_kind(), Some(WebAppKind::Doubao));
+    assert_eq!(doubao.source_label(), "豆包网页应用");
+
+    let generic_chromium = make_pwa(
+        "Custom PWA",
+        "org.chromium.Chromium.app.12345",
+        "/Users/demo/Applications/Chromium Apps.localized/Custom PWA.app",
+        Some("https://example.com/"),
+    );
+    assert_eq!(generic_chromium.web_app_kind(), Some(WebAppKind::Chromium));
+    assert_eq!(generic_chromium.source_label(), "Chromium 网页应用");
+
+    // Chrome 主程序本身不应被误判为网页应用
+    let chrome_main = make_pwa(
+        "Google Chrome",
+        "com.google.Chrome",
+        "/Applications/Google Chrome.app",
+        None,
+    );
+    assert!(!chrome_main.is_web_app());
+    assert_eq!(chrome_main.suite_key(), "google");
+}
+
+#[test]
+fn test_launchctl_system_print_and_keepalive_enabled_resolution() {
+    let sample = r#"
+	services = {
+		       0      - 	com.apple.backgroundassets.managed.relay.service
+		   16547      - 	ddns-go
+		    2845      - 	com.nssurge.surge-mac.helper
+		   30822    -15 	com.qiuchenly.hayaku.daemon
+		       0      0 	com.microsoft.office.licensingV3.helper
+	}
+	disabled services = {
+		"ddns-go" => enabled
+		"com.youqu.todesk.service" => disabled
+		"com.nssurge.surge-mac.helper" => enabled
+	}
+"#;
+    let (pids, overrides) = startup::parse_launchctl_print_system(sample);
+    assert_eq!(pids.get("ddns-go"), Some(&16547));
+    assert_eq!(pids.get("com.nssurge.surge-mac.helper"), Some(&2845));
+    assert_eq!(pids.get("com.qiuchenly.hayaku.daemon"), Some(&30822));
+    assert!(!pids.contains_key("com.microsoft.office.licensingV3.helper"));
+    assert_eq!(overrides.get("ddns-go"), Some(&false));
+    assert_eq!(overrides.get("com.youqu.todesk.service"), Some(&true));
+
+    // ddns-go 场景：Disabled=false, RunAtLoad=false, KeepAlive=true => 必须判定为启用
+    let mut ddns_dict = plist::Dictionary::new();
+    ddns_dict.insert("Disabled".into(), plist::Value::Boolean(false));
+    ddns_dict.insert("RunAtLoad".into(), plist::Value::Boolean(false));
+    ddns_dict.insert("KeepAlive".into(), plist::Value::Boolean(true));
+    assert!(startup::resolve_startup_enabled(&ddns_dict, None, None));
+    assert!(startup::resolve_startup_enabled(
+        &ddns_dict,
+        Some(false),
+        Some(16547)
+    ));
+    // 当系统 launchd 覆盖表显式标记为 disabled 时，优先级最高
+    assert!(!startup::resolve_startup_enabled(
+        &ddns_dict,
+        Some(true),
+        None
+    ));
+
+    // 无点号 label 但位于 /opt/homebrew/bin 下的服务应识别发布者为 Homebrew
+    assert_eq!(
+        startup::infer_startup_publisher("ddns-go", Some("/opt/homebrew/bin/ddns-go")),
+        "Homebrew"
+    );
+    assert_eq!(
+        startup::infer_startup_publisher("com.nssurge.surge-mac.helper", None),
+        "nssurge"
+    );
+
+    // 用户级 LaunchAgents 放行中文/Unicode plist（如 淘宝桌面版.plist），系统级与危险字符仍严防
+    if let Some(home) = fs_utils::home_dir() {
+        let user_cn = home.join("Library/LaunchAgents/淘宝桌面版.plist");
+        assert!(startup::is_allowed_startup_plist(&user_cn));
+        let user_bad = home.join("Library/LaunchAgents/evil;rm.plist");
+        assert!(!startup::is_allowed_startup_plist(&user_bad));
+    }
+    assert!(!startup::is_allowed_startup_plist(std::path::Path::new(
+        "/Library/LaunchDaemons/淘宝桌面版.plist"
+    )));
+}

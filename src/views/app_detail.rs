@@ -200,7 +200,7 @@ impl AppCycleView {
                             .child(meta_tile("安装来源", app.source_label().to_string(), p))
                             .child(meta_tile(
                                 "芯片架构",
-                                if app.arch == Arch::Universal && !app.is_safari_web_app() {
+                                if app.arch == Arch::Universal && !app.is_web_app() {
                                     "Universal（含双架构，可评估瘦身）".into()
                                 } else {
                                     app.arch_label().to_string()
@@ -209,7 +209,7 @@ impl AppCycleView {
                             ))
                             .child(meta_tile(
                                 "更新通道",
-                                if app.is_safari_web_app() {
+                                if app.is_web_app() {
                                     "随网站实时更新".into()
                                 } else if app.sparkle_feed.is_some() {
                                     "Sparkle 自动更新源已检测".into()
@@ -597,7 +597,9 @@ impl AppCycleView {
                             .when_some(self.render_detail_adopt_button(app_id, cx), |d, btn| {
                                 d.child(btn)
                             })
-                            .when(app.arch == Arch::Universal && !app.protected, |d| {
+                            .when(
+                                app.arch == Arch::Universal && !app.protected && !app.is_web_app(),
+                                |d| {
                                 let slim_path = app.path.clone();
                                 let slim_name = app.name.clone();
                                 d.child(

@@ -110,24 +110,146 @@ pub struct AppEntry {
     pub residuals: Vec<ResidualFile>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WebAppKind {
+    Safari,
+    Chrome,
+    Edge,
+    Brave,
+    Vivaldi,
+    Arc,
+    Opera,
+    Doubao,
+    Chromium,
+}
+
+impl WebAppKind {
+    pub fn source_label(self) -> &'static str {
+        match self {
+            Self::Safari => "Safari 网页应用",
+            Self::Chrome => "Chrome 网页应用",
+            Self::Edge => "Edge 网页应用",
+            Self::Brave => "Brave 网页应用",
+            Self::Vivaldi => "Vivaldi 网页应用",
+            Self::Arc => "Arc 网页应用",
+            Self::Opera => "Opera 网页应用",
+            Self::Doubao => "豆包网页应用",
+            Self::Chromium => "Chromium 网页应用",
+        }
+    }
+
+    pub fn arch_label(self) -> &'static str {
+        match self {
+            Self::Safari => "WebKit 网页应用容器",
+            Self::Chrome => "Chrome 网页应用容器",
+            Self::Edge => "Edge 网页应用容器",
+            Self::Brave => "Brave 网页应用容器",
+            Self::Vivaldi => "Vivaldi 网页应用容器",
+            Self::Arc => "Arc 网页应用容器",
+            Self::Opera => "Opera 网页应用容器",
+            Self::Doubao => "豆包网页应用容器",
+            Self::Chromium => "Chromium 网页应用容器",
+        }
+    }
+
+    pub fn suite_key(self) -> &'static str {
+        match self {
+            Self::Safari => "safari-webapp",
+            Self::Chrome => "chrome-webapp",
+            Self::Edge => "edge-webapp",
+            Self::Brave => "brave-webapp",
+            Self::Vivaldi => "vivaldi-webapp",
+            Self::Arc => "arc-webapp",
+            Self::Opera => "opera-webapp",
+            Self::Doubao => "doubao-webapp",
+            Self::Chromium => "chromium-webapp",
+        }
+    }
+}
+
 impl AppEntry {
+    /// 识别 Safari（Sonoma+）与 Chrome/Edge/Brave/Vivaldi/Arc/Opera/豆包/Chromium 系列 PWA 网页应用。
+    pub fn web_app_kind(&self) -> Option<WebAppKind> {
+        let bid = self.bundle_id.to_lowercase();
+        let path_low = self.path.to_lowercase();
+
+        if bid.starts_with("com.apple.safari.webapp.") {
+            return Some(WebAppKind::Safari);
+        }
+        if bid.starts_with("com.google.chrome.app.")
+            || bid.starts_with("com.google.chrome.canary.app.")
+            || bid.starts_with("com.google.chrome.beta.app.")
+            || bid.starts_with("com.google.chrome.dev.app.")
+            || path_low.contains("/chrome apps.localized/")
+            || path_low.contains("/chrome canary apps.localized/")
+            || path_low.contains("/chrome beta apps.localized/")
+        {
+            return Some(WebAppKind::Chrome);
+        }
+        if bid.starts_with("com.microsoft.edgemac.app.")
+            || bid.starts_with("com.microsoft.edgemac.beta.app.")
+            || bid.starts_with("com.microsoft.edgemac.dev.app.")
+            || bid.starts_with("com.microsoft.edgemac.canary.app.")
+            || path_low.contains("/edge apps.localized/")
+        {
+            return Some(WebAppKind::Edge);
+        }
+        if bid.starts_with("com.brave.browser.app.")
+            || bid.starts_with("com.brave.browser.beta.app.")
+            || bid.starts_with("com.brave.browser.nightly.app.")
+            || path_low.contains("/brave browser apps.localized/")
+        {
+            return Some(WebAppKind::Brave);
+        }
+        if bid.starts_with("com.vivaldi.vivaldi.app.")
+            || path_low.contains("/vivaldi apps.localized/")
+        {
+            return Some(WebAppKind::Vivaldi);
+        }
+        if bid.starts_with("company.thebrowser.browser.app.")
+            || path_low.contains("/arc apps.localized/")
+        {
+            return Some(WebAppKind::Arc);
+        }
+        if bid.starts_with("com.operasoftware.opera.app.")
+            || path_low.contains("/opera apps.localized/")
+        {
+            return Some(WebAppKind::Opera);
+        }
+        if (bid.contains("doubao") && bid.contains(".app."))
+            || path_low.contains("/doubao apps.localized/")
+        {
+            return Some(WebAppKind::Doubao);
+        }
+        if bid.starts_with("org.chromium.chromium.app.")
+            || self.web_app_url.is_some()
+            || (path_low.contains(" apps.localized/") && bid.contains(".app."))
+        {
+            return Some(WebAppKind::Chromium);
+        }
+        None
+    }
+
+    /// 是否为任意浏览器生成的网页应用（Safari / Chrome / Edge / Brave / Chromium 系列）。
+    pub fn is_web_app(&self) -> bool {
+        self.web_app_kind().is_some()
+    }
+
     /// 是否为 macOS Sonoma+ Safari「添加到程序坞」生成的网页应用。
     pub fn is_safari_web_app(&self) -> bool {
-        self.bundle_id
-            .to_lowercase()
-            .starts_with("com.apple.safari.webapp.")
+        self.web_app_kind() == Some(WebAppKind::Safari)
     }
 
     pub fn source_label(&self) -> &'static str {
-        if self.is_safari_web_app() {
-            "Safari 网页应用"
+        if let Some(kind) = self.web_app_kind() {
+            kind.source_label()
         } else {
             self.source.label()
         }
     }
 
     pub fn arch_short_label(&self) -> &'static str {
-        if self.is_safari_web_app() {
+        if self.is_web_app() {
             "Web 容器"
         } else {
             self.arch.short()
@@ -135,8 +257,8 @@ impl AppEntry {
     }
 
     pub fn arch_label(&self) -> &'static str {
-        if self.is_safari_web_app() {
-            "WebKit 网页应用容器"
+        if let Some(kind) = self.web_app_kind() {
+            kind.arch_label()
         } else {
             self.arch.label()
         }
@@ -167,10 +289,10 @@ impl AppEntry {
 
     /// 提取用于「按套件/开发商分组」的稳定键。
     /// 去掉常见反向域名顶级前缀后取厂商段，如 `com.1password.safari` -> `1password`。
-    /// Safari 网页应用（`com.apple.Safari.WebApp.*`）单独归组，避免混入 Apple 系统应用套件。
+    /// Safari / Chrome / Edge 等浏览器网页应用按浏览器独立归组，避免混入主软件套件。
     pub fn suite_key(&self) -> String {
-        if self.is_safari_web_app() {
-            return "safari-webapp".to_string();
+        if let Some(kind) = self.web_app_kind() {
+            return kind.suite_key().to_string();
         }
         let parts: Vec<&str> = self
             .bundle_id
@@ -277,6 +399,14 @@ pub fn suite_display_name(apps: &[&AppEntry], key: &str) -> String {
         "google" => Some("Google"),
         "apple" => Some("Apple"),
         "safari-webapp" => Some("Safari 网页应用"),
+        "chrome-webapp" => Some("Chrome 网页应用"),
+        "edge-webapp" => Some("Edge 网页应用"),
+        "brave-webapp" => Some("Brave 网页应用"),
+        "vivaldi-webapp" => Some("Vivaldi 网页应用"),
+        "arc-webapp" => Some("Arc 网页应用"),
+        "opera-webapp" => Some("Opera 网页应用"),
+        "doubao-webapp" => Some("豆包网页应用"),
+        "chromium-webapp" => Some("Chromium 网页应用"),
         "netease" => Some("网易 NetEase"),
         "tencent" => Some("腾讯 Tencent"),
         "bytedance" => Some("字节跳动"),

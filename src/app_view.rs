@@ -535,7 +535,7 @@ impl AppCycleView {
                     AppFilter::Universal => a.arch == Arch::Universal,
                     AppFilter::Large => a.total_size_bytes() >= 500 * 1024 * 1024,
                     AppFilter::Unused => !a.running && a.last_opened_days >= 30,
-                    AppFilter::WebApps => a.is_safari_web_app(),
+                    AppFilter::WebApps => a.is_web_app(),
                     AppFilter::Adoptable => self.adopt.candidates.contains_key(&a.id),
                 }
             })

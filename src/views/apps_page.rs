@@ -17,7 +17,7 @@ impl AppCycleView {
         let total_size = deduped_total_bytes(&all_refs);
         let intel_count = self.apps.iter().filter(|a| a.arch == Arch::Intel).count();
 
-        let has_web_apps = self.apps.iter().any(|a| a.is_safari_web_app());
+        let has_web_apps = self.apps.iter().any(|a| a.is_web_app());
         let adoptable_count = self.adopt.candidates.len();
         let mut filters: Vec<(AppFilter, String)> = vec![
             (AppFilter::All, "全部".into()),

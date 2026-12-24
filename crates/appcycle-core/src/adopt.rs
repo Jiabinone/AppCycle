@@ -242,7 +242,7 @@ pub fn match_adoptable_casks_from_json(
 
     let mut matched = HashMap::new();
     for app in apps {
-        if app.source != AppSource::Manual || app.protected || app.is_safari_web_app() {
+        if app.source != AppSource::Manual || app.protected || app.is_web_app() {
             continue;
         }
         let Some(bundle_file) = top_level_applications_bundle_name(&app.path) else {

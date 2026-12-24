@@ -309,12 +309,12 @@ impl AppCycleView {
                                     .gap(px(5.0))
                                     .child(badge(
                                         app.source_label(),
-                                        if app.is_safari_web_app() {
+                                        if app.is_web_app() {
                                             p.accent_soft
                                         } else {
                                             p.track
                                         },
-                                        if app.is_safari_web_app() {
+                                        if app.is_web_app() {
                                             p.accent_text
                                         } else {
                                             p.text_muted

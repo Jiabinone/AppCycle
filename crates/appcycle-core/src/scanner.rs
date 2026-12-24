@@ -96,20 +96,26 @@ fn plist_str<'a>(dict: &'a plist::Dictionary, key: &str) -> Option<&'a str> {
     dict.get(key).and_then(Value::as_string)
 }
 
-fn extract_safari_web_app_url(dict: &plist::Dictionary, bundle_id: &str) -> Option<String> {
-    if !bundle_id
+/// 提取 Safari 网页应用（`Manifest.start_url`）或 Chrome/Edge/Brave 等 Chromium 系列 PWA（`CrAppModeShortcutURL`）的绑定网址。
+fn extract_web_app_url(dict: &plist::Dictionary, bundle_id: &str) -> Option<String> {
+    if bundle_id
         .to_lowercase()
         .starts_with("com.apple.safari.webapp.")
     {
+        let manifest = dict.get("Manifest")?.as_dictionary()?;
+        let url = plist_str(manifest, "start_url")?.trim();
+        if url.starts_with("http://") || url.starts_with("https://") {
+            return Some(url.to_string());
+        }
         return None;
     }
-    let manifest = dict.get("Manifest")?.as_dictionary()?;
-    let url = plist_str(manifest, "start_url")?.trim();
-    if url.starts_with("http://") || url.starts_with("https://") {
-        Some(url.to_string())
-    } else {
-        None
+    if let Some(raw_url) = plist_str(dict, "CrAppModeShortcutURL") {
+        let url = raw_url.trim();
+        if url.starts_with("http://") || url.starts_with("https://") {
+            return Some(url.to_string());
+        }
     }
+    None
 }
 
 fn homebrew_cask_names() -> HashSet<String> {
@@ -209,7 +215,7 @@ pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
             .to_string();
         let build_version = plist_str(dict, "CFBundleVersion").map(str::to_string);
         let sparkle_feed = plist_str(dict, "SUFeedURL").map(str::to_string);
-        let web_app_url = extract_safari_web_app_url(dict, &bundle_id);
+        let web_app_url = extract_web_app_url(dict, &bundle_id);
         let source = detect_source(&bundle, &bundle_id, &brew_casks);
         let protected = is_protected_path(&bundle) || source == AppSource::System;
         let is_running = running.contains(&path_str);
@@ -335,7 +341,7 @@ where
                         let icon_file = plist_str(dict, "CFBundleIconFile")
                             .or_else(|| plist_str(dict, "CFBundleIconName"));
                         let sparkle_feed = plist_str(dict, "SUFeedURL").map(str::to_string);
-                        let web_app_url = extract_safari_web_app_url(dict, &bundle_id);
+                        let web_app_url = extract_web_app_url(dict, &bundle_id);
                         let exec_name = plist_str(dict, "CFBundleExecutable").unwrap_or("");
                         let exec_path = if crate::icon::is_safe_bundle_relative_name(exec_name) {
                             bundle.join("Contents/MacOS").join(exec_name)

@@ -59,23 +59,28 @@ pub fn is_allowed_startup_plist(path: &Path) -> bool {
         || fname.starts_with('-')
         || fname.to_lowercase().starts_with("com.apple.")
         || !fname.ends_with(".plist")
-        || !fname
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     {
         return false;
     }
     let Some(parent) = path.parent() else {
         return false;
     };
-    let in_allowed_dir = if parent == Path::new("/Library/LaunchDaemons") {
-        true
-    } else if let Some(home) = home_dir() {
-        parent == home.join("Library/LaunchAgents")
+    let is_system_daemon = parent == Path::new("/Library/LaunchDaemons");
+    let is_user_agent = home_dir().is_some_and(|h| parent == h.join("Library/LaunchAgents"));
+    if !is_system_daemon && !is_user_agent {
+        return false;
+    }
+    let valid_chars = if is_system_daemon {
+        fname
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     } else {
-        false
+        // 用户级 LaunchAgent 不经由提权 shell，允许中文等 Unicode 字符与空格（如 淘宝桌面版.plist）
+        fname
+            .chars()
+            .all(|c| !c.is_control() && (c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ')))
     };
-    if !in_allowed_dir {
+    if !valid_chars {
         return false;
     }
     // 如果文件已存在，严禁为符号链接（防止提权脚本跟随软链删除/改写系统文件）
@@ -139,6 +144,215 @@ fn running_launchd_pids() -> HashMap<String, u32> {
     }
     let text = String::from_utf8_lossy(&out.stdout);
     parse_launchctl_list(&text)
+}
+
+/// 解析 `/bin/launchctl print system` 输出中的 `services = { ... }` 与 `disabled services = { ... }`：
+/// 返回 `(running_pids, disabled_overrides)`（`true` 表示被系统 launchd 禁用，`false` 表示已启用）。
+pub fn parse_launchctl_print_system(output: &str) -> (HashMap<String, u32>, HashMap<String, bool>) {
+    let mut pids = HashMap::new();
+    let mut overrides = HashMap::new();
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Section {
+        None,
+        Services,
+        Disabled,
+    }
+    let mut sec = Section::None;
+
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if line == "services = {" {
+            sec = Section::Services;
+            continue;
+        }
+        if line == "disabled services = {" {
+            sec = Section::Disabled;
+            continue;
+        }
+        if line == "}" {
+            sec = Section::None;
+            continue;
+        }
+        match sec {
+            Section::Services => {
+                let mut parts = line.split_whitespace();
+                let Some(pid_str) = parts.next() else {
+                    continue;
+                };
+                let Some(_status) = parts.next() else {
+                    continue;
+                };
+                let Some(label) = parts.next() else {
+                    continue;
+                };
+                if let Ok(pid) = pid_str.parse::<u32>()
+                    && pid > 0
+                {
+                    pids.insert(label.to_string(), pid);
+                }
+            }
+            Section::Disabled => {
+                if let Some((label, is_disabled)) = parse_disabled_override_line(line) {
+                    overrides.insert(label, is_disabled);
+                }
+            }
+            Section::None => {}
+        }
+    }
+    (pids, overrides)
+}
+
+/// 解析 `launchctl print-disabled <domain>` 中的单行 `"label" => enabled|disabled|true|false`。
+fn parse_disabled_override_line(line: &str) -> Option<(String, bool)> {
+    let (left, right) = line.split_once("=>")?;
+    let label = left.trim().trim_matches('"').trim();
+    if label.is_empty() {
+        return None;
+    }
+    let state = right.trim().to_ascii_lowercase();
+    let is_disabled = match state.as_str() {
+        "disabled" | "true" => true,
+        "enabled" | "false" => false,
+        _ => return None,
+    };
+    Some((label.to_string(), is_disabled))
+}
+
+/// 解析 `launchctl print-disabled <domain>` 输出，返回 `label -> is_disabled` 映射。
+pub fn parse_launchctl_disabled(output: &str) -> HashMap<String, bool> {
+    let mut map = HashMap::new();
+    for line in output.lines() {
+        if let Some((label, is_disabled)) = parse_disabled_override_line(line.trim()) {
+            map.insert(label, is_disabled);
+        }
+    }
+    map
+}
+
+fn system_launchd_state() -> (HashMap<String, u32>, HashMap<String, bool>) {
+    let Ok(out) = Command::new("/bin/launchctl")
+        .args(["print", "system"])
+        .output()
+    else {
+        return (HashMap::new(), HashMap::new());
+    };
+    if !out.status.success() {
+        return (HashMap::new(), HashMap::new());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_launchctl_print_system(&text)
+}
+
+fn current_uid_string() -> Option<String> {
+    let out = Command::new("/usr/bin/id").arg("-u").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let uid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if uid.is_empty() { None } else { Some(uid) }
+}
+
+fn user_launchd_disabled_overrides() -> HashMap<String, bool> {
+    let Some(uid) = current_uid_string() else {
+        return HashMap::new();
+    };
+    let domain = format!("gui/{}", uid);
+    let Ok(out) = Command::new("/bin/launchctl")
+        .args(["print-disabled", &domain])
+        .output()
+    else {
+        return HashMap::new();
+    };
+    if !out.status.success() {
+        return HashMap::new();
+    }
+    parse_launchctl_disabled(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn plist_has_active_trigger(dict: &plist::Dictionary) -> bool {
+    if dict
+        .get("RunAtLoad")
+        .and_then(Value::as_boolean)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if let Some(ka) = dict.get("KeepAlive") {
+        if ka.as_boolean() == Some(true) {
+            return true;
+        }
+        if let Some(d) = ka.as_dictionary()
+            && !d.is_empty()
+        {
+            return true;
+        }
+    }
+    [
+        "StartInterval",
+        "StartCalendarInterval",
+        "WatchPaths",
+        "QueueDirectories",
+        "Sockets",
+        "MachServices",
+        "LaunchEvents",
+    ]
+    .iter()
+    .any(|k| dict.contains_key(k))
+}
+
+/// 综合 launchd 覆盖表、plist `Disabled`、运行态与触发器，判定自启动项是否真实启用。
+pub fn resolve_startup_enabled(
+    dict: &plist::Dictionary,
+    override_disabled: Option<bool>,
+    running_pid: Option<u32>,
+) -> bool {
+    if let Some(is_disabled) = override_disabled {
+        return !is_disabled;
+    }
+    let plist_disabled = dict
+        .get("Disabled")
+        .and_then(Value::as_boolean)
+        .unwrap_or(false);
+    if plist_disabled {
+        return false;
+    }
+    if running_pid.is_some() {
+        return true;
+    }
+    // 未显式声明 RunAtLoad 时默认为有效配置；显式设为 false 时检查 KeepAlive / 定时 / 事件触发器
+    let explicit_run_at_load = dict.get("RunAtLoad").and_then(Value::as_boolean);
+    match explicit_run_at_load {
+        Some(false) => plist_has_active_trigger(dict),
+        _ => true,
+    }
+}
+
+pub fn infer_startup_publisher(label: &str, program_path: Option<&str>) -> String {
+    if let Some(seg) = label.split('.').nth(1)
+        && !seg.is_empty()
+    {
+        return seg.to_string();
+    }
+    if let Some(prog) = program_path {
+        let low = prog.to_lowercase();
+        if low.starts_with("/opt/homebrew/")
+            || low.starts_with("/usr/local/cellar/")
+            || low.starts_with("/usr/local/opt/")
+            || low.starts_with("/usr/local/bin/")
+        {
+            return "Homebrew".into();
+        }
+        if let Some(idx) = low.find(".app/") {
+            let prefix = &prog[..idx + 4];
+            if let Some(app_name) = Path::new(prefix).file_stem().and_then(|s| s.to_str())
+                && !app_name.is_empty()
+            {
+                return app_name.to_string();
+            }
+        }
+    }
+    "未知发布者".into()
 }
 
 /// 校验自启动项指向的可执行文件是否已失效：
@@ -321,6 +535,15 @@ if ($en eq '1') {
     crate::fs_utils::write_file_atomic_nofollow(&path, &xml_buf, 0o644)
         .map_err(|e| format!("写入 plist 失败: {}", e))?;
 
+    // 同步更新 gui/<uid> 覆盖表（现代 macOS 优先参考 launchctl print-disabled 覆盖表）
+    if let Some(uid) = current_uid_string() {
+        let domain_target = format!("gui/{}/{}", uid, effective_label);
+        let sub = if enable { "enable" } else { "disable" };
+        let _ = Command::new("/bin/launchctl")
+            .args([sub, &domain_target])
+            .output();
+    }
+
     // 调用 launchctl load / unload 立即生效
     let action = if enable { "load" } else { "unload" };
     let out = Command::new("/bin/launchctl")
@@ -354,7 +577,9 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
         );
     }
 
-    let running_pids = running_launchd_pids();
+    let user_pids = running_launchd_pids();
+    let user_overrides = user_launchd_disabled_overrides();
+    let (system_pids, system_overrides) = system_launchd_state();
     let mut items = Vec::new();
     let mut next_id = 1usize;
 
@@ -383,20 +608,7 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
                         .unwrap_or("unknown")
                         .to_string()
                 });
-            let disabled = dict
-                .get("Disabled")
-                .and_then(Value::as_boolean)
-                .unwrap_or(false);
-            let run_at_load = dict
-                .get("RunAtLoad")
-                .and_then(Value::as_boolean)
-                .unwrap_or(true);
             let protected = label.starts_with("com.apple.");
-            let publisher = label
-                .split('.')
-                .nth(1)
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| "未知发布者".into());
             let (program_path, description) =
                 if let Some(prog) = dict.get("Program").and_then(Value::as_string) {
                     (Some(prog.to_string()), format!("启动程序：{}", prog))
@@ -411,11 +623,22 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
                 } else {
                     (None, "后台 Launchd 任务配置".into())
                 };
+            let publisher = infer_startup_publisher(&label, program_path.as_deref());
             let missing_binary = program_path
                 .as_deref()
                 .map(binary_is_missing)
                 .unwrap_or(false);
-            let running_pid = running_pids.get(&label).copied();
+            let (running_pid, override_disabled) = match scope {
+                StartupScope::SystemDaemon => (
+                    system_pids.get(&label).copied(),
+                    system_overrides.get(&label).copied(),
+                ),
+                StartupScope::UserAgent | StartupScope::LoginItem => (
+                    user_pids.get(&label).copied(),
+                    user_overrides.get(&label).copied(),
+                ),
+            };
+            let enabled = resolve_startup_enabled(dict, override_disabled, running_pid);
 
             items.push(StartupItem {
                 id: next_id,
@@ -423,7 +646,7 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
                 publisher,
                 path: shorten_home(&path),
                 scope,
-                enabled: !disabled && run_at_load,
+                enabled,
                 protected,
                 description,
                 program_path,
