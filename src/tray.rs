@@ -1,74 +1,68 @@
+use std::time::{Duration, Instant};
+
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_icon_36.rgba");
 const TRAY_ICON_SIZE: u32 = 36;
+const BLUR_TOGGLE_DEBOUNCE_MS: u64 = 320;
 
 pub enum TrayAction {
+    /// 左键单击托盘图标（受失焦自动关闭防抖保护）
+    TogglePopover,
+    /// 右键菜单显式点击「快捷状态面板」
     OpenPopover,
     Show,
     OpenUpdates,
-    OpenRuntime,
-    OpenMigration,
-    ToggleTheme,
-    Rescan,
+    OpenSettings,
     Quit,
+}
+
+fn updates_menu_label(update_count: usize) -> String {
+    if update_count > 0 {
+        format!("查看可用更新 ({})", update_count)
+    } else {
+        "检查更新".to_string()
+    }
+}
+
+/// 面板因窗口失焦自动关闭后的极短时间内，抑制同一击左键点击图标重新弹起面板。
+pub(crate) fn should_suppress_toggle_after_blur(last_blur: Option<Instant>, now: Instant) -> bool {
+    last_blur.is_some_and(|ts| {
+        now.saturating_duration_since(ts) < Duration::from_millis(BLUR_TOGGLE_DEBOUNCE_MS)
+    })
 }
 
 pub struct TrayController {
     tray: TrayIcon,
-    stats_item: MenuItem,
-    mem_item: MenuItem,
     updates_item: MenuItem,
     popover_id: MenuId,
     show_id: MenuId,
     updates_id: MenuId,
-    runtime_id: MenuId,
-    migration_id: MenuId,
-    theme_id: MenuId,
-    rescan_id: MenuId,
+    settings_id: MenuId,
     quit_id: MenuId,
 }
 
 impl TrayController {
     pub fn new(managed_size: &str, update_count: usize) -> Result<Self, String> {
         let menu = Menu::new();
-        let popover_item = MenuItem::new("打开快捷状态面板", true, None);
-        let show_item = MenuItem::new("打开 AppCycle 主窗口", true, None);
-        let updates_label = if update_count > 0 {
-            format!("查看可用更新 ({} 项)", update_count)
-        } else {
-            "当前无可用更新".to_string()
-        };
-        let updates_item = MenuItem::new(updates_label, update_count > 0, None);
-        let runtime_item = MenuItem::new("运行监控（内存 · 孤儿 · 端口）…", true, None);
-        let migration_item = MenuItem::new("换机迁移 (Brewfile)…", true, None);
-        let theme_item = MenuItem::new("切换深色 / 浅色模式", true, None);
-        let rescan_item = MenuItem::new("立即重新扫描", true, None);
-        let stats_item = MenuItem::new(format!("已管理空间：{}", managed_size), false, None);
-        let mem_item = MenuItem::new("统一内存：检测中…", false, None);
+        let show_item = MenuItem::new("打开 AppCycle", true, None);
+        let popover_item = MenuItem::new("快捷状态面板", true, None);
+        let updates_item = MenuItem::new(updates_menu_label(update_count), true, None);
+        let settings_item = MenuItem::new("设置…", true, None);
         let quit_item = MenuItem::new("退出 AppCycle", true, None);
 
-        let popover_id = popover_item.id().clone();
         let show_id = show_item.id().clone();
+        let popover_id = popover_item.id().clone();
         let updates_id = updates_item.id().clone();
-        let runtime_id = runtime_item.id().clone();
-        let migration_id = migration_item.id().clone();
-        let theme_id = theme_item.id().clone();
-        let rescan_id = rescan_item.id().clone();
+        let settings_id = settings_item.id().clone();
         let quit_id = quit_item.id().clone();
 
-        let _ = menu.append(&popover_item);
         let _ = menu.append(&show_item);
+        let _ = menu.append(&popover_item);
+        let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&updates_item);
-        let _ = menu.append(&runtime_item);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&migration_item);
-        let _ = menu.append(&theme_item);
-        let _ = menu.append(&rescan_item);
-        let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&stats_item);
-        let _ = menu.append(&mem_item);
+        let _ = menu.append(&settings_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&quit_item);
 
@@ -82,9 +76,17 @@ impl TrayController {
         .map_err(|e| format!("加载菜单栏图标失败: {}", e))?;
 
         let tooltip = if update_count > 0 {
-            format!("AppCycle · {} 项可用更新", update_count)
+            format!(
+                "AppCycle · {} 项可用更新（左键快捷面板 · 右键菜单）",
+                update_count
+            )
+        } else if !managed_size.is_empty() {
+            format!(
+                "AppCycle · 已管理 {}（左键快捷面板 · 右键菜单）",
+                managed_size
+            )
         } else {
-            "AppCycle · macOS 软件生命周期管理".to_string()
+            "AppCycle · 左键快捷面板 · 右键菜单".to_string()
         };
 
         let title = if update_count > 0 {
@@ -98,21 +100,18 @@ impl TrayController {
             .with_title(title)
             .with_tooltip(tooltip)
             .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_menu_on_right_click(true)
             .build()
             .map_err(|e| format!("创建菜单栏图标失败: {}", e))?;
 
         Ok(Self {
             tray,
-            stats_item,
-            mem_item,
             updates_item,
             popover_id,
             show_id,
             updates_id,
-            runtime_id,
-            migration_id,
-            theme_id,
-            rescan_id,
+            settings_id,
             quit_id,
         })
     }
@@ -124,18 +123,10 @@ impl TrayController {
         pressure: appcycle_core::proc_ffi::MemoryPressure,
         mem_used: &str,
     ) {
-        self.stats_item
-            .set_text(format!("已管理空间：{}", managed_size));
-        self.mem_item.set_text(format!(
-            "统一内存：{}（压力{}）",
-            mem_used,
-            pressure.label()
-        ));
+        self.updates_item.set_text(updates_menu_label(update_count));
+        self.updates_item.set_enabled(true);
         let critical = pressure == appcycle_core::proc_ffi::MemoryPressure::Critical;
         if update_count > 0 {
-            self.updates_item
-                .set_text(format!("查看可用更新 ({} 项)", update_count));
-            self.updates_item.set_enabled(true);
             let badge = if critical {
                 format!(" {}!", update_count)
             } else {
@@ -143,41 +134,55 @@ impl TrayController {
             };
             self.tray.set_title(Some(badge));
         } else {
-            self.updates_item.set_text("当前无可用更新");
-            self.updates_item.set_enabled(false);
             self.tray.set_title(Some(if critical { " !" } else { "" }));
         }
         let tooltip = if critical {
-            format!("AppCycle · 内存压力临界（{}）", mem_used)
+            format!(
+                "AppCycle · 内存压力临界（{}）· 已管理 {}",
+                mem_used, managed_size
+            )
         } else if update_count > 0 {
-            format!("AppCycle · {} 项可用更新 · 内存 {}", update_count, mem_used)
+            format!(
+                "AppCycle · {} 项可用更新 · 内存 {} · 已管理 {}",
+                update_count, mem_used, managed_size
+            )
         } else {
-            format!("AppCycle · 统一内存 {}", mem_used)
+            format!("AppCycle · 统一内存 {} · 已管理 {}", mem_used, managed_size)
         };
         let _ = self.tray.set_tooltip(Some(tooltip));
     }
 
     pub fn poll_action(&self) -> Option<TrayAction> {
-        let ev = MenuEvent::receiver().try_recv().ok()?;
-        if ev.id == self.popover_id {
-            Some(TrayAction::OpenPopover)
-        } else if ev.id == self.show_id {
-            Some(TrayAction::Show)
-        } else if ev.id == self.updates_id {
-            Some(TrayAction::OpenUpdates)
-        } else if ev.id == self.runtime_id {
-            Some(TrayAction::OpenRuntime)
-        } else if ev.id == self.migration_id {
-            Some(TrayAction::OpenMigration)
-        } else if ev.id == self.theme_id {
-            Some(TrayAction::ToggleTheme)
-        } else if ev.id == self.rescan_id {
-            Some(TrayAction::Rescan)
-        } else if ev.id == self.quit_id {
-            Some(TrayAction::Quit)
-        } else {
-            None
+        if let Ok(ev) = MenuEvent::receiver().try_recv() {
+            if ev.id == self.popover_id {
+                return Some(TrayAction::OpenPopover);
+            } else if ev.id == self.show_id {
+                return Some(TrayAction::Show);
+            } else if ev.id == self.updates_id {
+                return Some(TrayAction::OpenUpdates);
+            } else if ev.id == self.settings_id {
+                return Some(TrayAction::OpenSettings);
+            } else if ev.id == self.quit_id {
+                return Some(TrayAction::Quit);
+            }
         }
+
+        // 排空所有积压的悬停/移动事件，仅响应左键释放（避免 Control+左键触发右键菜单时误弹面板）
+        let mut left_click_up = false;
+        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                left_click_up = true;
+            }
+        }
+        if left_click_up {
+            return Some(TrayAction::TogglePopover);
+        }
+        None
     }
 }
 
@@ -544,5 +549,29 @@ mod tests {
         // 图标靠副屏最左边缘时也正确裁剪
         let (lx, _) = compute_popover_appkit_origin(vis, -1910.0, None, 364.0, 382.0);
         assert_eq!(lx, -1920.0 + 10.0);
+    }
+
+    #[test]
+    fn updates_menu_label_reflects_count() {
+        assert_eq!(updates_menu_label(0), "检查更新");
+        assert_eq!(updates_menu_label(3), "查看可用更新 (3)");
+    }
+
+    #[test]
+    fn blur_debounce_suppresses_immediate_left_click_reopen() {
+        let now = Instant::now();
+        assert!(!should_suppress_toggle_after_blur(None, now));
+        assert!(should_suppress_toggle_after_blur(
+            Some(now - Duration::from_millis(120)),
+            now
+        ));
+        assert!(!should_suppress_toggle_after_blur(
+            Some(now - Duration::from_millis(320)),
+            now
+        ));
+        assert!(!should_suppress_toggle_after_blur(
+            Some(now - Duration::from_millis(500)),
+            now
+        ));
     }
 }

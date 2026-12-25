@@ -145,7 +145,7 @@ impl AppCycleView {
                             self.setting_toggle_row(
                                 "set-menubar",
                                 "常驻菜单栏图标",
-                                "在顶部菜单栏显示 AppCycle 快捷入口，实时查看空间与更新数量。",
+                                "在顶部菜单栏常驻图标：左键打开快捷状态面板，右键展开精简菜单。",
                                 None,
                                 s.menu_bar_resident,
                                 p,

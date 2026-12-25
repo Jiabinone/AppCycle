@@ -39,6 +39,7 @@ pub(crate) struct GlobalTrayState {
     pub(crate) main_entity: Rc<RefCell<Option<Entity<AppCycleView>>>>,
     pub(crate) popover_window: Rc<RefCell<Option<WindowHandle<TrayPopoverView>>>>,
     pub(crate) popover_opening: Rc<Cell<bool>>,
+    pub(crate) last_popover_blur_close: Rc<Cell<Option<std::time::Instant>>>,
     pub(crate) has_launched_once: Rc<Cell<bool>>,
 }
 
@@ -132,15 +133,40 @@ pub(crate) fn close_tray_popover() {
     hide_tray_popover_window();
 }
 
+/// 由窗口失焦自动触发的隐藏，记录时间戳以防左键再次点击图标时先关后开。
+pub(crate) fn close_tray_popover_from_blur(cx: &App) {
+    if let Some(state) = cx.try_global::<GlobalTrayState>() {
+        state
+            .last_popover_blur_close
+            .set(Some(std::time::Instant::now()));
+    }
+    hide_tray_popover_window();
+}
+
 pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
+    open_or_toggle_tray_popover_inner(cx, false);
+}
+
+fn open_or_toggle_tray_popover_inner(cx: &mut App, from_tray_left_click: bool) {
     let state = cx.global::<GlobalTrayState>().clone();
     if state.popover_opening.get() {
         return;
     }
     if is_tray_popover_visible() {
+        state.last_popover_blur_close.set(None);
         hide_tray_popover_window();
         return;
     }
+    if from_tray_left_click
+        && tray::should_suppress_toggle_after_blur(
+            state.last_popover_blur_close.get(),
+            std::time::Instant::now(),
+        )
+    {
+        state.last_popover_blur_close.set(None);
+        return;
+    }
+    state.last_popover_blur_close.set(None);
     if let Some(ent) = state.main_entity.borrow().clone() {
         ent.update(cx, |view, cx| view.refresh_runtime_now(false, cx));
     }
@@ -319,6 +345,7 @@ fn main() -> ExitCode {
             main_entity: Rc::new(RefCell::new(None)),
             popover_window: Rc::new(RefCell::new(None)),
             popover_opening: Rc::new(Cell::new(false)),
+            last_popover_blur_close: Rc::new(Cell::new(None)),
             has_launched_once: Rc::new(Cell::new(false)),
         };
         cx.set_global(tray_state.clone());
@@ -339,7 +366,7 @@ fn main() -> ExitCode {
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(250))
+                    .timer(Duration::from_millis(40))
                     .await;
                 let action = tray_state
                     .controller
@@ -350,34 +377,25 @@ fn main() -> ExitCode {
                     continue;
                 };
                 cx.update(|cx| match act {
-                    TrayAction::OpenPopover => open_or_toggle_tray_popover(cx),
+                    TrayAction::TogglePopover => open_or_toggle_tray_popover_inner(cx, true),
+                    TrayAction::OpenPopover => open_or_toggle_tray_popover_inner(cx, false),
                     TrayAction::Show => open_or_focus_main_window(cx, None, false),
                     TrayAction::OpenUpdates => {
                         open_or_focus_main_window(cx, Some(NavSection::Updates), false);
-                    }
-                    TrayAction::OpenRuntime => {
-                        open_or_focus_main_window(cx, Some(NavSection::Runtime), false);
-                    }
-                    TrayAction::OpenMigration => {
-                        open_or_focus_main_window(cx, Some(NavSection::Apps), false);
-                        if let Some(ent) = tray_state.main_entity.borrow().clone() {
-                            ent.update(cx, |view, cx| view.open_migration_modal(cx));
-                        }
-                    }
-                    TrayAction::ToggleTheme => {
                         if let Some(ent) = tray_state.main_entity.borrow().clone() {
                             ent.update(cx, |view, cx| {
-                                view.settings.dark_mode = !view.settings.dark_mode;
-                                view.theme = if view.settings.dark_mode {
-                                    theme::ThemeMode::Dark
-                                } else {
-                                    theme::ThemeMode::Light
-                                };
-                                view.save_settings(cx);
+                                if view.visible_updates().is_empty()
+                                    && !view.scanning
+                                    && !view.checking_updates
+                                {
+                                    view.trigger_manual_update_check(cx);
+                                }
                             });
                         }
                     }
-                    TrayAction::Rescan => open_or_focus_main_window(cx, None, true),
+                    TrayAction::OpenSettings => {
+                        open_or_focus_main_window(cx, Some(NavSection::Settings), false);
+                    }
                     TrayAction::Quit => {
                         cleanup_before_quit();
                         cx.quit();

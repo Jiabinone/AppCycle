@@ -23,12 +23,12 @@ impl TrayPopoverView {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let was_active = window.is_window_active();
-        cx.observe_window_activation(window, |view, window, _cx| {
+        cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.was_active = true;
             } else if view.was_active {
                 view.was_active = false;
-                crate::close_tray_popover();
+                crate::close_tray_popover_from_blur(cx);
             }
         })
         .detach();
