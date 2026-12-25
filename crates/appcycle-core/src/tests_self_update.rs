@@ -190,3 +190,47 @@ fn release_gate_rejects_incomplete_or_mismatched_artifacts() {
     assert!(verify().contains("类型或大小"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn sparkle_public_ed_key_allows_cask_sha256_but_rejects_unsigned_without_digest() {
+    use crate::update_verify::{UpdateVerifySpec, verify_update_package_integrity};
+    use std::fs;
+
+    let dir = crate::update_verify::create_secure_temp_dir("edkey-cask-sha256").unwrap();
+    let app = dir.join("VMPal.app");
+    fs::create_dir_all(app.join("Contents")).unwrap();
+    fs::write(
+        app.join("Contents/Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.tableplus.VMPal</string>
+  <key>SUPublicEDKey</key><string>YgOe15pkgXV0xxPbMgyl8C//gU3vl48M7xDYTW0w2BM=</string>
+</dict></plist>"#,
+    )
+    .unwrap();
+
+    let pkg = dir.join("VMPal.dmg");
+    fs::write(&pkg, b"abc").unwrap();
+    let sha256_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    // 1. 既无 sparkle:edSignature 又无强摘要 -> 严格拒绝
+    let no_digest = UpdateVerifySpec::default();
+    let err = verify_update_package_integrity(&pkg, &app, &no_digest, |_, _| {}).unwrap_err();
+    assert!(err.contains("SUPublicEDKey"));
+
+    // 2. Homebrew Cask API 提供匹配的 SHA-256 -> 放行并完成 SHA-256 校验
+    let with_sha256 = UpdateVerifySpec {
+        expected_sha256: Some(sha256_abc.into()),
+        ..Default::default()
+    };
+    assert!(verify_update_package_integrity(&pkg, &app, &with_sha256, |_, _| {}).is_ok());
+
+    // 3. SHA-256 不匹配 -> 严格拒绝
+    let bad_sha256 = UpdateVerifySpec {
+        expected_sha256: Some("0".repeat(64)),
+        ..Default::default()
+    };
+    assert!(verify_update_package_integrity(&pkg, &app, &bad_sha256, |_, _| {}).is_err());
+
+    let _ = fs::remove_dir_all(dir);
+}

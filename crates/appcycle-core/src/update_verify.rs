@@ -294,12 +294,20 @@ pub fn verify_update_package_integrity(
     spec: &UpdateVerifySpec,
     mut on_progress: impl FnMut(f32, &str),
 ) -> Result<(), String> {
+    // 非 Sparkle Appcast 渠道（如 Homebrew Cask API 提供的 SHA-256 或 Electron 的 SHA-512）
+    // 协议中不含 sparkle:edSignature，只要提供了强摘要校验，后续还会叠加 codesign + 公证 + Team ID 一致性校验。
+    let has_strong_digest =
+        spec.expected_sha256.as_deref().is_some() || spec.expected_sha512.as_deref().is_some();
     if let Some(pub_key) = read_sparkle_public_ed_key(old_app) {
-        let sig = spec.expected_ed_signature.as_deref().ok_or_else(|| {
-            "应用声明了 SUPublicEDKey，但远端缺少 sparkle:edSignature，已中止安装".to_string()
-        })?;
-        on_progress(0.72, "校验 Sparkle EdDSA 签名…");
-        verify_ed25519_file(pkg_file, &pub_key, sig)?;
+        if let Some(sig) = spec.expected_ed_signature.as_deref() {
+            on_progress(0.72, "校验 Sparkle EdDSA 签名…");
+            verify_ed25519_file(pkg_file, &pub_key, sig)?;
+        } else if !has_strong_digest {
+            return Err(
+                "应用声明了 SUPublicEDKey，但远端缺少 sparkle:edSignature 且无强摘要校验，已中止安装"
+                    .to_string(),
+            );
+        }
     }
     if spec.require_sha512 {
         let sha512 = spec
