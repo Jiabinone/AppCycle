@@ -262,27 +262,19 @@ mod tests {
         assert!(read_plist_dict_safe(&real).is_some());
         assert!(read_plist_value_safe(&link).is_err());
 
-        // 验证超节点上限的膨胀 plist 在零堆树分配预检阶段即被拦截
-        let mut bomb = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><array>",
+        // 验证超节点上限的膨胀 plist 在零堆树分配预检阶段即被拦截（一次 repeat 消除 32K 次循环）
+        let bomb = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><array>{}</array></plist>",
+            "<true/>".repeat(MAX_PLIST_NODES + 2)
         );
-        for _ in 0..(MAX_PLIST_NODES + 10) {
-            bomb.push_str("<true/>");
-        }
-        bomb.push_str("</array></plist>");
         assert!(verify_plist_node_budget(bomb.as_bytes()).is_err());
 
-        // 验证节点数很少（仅 ~100 个节点）但累计解码字节超过 4 MiB 的放大负载被拦截
-        let chunk = "A".repeat(64 * 1024);
-        let mut byte_bomb = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><array>",
+        // 验证节点数很少（仅 10 个节点）但跨节点累计解码字节超过 4 MiB 上限时被拦截（repeat 消除循环）
+        let single_tag = format!("<string>{}</string>", "A".repeat(540 * 1024));
+        let byte_bomb = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><array>{}</array></plist>",
+            single_tag.repeat(8)
         );
-        for _ in 0..80 {
-            byte_bomb.push_str("<string>");
-            byte_bomb.push_str(&chunk);
-            byte_bomb.push_str("</string>");
-        }
-        byte_bomb.push_str("</array></plist>");
         assert!(verify_plist_node_budget(byte_bomb.as_bytes()).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);

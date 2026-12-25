@@ -156,7 +156,9 @@ impl AppCycleView {
             // 阶段 3：完全独立异步检测更新（细粒度推送每一项进度）
             let p_upd = progress_shared.clone();
             let upd_task = cx.background_executor().spawn(async move {
-                appcycle_core::scan_updates_for_apps_full_with_progress(
+                let mas_ok = appcycle_core::appstore::find_mas().is_some();
+                let tc_inv = appcycle_core::toolchain_probe::inspect_installed_toolchains();
+                let (u, p) = appcycle_core::scan_updates_for_apps_full_with_progress(
                     apps_for_updates,
                     check_brew,
                     check_tc,
@@ -165,10 +167,13 @@ impl AppCycleView {
                             *g = (ratio.clamp(0.82, 0.99), label.to_string());
                         }
                     },
-                )
+                );
+                (u, p, mas_ok, tc_inv)
             });
-            let (updates, patches) = upd_task.await;
+            let (updates, patches, mas_ok, tc_inv) = upd_task.await;
             let _ = this.update(cx, |view, cx| {
+                view.mas_installed = mas_ok;
+                view.toolchain_inventory = tc_inv;
                 if view.settings.offline_mode {
                     view.scanning = false;
                     view.scan_progress_ratio = 1.0;
@@ -192,21 +197,117 @@ impl AppCycleView {
         .detach();
     }
 
+    /// 「软件更新」页主动触发的轻量并发更新重检（无需重扫全盘大目录，实时展示多源检测进度并弹出完成提示）。
+    pub(crate) fn trigger_manual_update_check(&mut self, cx: &mut Context<Self>) {
+        if self.settings.offline_mode {
+            self.set_toast("当前已开启离线模式，联网更新检测已暂停", cx);
+            return;
+        }
+        if self.scanning || self.checking_updates || self.loading {
+            return;
+        }
+        if self.apps.is_empty() {
+            self.trigger_scan(cx);
+            return;
+        }
+        self.checking_updates = true;
+        self.update_check_label = "正在并发检测 Homebrew / Sparkle / 官方源…".into();
+        self.last_update_check = std::time::Instant::now();
+        cx.notify();
+
+        let shared = Arc::new(Mutex::new(
+            "正在并发检测 Homebrew / Sparkle / 官方源…".to_string(),
+        ));
+        let s_poll = shared.clone();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                let snap = s_poll.lock().ok().map(|g| g.clone());
+                let keep_going = this
+                    .update(cx, |view, cx| {
+                        if !view.checking_updates {
+                            return false;
+                        }
+                        if let Some(lbl) = snap {
+                            view.update_check_label = lbl;
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let mut apps: Vec<_> = self.apps.clone();
+        for a in &mut apps {
+            a.new_version = None;
+            a.residuals.clear();
+            a.residuals.shrink_to_fit();
+        }
+        let check_brew = self.settings.check_homebrew_updates;
+        let check_tc = self.settings.check_toolchain_updates;
+        let s_writer = shared;
+        cx.spawn(async move |this, cx| {
+            let (updates, mas_ok, tc_inv) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mas_ok = appcycle_core::appstore::find_mas().is_some();
+                    let tc_inv = appcycle_core::toolchain_probe::inspect_installed_toolchains();
+                    let (u, _) = appcycle_core::scan_updates_for_apps_full_with_progress(
+                        apps,
+                        check_brew,
+                        check_tc,
+                        |_, label| {
+                            if let Ok(mut g) = s_writer.lock() {
+                                *g = label.to_string();
+                            }
+                        },
+                    );
+                    (u, mas_ok, tc_inv)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.mas_installed = mas_ok;
+                view.toolchain_inventory = tc_inv;
+                view.checking_updates = false;
+                view.update_check_label.clear();
+                if view.settings.offline_mode {
+                    cx.notify();
+                    return;
+                }
+                view.merge_updates_and_notify(updates, false, cx);
+            });
+        })
+        .detach();
+    }
+
     /// 后台轻量级定时更新检测（仅执行阶段 3 网络检测，不重扫全盘大目录）。
     pub(crate) fn trigger_updates_only_scan(&mut self, cx: &mut Context<Self>) {
-        if self.settings.offline_mode || self.scanning || self.loading || self.apps.is_empty() {
+        if self.settings.offline_mode
+            || self.scanning
+            || self.checking_updates
+            || self.loading
+            || self.apps.is_empty()
+        {
             return;
         }
         self.last_update_check = std::time::Instant::now();
         let mut apps: Vec<_> = self.apps.clone();
         for a in &mut apps {
+            a.new_version = None;
             a.residuals.clear();
             a.residuals.shrink_to_fit();
         }
         let check_brew = self.settings.check_homebrew_updates;
         let check_tc = self.settings.check_toolchain_updates;
         cx.spawn(async move |this, cx| {
-            let (updates, ver_pairs) = cx
+            let (updates, _) = cx
                 .background_executor()
                 .spawn(async move {
                     appcycle_core::scan_updates_for_apps_full_with_progress(
@@ -220,11 +321,6 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| {
                 if view.settings.offline_mode || view.scanning {
                     return;
-                }
-                for (id, ver) in ver_pairs {
-                    if let Some(a) = view.apps.iter_mut().find(|a| a.id == id) {
-                        a.new_version = Some(ver);
-                    }
                 }
                 view.merge_updates_and_notify(updates, true, cx);
             });
@@ -256,6 +352,17 @@ impl AppCycleView {
         }
         self.updates = merged;
         self.prune_stale_updates();
+        // 统一根据合并与去旧后的权威更新表回写每个应用的 `new_version`，保留正在升级项并清除已消失项
+        for a in &mut self.apps {
+            a.new_version = None;
+        }
+        for u in &self.updates {
+            if let Some(aid) = u.app_id
+                && let Some(a) = self.apps.iter_mut().find(|a| a.id == aid)
+            {
+                a.new_version = Some(u.to_version.clone());
+            }
+        }
         let visible = self.visible_updates();
         let visible_count = visible.len();
         let ignored_count = self.updates.len().saturating_sub(visible_count);
@@ -365,12 +472,23 @@ impl AppCycleView {
                 let disk_ver = cx
                     .background_executor()
                     .spawn(async move {
-                        appcycle_core::scanner::read_app_version(std::path::Path::new(&path_chk))
+                        appcycle_core::update_verify::read_app_version_info(std::path::Path::new(
+                            &path_chk,
+                        ))
                     })
                     .await;
-                if let Some(ver) = disk_ver
-                    && !appcycle_core::sparkle::is_newer_version(&to_ver, &ver)
+                if let Some((ver, build_ver)) = disk_ver
+                    && !appcycle_core::sparkle::is_newer_than_app(
+                        &to_ver,
+                        &ver,
+                        build_ver.as_deref(),
+                    )
                 {
+                    let disp_ver = appcycle_core::sparkle::display_installed_version(
+                        &ver,
+                        build_ver.as_deref(),
+                        &to_ver,
+                    );
                     let name_done = app_name.clone();
                     let _ = this.update(cx, |view, cx| {
                         view.prune_stale_updates();
@@ -383,12 +501,12 @@ impl AppCycleView {
                         });
                         view.push_history(
                             HistoryKind::Update,
-                            format!("完成更新 {} → {}", name_done, ver),
+                            format!("完成更新 {} → {}", name_done, disp_ver),
                             "来源：Sparkle（.pkg 安装器已完成）".into(),
                             None,
                         );
                         view.set_toast(
-                            format!("{} 已更新至 {}，列表已自动刷新", name_done, ver),
+                            format!("{} 已更新至 {}，列表已自动刷新", name_done, disp_ver),
                             cx,
                         );
                         view.sync_tray_status(cx);
@@ -555,10 +673,13 @@ impl AppCycleView {
                             if let Some(aid) = item_app_id
                                 && let Some(a) = view.apps.iter_mut().find(|a| a.id == aid)
                             {
-                                if let Some(v) = appcycle_core::scanner::read_app_version(
-                                    std::path::Path::new(&a.path),
-                                ) {
+                                if let Some((v, bv)) =
+                                    appcycle_core::update_verify::read_app_version_info(
+                                        std::path::Path::new(&a.path),
+                                    )
+                                {
                                     a.version = v;
+                                    a.build_version = bv;
                                 }
                                 a.new_version = None;
                             }

@@ -100,6 +100,7 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
             "-o",
         ])
         .arg(&tmp_path)
+        .arg("--")
         .arg(url)
         .output();
 
@@ -162,17 +163,82 @@ pub fn normalize_cask_version(ver: &str) -> String {
     base.to_string()
 }
 
-/// 从 Cask `artifacts`（uninstall.quit / zap.trash）中提取关联的真实 Bundle ID（小写）。
-pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut push_id = |raw: &str| {
-        let lower = raw.trim().to_lowercase();
-        if lower.contains('.')
-            && !lower.contains('*')
-            && !lower.contains('/')
-            && !ids.contains(&lower)
+/// 清洗沙盒/脚本目录中的 TeamIdentifier 前缀（如 `$(TeamIdentifierPrefix)com.foo.bar` 或 `5A4RE8SF68.com.foo.bar`）。
+fn strip_team_id_prefix(raw: &str) -> &str {
+    const TEAM_PREFIX_MACRO: &str = "$(teamidentifierprefix)";
+    let trimmed = raw.trim();
+    let s = if let Some(head) = trimmed.get(..TEAM_PREFIX_MACRO.len())
+        && head.eq_ignore_ascii_case(TEAM_PREFIX_MACRO)
+    {
+        &trimmed[TEAM_PREFIX_MACRO.len()..]
+    } else {
+        trimmed
+    };
+    if let Some((first, rest)) = s.split_once('.')
+        && first.len() == 10
+        && first
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && rest.bytes().filter(|&b| b == b'.').count() >= 2
+    {
+        return rest;
+    }
+    s
+}
+
+/// 计算 Cask Token 与候选 Bundle ID 的归属亲和度（区分正主包与 `uninstall.quit` 共享伴生进程）。
+fn bundle_affinity_score(token: &str, bundle_id_lower: &str, base_weight: u8) -> u8 {
+    let mut score = base_weight;
+    let tok_base = token.split('@').next().unwrap_or(token);
+    let tok_compact: String = tok_base
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let bid_compact: String = bundle_id_lower
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    if tok_compact.len() >= 3 && bid_compact.contains(&tok_compact) {
+        score = score.saturating_add(60);
+    } else if let Some(last_seg) = tok_base.rsplit('-').next()
+        && last_seg.len() >= 4
+        && bundle_id_lower
+            .rsplit('.')
+            .next()
+            .is_some_and(|tail| tail.contains(&last_seg.to_ascii_lowercase()))
+    {
+        score = score.saturating_add(30);
+    }
+    score
+}
+
+/// 从 Cask `artifacts` 中提取带归属优先级的 `(bundle_id_lower, score)` 列表。
+pub(crate) fn extract_cask_bundle_ids_ranked(
+    token: &str,
+    artifacts: &[serde_json::Value],
+) -> Vec<(String, u8)> {
+    let mut ranked: Vec<(String, u8)> = Vec::new();
+    let mut push_id = |raw: &str, base_weight: u8| {
+        let cleaned = strip_team_id_prefix(raw);
+        let lower = cleaned.trim().to_lowercase();
+        if !lower.contains('.')
+            || lower.starts_with('.')
+            || lower.ends_with('.')
+            || lower.contains('*')
+            || lower.contains('/')
+            || lower.contains('$')
+            || lower.contains(' ')
         {
-            ids.push(lower);
+            return;
+        }
+        let sc = bundle_affinity_score(token, &lower, base_weight);
+        if let Some((_, existing)) = ranked.iter_mut().find(|(id, _)| *id == lower) {
+            if sc > *existing {
+                *existing = sc;
+            }
+        } else {
+            ranked.push((lower, sc));
         }
     };
 
@@ -180,12 +246,13 @@ pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
         if let Some(arr) = art.get("uninstall").and_then(|v| v.as_array()) {
             for item in arr {
                 if let Some(q) = item.get("quit") {
+                    // `uninstall.quit` 常包含共享更新器（如 com.microsoft.autoupdate2），给予较低基础分 10
                     if let Some(s) = q.as_str() {
-                        push_id(s);
+                        push_id(s, 10);
                     } else if let Some(list) = q.as_array() {
                         for elem in list {
                             if let Some(s) = elem.as_str() {
-                                push_id(s);
+                                push_id(s, 10);
                             }
                         }
                     }
@@ -199,37 +266,40 @@ pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
                         let Some(s) = p.as_str() else {
                             continue;
                         };
-                        if let Some(rest) = s.strip_prefix("~/Library/Preferences/")
-                            && let Some(bid) = rest.strip_suffix(".plist")
+                        let s_lower = s.to_ascii_lowercase();
+                        if s_lower.starts_with("~/library/preferences/")
+                            && s_lower.ends_with(".plist")
                         {
-                            push_id(bid);
-                        } else if let Some(rest) =
-                            s.strip_prefix("~/Library/Saved Application State/")
-                            && let Some(bid) = rest.strip_suffix(".savedState")
+                            let inner =
+                                &s["~/library/preferences/".len()..s.len() - ".plist".len()];
+                            push_id(inner, 25);
+                        } else if s_lower.starts_with("~/library/saved application state/")
+                            && s_lower.ends_with(".savedstate")
                         {
-                            push_id(bid);
+                            let inner = &s["~/library/saved application state/".len()
+                                ..s.len() - ".savedstate".len()];
+                            push_id(inner, 25);
                         } else {
-                            for prefix in [
-                                "~/Library/Application Support/",
-                                "~/Library/Caches/",
-                                "~/Library/HTTPStorages/",
-                                "~/Library/Containers/",
-                                "~/Library/WebKit/",
+                            for prefix_low in [
+                                "~/library/application support/",
+                                "~/library/application scripts/",
+                                "~/library/caches/",
+                                "~/library/httpstorages/",
+                                "~/library/containers/",
+                                "~/library/group containers/",
+                                "~/library/webkit/",
                             ] {
-                                if let Some(rest) = s.strip_prefix(prefix) {
-                                    let lower = rest.trim().to_lowercase();
+                                if s_lower.starts_with(prefix_low) {
+                                    let rest = &s[prefix_low.len()..];
+                                    let cleaned = strip_team_id_prefix(rest).trim();
+                                    let lower = cleaned.to_lowercase();
                                     let dot_cnt = lower.bytes().filter(|&b| b == b'.').count();
                                     if dot_cnt >= 2
-                                        && !lower.starts_with('.')
-                                        && !lower.ends_with('.')
-                                        && !lower.contains('/')
-                                        && !lower.contains('*')
-                                        && !lower.contains(' ')
                                         && !lower.ends_with(".binarycookies")
                                         && !lower.ends_with(".plist")
                                         && !lower.ends_with(".savedstate")
                                     {
-                                        push_id(rest);
+                                        push_id(cleaned, 22);
                                     }
                                     break;
                                 }
@@ -240,18 +310,58 @@ pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
             }
         }
     }
-    ids
+    ranked
+}
+
+/// 从 Cask `artifacts`（uninstall.quit / zap.trash）中提取关联的真实 Bundle ID（小写）。
+pub fn extract_cask_bundle_ids(artifacts: &[serde_json::Value]) -> Vec<String> {
+    extract_cask_bundle_ids_ranked("", artifacts)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// 仅从本地已有 `brew_casks.json` 缓存构建 `token -> 首选主 Bundle ID 列表` 映射（零网络阻塞），供 `brew outdated` 关联本地应用。
+pub(crate) fn cached_token_bundle_map() -> HashMap<String, Vec<String>> {
+    let mut map = HashMap::new();
+    let Some(path) = home_dir().map(|h| {
+        h.join("Library/Caches/com.appcycle.desktop")
+            .join("brew_casks.json")
+    }) else {
+        return map;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return map;
+    };
+    if !is_complete_json_array(&raw) {
+        return map;
+    }
+    let Ok(records) = serde_json::from_str::<Vec<CaskRecord>>(&raw) else {
+        return map;
+    };
+    for rec in records {
+        let mut ranked = extract_cask_bundle_ids_ranked(&rec.token, &rec.artifacts);
+        // 剔除无亲和度加成的纯 `uninstall.quit` 共享伴生进程（10 分），防止如 `microsoft-excel` 误将 `com.microsoft.autoupdate2` 纳入主包映射
+        ranked.retain(|(_, score)| *score >= 20);
+        ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
+        let ids: Vec<String> = ranked.into_iter().map(|(id, _)| id).collect();
+        if !ids.is_empty() {
+            map.insert(rec.token.to_ascii_lowercase(), ids);
+        }
+    }
+    map
 }
 
 struct CaskMeta {
     token: String,
+    raw_version: String,
     version: String,
     url: Option<String>,
     sha256: Option<String>,
 }
 
 /// 利用 Homebrew 官方公开 Cask JSON API（`formulae.brew.sh/api/cask.json`）检测更新。
-/// 优先按 `CFBundleIdentifier` 精准匹配，消除如 `Telegram.app` 同名异主（Desktop vs Swift 原生版）误报。
+/// 按归属亲和度加权绑定 `CFBundleIdentifier`，避免套件 `uninstall.quit` 共享更新器（如 `Microsoft AutoUpdate`）或 `@nightly` 通道抢占正主。
 pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<UpdateItem> {
     let Some(raw) = load_or_fetch_casks_json() else {
         return Vec::new();
@@ -260,21 +370,30 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
         return Vec::new();
     };
 
-    let mut by_bundle_id: HashMap<String, usize> = HashMap::new();
+    let mut by_bundle_id: HashMap<String, (usize, u8)> = HashMap::new();
     let mut metas: Vec<CaskMeta> = Vec::new();
 
     for rec in records {
+        if rec.deprecated || rec.disabled || rec.token.contains('@') {
+            continue;
+        }
         let ver = normalize_cask_version(&rec.version);
         if ver.is_empty() || ver.eq_ignore_ascii_case("latest") {
             continue;
         }
-        let bundle_ids = extract_cask_bundle_ids(&rec.artifacts);
+        let ranked_ids = extract_cask_bundle_ids_ranked(&rec.token, &rec.artifacts);
         let idx = metas.len();
-        for bid in &bundle_ids {
-            by_bundle_id.entry(bid.clone()).or_insert(idx);
+        for (bid, score) in ranked_ids {
+            match by_bundle_id.get(&bid).copied() {
+                Some((_, prev_score)) if prev_score >= score => {}
+                _ => {
+                    by_bundle_id.insert(bid, (idx, score));
+                }
+            }
         }
         metas.push(CaskMeta {
             token: rec.token,
+            raw_version: rec.version,
             version: ver,
             url: rec.url,
             sha256: rec
@@ -294,25 +413,22 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
         let meta_opt = by_bundle_id
             .get(&app_bid_lower)
             .copied()
-            .and_then(|i| metas.get(i));
+            .and_then(|(i, _)| metas.get(i));
 
         let Some(meta) = meta_opt else {
             continue;
         };
-        // 排除“大套装附带子组件”的误配（例如 intune-company-portal 附带 Microsoft AutoUpdate.app）
-        if app
-            .bundle_id
-            .eq_ignore_ascii_case("com.microsoft.autoupdate2")
-            && meta.token != "microsoft-auto-update"
-        {
-            continue;
-        }
         if crate::sparkle::is_newer_than_app(
-            &meta.version,
+            &meta.raw_version,
             &app.version,
             app.build_version.as_deref(),
         ) {
             let is_brew_installed = app.source == AppSource::Homebrew;
+            let from_disp = crate::sparkle::display_installed_version(
+                &app.version,
+                app.build_version.as_deref(),
+                &meta.version,
+            );
             app.new_version = Some(meta.version.clone());
             updates.push(UpdateItem {
                 id: next_id,
@@ -321,7 +437,7 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
                 package_name: Some(meta.token.clone()),
                 icon_text: app.icon_text.clone(),
                 icon_color: app.icon_color,
-                from_version: app.version.clone(),
+                from_version: from_disp,
                 to_version: meta.version.clone(),
                 source: if is_brew_installed {
                     UpdateSource::Homebrew
@@ -505,4 +621,56 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
     }
 
     Err("未检测到 Homebrew，且该条目没有可用直链地址".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranked_bundle_ids_prefers_primary_cask_over_suite_quit_helper_and_strips_team_prefix() {
+        let intune_art: Vec<serde_json::Value> =
+            serde_json::from_str(r#"[{"uninstall": [{"quit": "com.microsoft.autoupdate2"}]}]"#)
+                .unwrap();
+        let mau_art: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"uninstall": [{"quit": ["com.microsoft.autoupdate2"]}]}, {"zap": [{"trash": ["~/Library/Preferences/com.microsoft.autoupdate2.plist"]}]}]"#,
+        )
+        .unwrap();
+        let s_intune = extract_cask_bundle_ids_ranked("intune-company-portal", &intune_art)
+            .into_iter()
+            .find(|(b, _)| b == "com.microsoft.autoupdate2")
+            .map(|(_, s)| s)
+            .unwrap();
+        let s_mau = extract_cask_bundle_ids_ranked("microsoft-auto-update", &mau_art)
+            .into_iter()
+            .find(|(b, _)| b == "com.microsoft.autoupdate2")
+            .map(|(_, s)| s)
+            .unwrap();
+        assert!(s_mau > s_intune, "mau={} vs intune={}", s_mau, s_intune);
+
+        let macro_art: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"zap": [{"trash": ["~/Library/Application Scripts/$(TeamIdentifierPrefix)com.tencent.xinWeChat"]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_cask_bundle_ids(&macro_art),
+            vec!["com.tencent.xinwechat".to_string()]
+        );
+
+        let team10_art: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"zap": [{"trash": ["~/Library/Group Containers/5A4RE8SF68.com.tencent.xinWeChat"]}]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            extract_cask_bundle_ids(&team10_art),
+            vec!["com.tencent.xinwechat".to_string()]
+        );
+
+        // 多字节 UTF-8 跨越第 23 字节边界时安全返回，不触发切片 panic
+        let utf8_art: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"zap": [{"trash": ["~/Library/Caches/com.example.测试应用名称超长边界校验"]}]}]"#,
+        )
+        .unwrap();
+        let _ = extract_cask_bundle_ids(&utf8_art);
+    }
 }

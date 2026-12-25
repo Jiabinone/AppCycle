@@ -2,15 +2,18 @@ use crate::app_replace::{PreviousApp, install_staged};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::process::quit_app;
-use crate::sparkle_xml::{extract_attr, extract_enclosure_slice, extract_tag};
 use crate::trash::is_protected_path;
 use crate::update_verify::{
     MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir,
     extract_zip_with_size_limit, is_https_url, open_https_url, read_app_version_info,
     unique_sibling_path, verify_and_open_pkg, verify_app_signature_and_notarization,
     verify_team_id_match, verify_update_package_integrity,
+};
+
+pub use crate::sparkle_check::{
+    check_sparkle_updates, check_sparkle_updates_with_progress, display_installed_version,
+    is_newer_than_app, is_newer_version, parse_appcast_latest, parse_appcast_latest_with_sig,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,13 +43,31 @@ struct DmgGuard {
     mounted: bool,
 }
 
+/// 可靠卸载 DMG 挂载点：常规 `detach` 被 `syspolicyd` / `Spotlight` 短暂占用失败时退避重试并回退 `-force`，杜绝僵尸卷残留。
+fn detach_dmg_reliable(mount_point: &Path) {
+    for attempt in 0..3 {
+        let ok = Command::new("/usr/bin/hdiutil")
+            .args(["detach", "-quiet", "--"])
+            .arg(mount_point)
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok || !mount_point.exists() {
+            return;
+        }
+        if attempt < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+    }
+    let _ = Command::new("/usr/bin/hdiutil")
+        .args(["detach", "-force", "-quiet", "--"])
+        .arg(mount_point)
+        .status();
+}
+
 impl Drop for DmgGuard {
     fn drop(&mut self) {
         if self.mounted {
-            let _ = Command::new("/usr/bin/hdiutil")
-                .args(["detach", "-quiet"])
-                .arg(&self.mount_point)
-                .status();
+            detach_dmg_reliable(&self.mount_point);
         }
     }
 }
@@ -57,6 +78,77 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// 启动后台自愈：清扫 `$TMPDIR` 下因历史进程异常退出或强退遗留的本人属主孤儿 `appcycle-sparkle-*` / `appcycle-selfupdate-*` 目录与挂载点。
+pub fn cleanup_stale_update_temp_dirs() -> usize {
+    use std::os::unix::fs::MetadataExt;
+    use std::time::{Duration, SystemTime};
+
+    let base = std::env::temp_dir();
+    let Ok(entries) = std::fs::read_dir(&base) else {
+        return 0;
+    };
+    let my_uid = crate::proc_ffi::current_uid();
+    let my_pid = std::process::id();
+    let alive_pids: std::collections::HashSet<u32> = crate::proc_ffi::sample_all_processes()
+        .into_iter()
+        .map(|p| p.pid)
+        .collect();
+    let mut cleaned = 0usize;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let rest = if let Some(r) = name.strip_prefix("appcycle-sparkle-") {
+            r
+        } else if let Some(r) = name.strip_prefix("appcycle-self-update-") {
+            r
+        } else if let Some(r) = name.strip_prefix("appcycle-release-check-") {
+            r
+        } else if let Some(r) = name.strip_prefix("appcycle-selfupdate-") {
+            r
+        } else {
+            continue;
+        };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != my_uid {
+            continue;
+        }
+
+        // 新命名格式 `<prefix>-<pid>-<nanos>-<seq>`：检测 `<pid>` 是否已不存在；旧格式 `<prefix>-<ts>`：仅清理超过 2 小时的陈旧目录
+        let segments: Vec<&str> = rest.split('-').collect();
+        let is_stale = if segments.len() >= 3
+            && let Ok(owner_pid) = segments[0].parse::<u32>()
+        {
+            owner_pid != my_pid
+                && owner_pid > 1
+                && !alive_pids.is_empty()
+                && !alive_pids.contains(&owner_pid)
+        } else {
+            meta.modified()
+                .ok()
+                .and_then(|m| SystemTime::now().duration_since(m).ok())
+                .is_some_and(|age| age > Duration::from_secs(2 * 3600))
+        };
+
+        if !is_stale {
+            continue;
+        }
+        let mnt = path.join("mnt");
+        if std::fs::symlink_metadata(&mnt).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir())
+        {
+            detach_dmg_reliable(&mnt);
+        }
+        if std::fs::remove_dir_all(&path).is_ok() {
+            cleaned += 1;
+        }
+    }
+    cleaned
 }
 
 fn find_matching_app(
@@ -261,6 +353,7 @@ where
             browser_ua,
             "--max-time",
             "4",
+            "--",
             download_url,
         ])
         .output()
@@ -303,6 +396,7 @@ where
             "-o",
         ])
         .arg(&pkg_file)
+        .arg("--")
         .arg(download_url)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -504,284 +598,4 @@ pub fn auto_update_sparkle_app(
         download_url,
         |_, _| {},
     )
-}
-
-/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version`、下载 URL 与 `edSignature`。
-pub fn parse_appcast_latest_with_sig(
-    xml: &str,
-) -> Option<(String, Option<String>, Option<String>)> {
-    let mut best_ver: Option<String> = None;
-    let mut best_url: Option<String> = None;
-    let mut best_ed_sig: Option<String> = None;
-
-    for chunk in xml.split("<item").skip(1) {
-        if !chunk.starts_with(['>', ' ', '\t', '\n', '\r']) {
-            continue;
-        }
-        let item_end = chunk.find("</item>").unwrap_or(chunk.len());
-        let item = &chunk[..item_end];
-
-        let enc_slice = extract_enclosure_slice(item);
-        let ver = enc_slice
-            .and_then(|e| extract_attr(e, "sparkle:shortVersionString"))
-            .or_else(|| extract_tag(item, "sparkle:shortVersionString"))
-            .or_else(|| enc_slice.and_then(|e| extract_attr(e, "sparkle:version")))
-            .or_else(|| extract_tag(item, "sparkle:version"));
-
-        let Some(v) = ver else {
-            continue;
-        };
-        let v_clean = v.trim().trim_start_matches('v').to_string();
-        if v_clean.is_empty() {
-            continue;
-        }
-        let url = enc_slice.and_then(|e| extract_attr(e, "url"));
-        let ed_sig = enc_slice.and_then(|e| extract_attr(e, "sparkle:edSignature"));
-
-        match &best_ver {
-            None => {
-                best_ver = Some(v_clean);
-                best_url = url;
-                best_ed_sig = ed_sig;
-            }
-            Some(cur) if is_newer_version(&v_clean, cur) => {
-                best_ver = Some(v_clean);
-                best_url = url;
-                best_ed_sig = ed_sig;
-            }
-            _ => {}
-        }
-    }
-
-    best_ver.map(|v| (v, best_url, best_ed_sig))
-}
-
-/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version` 与下载 URL。
-pub fn parse_appcast_latest(xml: &str) -> Option<(String, Option<String>)> {
-    parse_appcast_latest_with_sig(xml).map(|(v, url, _)| (v, url))
-}
-
-/// 精确判断远端版本是否严格高于本地应用（综合 `CFBundleShortVersionString` 与 `CFBundleVersion`）。
-/// 彻底消除 `WeChat 4.2.1 vs 4.2.1.100`、`UTM 5.0.9 vs 5.0.9-2`、`Excel 16.118 vs 16.118.26121439`、`AdGuard 2.20.5 vs 2.20.5.2645` 等误报。
-pub fn is_newer_than_app(remote: &str, short_ver: &str, build_ver: Option<&str>) -> bool {
-    let parse_nums = |v: &str| -> Vec<u64> {
-        let s = v.trim().trim_start_matches('v');
-        let s = s.split(',').next().unwrap_or(s);
-        let s = s.split('+').next().unwrap_or(s);
-        let s = match s.split_once('-') {
-            Some((left, right)) if right.chars().any(|c| c.is_ascii_alphabetic()) => left,
-            _ => s,
-        };
-        s.split(|c: char| !c.is_ascii_digit())
-            .filter(|part| !part.is_empty())
-            .filter_map(|part| part.parse::<u64>().ok())
-            .collect()
-    };
-
-    let r = parse_nums(remote);
-    let l = parse_nums(short_ver);
-    if r.is_empty() || l.is_empty() {
-        return false;
-    }
-
-    // 1. 若远端完整字符串直接等于本地 CFBundleVersion，必然已是同一版本
-    if let Some(bv) = build_ver
-        && remote.trim().eq_ignore_ascii_case(bv.trim())
-    {
-        return false;
-    }
-
-    // 2. 仅比较双方共有的语义版本前缀段（例如 4.2.1 vs 4.2.1）
-    let common_len = r.len().min(l.len());
-    for i in 0..common_len {
-        if r[i] > l[i] {
-            return true;
-        }
-        if r[i] < l[i] {
-            return false;
-        }
-    }
-
-    // 3. 若共有前缀完全相等、且远端仅多了 build/打包尾段（如 4.2.1.100 vs 4.2.1）：
-    //    仅当本地存在同样段数的完整 CFBundleVersion 且严格小于远端时，才判定为真更新！
-    if r.len() > l.len()
-        && let Some(bv) = build_ver
-    {
-        let b = parse_nums(bv);
-        if b.len() == r.len() {
-            for i in 0..r.len() {
-                if r[i] > b[i] {
-                    return true;
-                }
-                if r[i] < b[i] {
-                    return false;
-                }
-            }
-            return false;
-        }
-        if let Some(last_r) = r.last()
-            && let Some(last_b) = b.last()
-            && b.len() == 1
-            && *last_r == *last_b
-        {
-            return false;
-        }
-    }
-
-    false
-}
-
-/// 轻量数字分段版本比较：如 `1.10.0 > 1.9.2`（自动忽略 `-53be01da` 类 git hash / build 尾缀）。
-pub fn is_newer_version(remote: &str, local: &str) -> bool {
-    is_newer_than_app(remote, local, None)
-}
-
-/// 通过系统 `curl`（带超时、6 路有界并发）检测带 `SUFeedURL` 的第三方应用是否有远端更新。
-pub fn check_sparkle_updates_with_progress<F>(
-    apps: &mut [AppEntry],
-    start_id: usize,
-    on_progress: F,
-) -> Vec<UpdateItem>
-where
-    F: FnMut(usize, usize, &str) + Send,
-{
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let candidates: Vec<(usize, String, String, String, u32, String)> = apps
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, a)| {
-            if a.new_version.is_some() {
-                return None;
-            }
-            let feed = a.sparkle_feed.clone()?;
-            if !is_https_url(&feed) {
-                return None;
-            }
-            Some((
-                idx,
-                a.name.clone(),
-                a.version.clone(),
-                a.icon_text.clone(),
-                a.icon_color,
-                feed,
-            ))
-        })
-        .take(12)
-        .collect();
-
-    let total = candidates.len();
-    if total == 0 {
-        return Vec::new();
-    }
-
-    let next_idx = AtomicUsize::new(0);
-    let done = AtomicUsize::new(0);
-    let progress_cb = Mutex::new(on_progress);
-    let found = Mutex::new(Vec::<(
-        usize,
-        String,
-        String,
-        String,
-        u32,
-        String,
-        Option<String>,
-        Option<String>,
-    )>::new());
-    let workers = total.min(6);
-
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
-                loop {
-                    let i = next_idx.fetch_add(1, Ordering::Relaxed);
-                    if i >= total {
-                        break;
-                    }
-                    let (app_idx, ref name, ref local_ver, ref icon_text, icon_color, ref feed_url) =
-                        candidates[i];
-                    let cur_done = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if let Ok(mut cb) = progress_cb.lock() {
-                        cb(cur_done, total, name);
-                    }
-                    if crate::settings::offline_checks() {
-                        break;
-                    }
-                    let Ok(out) = Command::new("/usr/bin/curl")
-                        .args([
-                            "-fsSL",
-                            "--proto",
-                            "=https",
-                            "--proto-redir",
-                            "=https",
-                            "--max-filesize",
-                            "8388608",
-                            "--max-time",
-                            "2.5",
-                            "--retry",
-                            "0",
-                            feed_url,
-                        ])
-                        .output()
-                    else {
-                        continue;
-                    };
-                    if !out.status.success() {
-                        continue;
-                    }
-                    let xml = String::from_utf8_lossy(&out.stdout);
-                    let Some((remote_ver, dl_url, ed_sig)) = parse_appcast_latest_with_sig(&xml)
-                    else {
-                        continue;
-                    };
-                    if is_newer_version(&remote_ver, local_ver)
-                        && let Ok(mut guard) = found.lock()
-                    {
-                        guard.push((
-                            app_idx,
-                            name.clone(),
-                            local_ver.clone(),
-                            icon_text.clone(),
-                            icon_color,
-                            remote_ver,
-                            dl_url,
-                            ed_sig,
-                        ));
-                    }
-                }
-            });
-        }
-    });
-
-    let mut updates = Vec::new();
-    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url, ed_sig)) in
-        (start_id..).zip(found.into_inner().unwrap_or_default())
-    {
-        apps[app_idx].new_version = Some(remote_ver.clone());
-        updates.push(UpdateItem {
-            id: next_id,
-            app_id: Some(apps[app_idx].id),
-            name,
-            package_name: None,
-            icon_text,
-            icon_color,
-            from_version: local_ver,
-            to_version: remote_ver,
-            source: UpdateSource::Sparkle,
-            is_cask: false,
-            download_url: dl_url,
-            expected_sha512: None,
-            expected_sha256: None,
-            expected_ed_signature: ed_sig,
-            require_integrity_check: false,
-            notes: "检测到 Sparkle Appcast 远端新版本".into(),
-        });
-    }
-
-    updates
-}
-
-pub fn check_sparkle_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<UpdateItem> {
-    check_sparkle_updates_with_progress(apps, start_id, |_, _, _| {})
 }

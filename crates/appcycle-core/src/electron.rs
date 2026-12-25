@@ -2,7 +2,6 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::models::{AppEntry, UpdateItem, UpdateSource};
-use crate::sparkle::is_newer_version;
 use crate::update_verify::is_https_url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,12 +148,15 @@ pub fn parse_latest_mac_yml_with_sha512(
                 .next()
                 .unwrap_or(&p)
                 .to_ascii_lowercase();
+            let prefer_arm = !cfg!(target_arch = "x86_64");
+            let is_arm_pkg = lower.contains("arm64") || lower.contains("aarch64");
+            let matches_host_arch = if prefer_arm { is_arm_pkg } else { !is_arm_pkg };
             if lower.ends_with(".zip") {
-                if lower.contains("arm64") || first_zip.is_none() {
+                if matches_host_arch || first_zip.is_none() {
                     *first_zip = Some((full, sha));
                 }
             } else if lower.ends_with(".dmg") {
-                if lower.contains("arm64") || first_dmg.is_none() {
+                if matches_host_arch || first_dmg.is_none() {
                     *first_dmg = Some((full, sha));
                 }
             } else if lower.ends_with(".pkg") && fallback.is_none() {
@@ -310,7 +312,21 @@ where
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let candidates: Vec<(usize, String, String, String, u32, ElectronFeedConfig)> = apps
+    if crate::settings::offline_checks() {
+        return Vec::new();
+    }
+
+    struct ElectronCandidate {
+        app_idx: usize,
+        name: String,
+        local_ver: String,
+        local_build: Option<String>,
+        icon_text: String,
+        icon_color: u32,
+        cfg: ElectronFeedConfig,
+    }
+
+    let candidates: Vec<ElectronCandidate> = apps
         .iter()
         .enumerate()
         .filter_map(|(idx, a)| {
@@ -320,16 +336,16 @@ where
             let yml_path = Path::new(&a.path).join("Contents/Resources/app-update.yml");
             let content = std::fs::read_to_string(&yml_path).ok()?;
             let cfg = parse_app_update_yml(&content)?;
-            Some((
-                idx,
-                a.name.clone(),
-                a.version.clone(),
-                a.icon_text.clone(),
-                a.icon_color,
+            Some(ElectronCandidate {
+                app_idx: idx,
+                name: a.name.clone(),
+                local_ver: a.version.clone(),
+                local_build: a.build_version.clone(),
+                icon_text: a.icon_text.clone(),
+                icon_color: a.icon_color,
                 cfg,
-            ))
+            })
         })
-        .take(20)
         .collect();
 
     let total = candidates.len();
@@ -360,11 +376,10 @@ where
                     if i >= total {
                         break;
                     }
-                    let (app_idx, ref name, ref local_ver, ref icon_text, icon_color, ref cfg) =
-                        candidates[i];
+                    let cand = &candidates[i];
                     let cur_done = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if let Ok(mut cb) = progress_cb.lock() {
-                        cb(cur_done, total, name);
+                        cb(cur_done, total, &cand.name);
                     }
                     if crate::settings::offline_checks() {
                         break;
@@ -379,10 +394,11 @@ where
                             "--max-filesize",
                             "2097152",
                             "--max-time",
-                            "2.5",
+                            "3",
                             "--retry",
                             "0",
-                            &cfg.latest_url,
+                            "--",
+                            &cand.cfg.latest_url,
                         ])
                         .output()
                     else {
@@ -393,19 +409,27 @@ where
                     }
                     let yaml = String::from_utf8_lossy(&out.stdout);
                     let Some((remote_ver, dl_url, sha512)) =
-                        parse_latest_mac_yml_with_sha512(&yaml, &cfg.base_url)
+                        parse_latest_mac_yml_with_sha512(&yaml, &cand.cfg.base_url)
                     else {
                         continue;
                     };
-                    if is_newer_version(&remote_ver, local_ver)
-                        && let Ok(mut guard) = found.lock()
+                    if crate::sparkle::is_newer_than_app(
+                        &remote_ver,
+                        &cand.local_ver,
+                        cand.local_build.as_deref(),
+                    ) && let Ok(mut guard) = found.lock()
                     {
+                        let from_disp = crate::sparkle::display_installed_version(
+                            &cand.local_ver,
+                            cand.local_build.as_deref(),
+                            &remote_ver,
+                        );
                         guard.push((
-                            app_idx,
-                            name.clone(),
-                            local_ver.clone(),
-                            icon_text.clone(),
-                            icon_color,
+                            cand.app_idx,
+                            cand.name.clone(),
+                            from_disp,
+                            cand.icon_text.clone(),
+                            cand.icon_color,
                             remote_ver,
                             dl_url,
                             sha512,

@@ -1,13 +1,16 @@
-use std::process::Command;
+use std::collections::HashMap;
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
 use crate::models::{
     AppEntry, AppSource, UpdateItem, UpdateSource, icon_color_for_name, icon_fallback_text,
 };
-use crate::sparkle::is_newer_version;
+use crate::sparkle::{display_installed_version, is_newer_than_app};
 
 #[derive(Debug, Deserialize)]
 struct ItunesLookupResp {
@@ -29,6 +32,219 @@ struct ItunesAppItem {
     track_view_url: Option<String>,
     #[serde(rename = "releaseNotes", default)]
     release_notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MasListNdjsonLine {
+    #[serde(rename = "adamID", default)]
+    adam_id: Option<u64>,
+    #[serde(rename = "bundleID", default)]
+    bundle_id: Option<String>,
+}
+
+/// 探测本机是否已安装 `mas`（Mac App Store CLI）。
+pub fn find_mas() -> Option<&'static str> {
+    ["/opt/homebrew/bin/mas", "/usr/local/bin/mas"]
+        .into_iter()
+        .find(|&bin| {
+            Command::new(bin)
+                .arg("--version")
+                .env("MAS_NO_AUTO_INDEX", "1")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+}
+
+/// 校验 Mac App Store `adamID` 是否为纯数字标识符（1..=24 位），阻断任何参数注入。
+pub fn is_valid_mas_app_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 通过 Homebrew 一键安装 `mas` CLI 工具。
+pub fn install_mas_via_homebrew() -> Result<String, String> {
+    if crate::settings::offline_checks() {
+        return Err("当前已开启离线模式，无法联网安装 mas".into());
+    }
+    if find_mas().is_some() {
+        return Ok("本机已安装 mas".into());
+    }
+    let Some(brew) = crate::homebrew::find_brew() else {
+        return Err("未检测到 Homebrew，请先安装 Homebrew 后再安装 mas".into());
+    };
+    let out = Command::new(brew)
+        .args(["install", "--formula", "--", "mas"])
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .env("NO_COLOR", "1")
+        .env("HOMEBREW_COLOR", "0")
+        .output()
+        .map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+    if out.status.success() && find_mas().is_some() {
+        Ok("已成功安装 mas，已启用原生 Mac App Store 更新引擎".into())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            "brew install mas 未成功完成".into()
+        } else {
+            format!("安装 mas 失败：{}", stderr)
+        })
+    }
+}
+
+/// 调用 `mas upgrade -- <adam_id>` 尝试直接升级指定 App Store 应用。
+pub fn upgrade_mas_app(adam_id: &str) -> Result<String, String> {
+    if !is_valid_mas_app_id(adam_id) {
+        return Err(format!("无效的 App Store 应用 ID：{}", adam_id));
+    }
+    let Some(mas) = find_mas() else {
+        return Err("未检测到 mas CLI".into());
+    };
+    let Some((ok, combined)) =
+        run_mas_with_timeout(mas, &["upgrade", "--", adam_id], Duration::from_secs(180))
+    else {
+        return Err("mas upgrade 执行超时".into());
+    };
+    let lower = combined.to_ascii_lowercase();
+    if !ok
+        || lower.contains("requires root")
+        || lower.contains("root privileges")
+        || lower.contains("error:")
+    {
+        let first_err = combined
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("Warning:"))
+            .unwrap_or("需要系统 App Store 授权");
+        return Err(first_err.to_string());
+    }
+    Ok(format!("已通过 mas 完成升级 (#{})", adam_id))
+}
+
+/// 带超时保护运行 `mas` 子命令，自动注入 `MAS_NO_AUTO_INDEX=1` 避免触发后台 Spotlight 重建阻塞。
+fn run_mas_with_timeout(mas_bin: &str, args: &[&str], timeout: Duration) -> Option<(bool, String)> {
+    let mut child = Command::new(mas_bin)
+        .args(args)
+        .env("MAS_NO_AUTO_INDEX", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let h_out = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = out_pipe {
+            let _ = r.take(8 * 1024 * 1024).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let h_err = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = err_pipe {
+            let _ = r.take(2 * 1024 * 1024).read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+
+    let stdout_bytes = h_out.join().unwrap_or_default();
+    let stderr_bytes = h_err.join().unwrap_or_default();
+    let st = status?;
+    let stdout_str = String::from_utf8_lossy(&stdout_bytes);
+    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+    let combined = if stderr_str.trim().is_empty() {
+        stdout_str.into_owned()
+    } else if stdout_str.trim().is_empty() {
+        stderr_str.into_owned()
+    } else {
+        format!("{}\n{}", stdout_str, stderr_str)
+    };
+    Some((st.success(), combined))
+}
+
+/// 解析 `mas list --json` 的 NDJSON 输出（每行一个 JSON 对象），构建 `adam_id -> bundle_id_lower` 映射。
+pub fn parse_mas_list_ndjson(raw: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            continue;
+        }
+        if let Ok(rec) = serde_json::from_str::<MasListNdjsonLine>(trimmed)
+            && let (Some(adam), Some(bid)) = (rec.adam_id, rec.bundle_id)
+        {
+            let bid_clean = bid.trim().to_lowercase();
+            if adam > 0 && !bid_clean.is_empty() {
+                map.insert(adam.to_string(), bid_clean);
+            }
+        }
+    }
+    map
+}
+
+/// 解析 `mas outdated` 文本输出（兼容 `mas 1.x ~ 7.x` 右对齐前导空格格式）：
+/// 例如 ` 932747118  Shadowrocket          (2.2.93 -> 2.2.94)` -> `("932747118", "Shadowrocket", "2.2.93", "2.2.94")`。
+pub fn parse_mas_outdated_output(raw: &str) -> Vec<(String, String, String, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("Warning:") {
+            continue;
+        }
+        let digit_len = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digit_len == 0 {
+            continue;
+        }
+        let adam_id = &trimmed[..digit_len];
+        if !is_valid_mas_app_id(adam_id) {
+            continue;
+        }
+        let rest = trimmed[digit_len..].trim();
+        if !rest.ends_with(')') {
+            continue;
+        }
+        let Some(open_paren) = rest.rfind('(') else {
+            continue;
+        };
+        let app_name = rest[..open_paren].trim();
+        let ver_pair = &rest[open_paren + 1..rest.len() - 1];
+        let Some((from_raw, to_raw)) = ver_pair.split_once("->") else {
+            continue;
+        };
+        let from_ver = from_raw.trim();
+        let to_ver = to_raw.trim();
+        if app_name.is_empty() || from_ver.is_empty() || to_ver.is_empty() || to_ver == "unknown" {
+            continue;
+        }
+        out.push((
+            adam_id.to_string(),
+            app_name.to_string(),
+            from_ver.to_string(),
+            to_ver.to_string(),
+        ));
+    }
+    out
 }
 
 /// 解析 Apple iTunes Lookup API JSON，返回 `(version, store_url, release_notes)`。
@@ -84,6 +300,7 @@ fn fetch_lookup_country(
             "4194304",
             "--max-time",
             "6",
+            "--",
             &url,
         ])
         .output()
@@ -99,16 +316,145 @@ pub fn lookup_app_store_latest(bundle_id: &str) -> Option<(String, String, Optio
     fetch_lookup_country(bundle_id, "cn").or_else(|| fetch_lookup_country(bundle_id, "us"))
 }
 
-/// 并发检测本机 Mac App Store 应用的可更新版本（零外部工具依赖，无需登录）。
+/// 尝试通过本机 `mas outdated` 原生引擎检测更新；成功返回 `Some(updates)`，未安装或执行异常返回 `None` 以便无缝回退 Web API。
+fn try_check_via_mas<F>(
+    apps: &mut [AppEntry],
+    base_id: usize,
+    on_progress: &mut F,
+) -> Option<Vec<UpdateItem>>
+where
+    F: FnMut(usize, usize, &str) + Send,
+{
+    let mas = find_mas()?;
+    on_progress(0, 1, "mas outdated");
+    let (ok, stdout) = run_mas_with_timeout(mas, &["outdated"], Duration::from_secs(12))?;
+    if !ok {
+        return None;
+    }
+    let outdated = parse_mas_outdated_output(&stdout);
+    if outdated.is_empty() {
+        on_progress(1, 1, "mas 已完成校验");
+        return Some(Vec::new());
+    }
+
+    let adam_to_bundle = run_mas_with_timeout(mas, &["list", "--json"], Duration::from_secs(5))
+        .filter(|(ok_list, _)| *ok_list)
+        .map(|(_, raw)| parse_mas_list_ndjson(&raw))
+        .unwrap_or_default();
+
+    let mut updates = Vec::new();
+    let total = outdated.len();
+    for (idx, (adam_id, mas_name, mas_from, mas_to)) in outdated.into_iter().enumerate() {
+        on_progress(idx + 1, total, &mas_name);
+        let mapped_bid = adam_to_bundle.get(&adam_id);
+        let matched_idx = apps
+            .iter()
+            .position(|a| {
+                !a.protected && mapped_bid.is_some_and(|b| a.bundle_id.eq_ignore_ascii_case(b))
+            })
+            .or_else(|| {
+                apps.iter().position(|a| {
+                    a.source == AppSource::AppStore
+                        && !a.protected
+                        && a.name.eq_ignore_ascii_case(&mas_name)
+                })
+            });
+
+        let store_url = format!("macappstore://apps.apple.com/app/id{}", adam_id);
+        let next_id = base_id + updates.len();
+
+        if let Some(app_idx) = matched_idx {
+            let app = &mut apps[app_idx];
+            if app.new_version.is_some() {
+                continue;
+            }
+            if !is_newer_than_app(&mas_to, &app.version, app.build_version.as_deref()) {
+                continue;
+            }
+            let from_disp =
+                display_installed_version(&app.version, app.build_version.as_deref(), &mas_to);
+            app.new_version = Some(mas_to.clone());
+            updates.push(UpdateItem {
+                id: next_id,
+                app_id: Some(app.id),
+                name: app.name.clone(),
+                package_name: Some(adam_id.clone()),
+                icon_text: app.icon_text.clone(),
+                icon_color: app.icon_color,
+                from_version: from_disp,
+                to_version: mas_to,
+                source: UpdateSource::AppStore,
+                is_cask: false,
+                download_url: Some(store_url),
+                expected_sha512: None,
+                expected_sha256: None,
+                expected_ed_signature: None,
+                require_integrity_check: false,
+                notes: format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id),
+            });
+        } else {
+            updates.push(UpdateItem {
+                id: next_id,
+                app_id: None,
+                name: mas_name.clone(),
+                package_name: Some(adam_id.clone()),
+                icon_text: icon_fallback_text(&mas_name),
+                icon_color: icon_color_for_name(&mas_name),
+                from_version: mas_from,
+                to_version: mas_to,
+                source: UpdateSource::AppStore,
+                is_cask: false,
+                download_url: Some(store_url),
+                expected_sha512: None,
+                expected_sha256: None,
+                expected_ed_signature: None,
+                require_integrity_check: false,
+                notes: format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id),
+            });
+        }
+    }
+
+    Some(updates)
+}
+
+/// 双模检测本机 Mac App Store 应用更新：
+/// 1. 若已安装 `mas` CLI，优先走原生 `mas outdated`（毫秒级完成，精准覆盖 iOS/Mac 通用购买应用）；
+/// 2. 若未安装 `mas` 或执行异常，自动无缝回退至国区/美区 iTunes Lookup API 免登录并发检测。
 pub fn check_app_store_updates_with_progress<F>(
     apps: &mut [AppEntry],
     base_id: usize,
-    on_progress: F,
+    mut on_progress: F,
 ) -> Vec<UpdateItem>
 where
     F: FnMut(usize, usize, &str) + Send,
 {
-    let targets: Vec<(usize, usize, String, String, String)> = apps
+    if crate::settings::offline_checks() {
+        return Vec::new();
+    }
+
+    let has_any_mas_app = apps
+        .iter()
+        .any(|a| a.source == AppSource::AppStore && !a.protected && a.new_version.is_none());
+    if !has_any_mas_app {
+        return Vec::new();
+    }
+
+    if let Some(mas_updates) = try_check_via_mas(apps, base_id, &mut on_progress) {
+        return mas_updates;
+    }
+
+    struct StoreTarget {
+        app_idx: usize,
+        app_id: usize,
+        name: String,
+        bundle_id: String,
+        version: String,
+        build_version: Option<String>,
+        icon_text: String,
+        icon_color: u32,
+    }
+
+    let targets: Vec<StoreTarget> = apps
         .iter()
         .enumerate()
         .filter(|(_, a)| {
@@ -118,14 +464,15 @@ where
                 && !a.bundle_id.trim().is_empty()
                 && !a.version.trim().is_empty()
         })
-        .map(|(idx, a)| {
-            (
-                idx,
-                a.id,
-                a.name.clone(),
-                a.bundle_id.clone(),
-                a.version.clone(),
-            )
+        .map(|(idx, a)| StoreTarget {
+            app_idx: idx,
+            app_id: a.id,
+            name: a.name.clone(),
+            bundle_id: a.bundle_id.clone(),
+            version: a.version.clone(),
+            build_version: a.build_version.clone(),
+            icon_text: a.icon_text.clone(),
+            icon_color: a.icon_color,
         })
         .collect();
 
@@ -145,24 +492,31 @@ where
             s.spawn(|| {
                 loop {
                     let pos = next_idx.fetch_add(1, Ordering::Relaxed);
-                    let Some((app_idx, app_id, name, bid, cur_ver)) = targets.get(pos).cloned()
-                    else {
+                    let Some(t) = targets.get(pos) else {
                         break;
                     };
-                    if let Some((latest, store_url, notes)) = lookup_app_store_latest(&bid)
-                        && is_newer_version(&latest, &cur_ver)
+                    if crate::settings::offline_checks() {
+                        break;
+                    }
+                    if let Some((latest, store_url, notes)) = lookup_app_store_latest(&t.bundle_id)
+                        && is_newer_than_app(&latest, &t.version, t.build_version.as_deref())
                     {
                         let note_text = notes
                             .map(|n| format!("App Store 新版本：{}", n))
-                            .unwrap_or_else(|| "检测到 Mac App Store 远端新版本".into());
+                            .unwrap_or_else(|| "来源：Apple iTunes 公开目录检测".into());
+                        let from_disp = display_installed_version(
+                            &t.version,
+                            t.build_version.as_deref(),
+                            &latest,
+                        );
                         let item = UpdateItem {
                             id: base_id,
-                            app_id: Some(app_id),
-                            name: name.clone(),
-                            package_name: Some(bid),
-                            icon_text: icon_fallback_text(&name),
-                            icon_color: icon_color_for_name(&name),
-                            from_version: cur_ver,
+                            app_id: Some(t.app_id),
+                            name: t.name.clone(),
+                            package_name: Some(t.bundle_id.clone()),
+                            icon_text: t.icon_text.clone(),
+                            icon_color: t.icon_color,
+                            from_version: from_disp,
                             to_version: latest,
                             source: UpdateSource::AppStore,
                             is_cask: false,
@@ -174,12 +528,12 @@ where
                             notes: note_text,
                         };
                         if let Ok(mut g) = results.lock() {
-                            g.push((app_idx, item));
+                            g.push((t.app_idx, item));
                         }
                     }
                     let finished = done_cnt.fetch_add(1, Ordering::Relaxed) + 1;
                     if let Ok(mut f) = cb.lock() {
-                        f(finished, total, &name);
+                        f(finished, total, &t.name);
                     }
                 }
             });
@@ -199,4 +553,62 @@ where
         out.push(item);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_mas_outdated_with_leading_spaces_warnings_and_localized_names() {
+        let sample = "\
+Warning: Found a likely App Store app that is not indexed in Spotlight
+ 932747118  Shadowrocket          (2.2.93 -> 2.2.94)
+6447957425  沉浸式翻译 (Safari)   (1.36.5 -> 1.37.0)
+1569813296  1Password for Safari  (8.12.50 -> unknown)
+";
+        let parsed = parse_mas_outdated_output(sample);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(
+            parsed[0],
+            (
+                "932747118".into(),
+                "Shadowrocket".into(),
+                "2.2.93".into(),
+                "2.2.94".into()
+            )
+        );
+        assert_eq!(
+            parsed[1],
+            (
+                "6447957425".into(),
+                "沉浸式翻译 (Safari)".into(),
+                "1.36.5".into(),
+                "1.37.0".into()
+            )
+        );
+    }
+
+    #[test]
+    fn parses_mas_list_ndjson_and_validates_adam_id() {
+        let ndjson = r#"
+Warning: Indexing now
+{"name":""}
+{"adamID":6447957425,"bundleID":"com.immersivetranslate.Immersive-Translate","name":"沉浸式翻译"}
+{"adamID":497799835,"bundleID":"com.apple.dt.Xcode","name":"Xcode"}
+"#;
+        let map = parse_mas_list_ndjson(ndjson);
+        assert_eq!(
+            map.get("6447957425").map(String::as_str),
+            Some("com.immersivetranslate.immersive-translate")
+        );
+        assert_eq!(
+            map.get("497799835").map(String::as_str),
+            Some("com.apple.dt.xcode")
+        );
+        assert!(is_valid_mas_app_id("6447957425"));
+        assert!(!is_valid_mas_app_id(""));
+        assert!(!is_valid_mas_app_id("--force"));
+        assert!(!is_valid_mas_app_id("123;id"));
+    }
 }

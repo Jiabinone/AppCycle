@@ -592,12 +592,12 @@ mod tests {
         );
 
         let mut ready = false;
-        for _ in 0..40 {
+        for _ in 0..200 {
             if sock_path.exists() && send_session_command(&sock_path, &token, "PING").is_ok() {
                 ready = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert!(ready, "helper socket should bind and pass PING handshake");
         // token 文件启动后应已被销毁
@@ -650,11 +650,11 @@ mod tests {
 
         // LOCK 后后台守护进程应立即退出并自动清理 socket 与会话目录
         assert!(send_session_command(&sock_path, &token, "LOCK").is_ok());
-        for _ in 0..40 {
+        for _ in 0..200 {
             if !session_dir.exists() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!sock_path.exists());
         assert!(!session_dir.exists());
@@ -665,7 +665,7 @@ mod tests {
         let ttl = if std::env::var_os("APPCYCLE_TEST_FULL_TTL").is_some() {
             ADMIN_SESSION_TTL_SECS
         } else {
-            3
+            1
         };
         let (uid, gid) = current_uid_gid().unwrap();
         let (dir, socket, token_path, token) = prepare_session_dir(uid).unwrap();
@@ -680,14 +680,14 @@ mod tests {
                 .success()
         );
         while !socket.exists() && start.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert!(send_session_command(&socket, &token, "PING").is_ok());
         assert!(!token_path.exists());
-        while dir.exists() && start.elapsed() < Duration::from_secs(ttl + 5) {
-            std::thread::sleep(Duration::from_millis(100));
+        while dir.exists() && start.elapsed() < Duration::from_secs(ttl + 3) {
+            std::thread::sleep(Duration::from_millis(15));
         }
-        assert!(start.elapsed() >= Duration::from_secs(ttl - 1));
+        assert!(start.elapsed() >= Duration::from_millis(ttl.saturating_mul(800)));
         assert!(!socket.exists() && !dir.exists());
     }
 

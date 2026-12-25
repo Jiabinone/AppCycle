@@ -41,7 +41,8 @@ pub fn find_brew() -> Option<&'static str> {
         })
 }
 
-/// 真实检测 Homebrew 可更新的 Formula 与 Cask（未安装或离线时优雅返回空列表）。
+/// 真实检测 Homebrew 可更新的 Formula 与 Cask（启用 `--greedy-auto-updates` 覆盖带 `auto_updates true` 的桌面软件，
+/// 并用本机磁盘真实 `.app` 的 `Info.plist` `(ShortVersion, Build)` 二次去伪，消除已在应用内自更到最新版的假阳性误报）。
 pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
     if crate::settings::offline_checks() {
         return Vec::new();
@@ -50,7 +51,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
         return Vec::new();
     };
     let Ok(out) = Command::new(brew)
-        .args(["outdated", "--json=v2"])
+        .args(["outdated", "--greedy-auto-updates", "--json=v2"])
         .env("HOMEBREW_NO_AUTO_UPDATE", "1")
         .output()
     else {
@@ -63,44 +64,108 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
         return Vec::new();
     };
 
+    let token_bundles = crate::brew_api::cached_token_bundle_map();
+    let compact_alnum = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
+
     let mut items = Vec::new();
     let mut next_id = 1usize;
 
     for cask in parsed.casks {
-        let from = cask
-            .installed_versions
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "已安装".into());
-        let name_match = cask.name.to_lowercase();
-        let mut matched_app_id = None;
-        for app in apps.iter_mut() {
-            let norm = app.name.to_lowercase().replace(' ', "-");
-            if norm == name_match || app.bundle_id.to_lowercase().contains(&name_match) {
-                app.new_version = Some(cask.current_version.clone());
-                matched_app_id = Some(app.id);
-                break;
-            }
+        let token_lower = cask.name.to_ascii_lowercase();
+        let token_base = token_lower.split('@').next().unwrap_or(&token_lower);
+        let token_compact = compact_alnum(token_base);
+        let mapped_bids = token_bundles.get(&token_lower);
+
+        // 优先严格按 Cask 关联的主 Bundle ID 降序权重逐个查找本机应用，其次按紧凑字母数字名或 Bundle ID 包含关系匹配
+        let matched_idx = mapped_bids
+            .and_then(|bids| {
+                bids.iter().find_map(|bid| {
+                    apps.iter()
+                        .position(|app| app.bundle_id.eq_ignore_ascii_case(bid))
+                })
+            })
+            .or_else(|| {
+                apps.iter().position(|app| {
+                    let app_compact = compact_alnum(&app.name);
+                    (!token_compact.is_empty() && app_compact == token_compact)
+                        || app.name.to_lowercase().replace(' ', "-") == token_lower
+                        || (token_base.len() >= 4
+                            && app.bundle_id.to_lowercase().contains(token_base))
+                })
+            });
+
+        let clean_to = crate::brew_api::normalize_cask_version(&cask.current_version);
+        if clean_to.is_empty() || clean_to.eq_ignore_ascii_case("latest") {
+            continue;
         }
-        items.push(UpdateItem {
-            id: next_id,
-            app_id: matched_app_id,
-            name: cask.name.clone(),
-            package_name: Some(cask.name.clone()),
-            icon_text: icon_fallback_text(&cask.name),
-            icon_color: icon_color_for_name(&cask.name),
-            from_version: from,
-            to_version: cask.current_version,
-            source: UpdateSource::Homebrew,
-            is_cask: true,
-            download_url: None,
-            expected_sha512: None,
-            expected_sha256: None,
-            expected_ed_signature: None,
-            require_integrity_check: false,
-            notes: "Homebrew Cask 可用更新".into(),
-        });
-        next_id += 1;
+
+        if let Some(idx) = matched_idx {
+            let app = &mut apps[idx];
+            // 关键二次去伪：与磁盘真实 .app 版本核对（若应用已在内部自更新至最新版则直接跳过）
+            if !crate::sparkle::is_newer_than_app(
+                &cask.current_version,
+                &app.version,
+                app.build_version.as_deref(),
+            ) {
+                continue;
+            }
+            let from_disp = crate::sparkle::display_installed_version(
+                &app.version,
+                app.build_version.as_deref(),
+                &clean_to,
+            );
+            app.new_version = Some(clean_to.clone());
+            items.push(UpdateItem {
+                id: next_id,
+                app_id: Some(app.id),
+                name: app.name.clone(),
+                package_name: Some(cask.name.clone()),
+                icon_text: app.icon_text.clone(),
+                icon_color: app.icon_color,
+                from_version: from_disp,
+                to_version: clean_to,
+                source: UpdateSource::Homebrew,
+                is_cask: true,
+                download_url: None,
+                expected_sha512: None,
+                expected_sha256: None,
+                expected_ed_signature: None,
+                require_integrity_check: false,
+                notes: format!("Homebrew Cask 可用更新 ({})", cask.name),
+            });
+            next_id += 1;
+        } else {
+            let from_raw = cask
+                .installed_versions
+                .first()
+                .map(|v| crate::brew_api::normalize_cask_version(v))
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "已安装".into());
+            items.push(UpdateItem {
+                id: next_id,
+                app_id: None,
+                name: cask.name.clone(),
+                package_name: Some(cask.name.clone()),
+                icon_text: icon_fallback_text(&cask.name),
+                icon_color: icon_color_for_name(&cask.name),
+                from_version: from_raw,
+                to_version: clean_to,
+                source: UpdateSource::Homebrew,
+                is_cask: true,
+                download_url: None,
+                expected_sha512: None,
+                expected_sha256: None,
+                expected_ed_signature: None,
+                require_integrity_check: false,
+                notes: "Homebrew Cask 可用更新".into(),
+            });
+            next_id += 1;
+        }
     }
 
     for f in parsed.formulae {

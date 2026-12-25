@@ -10,14 +10,23 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 cd "${ROOT_DIR}"
 
-echo "[1/4] Building release binary..."
-cargo build --locked --release
+echo "[1/4] Building binary..."
+if [[ "${APPCYCLE_FAST_BUNDLE:-0}" == "1" ]]; then
+  cargo build --locked
+  BIN_SRC="${ROOT_DIR}/target/debug/appcycle"
+else
+  cargo build --locked --release
+  BIN_SRC="${ROOT_DIR}/target/release/appcycle"
+fi
 
 echo "[2/4] Creating bundle structure at ${APP_DIR}..."
 rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
-cp "${ROOT_DIR}/target/release/appcycle" "${MACOS_DIR}/${APP_NAME}"
+cp "${BIN_SRC}" "${MACOS_DIR}/${APP_NAME}"
+if [[ "${APPCYCLE_FAST_BUNDLE:-0}" == "1" ]]; then
+  strip -x "${MACOS_DIR}/${APP_NAME}" 2>/dev/null || true
+fi
 cp "${ROOT_DIR}/assets/AppCycle.icns" "${RESOURCES_DIR}/AppCycle.icns"
 cp "${ROOT_DIR}/assets/icon_128.png" "${RESOURCES_DIR}/icon_128.png"
 cp "${ROOT_DIR}/assets/icon_dark_128.png" "${RESOURCES_DIR}/icon_dark_128.png"
@@ -45,9 +54,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.12</string>
+    <string>0.1.13</string>
     <key>CFBundleVersion</key>
-    <string>13</string>
+    <string>14</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
@@ -77,8 +86,8 @@ fi
 echo "Done! Bundle created at: ${APP_DIR}"
 BUNDLE_KB="$(du -sk "${APP_DIR}" | awk '{print $1}')"
 du -sh "${APP_DIR}"
-# 体积守护硬门禁：7.5 MB (7680 KB)
-if (( BUNDLE_KB > 7680 )); then
+# 体积守护硬门禁：正式 Release 包（fat LTO）严格 <= 7.5 MB (7680 KB)
+if [[ "${APPCYCLE_FAST_BUNDLE:-0}" != "1" ]] && (( BUNDLE_KB > 7680 )); then
   echo "ERROR: AppCycle.app bundle size (${BUNDLE_KB} KB) exceeds 7.5 MB governance threshold!" >&2
   exit 1
 fi

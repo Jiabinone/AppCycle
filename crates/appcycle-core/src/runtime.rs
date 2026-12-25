@@ -280,6 +280,10 @@ impl RuntimeSampler {
         self.prev_at = Some(now);
         self.prev_cpu_ns = next_cpu_map;
 
+        let live_by_pid: HashMap<u32, &RawProcSample> =
+            raw_procs.iter().map(|p| (p.pid, p)).collect();
+        prune_dead_frozen_pids(&live_by_pid);
+
         build_runtime_snapshot(
             read_system_memory_snapshot(),
             &raw_procs,
@@ -317,7 +321,6 @@ pub(crate) fn build_runtime_snapshot(
 ) -> RuntimeSnapshot {
     let my_uid = current_uid();
     let by_pid: HashMap<u32, &RawProcSample> = raw_procs.iter().map(|p| (p.pid, p)).collect();
-    prune_dead_frozen_pids(&by_pid);
 
     let mut app_by_path_lower: HashMap<String, &AppEntry> = HashMap::with_capacity(apps.len());
     for app in apps {

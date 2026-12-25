@@ -440,8 +440,8 @@ impl AppCycleView {
                             ),
                             self.setting_toggle_row(
                                 "set-toolchain-upd",
-                                "检测多语言全局工具链更新（rustup / npm / pnpm / cargo）",
-                                "默认关闭以保持极速扫描；开启后将在「软件更新 → 开发工具链」展示更新并支持一键升级。",
+                                "检测多语言全局工具链更新（Rustup / Cargo / Node / NVM / pnpm / Bun / uv / pipx / Go / gh）",
+                                "直读本机全局工具元数据并向官方公开 Registry / GitHub Releases 查询版本（自动跳过私有源与本地 link 包）。",
                                 Some("可选"),
                                 s.check_toolchain_updates,
                                 p,

@@ -9,7 +9,6 @@ use appcycle_core::cache::load_snapshot_cache;
 use appcycle_core::discover::{DiscoverItem, DiscoverSource};
 use appcycle_core::fs_utils::{VolumeSpace, root_volume_space};
 use appcycle_core::history::{load_history, save_history};
-use appcycle_core::sparkle::is_newer_version;
 use appcycle_core::watcher::{AppRemovalEvent, snapshot_app_paths};
 use appcycle_core::{
     AppEntry, AppSettings, Arch, CleanupItem, CleanupKind, HistoryEntry, HistoryKind, StartupItem,
@@ -88,6 +87,11 @@ pub struct AppCycleView {
     pub(crate) scanning: bool,
     pub(crate) scan_progress_ratio: f32,
     pub(crate) scan_progress_label: String,
+    pub(crate) checking_updates: bool,
+    pub(crate) update_check_label: String,
+    pub(crate) mas_installed: bool,
+    pub(crate) installing_mas: bool,
+    pub(crate) toolchain_inventory: appcycle_core::toolchain_probe::ToolchainInventory,
     pub(crate) upgrading_all: bool,
     pub(crate) batch_upgrade_progress: Option<(usize, usize, f32, String)>,
     pub(crate) active_updates: HashMap<String, (f32, String)>,
@@ -175,6 +179,9 @@ impl AppCycleView {
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
         let init_fda = appcycle_core::fs_utils::check_full_disk_access();
+        let init_mas = ["/opt/homebrew/bin/mas", "/usr/local/bin/mas"]
+            .into_iter()
+            .any(|p| std::path::Path::new(p).is_file());
         let init_selected = init_apps.first().map(|a| a.id);
 
         let initial_history: Vec<HistoryEntry> = load_history()
@@ -191,6 +198,11 @@ impl AppCycleView {
             scanning: false,
             scan_progress_ratio: 0.0,
             scan_progress_label: String::new(),
+            checking_updates: false,
+            update_check_label: String::new(),
+            mas_installed: init_mas,
+            installing_mas: false,
+            toolchain_inventory: Default::default(),
             upgrading_all: false,
             batch_upgrade_progress: None,
             active_updates: HashMap::new(),
@@ -273,6 +285,21 @@ impl AppCycleView {
         view.start_trash_watcher(cx);
         view.start_status_poller(cx);
         view.start_runtime_poller(cx);
+        // 启动后台自愈清扫异常中断遗留的孤儿更新临时目录，并盘点本机已安装的开发工具链生态
+        cx.spawn(async move |this, cx| {
+            let inv = cx
+                .background_executor()
+                .spawn(async move {
+                    let _ = appcycle_core::sparkle::cleanup_stale_update_temp_dirs();
+                    appcycle_core::toolchain_probe::inspect_installed_toolchains()
+                })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.toolchain_inventory = inv;
+                cx.notify();
+            });
+        })
+        .detach();
         view.refresh_runtime_now(false, cx);
         view.start_update_scheduler(cx);
         if !view.settings.offline_mode {
@@ -434,11 +461,18 @@ impl AppCycleView {
             let Some(app) = self.apps.iter_mut().find(|a| a.id == aid) else {
                 return false;
             };
-            // 若磁盘 Info.plist 已更新（如用户刚通过一键更新或软件自身升级），立即同步最新版本号
-            if let Some(ver) = appcycle_core::scanner::read_app_version(&PathBuf::from(&app.path)) {
+            // 若磁盘 Info.plist 已更新（如用户刚通过一键更新或软件自身升级），同步最新 ShortVersion 与 Build
+            if let Some((ver, build_ver)) =
+                appcycle_core::update_verify::read_app_version_info(&PathBuf::from(&app.path))
+            {
                 app.version = ver;
+                app.build_version = build_ver;
             }
-            if !is_newer_version(&u.to_version, &app.version) {
+            if !appcycle_core::sparkle::is_newer_than_app(
+                &u.to_version,
+                &app.version,
+                app.build_version.as_deref(),
+            ) {
                 stale_app_ids.push(aid);
                 false
             } else {

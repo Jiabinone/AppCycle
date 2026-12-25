@@ -11,6 +11,6 @@ echo "[2/3] Running clippy (-D warnings)..."
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
 echo "[3/3] Running tests..."
-cargo test --locked --workspace -- --test-threads=1
+cargo test --locked --workspace
 
 echo "All checks passed."

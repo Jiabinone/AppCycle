@@ -1,15 +1,9 @@
-use appcycle_core::cache::save_snapshot_cache;
-use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
-use appcycle_core::sparkle::{SnapshotPolicy, UpdateOutcome, update_with_snapshot_policy};
-use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
+use appcycle_core::{AppSource, HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::app_view::AppCycleView;
 use crate::ui::{app_icon, badge, card, progress_bar, section_header};
@@ -47,6 +41,42 @@ impl AppCycleView {
             .iter()
             .filter(|u| u.source == UpdateSource::Sparkle)
             .count();
+        let toolchain_count = visible_all
+            .iter()
+            .filter(|u| u.source == UpdateSource::Toolchain)
+            .count();
+
+        let is_checking_now = self.scanning || self.checking_updates;
+        let check_btn = div()
+            .id("btn-check-updates-now")
+            .px(px(12.0))
+            .py(px(8.0))
+            .rounded(px(9.0))
+            .bg(if is_checking_now {
+                p.accent_soft
+            } else {
+                p.surface
+            })
+            .border_1()
+            .border_color(if is_checking_now { p.accent } else { p.border })
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if is_checking_now {
+                p.accent_text
+            } else {
+                p.text_muted
+            })
+            .when(!is_checking_now && !self.settings.offline_mode, |d| {
+                d.cursor_pointer().hover(|s| s.bg(p.surface_hover))
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.trigger_manual_update_check(cx);
+            }))
+            .child(if is_checking_now {
+                "↻ 检测更新中…"
+            } else {
+                "↻ 检查更新"
+            });
 
         let update_all_btn = div()
             .id("btn-update-all")
@@ -85,8 +115,19 @@ impl AppCycleView {
                 },
             );
 
+        let header_actions = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(check_btn)
+            .child(update_all_btn);
+
         let upd_subtitle = if self.settings.offline_mode {
             "联网检测已暂停".into()
+        } else if self.checking_updates {
+            format!("正在检测可用更新 · {}", self.update_check_label)
+        } else if self.scanning {
+            format!("正在扫描本机与远端更新 · {}", self.scan_progress_label)
         } else if visible_all.is_empty() {
             if ignored_total > 0 {
                 format!("无待更新项（已忽略 {} 条更新规则）", ignored_total)
@@ -103,6 +144,9 @@ impl AppCycleView {
             }
             if sparkle_count > 0 {
                 parts.push(format!("Sparkle {}", sparkle_count));
+            }
+            if toolchain_count > 0 {
+                parts.push(format!("开发工具链 {}", toolchain_count));
             }
             if ignored_total > 0 {
                 parts.push(format!("已忽略 {}", ignored_total));
@@ -124,7 +168,7 @@ impl AppCycleView {
             .child(section_header(
                 "软件更新",
                 upd_subtitle,
-                Some(update_all_btn.into_any_element()),
+                Some(header_actions.into_any_element()),
                 p,
             ))
             .child(
@@ -201,6 +245,20 @@ impl AppCycleView {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
+                    .when(
+                        !self.mas_installed
+                            && (self.update_source_filter == UpdateSource::AppStore
+                                || (self.update_source_filter == UpdateSource::All
+                                    && self
+                                        .apps
+                                        .iter()
+                                        .any(|a| a.source == AppSource::AppStore && !a.protected))),
+                        |d| d.child(self.render_mas_guide_banner(cx)),
+                    )
+                    .when(
+                        self.update_source_filter == UpdateSource::Toolchain,
+                        |d| d.child(self.render_toolchain_overview_banner(cx)),
+                    )
                     .when(items.is_empty(), |d| {
                         d.child(
                             card(p)
@@ -212,40 +270,45 @@ impl AppCycleView {
                                 .text_color(p.text_subtle)
                                 .child(match self.update_source_filter {
                                     _ if self.settings.offline_mode => "暂无缓存更新",
+                                    _ if is_checking_now => "正在并发检测 Homebrew、Sparkle、App Store、官方源与多语言开发工具链，请稍候…",
                                     UpdateSource::All => "当前所有检测源均无待更新软件",
-                                    UpdateSource::Homebrew => "没有待更新的 Homebrew 软件（或未安装 brew）",
-                                    UpdateSource::AppStore => "没有待更新的 App Store 软件（或未安装 mas）",
+                                    UpdateSource::Homebrew => "没有待更新的 Homebrew 软件",
+                                    UpdateSource::AppStore => {
+                                        if self.mas_installed {
+                                            "本机所有 App Store 软件均已是最新版本（已启用 mas 原生引擎）"
+                                        } else {
+                                            "当前未检测到独立 Mac App Store 软件更新"
+                                        }
+                                    }
                                     UpdateSource::Sparkle => "没有待更新的 Sparkle / 直链应用",
-                                    UpdateSource::Toolchain => "没有待更新的开发工具链（可在设置开启 rustup/npm/pnpm/cargo 检测）",
+                                    UpdateSource::Toolchain => {
+                                        if !self.settings.check_toolchain_updates {
+                                            "请点击上方「一键开启并立即检测」启用多语言开发工具链检测"
+                                        } else if self.toolchain_inventory.total_packages > 0 {
+                                            "本机已纳管的全部全局开发工具链均已是最新版本"
+                                        } else {
+                                            "未在本机检测到已安装的全局开发工具"
+                                        }
+                                    }
                                 }),
                         )
                     })
                     .children(items.into_iter().map(|item| {
                         let uid = item.id;
                         let ukey = item.stable_key();
-                        let item_app_id = item.app_id;
                         let name_copy = item.name.clone();
-                        let pkg_name = item
-                            .package_name
-                            .clone()
-                            .unwrap_or_else(|| item.name.clone());
-                        let is_cask = item.is_cask;
                         let is_sparkle = item.source == UpdateSource::Sparkle;
                         let is_appstore = item.source == UpdateSource::AppStore;
-                        let is_toolchain = item.source == UpdateSource::Toolchain;
-                        let dl_url = item.download_url.clone();
                         let dl_url_browser = item.download_url.clone();
-                        let verify_spec = item.verify_spec();
                         let target_app = item
                             .app_id
                             .and_then(|aid| self.apps.iter().find(|a| a.id == aid));
                         let real_icon_path = target_app.and_then(|a| a.icon_png_path.clone());
-                        let target_app_path = target_app.map(|a| a.path.clone());
-                        let target_bundle_id = target_app.map(|a| a.bundle_id.clone());
                         let ignore_key = self.update_ignore_key(&item);
                         let ignore_ver = item.to_version.clone();
                         let row_progress = self.active_updates.get(&ukey).cloned();
                         let is_row_updating = row_progress.is_some();
+                        let item_for_click = item.clone();
                         card(p)
                             .p(px(14.0))
                             .flex()
@@ -407,6 +470,45 @@ impl AppCycleView {
                                                 .child("浏览器下载"),
                                         )
                                     })
+                                    .when(
+                                        is_appstore
+                                            && self.mas_installed
+                                            && appcycle_core::appstore::is_valid_mas_app_id(
+                                                item.package_name.as_deref().unwrap_or(""),
+                                            )
+                                            && !is_row_updating,
+                                        |d| {
+                                            let store_open = dl_url_browser
+                                                .clone()
+                                                .unwrap_or_else(|| "macappstore://showUpdatesPage".into());
+                                            let nm_open = name_copy.clone();
+                                            let ukey_open = ukey.clone();
+                                            d.child(
+                                                div()
+                                                    .id(("upd-store-open", uid))
+                                                    .cursor_pointer()
+                                                    .px(px(10.0))
+                                                    .py(px(6.0))
+                                                    .rounded(px(8.0))
+                                                    .bg(p.surface)
+                                                    .border_1()
+                                                    .border_color(p.border)
+                                                    .text_size(px(11.0))
+                                                    .text_color(p.text_muted)
+                                                    .hover(|s| s.bg(p.surface_hover))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        match appcycle_core::update_verify::open_store_url(&store_open) {
+                                                            Ok(()) => {
+                                                                this.watch_pkg_update_completion(ukey_open.clone(), nm_open.clone(), cx);
+                                                                this.set_toast(format!("已打开 App Store 更新 {}", nm_open), cx);
+                                                            }
+                                                            Err(e) => this.set_toast(e, cx),
+                                                        }
+                                                    }))
+                                                    .child("打开商店"),
+                                            )
+                                        },
+                                    )
                                     .child(
                                         div()
                                             .id(("upd-btn", uid))
@@ -434,320 +536,23 @@ impl AppCycleView {
                                             })
                                             .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                if this.active_updates.contains_key(&ukey) {
-                                                    return;
-                                                }
-                                                if is_toolchain {
-                                                    this.trigger_toolchain_upgrade(ukey.clone(), pkg_name.clone(), name_copy.clone(), cx);
-                                                    return;
-                                                }
-                                                if is_appstore {
-                                                    let store_url = dl_url.clone().unwrap_or_else(|| "macappstore://showUpdatesPage".into());
-                                                    if let Err(e) = appcycle_core::update_verify::open_store_url(&store_url) {
-                                                        this.set_toast(e, cx);
-                                                        return;
-                                                    }
-                                                    this.watch_pkg_update_completion(ukey.clone(), name_copy.clone(), cx);
-                                                    this.set_toast(format!("已打开 Mac App Store 更新 {}，完成后列表将自动刷新", name_copy), cx);
-                                                    return;
-                                                }
-                                                if is_sparkle {
-                                                    let (Some(url), Some(app_path), Some(bid)) = (
-                                                        dl_url.clone(),
-                                                        target_app_path.clone(),
-                                                        target_bundle_id.clone(),
-                                                    ) else {
-                                                        this.set_toast("该应用未提供直链安装包，请直接在应用内检查更新", cx);
-                                                        return;
-                                                    };
-                                                    let nm = name_copy.clone();
-                                                    let ukey_poll = ukey.clone();
-                                                    let ukey_done = ukey.clone();
-                                                    this.active_updates.insert(
-                                                        ukey.clone(),
-                                                        (0.02, "准备下载更新…".into()),
-                                                    );
-                                                    cx.notify();
-
-                                                    let shared = Arc::new(Mutex::new((
-                                                        0.02f32,
-                                                        "准备下载更新…".to_string(),
-                                                    )));
-                                                    let s_poll = shared.clone();
-                                                    cx.spawn(async move |this, cx| {
-                                                        loop {
-                                                            cx.background_executor()
-                                                                .timer(Duration::from_millis(120))
-                                                                .await;
-                                                            let snap = s_poll
-                                                                .lock()
-                                                                .ok()
-                                                                .map(|g| g.clone());
-                                                            let key_check = ukey_poll.clone();
-                                                            let alive = this
-                                                                .update(cx, |view, cx| {
-                                                                    if !view
-                                                                        .active_updates
-                                                                        .contains_key(&key_check)
-                                                                    {
-                                                                        return false;
-                                                                    }
-                                                                    if let Some(val) = snap {
-                                                                        view.active_updates
-                                                                            .insert(key_check, val);
-                                                                        cx.notify();
-                                                                    }
-                                                                    true
-                                                                })
-                                                                .unwrap_or(false);
-                                                            if !alive {
-                                                                break;
-                                                            }
-                                                        }
-                                                    })
-                                                    .detach();
-
-                                                    let s_writer = shared.clone();
-                                                    let nm_task = nm.clone();
-                                                    let spec_task = verify_spec.clone();
-                                                    let backup_enabled = this.settings.auto_backup_before_update;
-                                                    let task = cx.background_executor().spawn(
-                                                        async move {
-                                                            let confirm = |err: &str| super::snapshot_prompt::continue_without_snapshot(&nm_task, err);
-                                                            let backup = if backup_enabled {
-                                                                SnapshotPolicy::ConfirmOnce(&confirm)
-                                                            } else {
-                                                                SnapshotPolicy::Disabled
-                                                            };
-                                                            update_with_snapshot_policy(
-                                                                &app_path,
-                                                                &bid,
-                                                                &nm_task,
-                                                                &url,
-                                                                &spec_task,
-                                                                backup,
-                                                                |ratio, msg| {
-                                                                    if let Ok(mut g) =
-                                                                        s_writer.lock()
-                                                                    {
-                                                                        *g = (
-                                                                            ratio,
-                                                                            msg.to_string(),
-                                                                        );
-                                                                    }
-                                                                },
-                                                            )
-                                                        },
-                                                    );
-                                                    cx.spawn(async move |this, cx| {
-                                                        let res = task.await;
-                                                        let _ = this.update(cx, |view, cx| {
-                                                            view.active_updates.remove(&ukey_done);
-                                                            match res {
-                                                                Ok(UpdateOutcome::Updated {
-                                                                    new_version,
-                                                                }) => {
-                                                                    view.updates
-                                                                        .retain(|u| u.stable_key() != ukey_done);
-                                                                    if let Some(aid) = item_app_id
-                                                                        && let Some(a) = view
-                                                                            .apps
-                                                                            .iter_mut()
-                                                                            .find(|a| a.id == aid)
-                                                                    {
-                                                                        a.version =
-                                                                            new_version.clone();
-                                                                        a.new_version = None;
-                                                                    }
-                                                                    save_snapshot_cache(
-                                                                        &appcycle_core::SystemSnapshot {
-                                                                            apps: view.apps.clone(),
-                                                                            updates: view
-                                                                                .updates
-                                                                                .clone(),
-                                                                            cleanup_items: view
-                                                                                .cleanup_items
-                                                                                .clone(),
-                                                                            startup_items: view
-                                                                                .startup_items
-                                                                                .clone(),
-                                                                            fda_granted: view
-                                                                                .fda_granted,
-                                                                        },
-                                                                    );
-                                                                    view.push_history(
-                                                                        HistoryKind::Update,
-                                                                        format!(
-                                                                            "自动更新 {} → {}",
-                                                                            nm, new_version
-                                                                        ),
-                                                                        "来源：Sparkle（已校验签名）".into(),
-                                                                        None,
-                                                                    );
-                                                                    view.set_toast(
-                                                                        format!(
-                                                                            "{} 已自动更新至 {}！",
-                                                                            nm, new_version
-                                                                        ),
-                                                                        cx,
-                                                                    );
-                                                                    view.sync_tray_status(cx);
-                                                                }
-                                                                Ok(UpdateOutcome::OpenedExternally {
-                                                                    message,
-                                                                }) => {
-                                                                    view.watch_pkg_update_completion(
-                                                                        ukey_done.clone(),
-                                                                        nm.clone(),
-                                                                        cx,
-                                                                    );
-                                                                    view.set_toast(message, cx);
-                                                                }
-                                                                Err(err) => {
-                                                                    view.set_toast(
-                                                                        format!(
-                                                                            "自动更新失败：{}",
-                                                                            err
-                                                                        ),
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                            }
-                                                        });
-                                                    })
-                                                    .detach();
-                                                    return;
-                                                }
-                                                let ukey_poll = ukey.clone();
-                                                let ukey_done = ukey.clone();
-                                                this.active_updates.insert(
-                                                    ukey.clone(),
-                                                    (0.05, "准备执行 brew upgrade…".into()),
+                                                this.trigger_single_item_update(
+                                                    item_for_click.clone(),
+                                                    cx,
                                                 );
-                                                let pkg_label = name_copy.clone();
-                                                cx.notify();
-
-                                                let shared = Arc::new(Mutex::new((
-                                                    0.05f32,
-                                                    "准备执行 brew upgrade…".to_string(),
-                                                )));
-                                                let s_poll = shared.clone();
-                                                cx.spawn(async move |this, cx| {
-                                                    loop {
-                                                        cx.background_executor()
-                                                            .timer(Duration::from_millis(120))
-                                                            .await;
-                                                        let snap = s_poll
-                                                            .lock()
-                                                            .ok()
-                                                            .map(|g| g.clone());
-                                                        let key_check = ukey_poll.clone();
-                                                        let alive = this
-                                                            .update(cx, |view, cx| {
-                                                                if !view
-                                                                    .active_updates
-                                                                    .contains_key(&key_check)
-                                                                {
-                                                                    return false;
-                                                                }
-                                                                if let Some(val) = snap {
-                                                                    view.active_updates
-                                                                        .insert(key_check, val);
-                                                                    cx.notify();
-                                                                }
-                                                                true
-                                                            })
-                                                            .unwrap_or(false);
-                                                        if !alive {
-                                                            break;
-                                                        }
-                                                    }
-                                                })
-                                                .detach();
-
-                                                let s_writer = shared.clone();
-                                                let pkg_task = pkg_name.clone();
-                                                let task = cx
-                                                    .background_executor()
-                                                    .spawn(async move {
-                                                        upgrade_homebrew_package_with_progress(
-                                                            &pkg_task,
-                                                            is_cask,
-                                                            |ratio, msg| {
-                                                                if let Ok(mut g) =
-                                                                    s_writer.lock()
-                                                                {
-                                                                    *g = (
-                                                                        ratio,
-                                                                        msg.to_string(),
-                                                                    );
-                                                                }
-                                                            },
-                                                        )
-                                                    });
-                                                cx.spawn(async move |this, cx| {
-                                                    let res = task.await;
-                                                    let _ = this.update(cx, |view, cx| {
-                                                        view.active_updates.remove(&ukey_done);
-                                                        match res {
-                                                            Ok(msg) => {
-                                                                view.updates
-                                                                    .retain(|u| u.stable_key() != ukey_done);
-                                                                if let Some(aid) = item_app_id
-                                                                    && let Some(a) = view
-                                                                        .apps
-                                                                        .iter_mut()
-                                                                        .find(|a| a.id == aid)
-                                                                {
-                                                                    if let Some(v) =
-                                                                        appcycle_core::scanner::read_app_version(
-                                                                            &PathBuf::from(&a.path),
-                                                                        )
-                                                                    {
-                                                                        a.version = v;
-                                                                    }
-                                                                    a.new_version = None;
-                                                                }
-                                                                save_snapshot_cache(
-                                                                    &appcycle_core::SystemSnapshot {
-                                                                        apps: view.apps.clone(),
-                                                                        updates: view
-                                                                            .updates
-                                                                            .clone(),
-                                                                        cleanup_items: view
-                                                                            .cleanup_items
-                                                                            .clone(),
-                                                                        startup_items: view
-                                                                            .startup_items
-                                                                            .clone(),
-                                                                        fda_granted: view
-                                                                            .fda_granted,
-                                                                    },
-                                                                );
-                                                                view.push_history(
-                                                                    HistoryKind::Update,
-                                                                    format!("升级 {}", pkg_label),
-                                                                    "来源：Homebrew".into(),
-                                                                    None,
-                                                                );
-                                                                view.set_toast(msg, cx);
-                                                                view.sync_tray_status(cx);
-                                                            }
-                                                            Err(err) => {
-                                                                view.set_toast(
-                                                                    format!("升级失败：{}", err),
-                                                                    cx,
-                                                                );
-                                                            }
-                                                        }
-                                                    });
-                                                })
-                                                .detach();
                                             }))
                                             .child(if is_row_updating {
                                                 "更新中…"
                                             } else if is_appstore {
-                                                "前往商店"
+                                                if self.mas_installed
+                                                    && appcycle_core::appstore::is_valid_mas_app_id(
+                                                        item.package_name.as_deref().unwrap_or(""),
+                                                    )
+                                                {
+                                                    "一键升级"
+                                                } else {
+                                                    "前往商店"
+                                                }
                                             } else if is_sparkle {
                                                 "一键更新"
                                             } else {

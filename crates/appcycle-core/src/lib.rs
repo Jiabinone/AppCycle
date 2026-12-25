@@ -41,11 +41,15 @@ pub mod settings;
 pub mod slimmer;
 pub mod space_lens;
 pub mod sparkle;
+mod sparkle_check;
 mod sparkle_xml;
 pub mod startup;
 pub mod toolchain;
+pub mod toolchain_probe;
+mod toolchain_probe_ext;
 pub mod trash;
 pub mod update_verify;
+pub mod vendor_feeds;
 pub mod watcher;
 
 pub use models::*;
@@ -131,7 +135,6 @@ pub fn scan_updates_for_apps_full_with_progress<F>(
 where
     F: FnMut(f32, &str) + Send,
 {
-    use std::collections::HashSet;
     use std::sync::Mutex;
 
     if settings::offline_checks() {
@@ -156,6 +159,7 @@ where
     let mut apps_sparkle = apps.clone();
     let mut apps_electron = apps.clone();
     let mut apps_appstore = apps.clone();
+    let mut apps_vendor = apps.clone();
     let mut apps_cask = apps.clone();
 
     let (
@@ -163,6 +167,7 @@ where
         sparkle_updates,
         electron_updates,
         appstore_updates,
+        vendor_updates,
         cask_updates,
         toolchain_updates,
     ) = std::thread::scope(|s| {
@@ -175,21 +180,31 @@ where
         });
         let h_sparkle = s.spawn(|| {
             check_sparkle_updates_with_progress(&mut apps_sparkle, 1, |cur, total, name| {
-                let r = 0.85 + 0.04 * (cur as f32 / total.max(1) as f32);
+                let r = 0.85 + 0.03 * (cur as f32 / total.max(1) as f32);
                 notify(r, &format!("Sparkle {}/{} · {}", cur, total, name));
             })
         });
         let h_electron = s.spawn(|| {
             check_electron_updates_with_progress(&mut apps_electron, 1, |cur, total, name| {
-                let r = 0.89 + 0.04 * (cur as f32 / total.max(1) as f32);
+                let r = 0.88 + 0.03 * (cur as f32 / total.max(1) as f32);
                 notify(r, &format!("Electron {}/{} · {}", cur, total, name));
             })
         });
         let h_appstore = s.spawn(|| {
             check_app_store_updates_with_progress(&mut apps_appstore, 1, |cur, total, name| {
-                let r = 0.93 + 0.04 * (cur as f32 / total.max(1) as f32);
+                let r = 0.91 + 0.03 * (cur as f32 / total.max(1) as f32);
                 notify(r, &format!("App Store {}/{} · {}", cur, total, name));
             })
+        });
+        let h_vendor = s.spawn(|| {
+            vendor_feeds::check_vendor_feed_updates_with_progress(
+                &mut apps_vendor,
+                1,
+                |cur, total, name| {
+                    let r = 0.94 + 0.02 * (cur as f32 / total.max(1) as f32);
+                    notify(r, &format!("官方源 {}/{} · {}", cur, total, name));
+                },
+            )
         });
         let h_cask = s.spawn(|| {
             if check_brew {
@@ -210,6 +225,7 @@ where
             h_sparkle.join().unwrap_or_default(),
             h_electron.join().unwrap_or_default(),
             h_appstore.join().unwrap_or_default(),
+            h_vendor.join().unwrap_or_default(),
             h_cask.join().unwrap_or_default(),
             h_toolchain.join().unwrap_or_default(),
         )
@@ -217,30 +233,44 @@ where
 
     notify(0.98, "汇总去重更新结果…");
 
-    // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > Cask API > 开发工具链
-    let mut updates = Vec::new();
-    let mut seen_app_ids = HashSet::new();
-    let mut next_id = 1usize;
+    // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > 厂商官方公开源 > Cask API > 开发工具链
+    // 对非 Homebrew 托管的同一应用，若后续源发现严格更高版本（例如官方源 2.0.2 > Cask 1.10.10），自动升级为更高版本条目。
+    let mut updates: Vec<UpdateItem> = Vec::new();
+    let mut seen_app_pos = std::collections::HashMap::<usize, usize>::new();
 
-    for mut item in brew_updates
+    for item in brew_updates
         .into_iter()
         .chain(sparkle_updates)
         .chain(electron_updates)
         .chain(appstore_updates)
+        .chain(vendor_updates)
         .chain(cask_updates)
         .chain(toolchain_updates)
     {
         if let Some(aid) = item.app_id {
-            if !seen_app_ids.insert(aid) {
+            if let Some(&pos) = seen_app_pos.get(&aid) {
+                let keep_existing = updates[pos].source == UpdateSource::Homebrew
+                    || !sparkle::is_newer_version(&item.to_version, &updates[pos].to_version);
+                if keep_existing {
+                    continue;
+                }
+                if let Some(a) = apps.iter_mut().find(|a| a.id == aid) {
+                    a.new_version = Some(item.to_version.clone());
+                }
+                updates[pos] = item;
                 continue;
             }
+            let pos = updates.len();
+            seen_app_pos.insert(aid, pos);
             if let Some(a) = apps.iter_mut().find(|a| a.id == aid) {
                 a.new_version = Some(item.to_version.clone());
             }
         }
-        item.id = next_id;
-        next_id += 1;
         updates.push(item);
+    }
+
+    for (idx, item) in updates.iter_mut().enumerate() {
+        item.id = idx + 1;
     }
 
     let version_patches = apps

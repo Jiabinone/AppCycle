@@ -1,10 +1,11 @@
 [workspace]
 members = [".", "crates/appcycle-core"]
+default-members = [".", "crates/appcycle-core"]
 resolver = "3"
 
 [package]
 name = "appcycle"
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 publish = false
 
