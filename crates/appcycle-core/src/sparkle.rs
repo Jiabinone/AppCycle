@@ -7,8 +7,8 @@ use crate::trash::is_protected_path;
 use crate::update_verify::{
     MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir,
     extract_zip_with_size_limit, is_https_url, open_https_url, read_app_version_info,
-    unique_sibling_path, verify_and_open_pkg, verify_app_signature_and_notarization,
-    verify_team_id_match, verify_update_package_integrity,
+    unique_sibling_path, verify_app_signature_and_notarization, verify_team_id_match,
+    verify_update_package_integrity,
 };
 
 pub use crate::sparkle_check::{
@@ -108,6 +108,8 @@ pub fn cleanup_stale_update_temp_dirs() -> usize {
             r
         } else if let Some(r) = name.strip_prefix("appcycle-release-check-") {
             r
+        } else if let Some(r) = name.strip_prefix("appcycle-askpass-") {
+            r
         } else if let Some(r) = name.strip_prefix("appcycle-selfupdate-") {
             r
         } else {
@@ -148,6 +150,43 @@ pub fn cleanup_stale_update_temp_dirs() -> usize {
             cleaned += 1;
         }
     }
+
+    // 同步清理 ~/Library/Caches/ac_r/ 下因历史崩溃遗留的孤儿 `ap_<pid>_*` 与 `p<hex_pid>_*` 套接字目录
+    if let Some(ac_r) = crate::fs_utils::home_dir().map(|h| h.join("Library/Caches/ac_r"))
+        && std::fs::symlink_metadata(&ac_r)
+            .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir() && m.uid() == my_uid)
+        && let Ok(rt_entries) = std::fs::read_dir(&ac_r)
+    {
+        for entry in rt_entries.flatten() {
+            let p = entry.path();
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let owner_pid = if let Some(rest) = name.strip_prefix("ap_") {
+                rest.split('_').next().and_then(|s| s.parse::<u32>().ok())
+            } else if let Some(rest) = name.strip_prefix('p') {
+                rest.split('_')
+                    .next()
+                    .and_then(|s| u32::from_str_radix(s, 16).ok())
+            } else {
+                None
+            };
+            let Some(pid) = owner_pid else {
+                continue;
+            };
+            if pid != my_pid
+                && pid > 1
+                && !alive_pids.is_empty()
+                && !alive_pids.contains(&pid)
+                && std::fs::symlink_metadata(&p)
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir() && m.uid() == my_uid)
+                && std::fs::remove_dir_all(&p).is_ok()
+            {
+                cleaned += 1;
+            }
+        }
+    }
+
     cleaned
 }
 
@@ -452,10 +491,30 @@ where
         return Err(friendly);
     }
 
+    let pinned_pkg_sha256 = crate::update_verify::compute_file_sha256_hex(&pkg_file)?;
     verify_update_package_integrity(&pkg_file, app_path, spec, &mut on_progress)?;
+    if crate::update_verify::compute_file_sha256_hex(&pkg_file)? != pinned_pkg_sha256 {
+        return Err("更新包在完整性校验期间发生并发变更，已安全中止安装".into());
+    }
 
     if ext == "pkg" {
-        on_progress(0.9, "校验 .pkg 安装包签名与开发者身份…");
+        on_progress(0.87, "校验 .pkg 安装包签名与开发者身份…");
+        crate::update_verify::verify_pkg_signature_for_app(&pkg_file, app_path)?;
+        if app_path.exists() {
+            snapshot.prepare(app_name, || {
+                on_progress(0.89, "正在创建更新前 APFS 快照备份…");
+                let old_ver = read_app_version_info(app_path)
+                    .map(|(v, _)| v)
+                    .unwrap_or_else(|| "unknown".into());
+                crate::rollback::create_apfs_snapshot(
+                    app_path,
+                    expected_bundle_id,
+                    app_name,
+                    &old_ver,
+                )
+                .map(|_| ())
+            })?;
+        }
         let raw_name = download_url
             .split('?')
             .next()
@@ -465,11 +524,14 @@ where
             .filter(|s| s.to_lowercase().ends_with(".pkg"))
             .map(str::to_string)
             .unwrap_or_else(|| format!("{}-update.pkg", app_name));
-        let saved_name = verify_and_open_pkg(&pkg_file, app_path, &raw_name)?;
-        on_progress(1.0, "正在打开安装器…");
-        return Ok(UpdateOutcome::OpenedExternally {
-            message: format!("已验签并保存 {} 至「下载」，正在启动安装器", saved_name),
-        });
+        return crate::sparkle_pkg::verify_and_install_pkg_silently_or_open(
+            &pkg_file,
+            app_path,
+            app_name,
+            &raw_name,
+            Some(&pinned_pkg_sha256),
+            &mut on_progress,
+        );
     }
 
     let mut dmg_guard = DmgGuard {
@@ -496,6 +558,9 @@ where
             return Err("挂载 .dmg 更新包失败".into());
         }
         dmg_guard.mounted = true;
+        if crate::update_verify::compute_file_sha256_hex(&pkg_file)? != pinned_pkg_sha256 {
+            return Err("DMG 更新包在挂载期间发生并发变更，已安全中止安装".into());
+        }
         dmg_guard.mount_point.clone()
     };
 
@@ -505,20 +570,37 @@ where
         // 部分应用（如 AdGuard）的 Sparkle DMG 内置的是 .pkg/.mpkg 安装器而非直接的 .app；
         // 复制到 ~/Downloads（避免随临时挂载点被卸载）后交由 macOS 安装器引导更新。
         if let Some(nested_pkg) = find_installer_pkg(&search_root, 2) {
+            on_progress(0.87, "校验内置安装器签名与开发者身份…");
+            crate::update_verify::verify_pkg_signature_for_app(&nested_pkg, app_path)?;
+            let pinned_nested_sha = crate::update_verify::compute_file_sha256_hex(&nested_pkg).ok();
+            if app_path.exists() {
+                snapshot.prepare(app_name, || {
+                    on_progress(0.89, "正在创建更新前 APFS 快照备份…");
+                    let old_ver = read_app_version_info(app_path)
+                        .map(|(v, _)| v)
+                        .unwrap_or_else(|| "unknown".into());
+                    crate::rollback::create_apfs_snapshot(
+                        app_path,
+                        expected_bundle_id,
+                        app_name,
+                        &old_ver,
+                    )
+                    .map(|_| ())
+                })?;
+            }
             let pkg_name = nested_pkg
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("installer.pkg")
                 .to_string();
-            on_progress(0.9, "校验内置安装器签名与开发者身份…");
-            let saved_name = verify_and_open_pkg(&nested_pkg, app_path, &pkg_name)?;
-            on_progress(1.0, "已打开安装器");
-            return Ok(UpdateOutcome::OpenedExternally {
-                message: format!(
-                    "更新包内含已验签的 {}，已保存至「下载」并启动系统安装器",
-                    saved_name
-                ),
-            });
+            return crate::sparkle_pkg::verify_and_install_pkg_silently_or_open(
+                &nested_pkg,
+                app_path,
+                app_name,
+                &pkg_name,
+                pinned_nested_sha.as_deref(),
+                &mut on_progress,
+            );
         }
         return Err("更新包内未找到匹配的 Bundle ID 应用或 .pkg 安装器，已中止替换".into());
     };

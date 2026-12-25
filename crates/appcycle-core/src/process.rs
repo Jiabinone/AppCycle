@@ -272,11 +272,19 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     }
 }
 
-/// 从 macOS 剪贴板读取文本（pbpaste）。
+/// 从 macOS 剪贴板读取文本（pbpaste）；若包含非 UTF-8 数据则在丢弃前挥发性清零原始字节。
 pub fn read_from_clipboard() -> Option<String> {
-    let out = Command::new("/usr/bin/pbpaste").output().ok()?;
+    let mut out = Command::new("/usr/bin/pbpaste").output().ok()?;
     if !out.status.success() {
+        crate::brew_askpass::zeroize_bytes(&mut out.stdout);
         return None;
     }
-    String::from_utf8(out.stdout).ok()
+    match String::from_utf8(out.stdout) {
+        Ok(s) => Some(s),
+        Err(err) => {
+            let mut bytes = err.into_bytes();
+            crate::brew_askpass::zeroize_bytes(&mut bytes);
+            None
+        }
+    }
 }

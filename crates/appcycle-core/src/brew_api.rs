@@ -53,6 +53,29 @@ pub fn is_complete_json_array(raw: &str) -> bool {
     trimmed.len() > 1000 && trimmed.starts_with('[') && trimmed.ends_with(']')
 }
 
+/// 安全读取本地 JSON 数组缓存文件（`O_NOFOLLOW` 拒绝符号链接与 >128 MiB 超大文件）。
+pub(crate) fn read_cached_json_safe(path: &std::path::Path) -> Option<String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    #[cfg(target_os = "macos")]
+    const O_NOFOLLOW_FLAG: i32 = 0x0100;
+    #[cfg(not(target_os = "macos"))]
+    const O_NOFOLLOW_FLAG: i32 = 0x20000;
+
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 134_217_728 {
+        return None;
+    }
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW_FLAG)
+        .open(path)
+        .ok()?;
+    let mut raw = String::new();
+    f.take(134_217_729).read_to_string(&mut raw).ok()?;
+    (raw.len() <= 134_217_728 && is_complete_json_array(&raw)).then_some(raw)
+}
+
 /// 带 6 小时 TTL、`--compressed` 加速、临时文件原子写入及完整性校验的 JSON 数组缓存加载器。
 pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
     url: &str,
@@ -62,16 +85,15 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
     let path = home_dir()?
         .join("Library/Caches/com.appcycle.desktop")
         .join(filename);
-    let existing = std::fs::read_to_string(&path)
-        .ok()
-        .filter(|raw| is_complete_json_array(raw));
+    let existing = read_cached_json_safe(&path);
 
     if crate::settings::offline_checks() {
         return existing;
     }
     if !force_refresh
         && let Some(raw) = &existing
-        && let Ok(meta) = path.metadata()
+        && let Ok(meta) = std::fs::symlink_metadata(&path)
+        && !meta.file_type().is_symlink()
         && let Ok(modified) = meta.modified()
         && SystemTime::now()
             .duration_since(modified)
@@ -83,8 +105,12 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
 
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
+        if std::fs::symlink_metadata(parent).is_ok_and(|m| m.file_type().is_symlink()) {
+            return existing;
+        }
     }
-    let tmp_path = path.with_extension("json.tmp");
+    let tmp_dir = crate::update_verify::create_secure_temp_dir("appcycle-brewcache").ok()?;
+    let tmp_path = tmp_dir.join("payload.json");
     let out = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
@@ -106,13 +132,16 @@ pub(crate) fn load_or_fetch_cached_json_array_with_refresh(
 
     if let Ok(out) = out
         && out.status.success()
-        && let Ok(raw) = std::fs::read_to_string(&tmp_path)
-        && is_complete_json_array(&raw)
+        && let Some(raw) = read_cached_json_safe(&tmp_path)
+        && std::fs::symlink_metadata(&path)
+            .ok()
+            .is_none_or(|m| !m.file_type().is_symlink())
     {
-        let _ = std::fs::rename(&tmp_path, &path);
+        let _ = crate::fs_utils::write_file_atomic_nofollow(&path, raw.as_bytes(), 0o644);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
         return Some(raw);
     }
-    let _ = std::fs::remove_file(&tmp_path);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     existing
 }
 
@@ -195,13 +224,41 @@ fn bundle_affinity_score(token: &str, bundle_id_lower: &str, base_weight: u8) ->
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())
         .collect();
+    let is_generic = matches!(
+        tok_compact.as_str(),
+        "app"
+            | "mac"
+            | "macos"
+            | "osx"
+            | "pro"
+            | "box"
+            | "cli"
+            | "gui"
+            | "desktop"
+            | "helper"
+            | "agent"
+            | "client"
+            | "updater"
+    );
+    if is_generic {
+        return score;
+    }
     let bid_compact: String = bundle_id_lower
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    if tok_compact.len() >= 3 && bid_compact.contains(&tok_compact) {
+    let exact_seg_match = tok_compact.len() >= 3
+        && bundle_id_lower.split('.').skip(1).any(|seg| {
+            seg.chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .eq(tok_compact.chars())
+        });
+    if exact_seg_match
+        || (base_weight >= 20 && tok_compact.len() >= 5 && bid_compact.contains(&tok_compact))
+    {
         score = score.saturating_add(60);
-    } else if let Some(last_seg) = tok_base.rsplit('-').next()
+    } else if base_weight >= 20
+        && let Some(last_seg) = tok_base.rsplit('-').next()
         && last_seg.len() >= 4
         && bundle_id_lower
             .rsplit('.')
@@ -360,13 +417,65 @@ struct CaskMeta {
     sha256: Option<String>,
 }
 
-/// 利用 Homebrew 官方公开 Cask JSON API（`formulae.brew.sh/api/cask.json`）检测更新。
-/// 按归属亲和度加权绑定 `CFBundleIdentifier`，避免套件 `uninstall.quit` 共享更新器（如 `Microsoft AutoUpdate`）或 `@nightly` 通道抢占正主。
-pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<UpdateItem> {
-    let Some(raw) = load_or_fetch_casks_json() else {
-        return Vec::new();
-    };
-    let Ok(records) = serde_json::from_str::<Vec<CaskRecord>>(&raw) else {
+/// 枚举本机 Homebrew Caskroom 下真实已安装的 Cask token 集合（小写，纯本地毫秒级目录读取）。
+pub fn installed_caskroom_tokens() -> HashSet<String> {
+    let mut tokens = HashSet::new();
+    for dir in ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"] {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().trim().to_ascii_lowercase();
+                if !name.is_empty() && !name.starts_with('.') {
+                    tokens.insert(name);
+                }
+            }
+        }
+    }
+    tokens
+}
+
+/// 判断指定 Cask token 是否真实存在于本机 Homebrew Caskroom 中。
+pub fn is_cask_installed_on_disk(token: &str) -> bool {
+    let clean = token.trim().to_ascii_lowercase();
+    !clean.is_empty() && installed_caskroom_tokens().contains(&clean)
+}
+
+/// 修正历史快照缓存中误标为 `Homebrew Cask` 但实际未在本机 Caskroom 安装的更新项：
+/// 若具备 HTTPS 直链下载地址则原地纠正为 `UpdateSource::Sparkle`，否则移除失效条目。
+pub fn reconcile_cached_cask_update_sources(updates: &mut Vec<UpdateItem>) {
+    let installed = installed_caskroom_tokens();
+    updates.retain_mut(|u| {
+        if u.source == UpdateSource::Homebrew && u.is_cask {
+            let tok_installed = u
+                .package_name
+                .as_deref()
+                .is_some_and(|t| installed.contains(&t.trim().to_ascii_lowercase()));
+            if !tok_installed {
+                if u.download_url
+                    .as_deref()
+                    .is_some_and(crate::update_verify::is_https_url)
+                {
+                    u.source = UpdateSource::Sparkle;
+                    u.is_cask = false;
+                    return true;
+                }
+                return false;
+            }
+        }
+        true
+    });
+}
+
+/// 纯函数：基于 `cask.json` 与本机真实已安装 `installed_casks` 集合匹配在线 Cask 更新。
+/// 仅当匹配到的 `meta.token` 真实存在于 `installed_casks` 时才标记为 `UpdateSource::Homebrew`，
+/// 防止如安装 `microsoft-excel` 时附带的伴生 `Microsoft AutoUpdate`（未安装 `microsoft-auto-update` Cask）
+/// 被误送入 `brew upgrade --cask` 触发 `Cask '...' is not installed`。
+pub(crate) fn match_online_cask_updates_from_json(
+    raw: &str,
+    apps: &mut [AppEntry],
+    installed_casks: &HashSet<String>,
+    start_id: usize,
+) -> Vec<UpdateItem> {
+    let Ok(records) = serde_json::from_str::<Vec<CaskRecord>>(raw) else {
         return Vec::new();
     };
 
@@ -384,6 +493,9 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
         let ranked_ids = extract_cask_bundle_ids_ranked(&rec.token, &rec.artifacts);
         let idx = metas.len();
         for (bid, score) in ranked_ids {
+            if score < 20 {
+                continue;
+            }
             match by_bundle_id.get(&bid).copied() {
                 Some((_, prev_score)) if prev_score >= score => {}
                 _ => {
@@ -423,7 +535,15 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
             &app.version,
             app.build_version.as_deref(),
         ) {
-            let is_brew_installed = app.source == AppSource::Homebrew;
+            let is_brew_installed = installed_casks.contains(&meta.token.to_ascii_lowercase());
+            if !is_brew_installed
+                && !meta
+                    .url
+                    .as_deref()
+                    .is_some_and(crate::update_verify::is_https_url)
+            {
+                continue;
+            }
             let from_disp = crate::sparkle::display_installed_version(
                 &app.version,
                 app.build_version.as_deref(),
@@ -457,6 +577,16 @@ pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<
     }
 
     updates
+}
+
+/// 利用 Homebrew 官方公开 Cask JSON API（`formulae.brew.sh/api/cask.json`）检测更新。
+/// 按归属亲和度加权绑定 `CFBundleIdentifier`，并严格核验目标 Cask token 是否真正在本机 Caskroom 安装。
+pub fn check_online_cask_updates(apps: &mut [AppEntry], start_id: usize) -> Vec<UpdateItem> {
+    let Some(raw) = load_or_fetch_casks_json() else {
+        return Vec::new();
+    };
+    let installed = installed_caskroom_tokens();
+    match_online_cask_updates_from_json(&raw, apps, &installed, start_id)
 }
 
 /// 校验 Cask token 仅含安全字符，防止向 `brew install --cask` 传入异常选项或注入字符。
@@ -596,15 +726,32 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
         return Err(format!("非法的 Cask 标识符：{}", token));
     }
     if let Some(brew) = crate::homebrew::find_brew() {
-        let out = Command::new(brew)
-            .args(["install", "--cask", "--", token])
-            .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-            .output()
-            .map_err(|e| format!("无法调用 brew install: {}", e))?;
+        let run_install = |use_askpass: bool| {
+            let askpass = use_askpass
+                .then(|| crate::brew_askpass::prepare_brew_askpass(&format!("安装 {}", token)))
+                .flatten();
+            let mut cmd = Command::new(brew);
+            cmd.args(["install", "--cask", "--", token])
+                .env("HOMEBREW_NO_AUTO_UPDATE", "1");
+            crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
+            cmd.output()
+        };
+        let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
+        let mut out =
+            run_install(!touch_id).map_err(|e| format!("无法调用 brew install: {}", e))?;
+        if !out.status.success() && touch_id {
+            let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+            if se.contains("terminal is required") || se.contains("password is required") {
+                out = run_install(true).map_err(|e| format!("无法调用 brew install: {}", e))?;
+            }
+        }
         if out.status.success() {
             return Ok(format!("已通过 Homebrew 安装 {}", token));
         }
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(auth_err.to_string());
+        }
         return Err(if stderr.is_empty() {
             format!("brew install --cask {} 失败", token)
         } else {
@@ -621,56 +768,4 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
     }
 
     Err("未检测到 Homebrew，且该条目没有可用直链地址".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ranked_bundle_ids_prefers_primary_cask_over_suite_quit_helper_and_strips_team_prefix() {
-        let intune_art: Vec<serde_json::Value> =
-            serde_json::from_str(r#"[{"uninstall": [{"quit": "com.microsoft.autoupdate2"}]}]"#)
-                .unwrap();
-        let mau_art: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[{"uninstall": [{"quit": ["com.microsoft.autoupdate2"]}]}, {"zap": [{"trash": ["~/Library/Preferences/com.microsoft.autoupdate2.plist"]}]}]"#,
-        )
-        .unwrap();
-        let s_intune = extract_cask_bundle_ids_ranked("intune-company-portal", &intune_art)
-            .into_iter()
-            .find(|(b, _)| b == "com.microsoft.autoupdate2")
-            .map(|(_, s)| s)
-            .unwrap();
-        let s_mau = extract_cask_bundle_ids_ranked("microsoft-auto-update", &mau_art)
-            .into_iter()
-            .find(|(b, _)| b == "com.microsoft.autoupdate2")
-            .map(|(_, s)| s)
-            .unwrap();
-        assert!(s_mau > s_intune, "mau={} vs intune={}", s_mau, s_intune);
-
-        let macro_art: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[{"zap": [{"trash": ["~/Library/Application Scripts/$(TeamIdentifierPrefix)com.tencent.xinWeChat"]}]}]"#,
-        )
-        .unwrap();
-        assert_eq!(
-            extract_cask_bundle_ids(&macro_art),
-            vec!["com.tencent.xinwechat".to_string()]
-        );
-
-        let team10_art: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[{"zap": [{"trash": ["~/Library/Group Containers/5A4RE8SF68.com.tencent.xinWeChat"]}]}]"#,
-        )
-        .unwrap();
-        assert_eq!(
-            extract_cask_bundle_ids(&team10_art),
-            vec!["com.tencent.xinwechat".to_string()]
-        );
-
-        // 多字节 UTF-8 跨越第 23 字节边界时安全返回，不触发切片 panic
-        let utf8_art: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[{"zap": [{"trash": ["~/Library/Caches/com.example.测试应用名称超长边界校验"]}]}]"#,
-        )
-        .unwrap();
-        let _ = extract_cask_bundle_ids(&utf8_art);
-    }
 }

@@ -13,6 +13,7 @@ pub(crate) fn helper_perl_source() -> &'static str {
 use warnings;
 use POSIX ();
 use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
+use File::Temp qw(mktemp);
 use IO::Socket::UNIX;
 use IO::Select;
 use MIME::Base64 qw(encode_base64);
@@ -226,6 +227,8 @@ sub do_toggle {
     if (!-f _) { close($in); return "ERR not regular file"; }
     if ($st[4] != 0 || ($st[2] & 0022)) { close($in); return "ERR plist unsafe owner or mode"; }
     if ($st[7] > 2 * 1024 * 1024) { close($in); return "ERR plist too large"; }
+    my $orig_dev = $st[0];
+    my $orig_ino = $st[1];
     my $orig_mode = $st[2] & 0777;
     my $orig_uid = $st[4];
     my $orig_gid = $st[5];
@@ -234,10 +237,10 @@ sub do_toggle {
     close($in);
     return "ERR plist read failed" unless defined($read_n) && $read_n <= 2 * 1024 * 1024;
     my $dis = ($en eq '1') ? 'false' : 'true';
-    my $tmp = "$p.appcycle.$$." . int(rand(100000));
+    my $tmp = mktemp("$p.appcycle.XXXXXXXX");
     sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or return "ERR tmp failed";
     print $out $data or do { close($out); unlink($tmp); return "ERR write failed"; };
-    close($out);
+    close($out) or do { unlink($tmp); return "ERR close tmp failed"; };
     my $lerr = verify_plist_real_label($tmp, $lbl);
     if ($lerr ne "") { unlink($tmp); return "ERR $lerr"; }
     my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, '--', $tmp);
@@ -247,6 +250,11 @@ sub do_toggle {
         close($tfh); unlink($tmp); return "ERR fchown/fchmod failed";
     }
     close($tfh);
+    my @cur_st = lstat($p);
+    if (!@cur_st || -l _ || $cur_st[0] != $orig_dev || $cur_st[1] != $orig_ino) {
+        unlink($tmp);
+        return "ERR target plist changed during toggle";
+    }
     rename($tmp, $p) or do { unlink($tmp); return "ERR rename failed"; };
     if ($en eq '1') {
         my $r1 = system('/bin/launchctl', 'enable', "system/$lbl");

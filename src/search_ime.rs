@@ -8,6 +8,7 @@ use crate::views::roadmap_state::{DiscoverSubTab, InlineSearchKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ActiveTextSlot {
+    SudoPassword,
     CustomForm,
     CommandPalette,
     Inline(InlineSearchKind),
@@ -47,7 +48,11 @@ pub(crate) fn utf8_range_to_utf16(s: &str, range: Range<usize>) -> Range<usize> 
 impl AppCycleView {
     /// 全局唯一的输入槽路由真相源：`active_input_ref`、`active_input_mut` 与 `accepts_text_input` 共享此分发。
     fn active_text_slot(&self) -> Option<ActiveTextSlot> {
-        if self
+        if self.sudo_modal.is_some() {
+            Some(ActiveTextSlot::SudoPassword)
+        } else if self.confirm_modal.is_some() {
+            None
+        } else if self
             .custom_source_modal
             .as_ref()
             .is_some_and(|m| m.form.is_some())
@@ -71,6 +76,17 @@ impl AppCycleView {
 
     fn active_input_ref(&self) -> (&str, usize, Option<&Range<usize>>) {
         match self.active_text_slot() {
+            Some(ActiveTextSlot::SudoPassword) => {
+                if let Some(m) = self.sudo_modal.as_ref() {
+                    (&m.password, m.cursor, m.marked_range.as_ref())
+                } else {
+                    (
+                        &self.search_query,
+                        self.search_cursor,
+                        self.search_marked_range.as_ref(),
+                    )
+                }
+            }
             Some(ActiveTextSlot::CustomForm) => {
                 if let Some(f) = self
                     .custom_source_modal
@@ -131,6 +147,18 @@ impl AppCycleView {
 
     fn active_input_mut(&mut self) -> (&mut String, &mut usize, &mut Option<Range<usize>>, u8) {
         match self.active_text_slot() {
+            Some(ActiveTextSlot::SudoPassword) => {
+                if let Some(m) = self.sudo_modal.as_mut() {
+                    (&mut m.password, &mut m.cursor, &mut m.marked_range, 5)
+                } else {
+                    (
+                        &mut self.search_query,
+                        &mut self.search_cursor,
+                        &mut self.search_marked_range,
+                        0,
+                    )
+                }
+            }
             Some(ActiveTextSlot::CustomForm) => {
                 if let Some(f) = self
                     .custom_source_modal
@@ -190,10 +218,20 @@ impl EntityInputHandler for AppCycleView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
+        // 只要管理员密码框激活，无条件向第三方 IME / 辅助功能接口返回掩码字符，杜绝明文外泄
+        let mask_secret = self.sudo_modal.is_some();
         let q = self.active_query();
         let range = utf16_range_to_utf8(q, range_utf16);
         adjusted_range.replace(utf8_range_to_utf16(q, range.clone()));
-        Some(q[range].to_string())
+        if mask_secret {
+            let masked: String = q[range]
+                .chars()
+                .flat_map(|c| std::iter::repeat_n('•', c.len_utf16()))
+                .collect();
+            Some(masked)
+        } else {
+            Some(q[range].to_string())
+        }
     }
 
     fn selected_text_range(
@@ -232,7 +270,7 @@ impl EntityInputHandler for AppCycleView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let cleaned = new_text.replace(['\r', '\n'], "");
+        let mut cleaned = new_text.replace(['\r', '\n'], "");
         let fallback = self.active_selected_utf8_range();
         let (q, cur, marked, kind) = self.active_input_mut();
         let range = range_utf16
@@ -241,10 +279,17 @@ impl EntityInputHandler for AppCycleView {
             .unwrap_or(fallback);
         let start = clamp_char_boundary(q, range.start);
         let end = clamp_char_boundary(q, range.end).max(start);
+        let removed_len = end.saturating_sub(start);
+        if kind == 5 && q.len().saturating_sub(removed_len) + cleaned.len() > 256 {
+            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+            return;
+        }
         q.replace_range(start..end, &cleaned);
         *cur = start + cleaned.len();
         *marked = None;
-        if kind == 1 {
+        if kind == 5 {
+            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+        } else if kind == 1 {
             self.command_selected = 0;
         } else if kind == 0 {
             self.search_selected_all = false;
@@ -260,7 +305,7 @@ impl EntityInputHandler for AppCycleView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let cleaned = new_text.replace(['\r', '\n'], "");
+        let mut cleaned = new_text.replace(['\r', '\n'], "");
         let fallback = self.active_selected_utf8_range();
         let (q, cur, marked, kind) = self.active_input_mut();
         let range = range_utf16
@@ -269,6 +314,11 @@ impl EntityInputHandler for AppCycleView {
             .unwrap_or(fallback);
         let start = clamp_char_boundary(q, range.start);
         let end = clamp_char_boundary(q, range.end).max(start);
+        let removed_len = end.saturating_sub(start);
+        if kind == 5 && q.len().saturating_sub(removed_len) + cleaned.len() > 256 {
+            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+            return;
+        }
         q.replace_range(start..end, &cleaned);
         if cleaned.is_empty() {
             *marked = None;
@@ -282,7 +332,9 @@ impl EntityInputHandler for AppCycleView {
                 *cur = start + cleaned.len();
             }
         }
-        if kind == 1 {
+        if kind == 5 {
+            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+        } else if kind == 1 {
             self.command_selected = 0;
         } else if kind == 0 {
             self.search_selected_all = false;

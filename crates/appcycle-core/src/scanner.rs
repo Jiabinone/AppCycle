@@ -129,9 +129,15 @@ fn detect_source(app_path: &Path, bundle_id: &str, brew_casks: &HashSet<String>)
     if (!file_name_lower.is_empty() && brew_casks.contains(&file_name_lower))
         || brew_casks.contains(&name_stem)
         || (!bundle_id.is_empty() && brew_casks.contains(&bundle_id.to_lowercase()))
-        || brew_casks
-            .iter()
-            .any(|c| !c.ends_with(".app") && name_stem.starts_with(c) && c.len() >= 3)
+        || brew_casks.iter().any(|c| {
+            !c.ends_with(".app")
+                && !c.contains('.')
+                && c.len() >= 3
+                && name_stem.strip_prefix(c).is_some_and(|rest| {
+                    rest.starts_with('-')
+                        && rest[1..].bytes().next().is_some_and(|b| b.is_ascii_digit())
+                })
+        })
     {
         return AppSource::Homebrew;
     }

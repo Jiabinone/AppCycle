@@ -239,6 +239,7 @@ pub(crate) fn open_or_focus_main_window(
     let tray_slot = state.controller.clone();
 
     let win_slot_done = state.main_window.clone();
+    let win_slot_for_close = state.main_window.clone();
     let open_task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -266,7 +267,13 @@ pub(crate) fn open_or_focus_main_window(
             }
             let weak = entity.downgrade();
             let tray_slot_close = tray_slot.clone();
+            let win_slot_close = win_slot_for_close.clone();
+            let ent_slot_close = ent_slot.clone();
             window.on_window_should_close(cx, move |_window, cx| {
+                let _ = weak.update(cx, |view, cx| {
+                    view.cancel_sudo_modal(cx);
+                    view.cancel_native_confirm_modal(cx);
+                });
                 let keep_resident = weak
                     .read_with(cx, |view, _| view.settings.menu_bar_resident)
                     .unwrap_or(false)
@@ -278,6 +285,8 @@ pub(crate) fn open_or_focus_main_window(
                     set_dock_icon_visible(false);
                     return false;
                 }
+                *win_slot_close.borrow_mut() = None;
+                *ent_slot_close.borrow_mut() = None;
                 true
             });
             *ent_slot.borrow_mut() = Some(entity.clone());

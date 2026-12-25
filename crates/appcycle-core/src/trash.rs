@@ -223,8 +223,244 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
     move_to_trash_via_finder(&path)
 }
 
+const PRIV_RM_PERL: &str = r#"
+use strict;
+use warnings;
+use Fcntl qw(O_RDONLY O_DIRECTORY O_NOFOLLOW);
+
+sub rmtree_in_cwd {
+    my ($name, $parent_fd, $root_dev, $depth) = @_;
+    die "recursion depth exceeded\n" if $depth > 64;
+    die "unsafe entry\n" if ($name eq '' || $name eq '.' || $name eq '..' || index($name, '/') >= 0 || index($name, "\0") >= 0);
+    my @st = lstat($name);
+    return unless @st;
+    if (-l _ || !-d _) {
+        unlink($name) or die "unlink $name: $!\n";
+        return;
+    }
+    die "cross-device mount blocked\n" if $st[0] != $root_dev;
+    sysopen(my $dfd, $name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW) or die "open subdir $name: $!\n";
+    my @fst = stat($dfd) or do { close($dfd); die "stat subdir fd: $!\n"; };
+    if (!-d _ || $fst[0] != $st[0] || $fst[1] != $st[1]) {
+        close($dfd);
+        die "subdir race blocked\n";
+    }
+    chmod(0700, $dfd);
+    chdir($dfd) or do { close($dfd); die "fchdir subdir: $!\n"; };
+    opendir(my $dh, '.') or do { chdir($parent_fd); close($dfd); die "opendir .: $!\n"; };
+    my @entries = grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir($dh);
+    for my $e (@entries) {
+        rmtree_in_cwd($e, $dfd, $root_dev, $depth + 1);
+    }
+    chdir($parent_fd) or do { close($dfd); die "fchdir back: $!\n"; };
+    close($dfd);
+    rmdir($name) or die "rmdir $name: $!\n";
+}
+
+my $t = shift @ARGV;
+die "bad target\n" unless defined($t)
+    && $t !~ /[\0\r\n]/
+    && $t =~ m{\A/(Applications|Library)/}
+    && $t !~ m{/\.\.?(?:/|\z)}
+    && $t !~ m{/\z};
+
+my @parts = grep { length($_) > 0 } split(m{/}, $t);
+die "bad depth\n" unless @parts >= 2;
+my $fname = $parts[-1];
+die "unsafe leaf name\n" if ($fname =~ /\A[.-]/);
+my $fl = lc($fname);
+die "protected name\n" if (
+    $fl eq 'apple'
+    || $fl eq 'diagnosticreports'
+    || $fl eq 'crashreporter'
+    || $fl eq 'updates'
+    || $fl eq 'homebrew'
+    || $fl eq 'caches'
+    || $fl eq 'application support'
+    || $fl eq 'appcycle'
+    || $fl eq 'com.appcycle.desktop'
+    || $fl eq 'safari.app'
+    || $fl =~ /\Acom\.apple\./
+);
+
+my $parent = '/' . join('/', @parts[0 .. $#parts - 1]);
+my $acc = '';
+my ($last_dev, $last_ino) = (0, 0);
+for my $seg (@parts[0 .. $#parts - 1]) {
+    $acc .= '/' . $seg;
+    my @pst = lstat($acc);
+    die "ancestor missing\n" unless @pst;
+    die "ancestor symlink blocked\n" if (-l _ || !-d _);
+    ($last_dev, $last_ino) = ($pst[0], $pst[1]);
+}
+
+my $allowed = 0;
+if ($parent eq '/Applications') {
+    $allowed = 1 if ($fl =~ /\.app\z/ && $fl ne 'safari.app');
+} elsif ($parent =~ m{\A/Applications/([^/]+)\z}) {
+    my $vendor = lc($1);
+    $allowed = 1 if ($vendor ne 'utilities' && $vendor !~ /\.app\z/ && $fl =~ /\.app\z/);
+} elsif ($parent eq '/Library/Application Support' || $parent eq '/Library/Caches' || $parent eq '/Library/Logs' || $parent eq '/Library/PrivilegedHelperTools') {
+    $allowed = 1;
+} elsif ($parent eq '/Library/Preferences' || $parent eq '/Library/LaunchAgents' || $parent eq '/Library/LaunchDaemons') {
+    $allowed = 1 if ($fl =~ /\.plist\z/);
+} elsif ($parent eq '/Library/Saved Application State') {
+    $allowed = 1 if ($fl =~ /\.savedstate\z/);
+}
+die "target not in whitelist\n" unless $allowed;
+
+sysopen(my $pfd, $parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW) or die "open parent dir: $!\n";
+my @fdst = stat($pfd) or die "stat parent fd: $!\n";
+die "parent replaced race blocked\n" unless (-d _ && $fdst[0] == $last_dev && $fdst[1] == $last_ino);
+chdir($pfd) or do { close($pfd); die "fchdir parent: $!\n"; };
+
+my @st = lstat($fname);
+if (!@st) {
+    close($pfd);
+    exit 0;
+}
+if (-l _ || !-d _) {
+    unlink($fname) or do { close($pfd); die "unlink: $!\n"; };
+    close($pfd);
+    exit 0;
+}
+rmtree_in_cwd($fname, $pfd, $st[0], 0);
+close($pfd);
+"#;
+
+fn is_blocked_privileged_leaf(fname_low: &str) -> bool {
+    fname_low.is_empty()
+        || fname_low.starts_with('.')
+        || fname_low.starts_with('-')
+        || fname_low.starts_with("com.apple.")
+        || matches!(
+            fname_low,
+            "apple"
+                | "diagnosticreports"
+                | "crashreporter"
+                | "updates"
+                | "homebrew"
+                | "caches"
+                | "application support"
+                | "appcycle"
+                | "com.appcycle.desktop"
+                | "safari.app"
+        )
+}
+
+/// 解析并校验特权永久删除的规范化目标路径（父目录规范化消除软链 + 保留末尾条目名以便对软链仅做 `unlink`）。
+fn resolve_allowed_privileged_remove_target(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return None;
+    }
+    let raw = path.to_string_lossy();
+    if raw.is_empty()
+        || raw.ends_with('/')
+        || raw.chars().any(|c| matches!(c, '\0' | '\r' | '\n'))
+        || is_protected_path(path)
+    {
+        return None;
+    }
+    let file_name = path.file_name()?.to_str()?;
+    let fname_low = file_name.to_ascii_lowercase();
+    if is_blocked_privileged_leaf(&fname_low) {
+        return None;
+    }
+    let parent = path.parent()?;
+    let canon_parent = resolve_canonical_best_effort(parent);
+    let cp = canon_parent.to_string_lossy();
+    let cp_trimmed = cp.trim_end_matches('/');
+
+    let ok = if cp_trimmed == "/Applications" {
+        fname_low.ends_with(".app") && fname_low != "safari.app"
+    } else if let Some(vendor_seg) = cp_trimmed.strip_prefix("/Applications/") {
+        let vendor_low = vendor_seg.to_ascii_lowercase();
+        !vendor_seg.is_empty()
+            && !vendor_seg.contains('/')
+            && !vendor_seg.starts_with('.')
+            && vendor_low != "utilities"
+            && !vendor_low.ends_with(".app")
+            && fname_low.ends_with(".app")
+    } else {
+        match cp_trimmed {
+            "/Library/Application Support"
+            | "/Library/Caches"
+            | "/Library/Logs"
+            | "/Library/PrivilegedHelperTools" => true,
+            "/Library/Preferences" | "/Library/LaunchAgents" | "/Library/LaunchDaemons" => {
+                fname_low.ends_with(".plist")
+            }
+            "/Library/Saved Application State" => fname_low.ends_with(".savedstate"),
+            _ => false,
+        }
+    };
+    if !ok {
+        return None;
+    }
+    let resolved = canon_parent.join(file_name);
+    if is_protected_path(&resolved) {
+        return None;
+    }
+    Some(resolved)
+}
+
+/// 严格校验路径是否属于允许在 `PermissionDenied` 时通过 Touch ID / 管理员授权永久删除的系统级第三方应用或残留。
+pub fn is_allowed_privileged_remove_target(path: &Path) -> bool {
+    resolve_allowed_privileged_remove_target(path).is_some()
+}
+
+fn remove_permanently_with_privilege(path: &Path) -> Result<(), String> {
+    let resolved = resolve_allowed_privileged_remove_target(path).ok_or_else(|| {
+        "目标不在受信任的系统级第三方应用/残留白名单内，已拒绝特权永久删除".to_string()
+    })?;
+    let path_str = resolved
+        .to_str()
+        .ok_or_else(|| "路径包含非 UTF-8 字符，拒绝特权删除".to_string())?;
+    let item_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("系统级项目");
+    let script_b64 = crate::fs_utils::encode_base64(PRIV_RM_PERL.as_bytes());
+    let out = crate::brew_askpass::run_sudo_privileged_command(
+        &format!("永久删除 {}", item_name),
+        true,
+        &[
+            "/usr/bin/env",
+            "-i",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "/usr/bin/perl",
+            "-MMIME::Base64",
+            "-e",
+            "my $c=decode_base64(shift @ARGV); eval $c; die $@ if $@;",
+            &script_b64,
+            path_str,
+        ],
+    )?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(auth_err.to_string());
+        }
+        let msg = stderr.trim();
+        Err(if msg.is_empty() {
+            "特权永久删除失败".into()
+        } else {
+            format!("特权永久删除失败：{}", msg)
+        })
+    }
+}
+
 /// 安全永久删除（不经过废纸篓，不可还原）。
-/// 仍严格经过 `is_protected_path` 白名单校验，且对符号链接仅删除链接本身不递归穿透。
+/// 仍严格经过 `is_protected_path` 白名单校验，对符号链接仅删除链接本身不递归穿透；
+/// 当遇到 `root:wheel` 属主的 `/Applications/*.app` 或 `/Library` 白名单残留 `PermissionDenied` 时，
+/// 自动通过 Touch ID 指纹或内置授权框提权删除。
 pub fn remove_permanently(path_str: &str) -> Result<(), String> {
     if path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
         return Err("路径包含非法控制字符，拒绝删除".into());
@@ -245,20 +481,25 @@ pub fn remove_permanently(path_str: &str) -> Result<(), String> {
         match std::fs::remove_dir_all(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                // 如 Go 模块缓存（~/go/pkg/mod）等将目录设为 0555 只读；先不跟随软链补写权限再重试删除
                 make_tree_writable_nofollow(&path);
                 std::fs::remove_dir_all(&path)
             }
             Err(e) => Err(e),
         }
     };
-    res.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::PermissionDenied {
-            "无权限删除（该目录或应用可能由管理员安装），建议在设置中开启「默认移入废纸篓」以唤起系统认证删除，或点「在 Finder 显示」手动删除".into()
-        } else {
-            format!("永久删除失败：{}", e)
+    match res {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            if is_allowed_privileged_remove_target(&path) {
+                return remove_permanently_with_privilege(&path);
+            }
+            Err(
+                "无权限删除该路径（非白名单系统目录），请点击「在 Finder 显示」核实后手动处理"
+                    .into(),
+            )
         }
-    })
+        Err(e) => Err(format!("永久删除失败：{}", e)),
+    }
 }
 
 /// 根据设置统一执行删除：优先移入废纸篓，或在用户显式确认关闭保护后永久删除。
@@ -326,5 +567,112 @@ mod tests {
 
         let _ = std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn privileged_remove_whitelist_allows_third_party_apps_and_blocks_apple_or_system_paths() {
+        assert!(is_allowed_privileged_remove_target(Path::new(
+            "/Applications/AdGuard.app"
+        )));
+        assert!(is_allowed_privileged_remove_target(Path::new(
+            "/Library/Caches/com.adguard.mac.adguard"
+        )));
+        assert!(is_allowed_privileged_remove_target(Path::new(
+            "/Library/Application Support/Microsoft"
+        )));
+        assert!(is_allowed_privileged_remove_target(Path::new(
+            "/Library/Preferences/com.microsoft.autoupdate2.plist"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Applications"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Applications/Safari.app"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Applications/Utilities/Terminal.app"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Caches/com.apple.Safari"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Application Support/Apple"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Logs/DiagnosticReports"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/System/Applications/Notes.app"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Applications/../etc/passwd"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Applications/HostApp.app/NestedHelper.app"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Caches/com.appcycle.desktop"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Logs/CrashReporter"
+        )));
+        assert!(!is_allowed_privileged_remove_target(Path::new(
+            "/Library/Application Support/-dash"
+        )));
+
+        let syn = Command::new("/usr/bin/perl")
+            .args(["-c", "-e", PRIV_RM_PERL])
+            .output()
+            .unwrap();
+        assert!(
+            syn.status.success(),
+            "PRIV_RM_PERL syntax error: {}",
+            String::from_utf8_lossy(&syn.stderr)
+        );
+
+        // 动态实测 `rmtree_in_cwd` 的逐层 fd 锚定删除：能删掉只读子目录且绝不跟随符号链接或修改目标目录权限
+        let box_dir =
+            crate::update_verify::create_secure_temp_dir("appcycle-priv-rm-fd").expect("temp");
+        let victim_dir = box_dir.join("outside_victim");
+        std::fs::create_dir_all(&victim_dir).unwrap();
+        std::fs::write(victim_dir.join("secret.txt"), b"keep").unwrap();
+        std::fs::set_permissions(&victim_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let target_app = box_dir.join("Demo.app");
+        let nested_ro = target_app.join("Contents/MacOS");
+        std::fs::create_dir_all(&nested_ro).unwrap();
+        std::fs::write(nested_ro.join("bin"), b"elf").unwrap();
+        std::os::unix::fs::symlink(&victim_dir, target_app.join("Contents/link_to_victim"))
+            .unwrap();
+        std::fs::set_permissions(&nested_ro, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let fn_end = PRIV_RM_PERL
+            .find("\nmy $t = shift @ARGV;")
+            .expect("rmtree_in_cwd end");
+        let harness = format!(
+            "{}\nsysopen(my $pfd, $ARGV[0], O_RDONLY | O_DIRECTORY | O_NOFOLLOW) or die $!;\nchdir($pfd) or die $!;\nmy @st = lstat('Demo.app') or die $!;\nrmtree_in_cwd('Demo.app', $pfd, $st[0], 0);\nclose($pfd);\n",
+            &PRIV_RM_PERL[..fn_end]
+        );
+        let run = Command::new("/usr/bin/perl")
+            .args(["-e", &harness, box_dir.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "rmtree_in_cwd failed: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(!target_app.exists());
+        assert!(victim_dir.join("secret.txt").exists());
+        assert_eq!(
+            std::fs::symlink_metadata(&victim_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o555
+        );
+        let _ = std::fs::set_permissions(&victim_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::remove_dir_all(&box_dir);
     }
 }

@@ -2,6 +2,9 @@ use std::process::Command;
 
 use serde::Deserialize;
 
+use crate::brew_askpass::{
+    BrewAskpassGuard, apply_brew_sudo_askpass, is_sudo_touch_id_enabled, prepare_brew_askpass,
+};
 use crate::models::{AppEntry, UpdateItem, UpdateSource, icon_color_for_name, icon_fallback_text};
 
 #[derive(Debug, Deserialize)]
@@ -249,10 +252,41 @@ pub(crate) fn is_brew_upgrade_skipped(last_line: &str) -> bool {
         || last_line.contains("no newer app version")
 }
 
+/// 从 Homebrew 输出流中提炼真实失败原因，避免被末尾回滚清理日志（如 `==> Purging files...`）覆盖。
+pub(crate) fn select_brew_failure_message(
+    pkg: &str,
+    last_line: &str,
+    error_line: Option<&str>,
+    sudo_line: Option<&str>,
+) -> String {
+    if let Some(sl) = sudo_line {
+        let low = sl.to_ascii_lowercase();
+        if low.contains("incorrect password") {
+            return "管理员密码验证未通过，请重试".into();
+        }
+        if low.contains("password is required")
+            || low.contains("no password was provided")
+            || low.contains("terminal is required")
+        {
+            return "管理员密码授权已取消或未完成（系统级安装包需管理员权限）".into();
+        }
+        return sl.to_string();
+    }
+    if let Some(err) = error_line.filter(|s| !s.trim().is_empty()) {
+        return err.to_string();
+    }
+    if !last_line.is_empty() && !last_line.starts_with("==> Purging") {
+        return last_line.to_string();
+    }
+    format!("{} 升级失败，可点击左下角「日志」查看完整输出", pkg)
+}
+
 struct BrewUpgradeRun {
     success: bool,
     skipped: bool,
+    needs_askpass_fallback: bool,
     last_line: String,
+    failure_msg: String,
 }
 
 fn run_brew_upgrade_once<F>(
@@ -260,6 +294,7 @@ fn run_brew_upgrade_once<F>(
     pkg: &str,
     is_cask: bool,
     allow_auto_update: bool,
+    askpass: Option<&BrewAskpassGuard>,
     on_progress: &mut F,
 ) -> Result<BrewUpgradeRun, String>
 where
@@ -281,6 +316,7 @@ where
         .env("HOMEBREW_COLOR", "0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    apply_brew_sudo_askpass(&mut cmd, askpass);
     if !allow_auto_update {
         cmd.env("HOMEBREW_NO_AUTO_UPDATE", "1");
     } else {
@@ -292,6 +328,8 @@ where
         .map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
 
     let last_line = Arc::new(Mutex::new(String::new()));
+    let error_line = Arc::new(Mutex::new(None::<String>));
+    let sudo_line = Arc::new(Mutex::new(None::<String>));
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let prog_state = Arc::new(Mutex::new((
@@ -300,8 +338,11 @@ where
     )));
 
     let spawn_reader = |stream: Option<Box<dyn Read + Send>>,
+                        is_stderr: bool,
                         state: Arc<Mutex<(f32, String)>>,
-                        last: Arc<Mutex<String>>| {
+                        last: Arc<Mutex<String>>,
+                        err_slot: Arc<Mutex<Option<String>>>,
+                        sudo_slot: Arc<Mutex<Option<String>>>| {
         std::thread::spawn(move || {
             let Some(mut r) = stream else {
                 return;
@@ -315,19 +356,49 @@ where
                 let text = String::from_utf8_lossy(&buf[..n]);
                 for ch in text.chars() {
                     if ch == '\n' || ch == '\r' {
-                        let line = cur.trim().to_string();
+                        let raw_line = cur.trim().to_string();
                         cur.clear();
-                        if line.is_empty() {
+                        if raw_line.is_empty() {
                             continue;
                         }
+                        let line = strip_ansi(&raw_line);
                         if let Ok(mut l) = last.lock() {
                             *l = line.clone();
                         }
-                        crate::console_log::append_console_log("Brew升级", &line, false);
+                        if line.starts_with("sudo:") {
+                            if let Ok(mut s) = sudo_slot.lock() {
+                                *s = Some(line.clone());
+                            }
+                        } else if line.starts_with("Error:")
+                            || line.starts_with("installer:")
+                            || line.starts_with("curl:")
+                        {
+                            if let Ok(mut e) = err_slot.lock()
+                                && (e.is_none() || line.starts_with("Error:"))
+                            {
+                                *e = Some(line.clone());
+                            }
+                        } else if is_stderr
+                            && !line.starts_with("==>")
+                            && !line.starts_with("Warning:")
+                            && !line.starts_with('#')
+                            && parse_brew_percent(&line).is_none()
+                            && let Ok(mut e) = err_slot.lock()
+                            && e.is_none()
+                        {
+                            *e = Some(line.clone());
+                        }
+                        crate::console_log::append_console_log("Brew升级", &line, is_stderr);
                         if let Ok(mut st) = state.lock() {
                             if let Some(pct) = parse_brew_percent(&line) {
                                 st.0 = (0.20 + 0.52 * pct).clamp(st.0, 0.72);
                                 st.1 = format!("下载中 {}%", (pct * 100.0).round() as u32);
+                            } else if line.contains("with `sudo`")
+                                || line.contains("Running installer")
+                                || line.contains("Uninstalling packages")
+                            {
+                                st.0 = st.0.max(0.80);
+                                st.1 = "等待管理员密码授权或执行系统安装器…".into();
                             } else if line.contains("Updating Homebrew") {
                                 st.0 = st.0.max(0.10);
                                 st.1 = "正在刷新 Homebrew 索引…".into();
@@ -364,13 +435,19 @@ where
 
     let t1 = spawn_reader(
         stdout.map(|s| Box::new(s) as Box<dyn Read + Send>),
+        false,
         prog_state.clone(),
         last_line.clone(),
+        error_line.clone(),
+        sudo_line.clone(),
     );
     let t2 = spawn_reader(
         stderr.map(|s| Box::new(s) as Box<dyn Read + Send>),
+        true,
         prog_state.clone(),
         last_line.clone(),
+        error_line.clone(),
+        sudo_line.clone(),
     );
 
     let status = loop {
@@ -389,18 +466,32 @@ where
     let _ = t1.join();
     let _ = t2.join();
 
-    let last = strip_ansi(&last_line.lock().ok().map(|l| l.clone()).unwrap_or_default());
+    let last = last_line.lock().ok().map(|l| l.clone()).unwrap_or_default();
+    let err_captured = error_line.lock().ok().and_then(|g| g.clone());
+    let sudo_captured = sudo_line.lock().ok().and_then(|g| g.clone());
     let skipped = is_brew_upgrade_skipped(&last);
+    let needs_askpass_fallback = !status.success()
+        && askpass.is_none()
+        && sudo_captured.as_deref().is_some_and(|s| {
+            let low = s.to_ascii_lowercase();
+            low.contains("terminal is required") || low.contains("password is required")
+        });
+    let failure_msg = select_brew_failure_message(
+        pkg,
+        &last,
+        err_captured.as_deref(),
+        sudo_captured.as_deref(),
+    );
     Ok(BrewUpgradeRun {
         success: status.success(),
         skipped,
+        needs_askpass_fallback,
         last_line: last,
+        failure_msg,
     })
 }
 
-/// 真实执行单个 Homebrew Formula / Cask 升级（带实时 stdout/stderr 进度回调）。
-/// 首次以 `HOMEBREW_NO_AUTO_UPDATE=1` 追求极速；若本机索引落后导致 Homebrew 误判无新版，
-/// 自动执行 `brew update` 刷新索引后重试一次，解决在线 Cask API 与本地缓存时间差。
+/// 真实执行单个 Homebrew Formula / Cask 升级（优先走 macOS `sudo` Touch ID 指纹，未启用或取消指纹时无缝切入 GPUI 原生授权弹窗）。
 pub fn upgrade_homebrew_package_with_progress<F>(
     name: &str,
     is_cask: bool,
@@ -414,6 +505,13 @@ where
     if !is_valid_brew_package_name(&pkg) {
         return Err(format!("非法的 Homebrew 包名：{}", pkg));
     }
+    let touch_id_first = is_sudo_touch_id_enabled();
+    let action_label = format!("升级 {}", pkg);
+    let mut askpass = if touch_id_first {
+        None
+    } else {
+        prepare_brew_askpass(&action_label)
+    };
     on_progress(0.05, &format!("准备升级 {}…", pkg));
     crate::console_log::append_console_log(
         "Brew升级",
@@ -425,9 +523,31 @@ where
         false,
     );
 
-    let mut run = run_brew_upgrade_once(brew, &pkg, is_cask, false, &mut on_progress)?;
+    let mut run = run_brew_upgrade_once(
+        brew,
+        &pkg,
+        is_cask,
+        false,
+        askpass.as_ref(),
+        &mut on_progress,
+    )?;
+
+    if run.needs_askpass_fallback {
+        askpass = prepare_brew_askpass(&action_label);
+        on_progress(0.78, "切换至密码授权继续升级…");
+        run = run_brew_upgrade_once(
+            brew,
+            &pkg,
+            is_cask,
+            false,
+            askpass.as_ref(),
+            &mut on_progress,
+        )?;
+    }
 
     if run.skipped {
+        // `brew update` 不需要任何特权，先释放可能存活的 askpass 套接字以收窄暴露窗口
+        askpass = None;
         on_progress(0.12, "本地索引可能落后，正在刷新 Homebrew 索引并重试…");
         crate::console_log::append_console_log(
             "Brew升级",
@@ -439,8 +559,30 @@ where
             .env("NO_COLOR", "1")
             .env("HOMEBREW_COLOR", "0")
             .env_remove("HOMEBREW_NO_AUTO_UPDATE")
+            .env_remove("SUDO_ASKPASS")
             .output();
-        run = run_brew_upgrade_once(brew, &pkg, is_cask, true, &mut on_progress)?;
+        if !touch_id_first {
+            askpass = prepare_brew_askpass(&action_label);
+        }
+        run = run_brew_upgrade_once(
+            brew,
+            &pkg,
+            is_cask,
+            true,
+            askpass.as_ref(),
+            &mut on_progress,
+        )?;
+        if run.needs_askpass_fallback {
+            askpass = prepare_brew_askpass(&action_label);
+            run = run_brew_upgrade_once(
+                brew,
+                &pkg,
+                is_cask,
+                true,
+                askpass.as_ref(),
+                &mut on_progress,
+            )?;
+        }
     }
 
     if run.success && !run.skipped {
@@ -452,11 +594,7 @@ where
             run.last_line
         ))
     } else {
-        Err(if run.last_line.is_empty() {
-            format!("{} 升级失败", pkg)
-        } else {
-            run.last_line
-        })
+        Err(run.failure_msg)
     }
 }
 
@@ -468,14 +606,30 @@ pub fn upgrade_homebrew_package(name: &str, is_cask: bool) -> Result<String, Str
 /// 真实执行一键升级全部 Homebrew Formula & Cask。
 pub fn upgrade_all_homebrew() -> Result<String, String> {
     let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
-    let out = Command::new(brew)
-        .args(["upgrade", "--greedy"])
-        .output()
-        .map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+    let exec_all = |use_askpass: bool| {
+        let askpass = use_askpass
+            .then(|| prepare_brew_askpass("批量升级全部 Homebrew 软件"))
+            .flatten();
+        let mut cmd = Command::new(brew);
+        cmd.args(["upgrade", "--greedy"]);
+        apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
+        cmd.output()
+    };
+    let touch_id = is_sudo_touch_id_enabled();
+    let mut out = exec_all(!touch_id).map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+    if !out.status.success() && touch_id {
+        let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if se.contains("terminal is required") || se.contains("password is required") {
+            out = exec_all(true).map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+        }
+    }
     if out.status.success() {
         Ok("Homebrew 全部可用更新已执行完毕".into())
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(auth_err.to_string());
+        }
         Err(if stderr.is_empty() {
             "部分更新可能失败，请在终端查看 brew upgrade".into()
         } else {
@@ -501,4 +655,40 @@ pub fn export_brewfile_preview(apps: &[AppEntry]) -> String {
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_message_prefers_sudo_and_real_error_over_trailing_purging_line() {
+        assert_eq!(
+            select_brew_failure_message(
+                "adguard",
+                "==> Purging files for version 2.20.6.2655 of Cask adguard",
+                Some("Error: adguard: Broken pipe"),
+                Some("sudo: a password is required"),
+            ),
+            "管理员密码授权已取消或未完成（系统级安装包需管理员权限）"
+        );
+        assert_eq!(
+            select_brew_failure_message(
+                "adguard",
+                "==> Purging files for version 2.20.6.2655 of Cask adguard",
+                Some("Error: Download failed on Cask 'adguard'"),
+                None,
+            ),
+            "Error: Download failed on Cask 'adguard'"
+        );
+        assert_eq!(
+            select_brew_failure_message(
+                "adguard",
+                "==> Purging files for version 2.20.6.2655 of Cask adguard",
+                None,
+                Some("sudo: 3 incorrect password attempts"),
+            ),
+            "管理员密码验证未通过，请重试"
+        );
+    }
 }

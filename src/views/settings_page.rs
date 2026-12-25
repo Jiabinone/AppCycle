@@ -223,6 +223,21 @@ impl AppCycleView {
                                 }),
                             ),
                             self.setting_toggle_row(
+                                "set-sudo-touch-id",
+                                "macOS sudo Touch ID 指纹免密授权",
+                                "启用官方 /etc/pam.d/sudo_local (pam_tid.so)；开启后 Homebrew 系统级包升级与终端 sudo 均可直接按指纹通过，未按指纹时自动回退 AppCycle 内置授权框。",
+                                Some(if self.sudo_touch_id_enabled {
+                                    "指纹已启用"
+                                } else {
+                                    "Touch ID"
+                                }),
+                                self.sudo_touch_id_enabled,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_sudo_touch_id_setting(cx);
+                                }),
+                            ),
+                            self.setting_toggle_row(
                                 "set-protect-sys",
                                 "保护系统应用与 com.apple.* 服务",
                                 "白名单锁定 /System/、Safari 与 Apple 核心守护进程，禁止卸载。",

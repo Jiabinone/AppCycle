@@ -66,7 +66,7 @@ pub fn read_app_version_info(app_path: &Path) -> Option<(String, Option<String>)
     Some((short_ver, build_ver))
 }
 
-fn contains_symlink_recursive(root: &Path) -> bool {
+pub(crate) fn contains_symlink_recursive(root: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(root) else {
         return false;
     };
@@ -599,7 +599,7 @@ pub fn verify_sha512_base64(file_path: &Path, expected_b64: &str) -> Result<(), 
         return Err("无法解析 shasum 输出".into());
     };
     let bytes = hex_to_bytes(hex).ok_or_else(|| "SHA-512 十六进制格式异常".to_string())?;
-    let actual = base64_encode(&bytes);
+    let actual = crate::fs_utils::encode_base64(&bytes);
     if constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
         Ok(())
     } else {
@@ -607,14 +607,15 @@ pub fn verify_sha512_base64(file_path: &Path, expected_b64: &str) -> Result<(), 
     }
 }
 
-/// 使用系统 `shasum -a 256` 计算文件摘要，与预期十六进制 SHA-256 常量时间比对。
-pub fn verify_sha256_hex(file_path: &Path, expected_hex: &str) -> Result<(), String> {
-    let expected = expected_hex.trim().to_ascii_lowercase();
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("预期 SHA-256 格式无效".into());
+/// 计算常规文件的 64 位小写十六进制 SHA-256（拒绝符号链接与非常规文件）。
+pub(crate) fn compute_file_sha256_hex(file_path: &Path) -> Result<String, String> {
+    let meta = std::fs::symlink_metadata(file_path)
+        .map_err(|e| format!("无法读取文件元数据以计算 SHA-256: {}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("待计算 SHA-256 的路径不是常规文件（或为符号链接）".into());
     }
     let out = Command::new("/usr/bin/shasum")
-        .args(["-a", "256"])
+        .args(["-a", "256", "--"])
         .arg(file_path)
         .output()
         .map_err(|e| format!("无法调用 shasum 计算 SHA-256: {}", e))?;
@@ -626,6 +627,19 @@ pub fn verify_sha256_hex(file_path: &Path, expected_hex: &str) -> Result<(), Str
         return Err("无法解析 shasum 输出".into());
     };
     let actual = hex.trim().to_ascii_lowercase();
+    if actual.len() != 64 || !actual.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("shasum 返回的 SHA-256 长度或字符异常".into());
+    }
+    Ok(actual)
+}
+
+/// 使用系统 `shasum -a 256` 计算文件摘要，与预期十六进制 SHA-256 常量时间比对。
+pub fn verify_sha256_hex(file_path: &Path, expected_hex: &str) -> Result<(), String> {
+    let expected = expected_hex.trim().to_ascii_lowercase();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("预期 SHA-256 格式无效".into());
+    }
+    let actual = compute_file_sha256_hex(file_path)?;
     if constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
         Ok(())
     } else {
@@ -694,30 +708,6 @@ fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {
         i += 2;
     }
     Some(out)
-}
-
-fn base64_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
 }
 
 pub(crate) fn base64_decode(input: &str) -> Option<Vec<u8>> {

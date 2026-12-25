@@ -332,3 +332,104 @@ fn test_adopt_rejects_invalid_token_and_non_applications_path() {
     .unwrap_err();
     assert!(err2.contains("/Applications") || err2.contains("Homebrew"));
 }
+
+#[test]
+fn companion_updater_not_installed_in_caskroom_uses_sparkle_instead_of_brew_upgrade() {
+    use crate::brew_api::match_online_cask_updates_from_json;
+    use crate::models::UpdateSource;
+
+    let casks_json = r#"[
+      {
+        "token": "microsoft-excel",
+        "name": ["Microsoft Excel"],
+        "version": "16.118.26121929",
+        "artifacts": [
+          {"uninstall": [{"quit": "com.microsoft.autoupdate2"}]},
+          {"zap": [{"trash": ["~/Library/Preferences/com.microsoft.Excel.plist"]}]}
+        ]
+      },
+      {
+        "token": "microsoft-auto-update",
+        "name": ["Microsoft Auto Update"],
+        "version": "4.87.26121439",
+        "url": "https://res.public.onecdn.static.microsoft/MAU_4.87.26121439.pkg",
+        "sha256": "1c46ce6153986c9edc72c247d49c46ead0aa7553680ac00611bd6ec7b93c6445",
+        "artifacts": [
+          {"uninstall": [{"quit": ["com.microsoft.autoupdate2"]}]},
+          {"zap": [{"trash": ["~/Library/Preferences/com.microsoft.autoupdate2.plist"]}]}
+        ]
+      }
+    ]"#;
+
+    let installed_excel: HashSet<String> = ["microsoft-excel".to_string()].into_iter().collect();
+    let (_, bids) = extract_installed_cask_identities_from_json(casks_json, &installed_excel);
+    assert!(bids.contains("com.microsoft.excel"));
+    assert!(!bids.contains("com.microsoft.autoupdate2"));
+
+    let mut mau = sample_app(
+        7,
+        "Microsoft AutoUpdate",
+        "com.microsoft.autoupdate2",
+        "/Library/Application Support/Microsoft/MAU2.0/Microsoft AutoUpdate.app",
+        "4.86",
+    );
+    mau.build_version = Some("4.86.26110224".into());
+    mau.source = AppSource::Homebrew;
+    let mut apps = vec![mau];
+
+    let items = match_online_cask_updates_from_json(casks_json, &mut apps, &installed_excel, 1);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].source, UpdateSource::Sparkle);
+    assert!(!items[0].is_cask);
+    assert_eq!(items[0].from_version, "4.86.26110224");
+    assert_eq!(items[0].to_version, "4.87.26121439");
+
+    apps[0].new_version = None;
+    let installed_mau: HashSet<String> =
+        ["microsoft-auto-update".to_string()].into_iter().collect();
+    let brew_items = match_online_cask_updates_from_json(casks_json, &mut apps, &installed_mau, 1);
+    assert_eq!(brew_items.len(), 1);
+    assert_eq!(brew_items[0].source, UpdateSource::Homebrew);
+    assert!(brew_items[0].is_cask);
+}
+
+#[test]
+fn ranked_bundle_ids_prefers_primary_cask_blocks_short_generic_quit_and_strips_team_prefix() {
+    use crate::brew_api::{extract_cask_bundle_ids, extract_cask_bundle_ids_ranked};
+
+    let intune_art: Vec<serde_json::Value> =
+        serde_json::from_str(r#"[{"uninstall": [{"quit": "com.microsoft.autoupdate2"}]}]"#)
+            .unwrap();
+    let mau_art: Vec<serde_json::Value> = serde_json::from_str(
+        r#"[{"uninstall": [{"quit": ["com.microsoft.autoupdate2"]}]}, {"zap": [{"trash": ["~/Library/Preferences/com.microsoft.autoupdate2.plist"]}]}]"#,
+    )
+    .unwrap();
+    let s_intune = extract_cask_bundle_ids_ranked("intune-company-portal", &intune_art)[0].1;
+    let s_mau = extract_cask_bundle_ids_ranked("microsoft-auto-update", &mau_art)[0].1;
+    assert!(s_mau >= 20 && s_intune < 20);
+
+    // 短通用 token（如 `mac` / `app`）不得将弱 `uninstall.quit` 误提升至 >= 20 主归属分
+    let ray_quit: Vec<serde_json::Value> =
+        serde_json::from_str(r#"[{"uninstall": [{"quit": "com.raycast.macos"}]}]"#).unwrap();
+    let s_short_mac = extract_cask_bundle_ids_ranked("mac", &ray_quit)[0].1;
+    let s_raycast = extract_cask_bundle_ids_ranked("raycast", &ray_quit)[0].1;
+    assert!(s_short_mac < 20 && s_raycast >= 20);
+
+    let macro_art: Vec<serde_json::Value> = serde_json::from_str(
+        r#"[{"zap": [{"trash": ["~/Library/Application Scripts/$(TeamIdentifierPrefix)com.tencent.xinWeChat"]}]}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        extract_cask_bundle_ids(&macro_art),
+        vec!["com.tencent.xinwechat".to_string()]
+    );
+
+    let team10_art: Vec<serde_json::Value> = serde_json::from_str(
+        r#"[{"zap": [{"trash": ["~/Library/Group Containers/5A4RE8SF68.com.tencent.xinWeChat"]}]}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        extract_cask_bundle_ids(&team10_art),
+        vec!["com.tencent.xinwechat".to_string()]
+    );
+}

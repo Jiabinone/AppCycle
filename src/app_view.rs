@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use appcycle_core::autostart::is_login_autostart_enabled;
@@ -143,6 +142,10 @@ pub struct AppCycleView {
     pub(crate) discover_installing: HashSet<String>,
     pub(crate) custom_source_modal:
         Option<crate::views::custom_source_modal::CustomSourceModalState>,
+    pub(crate) sudo_modal: Option<crate::views::sudo_modal::SudoPromptModal>,
+    pub(crate) confirm_modal: Option<crate::views::snapshot_prompt::NativeConfirmModal>,
+    pub(crate) sudo_touch_id_enabled: bool,
+    pub(crate) toggling_sudo_touch_id: bool,
     pub(crate) history: Vec<HistoryEntry>,
     pub(crate) history_filter: Option<HistoryKind>,
     pub(crate) modal: Option<UninstallModal>,
@@ -253,6 +256,10 @@ impl AppCycleView {
             discover_loading: false,
             discover_installing: HashSet::new(),
             custom_source_modal: None,
+            sudo_modal: None,
+            confirm_modal: None,
+            sudo_touch_id_enabled: appcycle_core::brew_askpass::is_sudo_touch_id_enabled(),
+            toggling_sudo_touch_id: false,
             history: initial_history,
             history_filter: None,
             modal: None,
@@ -285,6 +292,8 @@ impl AppCycleView {
         view.start_trash_watcher(cx);
         view.start_status_poller(cx);
         view.start_runtime_poller(cx);
+        view.init_gui_askpass_bridge(cx);
+        view.init_gui_confirm_bridge(cx);
         // 启动后台自愈清扫异常中断遗留的孤儿更新临时目录，并盘点本机已安装的开发工具链生态
         cx.spawn(async move |this, cx| {
             let inv = cx
@@ -387,102 +396,6 @@ impl AppCycleView {
                 mem.pressure,
                 &format_size(mem.used_bytes),
             );
-        }
-    }
-
-    fn start_update_scheduler(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_secs(60))
-                    .await;
-                let Ok(should_check) = this.update(cx, |view, _| {
-                    let hours = view.settings.auto_check_updates_hours;
-                    if view.settings.offline_mode
-                        || hours == 0
-                        || view.scanning
-                        || view.loading
-                        || view.upgrading_all
-                        || !view.active_updates.is_empty()
-                        || view.apps.is_empty()
-                    {
-                        return false;
-                    }
-                    view.last_update_check.elapsed() >= Duration::from_secs(hours * 3600)
-                }) else {
-                    break;
-                };
-                if should_check
-                    && this
-                        .update(cx, |view, cx| {
-                            view.trigger_updates_only_scan(cx);
-                        })
-                        .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    pub(crate) fn update_ignore_key(&self, item: &UpdateItem) -> String {
-        item.app_id
-            .and_then(|aid| self.apps.iter().find(|a| a.id == aid))
-            .map(|a| a.bundle_id.to_lowercase())
-            .unwrap_or_else(|| item.stable_key())
-    }
-
-    pub(crate) fn is_update_hidden(&self, item: &UpdateItem) -> bool {
-        let key = self.update_ignore_key(item);
-        self.settings.is_update_ignored(&key, &item.to_version)
-    }
-
-    pub(crate) fn visible_updates(&self) -> Vec<UpdateItem> {
-        self.updates
-            .iter()
-            .filter(|u| !self.is_update_hidden(u))
-            .cloned()
-            .collect()
-    }
-
-    /// 剔除已更新到目标版本（或更高版本）的陈旧更新项，防止缓存或异步竞态导致重复提示。
-    pub(crate) fn prune_stale_updates(&mut self) {
-        let mut stale_app_ids = Vec::new();
-        let active_keys: std::collections::HashSet<String> =
-            self.active_updates.keys().cloned().collect();
-        self.updates.retain(|u| {
-            if active_keys.contains(&u.stable_key()) {
-                return true;
-            }
-            let Some(aid) = u.app_id else {
-                return true;
-            };
-            let Some(app) = self.apps.iter_mut().find(|a| a.id == aid) else {
-                return false;
-            };
-            // 若磁盘 Info.plist 已更新（如用户刚通过一键更新或软件自身升级），同步最新 ShortVersion 与 Build
-            if let Some((ver, build_ver)) =
-                appcycle_core::update_verify::read_app_version_info(&PathBuf::from(&app.path))
-            {
-                app.version = ver;
-                app.build_version = build_ver;
-            }
-            if !appcycle_core::sparkle::is_newer_than_app(
-                &u.to_version,
-                &app.version,
-                app.build_version.as_deref(),
-            ) {
-                stale_app_ids.push(aid);
-                false
-            } else {
-                true
-            }
-        });
-        for aid in stale_app_ids {
-            if let Some(a) = self.apps.iter_mut().find(|a| a.id == aid) {
-                a.new_version = None;
-            }
         }
     }
 
@@ -594,7 +507,12 @@ impl AppCycleView {
 }
 
 impl Render for AppCycleView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if (self.sudo_modal.is_some() || self.confirm_modal.is_some())
+            && !self.focus_handle.is_focused(window)
+        {
+            self.focus_handle.focus(window, cx);
+        }
         let p = self.p();
         let main_content: AnyElement = match self.nav {
             NavSection::Apps => self.render_apps_page(cx).into_any_element(),
@@ -778,6 +696,12 @@ impl Render for AppCycleView {
             })
             .when(self.roadmap.pending_confirm.is_some(), |d| {
                 d.child(self.render_roadmap_confirm_modal(cx))
+            })
+            .when(self.confirm_modal.is_some(), |d| {
+                d.child(self.render_native_confirm_modal(cx))
+            })
+            .when(self.sudo_modal.is_some(), |d| {
+                d.child(self.render_sudo_modal(cx))
             })
             .when_some(self.toast.clone(), |d, msg| {
                 d.child(self.render_toast_banner(msg, cx))

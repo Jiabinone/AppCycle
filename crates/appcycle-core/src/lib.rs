@@ -5,6 +5,7 @@ mod app_replace;
 pub mod appstore;
 pub mod autostart;
 pub mod brew_api;
+pub mod brew_askpass;
 pub mod brew_manage;
 pub mod cache;
 pub mod cleanup;
@@ -42,12 +43,14 @@ pub mod slimmer;
 pub mod space_lens;
 pub mod sparkle;
 mod sparkle_check;
+mod sparkle_pkg;
 mod sparkle_xml;
 pub mod startup;
 pub mod toolchain;
 pub mod toolchain_probe;
 mod toolchain_probe_ext;
 pub mod trash;
+mod unix_peer;
 pub mod update_verify;
 pub mod vendor_feeds;
 pub mod watcher;
@@ -338,6 +341,8 @@ pub fn scan_system() -> SystemSnapshot {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_admin_session;
 #[cfg(test)]
 mod tests_adopt;
 #[cfg(test)]

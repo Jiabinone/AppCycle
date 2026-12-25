@@ -216,14 +216,28 @@ pub fn inspect_brew_inventory() -> BrewInventory {
 
 fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, String> {
     let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
-    append_console_log(tag, &format!("$ brew {}", args.join(" ")), false);
-    let out = Command::new(brew)
-        .args(args)
-        .env("NO_COLOR", "1")
-        .env("HOMEBREW_COLOR", "0")
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .output()
-        .map_err(|e| format!("执行 brew 失败: {}", e))?;
+    let label = format!("brew {}", args.join(" "));
+    append_console_log(tag, &format!("$ {}", label), false);
+    let exec_once = |use_askpass: bool| {
+        let askpass = use_askpass
+            .then(|| crate::brew_askpass::prepare_brew_askpass(&label))
+            .flatten();
+        let mut cmd = Command::new(brew);
+        cmd.args(args)
+            .env("NO_COLOR", "1")
+            .env("HOMEBREW_COLOR", "0")
+            .env("HOMEBREW_NO_AUTO_UPDATE", "1");
+        crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
+        cmd.output()
+    };
+    let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
+    let mut out = exec_once(!touch_id).map_err(|e| format!("执行 brew 失败: {}", e))?;
+    if !out.status.success() && touch_id {
+        let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if se.contains("terminal is required") || se.contains("password is required") {
+            out = exec_once(true).map_err(|e| format!("执行 brew 失败: {}", e))?;
+        }
+    }
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     append_console_block(tag, &stdout, false);
@@ -233,6 +247,9 @@ fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, S
     if out.status.success() {
         Ok(ok_msg.to_string())
     } else {
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(auth_err.to_string());
+        }
         let err = stderr
             .lines()
             .rev()

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::brew_api::{
-    extract_cask_bundle_ids, is_valid_cask_token, load_or_fetch_cached_json_array,
+    extract_cask_bundle_ids_ranked, is_valid_cask_token, load_or_fetch_cached_json_array,
     normalize_cask_version,
 };
 use crate::homebrew::{find_brew, parse_brew_percent};
@@ -215,7 +215,10 @@ pub fn match_adoptable_casks_from_json(
         if app_targets.is_empty() {
             continue;
         }
-        let bundle_ids = extract_cask_bundle_ids(&rec.artifacts);
+        let bundle_ids: Vec<String> = extract_cask_bundle_ids_ranked(&rec.token, &rec.artifacts)
+            .into_iter()
+            .filter_map(|(bid, score)| (score >= 20).then_some(bid))
+            .collect();
         if bundle_ids.is_empty() {
             continue;
         }
@@ -325,16 +328,20 @@ pub fn find_adoptable_casks(apps: &[AppEntry]) -> HashMap<usize, AdoptCandidate>
     match_adoptable_casks_from_json(&raw, apps, &installed)
 }
 
-fn run_brew_cask_install_stream<F>(
+fn run_brew_cask_install_stream_once<F>(
     brew: &str,
     token: &str,
     flag: &str,
     base_ratio: f32,
-    mut on_progress: F,
-) -> Result<(), String>
+    use_askpass: bool,
+    on_progress: &mut F,
+) -> Result<Result<(), (bool, String)>, String>
 where
     F: FnMut(f32, &str) + Send,
 {
+    let askpass = use_askpass
+        .then(|| crate::brew_askpass::prepare_brew_askpass(&format!("接管 {}", token)))
+        .flatten();
     let mut cmd = Command::new(brew);
     cmd.args(["install", "--cask", flag, "--", token])
         .env("NO_COLOR", "1")
@@ -342,12 +349,14 @@ where
         .env("HOMEBREW_NO_AUTO_UPDATE", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
 
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("启动 brew install 失败: {}", e))?;
 
     let last_line = Arc::new(Mutex::new(String::new()));
+    let sudo_info = Arc::new(Mutex::new((false, None::<&'static str>)));
     let prog_state = Arc::new(Mutex::new((
         base_ratio,
         format!("正在执行 brew install --cask {} {}…", flag, token),
@@ -357,7 +366,8 @@ where
 
     let spawn_reader = |stream: Option<Box<dyn Read + Send>>,
                         state: Arc<Mutex<(f32, String)>>,
-                        last: Arc<Mutex<String>>| {
+                        last: Arc<Mutex<String>>,
+                        sinfo: Arc<Mutex<(bool, Option<&'static str>)>>| {
         std::thread::spawn(move || {
             let Some(mut r) = stream else {
                 return;
@@ -375,6 +385,19 @@ where
                         cur.clear();
                         if line.is_empty() {
                             continue;
+                        }
+                        let low = line.to_ascii_lowercase();
+                        if (low.contains("terminal is required")
+                            || low.contains("password is required"))
+                            && let Ok(mut si) = sinfo.lock()
+                        {
+                            si.0 = true;
+                        }
+                        if let Some(classified) =
+                            crate::brew_askpass::classify_sudo_auth_failure(&line)
+                            && let Ok(mut si) = sinfo.lock()
+                        {
+                            si.1 = Some(classified);
                         }
                         if let Ok(mut l) = last.lock() {
                             *l = line.clone();
@@ -409,11 +432,13 @@ where
         stdout.map(|s| Box::new(s) as Box<dyn Read + Send>),
         prog_state.clone(),
         last_line.clone(),
+        sudo_info.clone(),
     );
     let t2 = spawn_reader(
         stderr.map(|s| Box::new(s) as Box<dyn Read + Send>),
         prog_state.clone(),
         last_line.clone(),
+        sudo_info.clone(),
     );
 
     let status = loop {
@@ -431,14 +456,57 @@ where
 
     if status.success() {
         on_progress(1.0, "接管完成");
-        Ok(())
+        Ok(Ok(()))
     } else {
-        let tail = last_line.lock().ok().map(|s| s.clone()).unwrap_or_default();
-        if tail.is_empty() {
-            Err(format!("brew install --cask {} {} 执行失败", flag, token))
-        } else {
-            Err(tail)
+        let (needs_fallback, auth_err) = sudo_info.lock().map(|g| *g).unwrap_or((false, None));
+        if let Some(msg) = auth_err {
+            return Ok(Err((needs_fallback, msg.to_string())));
         }
+        let tail = last_line.lock().ok().map(|s| s.clone()).unwrap_or_default();
+        let err_msg = if tail.is_empty() {
+            format!("brew install --cask {} {} 执行失败", flag, token)
+        } else {
+            tail
+        };
+        Ok(Err((needs_fallback, err_msg)))
+    }
+}
+
+fn run_brew_cask_install_stream<F>(
+    brew: &str,
+    token: &str,
+    flag: &str,
+    base_ratio: f32,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(f32, &str) + Send,
+{
+    let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
+    match run_brew_cask_install_stream_once(
+        brew,
+        token,
+        flag,
+        base_ratio,
+        !touch_id,
+        &mut on_progress,
+    )? {
+        Ok(()) => Ok(()),
+        Err((needs_fallback, _)) if touch_id && needs_fallback => {
+            on_progress(0.78, "切换至密码授权继续接管…");
+            match run_brew_cask_install_stream_once(
+                brew,
+                token,
+                flag,
+                base_ratio,
+                true,
+                &mut on_progress,
+            )? {
+                Ok(()) => Ok(()),
+                Err((_, err)) => Err(err),
+            }
+        }
+        Err((_, err)) => Err(err),
     }
 }
 
@@ -523,8 +591,11 @@ pub(crate) fn extract_installed_cask_identities_from_json(
         for name in extract_standard_app_targets(&rec.artifacts) {
             app_names.insert(name);
         }
-        for bid in extract_cask_bundle_ids(&rec.artifacts) {
-            bundle_ids.insert(bid);
+        // 仅保留亲和度 >= 20 的主归属 Bundle ID，剔除 `uninstall.quit` 中共享伴生进程（如 microsoft-excel 中的 com.microsoft.autoupdate2）
+        for (bid, score) in extract_cask_bundle_ids_ranked(&rec.token, &rec.artifacts) {
+            if score >= 20 {
+                bundle_ids.insert(bid);
+            }
         }
     }
     (app_names, bundle_ids)
@@ -543,7 +614,7 @@ pub(crate) fn installed_cask_identities_from_cache(
     else {
         return (HashSet::new(), HashSet::new());
     };
-    let Ok(raw) = std::fs::read_to_string(path) else {
+    let Some(raw) = crate::brew_api::read_cached_json_safe(&path) else {
         return (HashSet::new(), HashSet::new());
     };
     extract_installed_cask_identities_from_json(&raw, installed_tokens)

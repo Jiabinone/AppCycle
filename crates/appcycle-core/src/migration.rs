@@ -384,30 +384,46 @@ pub fn install_brewfile_entry(entry: &BrewfileEntry) -> Result<String, String> {
         return Err(format!("非法包名：{}", entry.name));
     }
     let brew = find_brew().ok_or_else(|| "未检测到本地 Homebrew，请先安装 Homebrew".to_string())?;
-    let mut cmd = Command::new(brew);
-    let label = match entry.kind {
+    let args: [&str; 4];
+    let (brew_args, label): (&[&str], String) = match entry.kind {
         BrewfileEntryKind::Tap => {
-            cmd.args(["tap", "--", &entry.name]);
-            format!("brew tap {}", entry.name)
+            let tap_args = ["tap", "--", entry.name.as_str(), ""];
+            args = tap_args;
+            (&args[..3], format!("brew tap {}", entry.name))
         }
         BrewfileEntryKind::Formula => {
-            cmd.args(["install", "--formula", "--", &entry.name]);
-            format!("brew install --formula {}", entry.name)
+            args = ["install", "--formula", "--", entry.name.as_str()];
+            (&args[..], format!("brew install --formula {}", entry.name))
         }
         BrewfileEntryKind::Cask => {
-            cmd.args(["install", "--cask", "--", &entry.name]);
-            format!("brew install --cask {}", entry.name)
+            args = ["install", "--cask", "--", entry.name.as_str()];
+            (&args[..], format!("brew install --cask {}", entry.name))
         }
         BrewfileEntryKind::Mas | BrewfileEntryKind::Manual => unreachable!(),
     };
     append_console_log("迁移", &format!("$ {}", label), false);
 
-    let out = cmd
-        .env("NO_COLOR", "1")
-        .env("HOMEBREW_COLOR", "0")
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .output()
-        .map_err(|e| format!("执行 {} 失败: {}", label, e))?;
+    let prompt_label = format!("安装 {}", entry.name);
+    let exec_brew = |use_askpass: bool| {
+        let askpass = use_askpass
+            .then(|| crate::brew_askpass::prepare_brew_askpass(&prompt_label))
+            .flatten();
+        let mut cmd = Command::new(brew);
+        cmd.args(brew_args)
+            .env("NO_COLOR", "1")
+            .env("HOMEBREW_COLOR", "0")
+            .env("HOMEBREW_NO_AUTO_UPDATE", "1");
+        crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
+        cmd.output()
+    };
+    let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
+    let mut out = exec_brew(!touch_id).map_err(|e| format!("执行 {} 失败: {}", label, e))?;
+    if !out.status.success() && touch_id {
+        let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if se.contains("terminal is required") || se.contains("password is required") {
+            out = exec_brew(true).map_err(|e| format!("执行 {} 失败: {}", label, e))?;
+        }
+    }
 
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
@@ -419,6 +435,9 @@ pub fn install_brewfile_entry(entry: &BrewfileEntry) -> Result<String, String> {
     if out.status.success() {
         Ok(format!("已安装 {}", entry.name))
     } else {
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(format!("{} 失败：{}", entry.name, auth_err));
+        }
         let msg = stderr
             .lines()
             .rev()

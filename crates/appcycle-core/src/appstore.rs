@@ -57,12 +57,15 @@ pub fn find_mas() -> Option<&'static str> {
         })
 }
 
-/// 校验 Mac App Store `adamID` 是否为纯数字标识符（1..=24 位），阻断任何参数注入。
+/// 校验 Mac App Store `adamID` 是否为非零纯数字标识符（1..=24 位），阻断任何参数注入。
 pub fn is_valid_mas_app_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_digit())
+    !id.is_empty()
+        && id.len() <= 24
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && id.bytes().any(|b| b != b'0')
 }
 
-/// 通过 Homebrew 一键安装 `mas` CLI 工具。
+/// 通过 Homebrew 一键安装 `mas` CLI 工具（支持 Touch ID / 内置授权框）。
 pub fn install_mas_via_homebrew() -> Result<String, String> {
     if crate::settings::offline_checks() {
         return Err("当前已开启离线模式，无法联网安装 mas".into());
@@ -73,17 +76,34 @@ pub fn install_mas_via_homebrew() -> Result<String, String> {
     let Some(brew) = crate::homebrew::find_brew() else {
         return Err("未检测到 Homebrew，请先安装 Homebrew 后再安装 mas".into());
     };
-    let out = Command::new(brew)
-        .args(["install", "--formula", "--", "mas"])
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .env("NO_COLOR", "1")
-        .env("HOMEBREW_COLOR", "0")
-        .output()
-        .map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+    let exec_install = |use_askpass: bool| {
+        let askpass = use_askpass
+            .then(|| crate::brew_askpass::prepare_brew_askpass("安装 mas"))
+            .flatten();
+        let mut cmd = Command::new(brew);
+        cmd.args(["install", "--formula", "--", "mas"])
+            .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+            .env("NO_COLOR", "1")
+            .env("HOMEBREW_COLOR", "0");
+        crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
+        cmd.output()
+    };
+    let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
+    let mut out =
+        exec_install(!touch_id).map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+    if !out.status.success() && touch_id {
+        let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if se.contains("terminal is required") || se.contains("password is required") {
+            out = exec_install(true).map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+        }
+    }
     if out.status.success() && find_mas().is_some() {
         Ok("已成功安装 mas，已启用原生 Mac App Store 更新引擎".into())
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
+            return Err(auth_err.to_string());
+        }
         Err(if stderr.is_empty() {
             "brew install mas 未成功完成".into()
         } else {
@@ -92,7 +112,9 @@ pub fn install_mas_via_homebrew() -> Result<String, String> {
     }
 }
 
-/// 调用 `mas upgrade -- <adam_id>` 尝试直接升级指定 App Store 应用。
+/// 调用 `mas upgrade -- <adam_id>` 尝试在当前普通用户权限下升级指定 App Store 应用。
+/// 安全边界：由于 `/opt/homebrew/bin/mas` 归属普通用户可写目录，**严禁**通过 `sudo` 提权以 root 身份执行 `mas`；
+/// 当遇到 `root:wheel` 商店应用提示权限不足时，直接返回错误并由前端无缝接力唤起系统官方 App Store 完成更新。
 pub fn upgrade_mas_app(adam_id: &str) -> Result<String, String> {
     if !is_valid_mas_app_id(adam_id) {
         return Err(format!("无效的 App Store 应用 ID：{}", adam_id));
@@ -109,6 +131,7 @@ pub fn upgrade_mas_app(adam_id: &str) -> Result<String, String> {
     if !ok
         || lower.contains("requires root")
         || lower.contains("root privileges")
+        || lower.contains("permission denied")
         || lower.contains("error:")
     {
         let first_err = combined

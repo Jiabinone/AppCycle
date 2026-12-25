@@ -18,6 +18,20 @@ impl AppCycleView {
         let key = event.keystroke.key.as_str();
         let cmd = event.keystroke.modifiers.platform;
 
+        if self.sudo_modal.is_some() {
+            self.handle_sudo_modal_key(key, cmd, window, cx);
+            return;
+        }
+
+        if let Some(ref cm) = self.confirm_modal {
+            if key == "escape" {
+                self.cancel_native_confirm_modal(cx);
+            } else if !cm.danger && !cmd && matches!(key, "enter" | "return") {
+                self.accept_native_confirm_modal(cx);
+            }
+            return;
+        }
+
         if key == "escape" {
             if self.modal.take().is_some()
                 || std::mem::take(&mut self.cleanup_modal_open)

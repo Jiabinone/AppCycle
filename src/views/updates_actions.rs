@@ -11,6 +11,102 @@ use gpui::Context;
 use crate::app_view::AppCycleView;
 
 impl AppCycleView {
+    pub(crate) fn start_update_scheduler(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                let Ok(should_check) = this.update(cx, |view, _| {
+                    let hours = view.settings.auto_check_updates_hours;
+                    if view.settings.offline_mode
+                        || hours == 0
+                        || view.scanning
+                        || view.loading
+                        || view.upgrading_all
+                        || !view.active_updates.is_empty()
+                        || view.apps.is_empty()
+                    {
+                        return false;
+                    }
+                    view.last_update_check.elapsed() >= Duration::from_secs(hours * 3600)
+                }) else {
+                    break;
+                };
+                if should_check
+                    && this
+                        .update(cx, |view, cx| {
+                            view.trigger_updates_only_scan(cx);
+                        })
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn update_ignore_key(&self, item: &UpdateItem) -> String {
+        item.app_id
+            .and_then(|aid| self.apps.iter().find(|a| a.id == aid))
+            .map(|a| a.bundle_id.to_lowercase())
+            .unwrap_or_else(|| item.stable_key())
+    }
+
+    pub(crate) fn is_update_hidden(&self, item: &UpdateItem) -> bool {
+        let key = self.update_ignore_key(item);
+        self.settings.is_update_ignored(&key, &item.to_version)
+    }
+
+    pub(crate) fn visible_updates(&self) -> Vec<UpdateItem> {
+        self.updates
+            .iter()
+            .filter(|u| !self.is_update_hidden(u))
+            .cloned()
+            .collect()
+    }
+
+    /// 剔除已更新到目标版本（或更高版本）的陈旧更新项，防止缓存或异步竞态导致重复提示。
+    pub(crate) fn prune_stale_updates(&mut self) {
+        appcycle_core::brew_api::reconcile_cached_cask_update_sources(&mut self.updates);
+        let mut stale_app_ids = Vec::new();
+        let active_keys: std::collections::HashSet<String> =
+            self.active_updates.keys().cloned().collect();
+        self.updates.retain(|u| {
+            if active_keys.contains(&u.stable_key()) {
+                return true;
+            }
+            let Some(aid) = u.app_id else {
+                return true;
+            };
+            let Some(app) = self.apps.iter_mut().find(|a| a.id == aid) else {
+                return false;
+            };
+            if let Some((ver, build_ver)) =
+                appcycle_core::update_verify::read_app_version_info(&PathBuf::from(&app.path))
+            {
+                app.version = ver;
+                app.build_version = build_ver;
+            }
+            if !appcycle_core::sparkle::is_newer_than_app(
+                &u.to_version,
+                &app.version,
+                app.build_version.as_deref(),
+            ) {
+                stale_app_ids.push(aid);
+                false
+            } else {
+                true
+            }
+        });
+        for aid in stale_app_ids {
+            if let Some(a) = self.apps.iter_mut().find(|a| a.id == aid) {
+                a.new_version = None;
+            }
+        }
+    }
+
     /// 一键通过 Homebrew 后台安装 `mas` CLI，完成后刷新状态并自动重检更新。
     pub(crate) fn trigger_install_mas(&mut self, cx: &mut Context<Self>) {
         if self.installing_mas {
@@ -106,10 +202,14 @@ impl AppCycleView {
             .clone()
             .unwrap_or_else(|| item.name.clone());
         let is_cask = item.is_cask;
-        let is_sparkle = item.source == UpdateSource::Sparkle;
+        let dl_url = item.download_url.clone();
+        let cask_missing_on_disk = item.source == UpdateSource::Homebrew
+            && is_cask
+            && !appcycle_core::brew_api::is_cask_installed_on_disk(&pkg_name);
+        let is_sparkle =
+            item.source == UpdateSource::Sparkle || (cask_missing_on_disk && dl_url.is_some());
         let is_appstore = item.source == UpdateSource::AppStore;
         let is_toolchain = item.source == UpdateSource::Toolchain;
-        let dl_url = item.download_url.clone();
         let verify_spec = item.verify_spec();
         let target_app = item
             .app_id
@@ -183,6 +283,11 @@ impl AppCycleView {
                                 cx,
                             );
                             view.sync_tray_status(cx);
+                        } else if let Err(ref err_msg) = mas_res
+                            && (err_msg.contains("已取消管理员授权")
+                                || err_msg.contains("密码验证未通过"))
+                        {
+                            view.set_toast(err_msg.clone(), cx);
                         } else {
                             // macOS 15+/26+ 对 root:wheel 商店包限制普通用户静默覆盖时，无缝接力打开对应 App Store 页并监听完成
                             if let Err(e) = appcycle_core::update_verify::open_store_url(&store_url)
