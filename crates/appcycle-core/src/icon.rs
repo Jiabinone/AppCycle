@@ -1,14 +1,80 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::fs_utils::home_dir;
+use crate::proc_ffi::current_uid;
+
+const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const ICON_HELPER_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn verify_private_dir_meta(dir: &Path, my_uid: u32) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if my_uid != 0 && meta.uid() != my_uid {
+            return false;
+        }
+        if (meta.mode() & 0o022) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// 逐级核验图标缓存父目录链（`~` -> `Library` -> `Caches` -> `com.appcycle.desktop`）无符号链接、属主合法且无组/其他用户写位。
+pub(crate) fn verified_cache_base_dir() -> Option<PathBuf> {
+    let home = home_dir()?;
+    let my_uid = current_uid();
+    if !verify_private_dir_meta(&home, my_uid) {
+        return None;
+    }
+    let mut cur = home;
+    for seg in ["Library", "Caches", "com.appcycle.desktop"] {
+        cur.push(seg);
+        if !cur.exists() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                let _ = std::fs::DirBuilder::new().mode(0o700).create(&cur);
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = std::fs::create_dir(&cur);
+            }
+        }
+        if !verify_private_dir_meta(&cur, my_uid) {
+            return None;
+        }
+    }
+    Some(cur)
+}
 
 fn icon_cache_dir() -> Option<PathBuf> {
-    let dir = home_dir()?.join("Library/Caches/com.appcycle.desktop/icons");
-    let _ = std::fs::create_dir_all(&dir);
-    let meta = std::fs::symlink_metadata(&dir).ok()?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
+    let my_uid = current_uid();
+    let mut dir = verified_cache_base_dir()?;
+    dir.push("icons");
+    if !dir.exists() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = std::fs::create_dir(&dir);
+        }
+    }
+    if !verify_private_dir_meta(&dir, my_uid) {
         return None;
     }
     Some(dir)
@@ -23,17 +89,120 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     h
 }
 
+/// 在缓存目录中以 `O_CREAT | O_EXCL | O_NOFOLLOW` 独占创建唯一临时文件，防止并发写冲突与 TOCTOU 软链劫持。
+fn create_exclusive_temp_png(cache_dir: &Path) -> Option<PathBuf> {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    for _ in 0..8 {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let cand = cache_dir.join(format!(".tmp_{}_{}.png", std::process::id(), seq));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600).custom_flags(0x0100); // O_NOFOLLOW
+        }
+        if opts.open(&cand).is_ok() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn is_valid_cached_png(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() < 68 {
+        return false;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(0x0004 | 0x0100); // O_NONBLOCK | O_NOFOLLOW
+    }
+    let Ok(mut f) = opts.open(path) else {
+        return false;
+    };
+    let mut hdr = [0u8; 8];
+    f.read_exact(&mut hdr).is_ok() && &hdr == PNG_MAGIC
+}
+
+fn commit_temp_png(tmp_png: &Path, out_png: &Path) -> bool {
+    if !is_valid_cached_png(tmp_png) {
+        let _ = std::fs::remove_file(tmp_png);
+        return false;
+    }
+    if let Ok(existing) = std::fs::symlink_metadata(out_png)
+        && (existing.file_type().is_symlink() || existing.is_dir())
+    {
+        let _ = std::fs::remove_file(tmp_png);
+        return false;
+    }
+    if std::fs::rename(tmp_png, out_png).is_ok() {
+        true
+    } else {
+        let _ = std::fs::remove_file(tmp_png);
+        is_valid_cached_png(out_png)
+    }
+}
+
+fn run_command_with_timeout(cmd: &mut Command, timeout: Duration) -> bool {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+fn run_sips_atomic(icns_path: &Path, cache_dir: &Path, out_png: &Path) -> bool {
+    let s = icns_path.to_string_lossy();
+    if !icns_path.is_absolute() || s.starts_with('-') {
+        return false;
+    }
+    let Some(tmp_png) = create_exclusive_temp_png(cache_dir) else {
+        return false;
+    };
+    let mut cmd = Command::new("/usr/bin/sips");
+    cmd.args(["-s", "format", "png", "-Z", "128"])
+        .arg(icns_path)
+        .arg("--out")
+        .arg(&tmp_png);
+    if run_command_with_timeout(&mut cmd, ICON_HELPER_TIMEOUT) {
+        commit_temp_png(&tmp_png, out_png)
+    } else {
+        let _ = std::fs::remove_file(&tmp_png);
+        false
+    }
+}
+
 /// 清空本地提取缓存的应用图标目录（严格拒软链目录与软链文件）。
 pub fn clear_icon_cache() -> Result<usize, String> {
-    let Some(dir) = home_dir().map(|h| h.join("Library/Caches/com.appcycle.desktop/icons")) else {
-        return Err("无法定位缓存目录".into());
-    };
-    let Ok(dmeta) = std::fs::symlink_metadata(&dir) else {
+    let Some(dir) = icon_cache_dir() else {
         return Ok(0);
     };
-    if dmeta.file_type().is_symlink() || !dmeta.is_dir() {
-        return Err("图标缓存目录为符号链接或非目录，已拒绝清理".into());
-    }
     let mut removed = 0usize;
     for entry in std::fs::read_dir(&dir)
         .map_err(|e| format!("读取缓存目录失败: {}", e))?
@@ -48,17 +217,51 @@ pub fn clear_icon_cache() -> Result<usize, String> {
             removed += 1;
         }
     }
+    crate::runtime_icons::clear_runtime_icon_memory_cache();
     Ok(removed)
 }
 
-/// 从 `.app/Contents/Resources` 提取并转换图标为缓存 `128x128` PNG。
+/// 将受信任的系统 `.icns` 图标文件（如 `CoreTypes.bundle` 内系统官方图标）原子转换为缓存 `128x128` PNG。
+pub(crate) fn extract_icns_file_to_cache(icns_path: &Path, cache_key: &str) -> Option<PathBuf> {
+    if !icns_path.is_absolute() {
+        return None;
+    }
+    let cache_dir = icon_cache_dir()?;
+    let prefix: String = cache_key
+        .chars()
+        .take(56)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let hash = fnv1a_64(cache_key.as_bytes());
+    let out_png = cache_dir.join(format!("sys_{}_{:016x}.png", prefix, hash));
+    if is_valid_cached_png(&out_png) {
+        return Some(out_png);
+    }
+    let meta = std::fs::symlink_metadata(icns_path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let canon = icns_path.canonicalize().ok()?;
+    if !(canon.starts_with("/System/") || canon.starts_with("/Library/")) {
+        return None;
+    }
+    run_sips_atomic(&canon, &cache_dir, &out_png).then_some(out_png)
+}
+
+/// 从 `.app/Contents/Resources` 提取并原子转换图标为缓存 `128x128` PNG。
 pub fn extract_app_icon(
     app_path: &Path,
-    bundle_id: &str,
+    cache_identity: &str,
     icon_file: Option<&str>,
 ) -> Option<PathBuf> {
     let cache_dir = icon_cache_dir()?;
-    let prefix: String = bundle_id
+    let prefix: String = cache_identity
         .chars()
         .take(64)
         .map(|c| {
@@ -69,16 +272,17 @@ pub fn extract_app_icon(
             }
         })
         .collect();
-    let hash = fnv1a_64(bundle_id.as_bytes());
+    let hash = fnv1a_64(cache_identity.as_bytes());
     let out_png = cache_dir.join(format!("{}_{:016x}.png", prefix, hash));
-    if let Ok(meta) = std::fs::symlink_metadata(&out_png) {
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            return None;
-        }
+    if is_valid_cached_png(&out_png) {
         return Some(out_png);
     }
 
-    let resources = app_path.join("Contents/Resources");
+    let app_canon = app_path.canonicalize().ok()?;
+    if !app_canon.is_dir() {
+        return None;
+    }
+    let resources = app_canon.join("Contents/Resources");
     let mut candidates = Vec::new();
     if let Some(name) = icon_file {
         let trimmed = name.trim();
@@ -94,7 +298,6 @@ pub fn extract_app_icon(
     candidates.push(resources.join("AppIcon.icns"));
     candidates.push(resources.join("icon.icns"));
 
-    let app_canon = app_path.canonicalize().ok()?;
     if let Some(icns_path) = candidates
         .into_iter()
         .find(|p| is_regular_file_within(p, &app_canon))
@@ -108,28 +311,39 @@ pub fn extract_app_icon(
                         && is_regular_file_within(p, &app_canon)
                 })
         })
+        && run_sips_atomic(&icns_path, &cache_dir, &out_png)
     {
-        let status = Command::new("/usr/bin/sips")
-            .args(["-s", "format", "png", "-Z", "128"])
-            .arg(&icns_path)
-            .arg("--out")
-            .arg(&out_png)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .ok();
-
-        if status.is_some_and(|s| s.success()) && out_png.exists() {
-            return Some(out_png);
-        }
+        return Some(out_png);
     }
 
-    // 兜底：对仅含 Assets.car（如 Apple Silicon iOS Wrapper App / 现代图标集）走原生 NSWorkspace 提取
-    if extract_icon_via_nsworkspace(&app_canon, &out_png) && out_png.exists() {
+    // 兜底：对仅含 Assets.car 的现代包，优先通过独立短命子进程主线程提取 128×128 PNG（隔离 AppKit 线程竞态与异常）
+    let tmp_png = create_exclusive_temp_png(&cache_dir)?;
+    let extracted = extract_icon_via_isolated_helper_or_inproc(&app_canon, &tmp_png);
+    if extracted && commit_temp_png(&tmp_png, &out_png) {
         Some(out_png)
     } else {
+        let _ = std::fs::remove_file(&tmp_png);
         None
     }
+}
+
+fn extract_icon_via_isolated_helper_or_inproc(app_canon: &Path, tmp_png: &Path) -> bool {
+    if let Ok(exe) = std::env::current_exe()
+        && exe
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("AppCycle") || n == "appcycle")
+    {
+        let mut cmd = Command::new(exe);
+        cmd.arg("__extract-icon").arg(app_canon).arg(tmp_png);
+        return run_command_with_timeout(&mut cmd, ICON_HELPER_TIMEOUT);
+    }
+    extract_icon_via_nsworkspace_inproc(app_canon, tmp_png)
+}
+
+/// 供 `appcycle __extract-icon <app_path> <out_png>` 内部隔离子进程主线程直接调用。
+pub fn run_isolated_icon_extract_worker(app_path: &Path, out_png: &Path) -> bool {
+    extract_icon_via_nsworkspace_inproc(app_path, out_png)
 }
 
 /// 校验来自 `Info.plist` 的单层文件名不包含路径分隔符、`..` 或控制字符，防止 `Path::join` 越界。
@@ -193,6 +407,26 @@ unsafe extern "C" {
 unsafe extern "C" {}
 
 #[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGColorSpaceCreateDeviceRGB() -> *mut std::ffi::c_void;
+    fn CGColorSpaceRelease(space: *mut std::ffi::c_void);
+    fn CGBitmapContextCreate(
+        data: *mut std::ffi::c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: *mut std::ffi::c_void,
+        bitmap_info: u32,
+    ) -> *mut std::ffi::c_void;
+    fn CGContextDrawImage(c: *mut std::ffi::c_void, rect: CgRect, image: *const std::ffi::c_void);
+    fn CGBitmapContextCreateImage(context: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    fn CGContextRelease(c: *mut std::ffi::c_void);
+    fn CGImageRelease(image: *mut std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFStringCreateWithBytes(
@@ -228,11 +462,9 @@ unsafe extern "C" {
     fn CGImageDestinationFinalize(idst: *mut std::ffi::c_void) -> u8;
 }
 
-/// 通过 macOS 原生 `NSWorkspace.sharedWorkspace.iconForFile:` 提取 128×128 PNG（兼容 Assets.car 与 iOS Wrapper App）。
-/// 说明：当前通过全局 `Mutex<()>` 串行化调用以消除多线程并发竞态并拒绝写入已有软链目标，
-/// 但尚未将 AppKit 调用迁回主线程（后台扫描/单测无主线程 RunLoop）；后续可迁至纯线程安全资源解析。
+/// 提取并强制重采样为精确 `128×128` RGBA PNG。正式运行时由 `__extract-icon` 独立子进程主线程执行。
 #[cfg(target_os = "macos")]
-pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> bool {
+pub(crate) fn extract_icon_via_nsworkspace_inproc(file_path: &Path, out_png: &Path) -> bool {
     use std::ffi::{CString, c_void};
     use std::os::unix::ffi::OsStrExt;
 
@@ -245,7 +477,6 @@ pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> 
     {
         return false;
     }
-
     let Ok(c_path) = CString::new(file_path.as_os_str().as_bytes()) else {
         return false;
     };
@@ -305,16 +536,53 @@ pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> 
                     height: 128.0,
                 },
             };
-            let cg_img = msg_cg(
+            let raw_cg = msg_cg(
                 ns_img,
                 sel_registerName(c"CGImageForProposedRect:context:hints:".as_ptr()),
                 &mut rect,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             );
-            if cg_img.is_null() {
+            if raw_cg.is_null() {
                 return false;
             }
+
+            // 强制下采样至精确 128×128 RGBA 位图，避免写出 1024×1024 大尺寸缓存
+            let cs = CGColorSpaceCreateDeviceRGB();
+            if cs.is_null() {
+                return false;
+            }
+            const K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST: u32 = 1;
+            let ctx = CGBitmapContextCreate(
+                std::ptr::null_mut(),
+                128,
+                128,
+                8,
+                128 * 4,
+                cs,
+                K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST,
+            );
+            CGColorSpaceRelease(cs);
+            let mut owned_scaled: *mut c_void = std::ptr::null_mut();
+            let img_to_write: *const c_void = if !ctx.is_null() {
+                let target_rect = CgRect {
+                    origin: CgPoint { x: 0.0, y: 0.0 },
+                    size: CgSize {
+                        width: 128.0,
+                        height: 128.0,
+                    },
+                };
+                CGContextDrawImage(ctx, target_rect, raw_cg);
+                owned_scaled = CGBitmapContextCreateImage(ctx);
+                CGContextRelease(ctx);
+                if owned_scaled.is_null() {
+                    raw_cg
+                } else {
+                    owned_scaled as *const c_void
+                }
+            } else {
+                raw_cg
+            };
 
             let url = CFURLCreateFromFileSystemRepresentation(
                 std::ptr::null(),
@@ -323,6 +591,9 @@ pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> 
                 0,
             );
             if url.is_null() {
+                if !owned_scaled.is_null() {
+                    CGImageRelease(owned_scaled);
+                }
                 return false;
             }
             const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
@@ -335,17 +606,26 @@ pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> 
             );
             if png_uti.is_null() {
                 CFRelease(url);
+                if !owned_scaled.is_null() {
+                    CGImageRelease(owned_scaled);
+                }
                 return false;
             }
             let dest = CGImageDestinationCreateWithURL(url, png_uti, 1, std::ptr::null());
             CFRelease(png_uti);
             CFRelease(url);
             if dest.is_null() {
+                if !owned_scaled.is_null() {
+                    CGImageRelease(owned_scaled);
+                }
                 return false;
             }
-            CGImageDestinationAddImage(dest, cg_img, std::ptr::null());
+            CGImageDestinationAddImage(dest, img_to_write, std::ptr::null());
             let finalized = CGImageDestinationFinalize(dest) != 0;
             CFRelease(dest as *const c_void);
+            if !owned_scaled.is_null() {
+                CGImageRelease(owned_scaled);
+            }
             finalized
         })();
         objc_autoreleasePoolPop(pool);
@@ -354,7 +634,7 @@ pub(crate) fn extract_icon_via_nsworkspace(file_path: &Path, out_png: &Path) -> 
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn extract_icon_via_nsworkspace(_file_path: &Path, _out_png: &Path) -> bool {
+pub(crate) fn extract_icon_via_nsworkspace_inproc(_file_path: &Path, _out_png: &Path) -> bool {
     false
 }
 
@@ -363,16 +643,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nsworkspace_extracts_valid_png_for_macos_app() {
+    fn nsworkspace_extracts_valid_128_png_for_macos_app() {
         let app = Path::new("/System/Applications/Calculator.app");
         if !app.exists() {
             return;
         }
         let out = std::env::temp_dir().join(format!("appcycle_ws_icon_{}.png", std::process::id()));
         let _ = std::fs::remove_file(&out);
-        assert!(extract_icon_via_nsworkspace(app, &out));
+        assert!(extract_icon_via_nsworkspace_inproc(app, &out));
         let bytes = std::fs::read(&out).expect("read png");
-        assert!(bytes.len() > 100 && bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(bytes.len() > 100 && bytes.starts_with(PNG_MAGIC));
+        // PNG IHDR width@16..20, height@20..24 must be 128x128
+        assert_eq!(
+            u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+            128
+        );
+        assert_eq!(
+            u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]),
+            128
+        );
         let _ = std::fs::remove_file(&out);
     }
 }

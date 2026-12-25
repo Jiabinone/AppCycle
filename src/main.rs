@@ -2,7 +2,9 @@ mod app_actions;
 mod app_actions_clean;
 mod app_view;
 mod cli;
+mod cli_runtime;
 mod notify;
+mod runtime_actions;
 mod search_ime;
 mod search_input;
 mod theme;
@@ -42,6 +44,89 @@ pub(crate) struct GlobalTrayState {
 
 impl Global for GlobalTrayState {}
 
+/// 退出前统一安全清理：自动解冻所有本次会话挂起的进程并销毁临时管理员会话。
+pub(crate) fn cleanup_before_quit() {
+    let _ = appcycle_core::runtime::thaw_all_frozen_processes();
+    appcycle_core::admin_session::lock_admin_session();
+}
+
+#[cfg(target_os = "macos")]
+fn install_termination_signal_safety_net() {
+    use std::ffi::{c_int, c_void};
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static SIGNAL_PIPE_WR: AtomicI32 = AtomicI32::new(-1);
+
+    unsafe extern "C" {
+        fn pipe(fds: *mut c_int) -> c_int;
+        fn read(fd: c_int, buf: *mut c_void, nbyte: usize) -> isize;
+        fn write(fd: c_int, buf: *const c_void, nbyte: usize) -> isize;
+        fn fcntl(fd: c_int, cmd: c_int, arg: c_int) -> c_int;
+        fn signal(sig: c_int, handler: usize) -> usize;
+        fn __error() -> *mut c_int;
+    }
+
+    // 100% POSIX async-signal-safe：信号处理函数内仅向非阻塞自管道写入 1 字节，绝不触碰 Mutex 或堆分配
+    extern "C" fn on_term_signal(sig: c_int) {
+        let fd = SIGNAL_PIPE_WR.load(Ordering::Relaxed);
+        if fd >= 0 {
+            let b: u8 = sig as u8;
+            unsafe {
+                let _ = write(fd, (&b as *const u8).cast::<c_void>(), 1);
+            }
+        }
+    }
+
+    let mut fds = [-1, -1];
+    if unsafe { pipe(fds.as_mut_ptr()) } != 0 {
+        return;
+    }
+    const F_SETFD: c_int = 2;
+    const F_SETFL: c_int = 4;
+    const FD_CLOEXEC: c_int = 1;
+    const O_NONBLOCK: c_int = 0x0004;
+    unsafe {
+        let _ = fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+        let _ = fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+        let _ = fcntl(fds[1], F_SETFL, O_NONBLOCK);
+    }
+    SIGNAL_PIPE_WR.store(fds[1], Ordering::Release);
+    let rd_fd = fds[0];
+    let _ = std::thread::Builder::new()
+        .name("appcycle-sig-guard".into())
+        .spawn(move || {
+            const EINTR: c_int = 4;
+            let mut b = 0u8;
+            loop {
+                let n = unsafe { read(rd_fd, (&mut b as *mut u8).cast::<c_void>(), 1) };
+                if n > 0 {
+                    cleanup_before_quit();
+                    std::process::exit(0);
+                }
+                if n < 0 {
+                    let err = unsafe {
+                        let ptr = __error();
+                        if ptr.is_null() { 0 } else { *ptr }
+                    };
+                    if err == EINTR {
+                        continue;
+                    }
+                }
+                break;
+            }
+        });
+
+    const SIGINT: c_int = 2;
+    const SIGTERM: c_int = 15;
+    unsafe {
+        let _ = signal(SIGINT, on_term_signal as *const () as usize);
+        let _ = signal(SIGTERM, on_term_signal as *const () as usize);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_termination_signal_safety_net() {}
+
 /// 隐藏快捷状态面板（采用 `orderOut` 复用窗口，永不销毁 `NSView`，避免 macOS AppKit `_NSTouchBarFinderObservation` 崩溃）。
 pub(crate) fn close_tray_popover() {
     hide_tray_popover_window();
@@ -55,6 +140,9 @@ pub(crate) fn open_or_toggle_tray_popover(cx: &mut App) {
     if is_tray_popover_visible() {
         hide_tray_popover_window();
         return;
+    }
+    if let Some(ent) = state.main_entity.borrow().clone() {
+        ent.update(cx, |view, cx| view.refresh_runtime_now(false, cx));
     }
     if let Some(pop) = state.popover_window.borrow().as_ref().cloned() {
         let ok = pop
@@ -209,6 +297,8 @@ fn main() -> ExitCode {
     if let Some(code) = cli::try_run_cli() {
         return code;
     }
+    let _ = appcycle_core::runtime::recover_stale_frozen_processes_on_startup();
+    install_termination_signal_safety_net();
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         open_or_focus_main_window(cx, None, false);
@@ -224,12 +314,12 @@ fn main() -> ExitCode {
         };
         cx.set_global(tray_state.clone());
         cx.on_app_quit(|_cx| {
-            appcycle_core::admin_session::lock_admin_session();
+            cleanup_before_quit();
             async {}
         })
         .detach();
         cx.on_action(|_: &QuitApp, cx| {
-            appcycle_core::admin_session::lock_admin_session();
+            cleanup_before_quit();
             cx.quit();
         });
         cx.bind_keys([KeyBinding::new("cmd-q", QuitApp, None)]);
@@ -256,6 +346,9 @@ fn main() -> ExitCode {
                     TrayAction::OpenUpdates => {
                         open_or_focus_main_window(cx, Some(NavSection::Updates), false);
                     }
+                    TrayAction::OpenRuntime => {
+                        open_or_focus_main_window(cx, Some(NavSection::Runtime), false);
+                    }
                     TrayAction::OpenMigration => {
                         open_or_focus_main_window(cx, Some(NavSection::Apps), false);
                         if let Some(ent) = tray_state.main_entity.borrow().clone() {
@@ -277,7 +370,7 @@ fn main() -> ExitCode {
                     }
                     TrayAction::Rescan => open_or_focus_main_window(cx, None, true),
                     TrayAction::Quit => {
-                        appcycle_core::admin_session::lock_admin_session();
+                        cleanup_before_quit();
                         cx.quit();
                     }
                 });

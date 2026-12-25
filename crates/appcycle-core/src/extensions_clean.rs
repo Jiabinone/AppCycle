@@ -178,7 +178,7 @@ fn verify_target_bundle_safe(abs: &Path, require_info_plist: bool) -> Result<(),
             if pmeta.file_type().is_symlink() || !pmeta.is_file() {
                 return Err("插件 Info.plist 为符号链接或非常规文件，已拒绝移除".into());
             }
-            let val = plist::Value::from_file(&plist_path)
+            let val = crate::plist_safe::read_plist_value_safe(&plist_path)
                 .map_err(|e| format!("插件 Info.plist 解析失败，已拒绝移除：{}", e))?;
             let Some(dict) = val.as_dictionary() else {
                 return Err("插件 Info.plist 结构异常，已拒绝移除".into());

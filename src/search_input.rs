@@ -41,6 +41,37 @@ impl AppCycleView {
             return;
         }
         if self.command_palette_open {
+            if cmd {
+                match key {
+                    "k" => {
+                        self.command_palette_open = false;
+                        self.command_query.clear();
+                        self.command_cursor = 0;
+                        self.command_marked_range = None;
+                        cx.notify();
+                        return;
+                    }
+                    "v" => {
+                        if let Some(text) = read_from_clipboard() {
+                            let cleaned = text.replace(['\r', '\n'], " ");
+                            let cur = clamp_char_boundary(&self.command_query, self.command_cursor);
+                            self.command_query.insert_str(cur, &cleaned);
+                            self.command_cursor = cur + cleaned.len();
+                            self.command_marked_range = None;
+                            self.command_selected = 0;
+                            window.notify_text_input_changed(&self.focus_handle);
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    "q" => {
+                        crate::cleanup_before_quit();
+                        cx.quit();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             // 输入法预编辑期间不抢占方向键、退格或回车，让用户正常选词上屏
             if self.command_marked_range.is_some() {
                 return;
@@ -97,7 +128,7 @@ impl AppCycleView {
             }
             if cmd && key.chars().count() == 1 {
                 let reserved = [
-                    "1", "2", "3", "4", "5", "/", "k", "a", "c", "x", "v", "w", "q",
+                    "1", "2", "3", "4", "5", "6", "7", "/", "k", "a", "c", "x", "v", "w", "q",
                 ];
                 if reserved.contains(&key) {
                     self.set_toast(
@@ -130,7 +161,7 @@ impl AppCycleView {
         // macOS 全局效率快捷键（⌘Q 退出应用，⌘/ 随时呼出速查浮层，⌘W 与点红叉一致：常驻模式下隐藏窗口保留托盘）
         if cmd {
             if key == "q" {
-                appcycle_core::admin_session::lock_admin_session();
+                crate::cleanup_before_quit();
                 cx.quit();
                 return;
             }
@@ -163,6 +194,9 @@ impl AppCycleView {
                 self.command_marked_range = None;
                 self.command_selected = 0;
                 self.search_focused = false;
+                if self.command_palette_open {
+                    self.refresh_runtime_now(true, cx);
+                }
                 cx.notify();
                 return;
             }
@@ -173,10 +207,35 @@ impl AppCycleView {
             }
             if self.settings.shortcuts_enabled {
                 if key == self.settings.shortcut_search {
-                    self.nav = NavSection::Apps;
-                    self.search_focused = true;
-                    self.search_selected_all = !self.search_query.is_empty();
-                    self.search_cursor = self.search_query.len();
+                    self.clear_all_search_focus();
+                    match self.nav {
+                        NavSection::Runtime => {
+                            self.runtime.search.focus_end();
+                        }
+                        NavSection::Discover
+                            if self.roadmap.discover_tab == DiscoverSubTab::Catalog =>
+                        {
+                            self.discover_focused = true;
+                            self.discover_cursor = self.discover_query.len();
+                        }
+                        NavSection::Discover => {
+                            self.roadmap.brew_hub.search.focus_end();
+                        }
+                        NavSection::Startup
+                            if self.roadmap.startup_tab == StartupSubTab::Extensions =>
+                        {
+                            self.roadmap.extensions_search.focus_end();
+                        }
+                        NavSection::Startup if self.roadmap.startup_tab == StartupSubTab::Btm => {
+                            self.roadmap.btm_search.focus_end();
+                        }
+                        _ => {
+                            self.nav = NavSection::Apps;
+                            self.search_focused = true;
+                            self.search_selected_all = !self.search_query.is_empty();
+                            self.search_cursor = self.search_query.len();
+                        }
+                    }
                     cx.notify();
                     return;
                 }
@@ -187,10 +246,8 @@ impl AppCycleView {
                     return;
                 }
                 if key == self.settings.shortcut_settings {
+                    self.clear_all_search_focus();
                     self.nav = NavSection::Settings;
-                    self.search_focused = false;
-                    self.search_marked_range = None;
-                    self.search_selected_all = false;
                     cx.notify();
                     return;
                 }
@@ -249,26 +306,47 @@ impl AppCycleView {
                     return;
                 }
                 "1" if self.settings.shortcuts_enabled => {
+                    self.clear_all_search_focus();
                     self.nav = NavSection::Apps;
                     cx.notify();
                     return;
                 }
                 "2" if self.settings.shortcuts_enabled => {
-                    self.nav = NavSection::Updates;
+                    self.clear_all_search_focus();
+                    self.nav = NavSection::Discover;
+                    if self.discover_results.is_empty() && !self.discover_loading {
+                        self.trigger_discover_search(cx);
+                    }
                     cx.notify();
                     return;
                 }
                 "3" if self.settings.shortcuts_enabled => {
-                    self.nav = NavSection::Cleanup;
+                    self.clear_all_search_focus();
+                    self.nav = NavSection::Updates;
                     cx.notify();
                     return;
                 }
                 "4" if self.settings.shortcuts_enabled => {
-                    self.nav = NavSection::Startup;
+                    self.clear_all_search_focus();
+                    self.nav = NavSection::Cleanup;
                     cx.notify();
                     return;
                 }
                 "5" if self.settings.shortcuts_enabled => {
+                    self.clear_all_search_focus();
+                    self.nav = NavSection::Startup;
+                    cx.notify();
+                    return;
+                }
+                "6" if self.settings.shortcuts_enabled => {
+                    self.clear_all_search_focus();
+                    self.nav = NavSection::Runtime;
+                    self.refresh_runtime_now(true, cx);
+                    cx.notify();
+                    return;
+                }
+                "7" if self.settings.shortcuts_enabled => {
+                    self.clear_all_search_focus();
                     self.nav = NavSection::History;
                     cx.notify();
                     return;
@@ -448,8 +526,27 @@ impl AppCycleView {
                     }
                     return;
                 }
+                "home" => {
+                    if field.move_home() {
+                        cx.notify();
+                    }
+                    return;
+                }
+                "end" => {
+                    if field.move_end() {
+                        cx.notify();
+                    }
+                    return;
+                }
                 "backspace" => {
                     if field.backspace() {
+                        window.notify_text_input_changed(&self.focus_handle);
+                        cx.notify();
+                    }
+                    return;
+                }
+                "delete" => {
+                    if field.delete_forward() {
                         window.notify_text_input_changed(&self.focus_handle);
                         cx.notify();
                     }
@@ -475,7 +572,10 @@ impl AppCycleView {
         }
 
         // 应用列表上下方向键快速切换
-        if self.nav == NavSection::Apps && (key == "up" || key == "down") {
+        if self.settings.shortcuts_enabled
+            && self.nav == NavSection::Apps
+            && (key == "up" || key == "down")
+        {
             let list = self.filtered_apps();
             if !list.is_empty() {
                 let cur_idx = self
@@ -519,6 +619,8 @@ impl AppCycleView {
             && self.roadmap.brew_hub.search.focused
         {
             Some(InlineSearchKind::BrewHub)
+        } else if self.nav == NavSection::Runtime && self.runtime.search.focused {
+            Some(InlineSearchKind::Runtime)
         } else {
             None
         }
@@ -529,6 +631,7 @@ impl AppCycleView {
             InlineSearchKind::Extensions => &self.roadmap.extensions_search,
             InlineSearchKind::Btm => &self.roadmap.btm_search,
             InlineSearchKind::BrewHub => &self.roadmap.brew_hub.search,
+            InlineSearchKind::Runtime => &self.runtime.search,
         }
     }
 
@@ -540,15 +643,24 @@ impl AppCycleView {
             InlineSearchKind::Extensions => &mut self.roadmap.extensions_search,
             InlineSearchKind::Btm => &mut self.roadmap.btm_search,
             InlineSearchKind::BrewHub => &mut self.roadmap.brew_hub.search,
+            InlineSearchKind::Runtime => &mut self.runtime.search,
         }
     }
 
     pub(crate) fn clear_all_search_focus(&mut self) {
         self.search_focused = false;
+        self.search_marked_range = None;
+        self.search_selected_all = false;
         self.discover_focused = false;
+        self.discover_marked_range = None;
         self.roadmap.extensions_search.focused = false;
+        self.roadmap.extensions_search.marked_range = None;
         self.roadmap.btm_search.focused = false;
+        self.roadmap.btm_search.marked_range = None;
         self.roadmap.brew_hub.search.focused = false;
+        self.roadmap.brew_hub.search.marked_range = None;
+        self.runtime.search.focused = false;
+        self.runtime.search.marked_range = None;
     }
 
     pub(crate) fn search_selected_utf8_range(&self) -> Range<usize> {

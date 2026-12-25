@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -13,22 +12,9 @@ use crate::models::{AppEntry, AppSource, Arch, icon_color_for_name, icon_fallbac
 use crate::residuals::LibraryIndex;
 use crate::trash::is_protected_path;
 
-/// 读取当前正在运行的进程路径集合，判断应用是否正在运行。
+/// 读取当前正在运行的 `.app` 路径集合（直接基于 `libproc` 内存态枚举，无需 fork `/bin/ps`）。
 fn running_app_paths() -> HashSet<String> {
-    let mut set = HashSet::new();
-    let Ok(out) = Command::new("/bin/ps")
-        .args(["-ax", "-o", "comm="])
-        .output()
-    else {
-        return set;
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines() {
-        if let Some(idx) = line.find(".app/Contents/") {
-            set.insert(line[..idx + 4].trim().to_string());
-        }
-    }
-    set
+    crate::proc_ffi::list_running_app_bundle_paths()
 }
 
 /// 纯 Rust 解析 Mach-O 单架构 / Universal Fat Header，零外部依赖（不依赖 Xcode CLT 的 `/usr/bin/lipo`）。
@@ -154,10 +140,9 @@ fn detect_source(app_path: &Path, bundle_id: &str, brew_casks: &HashSet<String>)
 
 /// 快速读取指定 `.app` 路径当前磁盘上的 `CFBundleShortVersionString`（或 `CFBundleVersion`）。
 pub fn read_app_version(app_path: &Path) -> Option<String> {
-    let val = plist::Value::from_file(app_path.join("Contents/Info.plist")).ok()?;
-    let dict = val.as_dictionary()?;
-    plist_str(dict, "CFBundleShortVersionString")
-        .or_else(|| plist_str(dict, "CFBundleVersion"))
+    let dict = crate::plist_safe::read_plist_dict_safe(&app_path.join("Contents/Info.plist"))?;
+    plist_str(&dict, "CFBundleShortVersionString")
+        .or_else(|| plist_str(&dict, "CFBundleVersion"))
         .map(str::to_string)
 }
 
@@ -256,7 +241,7 @@ pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
             continue;
         }
         let info_path = bundle.join("Contents/Info.plist");
-        let Ok(plist_val) = plist::Value::from_file(&info_path) else {
+        let Ok(plist_val) = crate::plist_safe::read_plist_value_safe(&info_path) else {
             continue;
         };
         let Some(dict) = plist_val.as_dictionary() else {
@@ -388,7 +373,8 @@ where
 
                     let app_opt = (|| -> Option<AppEntry> {
                         let info_path = bundle.join("Contents/Info.plist");
-                        let plist_val = plist::Value::from_file(&info_path).ok()?;
+                        let plist_val =
+                            crate::plist_safe::read_plist_value_safe(&info_path).ok()?;
                         let dict = plist_val.as_dictionary()?;
 
                         let display_name = plist_str(dict, "CFBundleDisplayName")

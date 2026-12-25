@@ -1,6 +1,6 @@
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
@@ -103,7 +103,7 @@ impl AppCycleView {
                     .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
-                    .child(keycap("⌘ 1~5 切页", p))
+                    .child(keycap("⌘ 1~7 切页", p))
                     .child(keycap("⌘ / 速查", p))
                     .child(keycap("↑ / ↓ 选应用", p))
                     .child(keycap("Esc 取消/清空", p)),
@@ -165,7 +165,7 @@ impl AppCycleView {
                 self.setting_toggle_row(
                     "set-shortcuts-enabled",
                     "启用应用内快捷键",
-                    "关闭后将忽略 ⌘F / ⌘R / ⌘1~5 / ↑↓ 等快捷键（保留搜索框基础编辑）。",
+                    "关闭后将忽略 ⌘F / ⌘R / ⌘1~7 / ↑↓ 等快捷键（保留搜索框基础编辑）。",
                     Some("支持 ⌘/ 速查"),
                     s.shortcuts_enabled,
                     p,
@@ -200,5 +200,113 @@ impl AppCycleView {
             ],
             p,
         )
+    }
+
+    pub(crate) fn render_disable_trash_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p();
+        div()
+            .id("disable-trash-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(p.overlay)
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_scroll(|_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.confirm_disable_trash_open = false;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("disable-trash-card")
+                    .occlude()
+                    .w(px(440.0))
+                    .rounded(px(14.0))
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.danger)
+                    .p(px(20.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .on_click(|_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.danger)
+                            .child("确认关闭废纸篓保护？"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(p.text_muted)
+                            .child("关闭后，卸载应用、清理缓存与安装包将直接永久删除文件，无法从废纸篓还原。系统核心白名单仍会保持锁定。"),
+                    )
+                    .child(
+                        div()
+                            .p(px(10.0))
+                            .rounded(px(8.0))
+                            .bg(p.warning_soft)
+                            .border_1()
+                            .border_color(p.warning)
+                            .text_size(px(11.0))
+                            .text_color(p.warning)
+                            .child("提示：若无特殊释放空间需求，建议保持开启废纸篓保护，随时可在设置中重新打开。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .id("disable-trash-cancel")
+                                    .cursor_pointer()
+                                    .px(px(14.0))
+                                    .py(px(7.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface_elevated)
+                                    .border_1()
+                                    .border_color(p.border_strong)
+                                    .text_size(px(12.0))
+                                    .text_color(p.text)
+                                    .hover(|s| s.bg(p.surface_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_disable_trash_open = false;
+                                        cx.notify();
+                                    }))
+                                    .child("保持开启（推荐）"),
+                            )
+                            .child(
+                                div()
+                                    .id("disable-trash-confirm")
+                                    .cursor_pointer()
+                                    .px(px(14.0))
+                                    .py(px(7.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.danger)
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(0xffffff))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_disable_trash_open = false;
+                                        this.settings.use_trash = false;
+                                        this.save_settings(cx);
+                                        this.set_toast(
+                                            "已切换为永久删除模式，删除操作将无法还原",
+                                            cx,
+                                        );
+                                    }))
+                                    .child("确认永久删除模式"),
+                            ),
+                    ),
+            )
     }
 }

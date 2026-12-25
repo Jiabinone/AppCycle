@@ -40,6 +40,7 @@ impl AppCycleView {
 
         let sort_label = match self.app_sort {
             AppSort::SizeDesc => "排序：体积 ↓",
+            AppSort::MemoryDesc => "排序：运行内存 ↓",
             AppSort::NameAsc => "排序：名称 A-Z",
             AppSort::LastOpened => "排序：久未打开",
         };
@@ -465,10 +466,14 @@ impl AppCycleView {
                                     .hover(|s| s.bg(p.surface_hover))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.app_sort = match this.app_sort {
-                                            AppSort::SizeDesc => AppSort::NameAsc,
+                                            AppSort::SizeDesc => AppSort::MemoryDesc,
+                                            AppSort::MemoryDesc => AppSort::NameAsc,
                                             AppSort::NameAsc => AppSort::LastOpened,
                                             AppSort::LastOpened => AppSort::SizeDesc,
                                         };
+                                        if this.app_sort == AppSort::MemoryDesc {
+                                            this.refresh_runtime_now(false, cx);
+                                        }
                                         cx.notify();
                                     }))
                                     .child(sort_label),

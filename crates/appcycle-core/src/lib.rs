@@ -23,10 +23,17 @@ pub mod icon;
 pub mod migration;
 pub mod models;
 pub mod orphans;
+pub mod plist_safe;
+pub mod proc_ffi;
+mod proc_ports;
+mod proc_protect;
 pub mod process;
 pub mod project_purge;
 pub mod residuals;
 pub mod rollback;
+pub mod runtime;
+mod runtime_control;
+mod runtime_icons;
 pub mod scanner;
 pub mod security_profile;
 pub mod self_update;
@@ -307,6 +314,8 @@ mod tests_adopt;
 mod tests_isolated;
 #[cfg(test)]
 mod tests_roadmap;
+#[cfg(test)]
+mod tests_runtime;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]

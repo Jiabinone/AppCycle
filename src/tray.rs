@@ -8,6 +8,7 @@ pub enum TrayAction {
     OpenPopover,
     Show,
     OpenUpdates,
+    OpenRuntime,
     OpenMigration,
     ToggleTheme,
     Rescan,
@@ -17,10 +18,12 @@ pub enum TrayAction {
 pub struct TrayController {
     tray: TrayIcon,
     stats_item: MenuItem,
+    mem_item: MenuItem,
     updates_item: MenuItem,
     popover_id: MenuId,
     show_id: MenuId,
     updates_id: MenuId,
+    runtime_id: MenuId,
     migration_id: MenuId,
     theme_id: MenuId,
     rescan_id: MenuId,
@@ -38,15 +41,18 @@ impl TrayController {
             "当前无可用更新".to_string()
         };
         let updates_item = MenuItem::new(updates_label, update_count > 0, None);
+        let runtime_item = MenuItem::new("运行监控（内存 · 孤儿 · 端口）…", true, None);
         let migration_item = MenuItem::new("换机迁移 (Brewfile)…", true, None);
         let theme_item = MenuItem::new("切换深色 / 浅色模式", true, None);
         let rescan_item = MenuItem::new("立即重新扫描", true, None);
         let stats_item = MenuItem::new(format!("已管理空间：{}", managed_size), false, None);
+        let mem_item = MenuItem::new("统一内存：检测中…", false, None);
         let quit_item = MenuItem::new("退出 AppCycle", true, None);
 
         let popover_id = popover_item.id().clone();
         let show_id = show_item.id().clone();
         let updates_id = updates_item.id().clone();
+        let runtime_id = runtime_item.id().clone();
         let migration_id = migration_item.id().clone();
         let theme_id = theme_item.id().clone();
         let rescan_id = rescan_item.id().clone();
@@ -55,12 +61,14 @@ impl TrayController {
         let _ = menu.append(&popover_item);
         let _ = menu.append(&show_item);
         let _ = menu.append(&updates_item);
+        let _ = menu.append(&runtime_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&migration_item);
         let _ = menu.append(&theme_item);
         let _ = menu.append(&rescan_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&stats_item);
+        let _ = menu.append(&mem_item);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&quit_item);
 
@@ -96,10 +104,12 @@ impl TrayController {
         Ok(Self {
             tray,
             stats_item,
+            mem_item,
             updates_item,
             popover_id,
             show_id,
             updates_id,
+            runtime_id,
             migration_id,
             theme_id,
             rescan_id,
@@ -107,23 +117,42 @@ impl TrayController {
         })
     }
 
-    pub fn update_status(&self, managed_size: &str, update_count: usize) {
+    pub fn update_status_with_memory(
+        &self,
+        managed_size: &str,
+        update_count: usize,
+        pressure: appcycle_core::proc_ffi::MemoryPressure,
+        mem_used: &str,
+    ) {
         self.stats_item
             .set_text(format!("已管理空间：{}", managed_size));
+        self.mem_item.set_text(format!(
+            "统一内存：{}（压力{}）",
+            mem_used,
+            pressure.label()
+        ));
+        let critical = pressure == appcycle_core::proc_ffi::MemoryPressure::Critical;
         if update_count > 0 {
             self.updates_item
                 .set_text(format!("查看可用更新 ({} 项)", update_count));
             self.updates_item.set_enabled(true);
-            self.tray.set_title(Some(format!(" {}", update_count)));
+            let badge = if critical {
+                format!(" {}!", update_count)
+            } else {
+                format!(" {}", update_count)
+            };
+            self.tray.set_title(Some(badge));
         } else {
             self.updates_item.set_text("当前无可用更新");
             self.updates_item.set_enabled(false);
-            self.tray.set_title(Some(""));
+            self.tray.set_title(Some(if critical { " !" } else { "" }));
         }
-        let tooltip = if update_count > 0 {
-            format!("AppCycle · {} 项可用更新", update_count)
+        let tooltip = if critical {
+            format!("AppCycle · 内存压力临界（{}）", mem_used)
+        } else if update_count > 0 {
+            format!("AppCycle · {} 项可用更新 · 内存 {}", update_count, mem_used)
         } else {
-            "AppCycle · macOS 软件生命周期管理".to_string()
+            format!("AppCycle · 统一内存 {}", mem_used)
         };
         let _ = self.tray.set_tooltip(Some(tooltip));
     }
@@ -136,6 +165,8 @@ impl TrayController {
             Some(TrayAction::Show)
         } else if ev.id == self.updates_id {
             Some(TrayAction::OpenUpdates)
+        } else if ev.id == self.runtime_id {
+            Some(TrayAction::OpenRuntime)
         } else if ev.id == self.migration_id {
             Some(TrayAction::OpenMigration)
         } else if ev.id == self.theme_id {
@@ -190,7 +221,7 @@ pub fn perform_close_key_window() {
 pub const MAIN_WINDOW_TITLE: &str = "AppCycle";
 pub const POPOVER_WINDOW_TITLE: &str = "AppCyclePopover";
 pub const POPOVER_WIDTH: f64 = 364.0;
-pub const POPOVER_HEIGHT: f64 = 382.0;
+pub const POPOVER_HEIGHT: f64 = 548.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rect2D {
@@ -416,6 +447,27 @@ pub fn is_tray_popover_visible() -> bool {
             let app = NSApplication::sharedApplication(mtm);
             for win in app.windows() {
                 if win.title().to_string() == POPOVER_WINDOW_TITLE && win.isVisible() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 检测主窗口当前是否可见且未最小化到 Dock。
+pub fn is_main_window_visible() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::NSApplication;
+        if let Some(mtm) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(mtm);
+            for win in app.windows() {
+                if win.title().to_string() == MAIN_WINDOW_TITLE
+                    && win.isVisible()
+                    && !win.isMiniaturized()
+                {
                     return true;
                 }
             }

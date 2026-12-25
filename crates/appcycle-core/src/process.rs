@@ -2,20 +2,176 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::fs_utils::escape_applescript_string;
+use crate::proc_ffi::is_protected_bundle_or_app_name;
 
-/// 通过 AppleScript 优雅退出正在运行的 macOS 应用（优先按 Bundle ID）。
+/// 判断退出错误是否由用户在应用“未保存更改”弹窗中主动点击「取消」产生（AppleEvent `-128`）。
+pub fn is_user_canceled_quit_error(err: &str) -> bool {
+    err.contains("(-128)") || err.contains("User canceled") || err.contains("用户已取消退出")
+}
+
+/// 通过 CoreServices 原生 `typeKernelProcessID` AppleEvent 精确向指定内核 `PID` 发送 `kAEQuitApplication`（3 秒超时）。
+/// 完全绑定物理 `PID`，零 `osascript`、零 `CFBundleIdentifier`/应用名查找，从根源阻断伪造 `bundle_id` 跨应用误退攻击。
+#[cfg(target_os = "macos")]
+pub fn quit_app_by_pid(pid: u32) -> Result<(), String> {
+    use std::ffi::{c_int, c_void};
+
+    #[repr(C, packed(2))]
+    struct AeDesc {
+        descriptor_type: u32,
+        data_handle: *mut c_void,
+    }
+
+    #[link(name = "CoreServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AECreateDesc(
+            type_code: u32,
+            data_ptr: *const c_void,
+            data_size: isize,
+            result: *mut AeDesc,
+        ) -> i32;
+        fn AECreateAppleEvent(
+            event_class: u32,
+            event_id: u32,
+            target: *const AeDesc,
+            return_id: i16,
+            transaction_id: i32,
+            result: *mut AeDesc,
+        ) -> i32;
+        fn AESendMessage(
+            event: *const AeDesc,
+            reply: *mut AeDesc,
+            send_mode: i32,
+            time_out_in_ticks: isize,
+        ) -> i32;
+        fn AEGetParamPtr(
+            event: *const AeDesc,
+            keyword: u32,
+            desired_type: u32,
+            actual_type: *mut u32,
+            data_ptr: *mut c_void,
+            maximum_size: isize,
+            actual_size: *mut isize,
+        ) -> i32;
+        fn AEDisposeDesc(the_ae_desc: *mut AeDesc) -> i32;
+    }
+
+    let Ok(pid_i32) = i32::try_from(pid) else {
+        return Err("无效的目标 PID".into());
+    };
+    if pid_i32 <= 1 || pid == std::process::id() {
+        return Err("已拦截：禁止向系统根进程或 AppCycle 自身发送退出事件".into());
+    }
+
+    const TYPE_KERNEL_PROCESS_ID: u32 = 0x6b70_6964; // 'kpid'
+    const K_CORE_EVENT_CLASS: u32 = 0x6165_7674; // 'aevt'
+    const K_AE_QUIT_APPLICATION: u32 = 0x7175_6974; // 'quit'
+    const KEY_ERROR_NUMBER: u32 = 0x6572_726e; // 'errn'
+    const TYPE_SINT32: u32 = 0x6c6f_6e67; // 'long'
+    const K_AE_WAIT_REPLY: i32 = 0x0000_0003;
+    const K_AE_CAN_INTERACT: i32 = 0x0000_0020;
+    const TIMEOUT_3_SECS_TICKS: isize = 180; // 60 ticks/sec * 3s
+
+    unsafe {
+        let mut target = AeDesc {
+            descriptor_type: 0,
+            data_handle: std::ptr::null_mut(),
+        };
+        let s_desc = AECreateDesc(
+            TYPE_KERNEL_PROCESS_ID,
+            (&pid_i32 as *const c_int).cast::<c_void>(),
+            std::mem::size_of::<c_int>() as isize,
+            &mut target,
+        );
+        if s_desc != 0 {
+            return Err(format!("构造退出事件目标失败 (OSStatus={})", s_desc));
+        }
+
+        let mut event = AeDesc {
+            descriptor_type: 0,
+            data_handle: std::ptr::null_mut(),
+        };
+        let s_evt = AECreateAppleEvent(
+            K_CORE_EVENT_CLASS,
+            K_AE_QUIT_APPLICATION,
+            &target,
+            -1,
+            0,
+            &mut event,
+        );
+        let _ = AEDisposeDesc(&mut target);
+        if s_evt != 0 {
+            return Err(format!("构造退出 AppleEvent 失败 (OSStatus={})", s_evt));
+        }
+
+        let mut reply = AeDesc {
+            descriptor_type: 0,
+            data_handle: std::ptr::null_mut(),
+        };
+        let s_send = AESendMessage(
+            &event,
+            &mut reply,
+            K_AE_WAIT_REPLY | K_AE_CAN_INTERACT,
+            TIMEOUT_3_SECS_TICKS,
+        );
+        let _ = AEDisposeDesc(&mut event);
+
+        let mut app_err: i32 = 0;
+        if s_send == 0 {
+            let mut actual_type: u32 = 0;
+            let mut actual_size: isize = 0;
+            let _ = AEGetParamPtr(
+                &reply,
+                KEY_ERROR_NUMBER,
+                TYPE_SINT32,
+                &mut actual_type,
+                (&mut app_err as *mut i32).cast::<c_void>(),
+                std::mem::size_of::<i32>() as isize,
+                &mut actual_size,
+            );
+        }
+        let _ = AEDisposeDesc(&mut reply);
+
+        let code = if s_send != 0 { s_send } else { app_err };
+        match code {
+            0 | -600 | -609 => Ok(()), // 0=成功, -600=procNotFound(已退出), -609=connectionInvalid(退出断开)
+            -128 => Err("用户已取消退出（应用存在未保存的更改）".into()),
+            -1712 => Err("应用超过 3 秒未响应退出请求".into()),
+            other => Err(format!("应用未完成退出请求 (AppleEvent={})", other)),
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn quit_app_by_pid(_pid: u32) -> Result<(), String> {
+    Err("当前平台不支持 AppleEvent 退出".into())
+}
+
+/// 通过 AppleScript 优雅退出正在运行的 macOS 应用（优先按 Bundle ID，内置 3 秒超时与核心宿主防伪造保护）。
 pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
-    let script = if !bundle_id.is_empty() {
+    if is_protected_bundle_or_app_name(bundle_id, app_name) {
+        return Err(format!(
+            "已拦截：{} 属于系统核心桌面宿主或受保护应用，禁止发送退出指令",
+            if app_name.trim().is_empty() {
+                bundle_id
+            } else {
+                app_name
+            }
+        ));
+    }
+    let inner = if !bundle_id.trim().is_empty() {
         format!(
             "tell application id \"{}\" to quit",
-            escape_applescript_string(bundle_id)
+            escape_applescript_string(bundle_id.trim())
         )
-    } else {
+    } else if !app_name.trim().is_empty() {
         format!(
             "tell application \"{}\" to quit",
-            escape_applescript_string(app_name)
+            escape_applescript_string(app_name.trim())
         )
+    } else {
+        return Err("缺少应用标识，无法发送退出请求".into());
     };
+    let script = format!("with timeout of 3 seconds\n{}\nend timeout", inner);
     let out = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(&script)
@@ -25,11 +181,15 @@ pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if err.is_empty() {
-            "应用未响应退出请求".into()
+        if err.contains("(-128)") || err.contains("User canceled") {
+            Err("用户已取消退出（应用存在未保存的更改）".into())
+        } else if err.contains("(-1712)") || err.contains("timed out") {
+            Err("应用超过 3 秒未响应退出请求".into())
+        } else if err.is_empty() {
+            Err("应用未响应退出请求".into())
         } else {
-            err
-        })
+            Err(err)
+        }
     }
 }
 

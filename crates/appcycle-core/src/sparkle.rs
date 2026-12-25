@@ -79,9 +79,7 @@ fn find_matching_app(
         }
         if path.extension().and_then(|e| e.to_str()) == Some("app") && sym_meta.is_dir() {
             let info_path = path.join("Contents/Info.plist");
-            if let Ok(val) = plist::Value::from_file(&info_path)
-                && let Some(dict) = val.as_dictionary()
-            {
+            if let Some(dict) = crate::plist_safe::read_plist_dict_safe(&info_path) {
                 let bid = dict
                     .get("CFBundleIdentifier")
                     .and_then(plist::Value::as_string)

@@ -542,9 +542,9 @@ pub fn parse_btm_dump(
                         .filter(|a| a.is_dir())
                 });
             if let Some(app_bundle) = bundle_opt {
-                let dict = plist::Value::from_file(app_bundle.join("Contents/Info.plist"))
-                    .ok()
-                    .and_then(|v| v.into_dictionary());
+                let dict = crate::plist_safe::read_plist_dict_safe(
+                    &app_bundle.join("Contents/Info.plist"),
+                );
                 let bid = dict
                     .as_ref()
                     .and_then(|d| d.get("CFBundleIdentifier").and_then(|v| v.as_string()))

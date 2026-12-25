@@ -356,7 +356,7 @@ fn verify_bundle_id_and_signature(app_path: &Path, expected_version: &str) -> Re
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err("更新包内 AppCycle.app 非法（疑似软链接）".into());
     }
-    let plist_val = plist::Value::from_file(app_path.join("Contents/Info.plist"))
+    let plist_val = crate::plist_safe::read_plist_value_safe(&app_path.join("Contents/Info.plist"))
         .map_err(|e| format!("读取新版 Info.plist 失败: {}", e))?;
     let dict = plist_val
         .as_dictionary()

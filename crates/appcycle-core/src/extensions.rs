@@ -291,7 +291,7 @@ fn scan_bundle_dir(
             continue;
         }
         let plist_path = p.join("Contents/Info.plist");
-        let Ok(val) = plist::Value::from_file(&plist_path) else {
+        let Ok(val) = crate::plist_safe::read_plist_value_safe(&plist_path) else {
             continue;
         };
         let Some(dict) = val.as_dictionary() else {
@@ -598,11 +598,9 @@ fn link_host_apps(items: &mut [ExtensionItem], apps: &[AppEntry]) {
                     app_bundle.join("WrappedBundle/Info.plist"),
                     app_bundle.join("Info.plist"),
                 ];
-                let plist_dict = plist_candidates.iter().find_map(|cand| {
-                    plist::Value::from_file(cand)
-                        .ok()
-                        .and_then(|v| v.into_dictionary())
-                });
+                let plist_dict = plist_candidates
+                    .iter()
+                    .find_map(|cand| crate::plist_safe::read_plist_dict_safe(cand));
                 if item.host_app.is_none() {
                     let host_name = plist_dict
                         .as_ref()

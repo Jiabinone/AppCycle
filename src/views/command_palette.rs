@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::runtime_actions::{RuntimeSubTab, SingleKillFollowUp, SingleProcTarget};
 use crate::search_input::clamp_char_boundary;
 use crate::theme::ThemeMode;
 use crate::ui::app_icon;
@@ -14,6 +15,16 @@ use crate::views::shortcuts_modal::keycap;
 #[derive(Clone)]
 pub(crate) enum PaletteAction {
     Navigate(NavSection),
+    OpenRuntimeTab(RuntimeSubTab, Option<String>),
+    ReleasePort {
+        port: u16,
+        pid: u32,
+        start_tvsec: u64,
+        exe_path: String,
+        proc_name: String,
+        force: bool,
+    },
+    OpenTrayPopover,
     OpenMigration,
     OpenBrewHub,
     OpenPurge,
@@ -38,8 +49,75 @@ pub(crate) struct PaletteItem {
 
 impl AppCycleView {
     pub(crate) fn command_palette_items(&self) -> Vec<PaletteItem> {
-        let q = self.command_query.trim().to_lowercase();
+        let q_raw = self.command_query.trim();
+        let q = q_raw.to_lowercase();
         let mut items = Vec::new();
+
+        // `:3000` / `port 3000` / 纯端口号秒查杀：按需毫秒级直读内核监听 Socket FD
+        let port_needle = q
+            .strip_prefix(':')
+            .or_else(|| q.strip_prefix("port "))
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .or_else(|| {
+                (q.len() >= 2 && q.len() <= 5 && q.chars().all(|c| c.is_ascii_digit()))
+                    .then_some(q.as_str())
+            });
+        if let Some(p_digits) = port_needle {
+            let mut hit_any = false;
+            for pt in self
+                .runtime
+                .snapshot
+                .ports
+                .iter()
+                .filter(|pt| pt.port.to_string().contains(p_digits))
+                .take(6)
+            {
+                hit_any = true;
+                let loc = pt
+                    .project_cwd
+                    .clone()
+                    .unwrap_or_else(|| pt.bind_addr.clone());
+                if !pt.is_protected {
+                    items.push(PaletteItem {
+                        title: format!(
+                            "释放端口 :{} · {} (PID {})",
+                            pt.port, pt.process_name, pt.pid
+                        ),
+                        subtitle: format!("{} {} · {}", pt.protocol.label(), pt.bind_addr, loc),
+                        tag: "端口查杀",
+                        icon: None,
+                        action: PaletteAction::ReleasePort {
+                            port: pt.port,
+                            pid: pt.pid,
+                            start_tvsec: pt.start_tvsec,
+                            exe_path: pt.exe_path.clone(),
+                            proc_name: pt.process_name.clone(),
+                            force: false,
+                        },
+                    });
+                }
+                items.push(PaletteItem {
+                    title: format!("在端口雷达中查看 :{} ({})", pt.port, pt.process_name),
+                    subtitle: format!("打开运行监控 -> 本地端口雷达并筛选 :{}", pt.port),
+                    tag: "端口",
+                    icon: None,
+                    action: PaletteAction::OpenRuntimeTab(
+                        RuntimeSubTab::Ports,
+                        Some(pt.port.to_string()),
+                    ),
+                });
+            }
+            if !hit_any && q_raw.starts_with(':') {
+                items.push(PaletteItem {
+                    title: format!("端口 :{} 当前无监听进程", p_digits),
+                    subtitle: "回车前往「运行监控 -> 本地端口雷达」查看本机全部活跃端口".into(),
+                    tag: "空闲",
+                    icon: None,
+                    action: PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
+                });
+            }
+        }
 
         let globals = vec![
             (
@@ -71,6 +149,30 @@ impl AppCycleView {
                 "管理 LaunchAgents 与系统 Daemon",
                 "导航",
                 PaletteAction::Navigate(NavSection::Startup),
+            ),
+            (
+                "前往 运行监控",
+                "实时查看统一内存压力、应用家族进程总账与冻结治理",
+                "导航",
+                PaletteAction::Navigate(NavSection::Runtime),
+            ),
+            (
+                "本地端口雷达 (Port Inspector)",
+                "零 lsof 秒查并释放 :3000 / :5173 / :8080 等占用端口",
+                "端口",
+                PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
+            ),
+            (
+                "孤儿与后台暗桩进程排查",
+                "揪出已卸载残余进程与主软件未打开的常驻后台守护",
+                "监控",
+                PaletteAction::OpenRuntimeTab(RuntimeSubTab::Orphans, None),
+            ),
+            (
+                "打开 菜单栏快捷状态面板 (Popover)",
+                "在菜单栏下方弹出统一内存、空间与待更新快捷浮窗",
+                "托盘",
+                PaletteAction::OpenTrayPopover,
             ),
             (
                 "前往 操作记录",
@@ -191,7 +293,45 @@ impl AppCycleView {
         match action {
             PaletteAction::Navigate(nav) => {
                 self.nav = nav;
+                if nav == NavSection::Runtime {
+                    self.refresh_runtime_now(true, cx);
+                }
                 cx.notify();
+            }
+            PaletteAction::OpenRuntimeTab(tab, filter_q) => {
+                self.nav = NavSection::Runtime;
+                self.runtime.tab = tab;
+                self.runtime.search.clear();
+                if let Some(fq) = filter_q {
+                    self.runtime.search.paste_clean(&fq);
+                }
+                self.refresh_runtime_now(tab == RuntimeSubTab::Ports, cx);
+                cx.notify();
+            }
+            PaletteAction::ReleasePort {
+                port,
+                pid,
+                start_tvsec,
+                exe_path,
+                proc_name,
+                force,
+            } => {
+                self.action_terminate_single_pid(
+                    SingleProcTarget {
+                        pid,
+                        start_tvsec,
+                        exe_path,
+                        proc_name,
+                    },
+                    force,
+                    SingleKillFollowUp::ReleasePort(port),
+                    cx,
+                );
+            }
+            PaletteAction::OpenTrayPopover => {
+                cx.defer(|cx| {
+                    crate::open_or_toggle_tray_popover(cx);
+                });
             }
             PaletteAction::OpenMigration => {
                 self.open_migration_modal(cx);
@@ -326,7 +466,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(14.0))
                                         .text_color(p.text_subtle)
-                                        .child("输入动作名称或应用名（支持中文拼音）…"),
+                                        .child("输入动作、应用名或 :端口号（如 :3000）…"),
                                 )
                                 .into_any_element()
                         } else if let Some(marked) = self.command_marked_range.clone() {

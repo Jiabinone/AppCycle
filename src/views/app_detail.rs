@@ -1,4 +1,4 @@
-use appcycle_core::process::{copy_to_clipboard, quit_app};
+use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{AppEntry, Arch, format_size};
 use gpui::prelude::FluentBuilder;
@@ -7,7 +7,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
-use crate::app_view::{AppCycleView, UninstallModal};
+use crate::app_view::AppCycleView;
 use crate::ui::{app_icon, badge, card, checkbox, divider_h};
 use crate::views::meta_tile;
 
@@ -220,6 +220,9 @@ impl AppCycleView {
                             ))
                             .child(meta_tile("安装位置", app.path.clone(), p)),
                     )
+                    .when_some(self.render_app_runtime_strip(app, cx), |d, strip| {
+                        d.child(strip)
+                    })
                     .when_some(app.web_app_url.clone(), |d, url| {
                         d.child(self.render_web_app_url_banner(url, cx))
                     })
@@ -634,7 +637,14 @@ impl AppCycleView {
                                         .child("重置配置"),
                                 )
                             })
-                            .when(app.running && !app.protected, |d| {
+                            .when(
+                                app.running
+                                    && !app.path.starts_with("/System/Library/")
+                                    && !appcycle_core::proc_ffi::is_protected_bundle_or_app_name(
+                                        &app.bundle_id,
+                                        &app.name,
+                                    ),
+                                |d| {
                                 let bid = app.bundle_id.clone();
                                 let nm = app.name.clone();
                                 d.child(
@@ -652,24 +662,12 @@ impl AppCycleView {
                                         .text_color(p.warning)
                                         .hover(|s| s.bg(p.warning_soft))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            match quit_app(&bid, &nm) {
-                                                Ok(()) => {
-                                                    if let Some(a) = this
-                                                        .apps
-                                                        .iter_mut()
-                                                        .find(|a| a.id == app_id)
-                                                    {
-                                                        a.running = false;
-                                                    }
-                                                    this.set_toast(
-                                                        format!("已发送退出指令：{}", nm),
-                                                        cx,
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    this.set_toast(format!("退出失败：{}", e), cx)
-                                                }
-                                            }
+                                            this.action_quit_app_entry(
+                                                app_id,
+                                                bid.clone(),
+                                                nm.clone(),
+                                                cx,
+                                            );
                                         }))
                                         .child("退出应用"),
                                 )
@@ -737,38 +735,15 @@ impl AppCycleView {
                                     .text_color(rgb(0xffffff))
                                     .hover(|s| s.opacity(0.9))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let my_key = this
-                                            .apps
-                                            .iter()
-                                            .find(|a| a.id == app_id)
-                                            .map(|a| a.suite_key())
-                                            .unwrap_or_default();
-                                        let related_apps: Vec<(usize, String, u64)> = this
-                                            .apps
-                                            .iter()
-                                            .filter(|a| {
-                                                a.id != app_id
-                                                    && !a.protected
-                                                    && !my_key.is_empty()
-                                                    && a.suite_key() == my_key
-                                            })
-                                            .map(|a| (a.id, a.name.clone(), a.binary_size_bytes))
-                                            .collect();
-                                        this.modal_related_selected.clear();
-                                        this.modal = Some(UninstallModal {
+                                        this.open_uninstall_for_app(
                                             app_id,
-                                            app_name: app_name.clone(),
-                                            bundle_id: bundle_id.clone(),
+                                            app_name.clone(),
+                                            bundle_id.clone(),
                                             binary_bytes,
-                                            residual_bytes: selected_res_bytes,
-                                            residual_count: selected_res_count,
-                                            related_apps,
-                                        });
-                                        if this.settings.confirm_before_uninstall {
-                                            cx.notify();
-                                        } else {
-                                            this.confirm_uninstall(cx);
-                                        }
+                                            selected_res_bytes,
+                                            selected_res_count,
+                                            cx,
+                                        );
                                     }))
                                     .child(if self.settings.use_trash {
                                         "移入废纸篓卸载"

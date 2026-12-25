@@ -82,6 +82,7 @@ pub(crate) enum InlineSearchKind {
     Extensions,
     Btm,
     BrewHub,
+    Runtime,
 }
 
 /// 统一内联单行文本输入框状态（支持 macOS 原生中文 IME 与 UTF-8 安全光标编辑）。
@@ -154,6 +155,38 @@ impl TextInputField {
         let start = cur.saturating_sub(prev);
         self.query.replace_range(start..cur, "");
         self.cursor = start;
+        true
+    }
+
+    pub(crate) fn delete_forward(&mut self) -> bool {
+        let cur = clamp_char_boundary(&self.query, self.cursor);
+        if cur >= self.query.len() {
+            return false;
+        }
+        let next = self.query[cur..]
+            .chars()
+            .next()
+            .map(|c| c.len_utf8())
+            .unwrap_or(0);
+        self.query.replace_range(cur..cur + next, "");
+        self.cursor = cur;
+        true
+    }
+
+    pub(crate) fn move_home(&mut self) -> bool {
+        if self.cursor == 0 {
+            return false;
+        }
+        self.cursor = 0;
+        true
+    }
+
+    pub(crate) fn move_end(&mut self) -> bool {
+        let len = self.query.len();
+        if self.cursor == len {
+            return false;
+        }
+        self.cursor = len;
         true
     }
 }

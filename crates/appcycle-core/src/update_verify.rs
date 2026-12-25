@@ -47,8 +47,7 @@ pub fn create_secure_temp_dir(prefix: &str) -> Result<PathBuf, String> {
 /// 读取 `.app/Contents/Info.plist` 的 `(CFBundleShortVersionString, CFBundleVersion)`。
 pub fn read_app_version_info(app_path: &Path) -> Option<(String, Option<String>)> {
     let info_path = app_path.join("Contents/Info.plist");
-    let val = plist::Value::from_file(&info_path).ok()?;
-    let dict = val.as_dictionary()?;
+    let dict = crate::plist_safe::read_plist_dict_safe(&info_path)?;
     let short_ver = dict
         .get("CFBundleShortVersionString")
         .or_else(|| dict.get("CFBundleVersion"))
@@ -157,12 +156,8 @@ pub fn extract_team_id(app_path: &Path) -> Option<String> {
 /// 读取应用 `Info.plist` 中声明的 Sparkle Ed25519 公钥（`SUPublicEDKey`）。
 pub fn read_sparkle_public_ed_key(app_path: &Path) -> Option<String> {
     let info_path = app_path.join("Contents/Info.plist");
-    let val = plist::Value::from_file(&info_path).ok()?;
-    let key = val
-        .as_dictionary()?
-        .get("SUPublicEDKey")?
-        .as_string()?
-        .trim();
+    let dict = crate::plist_safe::read_plist_dict_safe(&info_path)?;
+    let key = dict.get("SUPublicEDKey")?.as_string()?.trim();
     if key.is_empty() {
         None
     } else {

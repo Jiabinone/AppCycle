@@ -47,6 +47,7 @@ pub struct AppSettings {
     pub notify_on_new_updates: bool,
     pub auto_backup_before_update: bool,
     pub check_toolchain_updates: bool,
+    pub notify_memory_pressure: bool,
 
     // 项目构建产物清理根目录
     pub purge_roots: Vec<String>,
@@ -86,6 +87,7 @@ impl Default for AppSettings {
             notify_on_new_updates: true,
             auto_backup_before_update: true,
             check_toolchain_updates: false,
+            notify_memory_pressure: true,
             purge_roots: Vec::new(),
             shortcuts_enabled: true,
             shortcut_search: "f".to_string(),

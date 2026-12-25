@@ -233,13 +233,13 @@ sub do_toggle {
     my $read_n = read($in, $data, 2 * 1024 * 1024 + 1);
     close($in);
     return "ERR plist read failed" unless defined($read_n) && $read_n <= 2 * 1024 * 1024;
-    my $lerr = verify_plist_real_label($p, $lbl);
-    return "ERR $lerr" if $lerr ne "";
     my $dis = ($en eq '1') ? 'false' : 'true';
     my $tmp = "$p.appcycle.$$." . int(rand(100000));
     sysopen(my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or return "ERR tmp failed";
     print $out $data or do { close($out); unlink($tmp); return "ERR write failed"; };
     close($out);
+    my $lerr = verify_plist_real_label($tmp, $lbl);
+    if ($lerr ne "") { unlink($tmp); return "ERR $lerr"; }
     my $rc = system('/usr/bin/plutil', '-replace', 'Disabled', '-bool', $dis, '--', $tmp);
     if ($rc != 0) { unlink($tmp); return "ERR plutil failed"; }
     sysopen(my $tfh, $tmp, O_RDONLY | O_NOFOLLOW) or do { unlink($tmp); return "ERR reopen tmp failed"; };

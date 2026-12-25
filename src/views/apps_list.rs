@@ -353,7 +353,36 @@ impl AppCycleView {
                             ),
                     ),
             )
-            .child(
+            .child({
+                let mem_bytes = self.runtime.app_footprint_bytes(app.id);
+                let sort_by_mem = self.app_sort == crate::app_view::AppSort::MemoryDesc;
+                let (primary_txt, primary_color, secondary_txt) = if sort_by_mem {
+                    if mem_bytes > 0 {
+                        (
+                            format_size(mem_bytes),
+                            p.accent_text,
+                            format!("磁盘 {}", format_size(app.total_size_bytes())),
+                        )
+                    } else {
+                        (
+                            "未运行".to_string(),
+                            p.text_subtle,
+                            format!("磁盘 {}", format_size(app.total_size_bytes())),
+                        )
+                    }
+                } else if mem_bytes > 0 {
+                    (
+                        format_size(app.total_size_bytes()),
+                        p.text,
+                        format!("内存 {}", format_size(mem_bytes)),
+                    )
+                } else {
+                    (
+                        format_size(app.total_size_bytes()),
+                        p.text,
+                        app.last_opened_label.clone(),
+                    )
+                };
                 div()
                     .flex_shrink_0()
                     .flex()
@@ -364,16 +393,16 @@ impl AppCycleView {
                         div()
                             .text_size(px(12.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text)
-                            .child(format_size(app.total_size_bytes())),
+                            .text_color(primary_color)
+                            .child(primary_txt),
                     )
                     .child(
                         div()
                             .text_size(px(10.0))
                             .text_color(p.text_subtle)
-                            .child(app.last_opened_label.clone()),
-                    ),
-            )
+                            .child(secondary_txt),
+                    )
+            })
     }
 }
 

@@ -41,12 +41,8 @@ fn read_text_nofollow_bounded(path: &Path, max_bytes: u64) -> Option<String> {
 }
 
 fn read_bundle_id_from_app(app_path: &Path) -> Option<String> {
-    let val = plist::Value::from_file(app_path.join("Contents/Info.plist")).ok()?;
-    let bid = val
-        .as_dictionary()?
-        .get("CFBundleIdentifier")?
-        .as_string()?
-        .trim();
+    let dict = crate::plist_safe::read_plist_dict_safe(&app_path.join("Contents/Info.plist"))?;
+    let bid = dict.get("CFBundleIdentifier")?.as_string()?.trim();
     if bid.is_empty() {
         None
     } else {

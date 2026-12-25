@@ -19,6 +19,19 @@ impl AppCycleView {
         let all_refs: Vec<&AppEntry> = self.apps.iter().collect();
         let total_managed_bytes = deduped_total_bytes(&all_refs);
         let startup_enabled = self.startup_items.iter().filter(|i| i.enabled).count();
+        let mem = self.runtime.snapshot.memory;
+        let runtime_pill = match mem.pressure {
+            appcycle_core::proc_ffi::MemoryPressure::Critical => "临界".into(),
+            appcycle_core::proc_ffi::MemoryPressure::Warning => "偏高".into(),
+            appcycle_core::proc_ffi::MemoryPressure::Normal => {
+                if mem.used_bytes > 0 {
+                    format_size(mem.used_bytes)
+                } else {
+                    "正常".into()
+                }
+            }
+        };
+        let runtime_highlight = mem.pressure == appcycle_core::proc_ffi::MemoryPressure::Critical;
 
         let nav_items: Vec<(NavSection, &'static str, &'static str, String, bool)> = vec![
             (
@@ -53,6 +66,13 @@ impl AppCycleView {
                 "自启动项",
                 startup_enabled.to_string(),
                 false,
+            ),
+            (
+                NavSection::Runtime,
+                "◉",
+                "运行监控",
+                runtime_pill,
+                runtime_highlight,
             ),
             (
                 NavSection::History,
@@ -140,13 +160,15 @@ impl AppCycleView {
                                     })
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.clear_all_search_focus();
                                     this.nav = section;
-                                    this.search_focused = false;
                                     if section == NavSection::Discover
                                         && this.discover_results.is_empty()
                                         && !this.discover_loading
                                     {
                                         this.trigger_discover_search(cx);
+                                    } else if section == NavSection::Runtime {
+                                        this.refresh_runtime_now(true, cx);
                                     }
                                     cx.notify();
                                 }))

@@ -1,3 +1,4 @@
+use appcycle_core::proc_ffi::SystemMemorySnapshot;
 use appcycle_core::{deduped_total_bytes, format_size};
 use gpui::{
     Context, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
@@ -9,6 +10,7 @@ use crate::theme::{Palette, ThemeMode};
 use crate::ui::{badge, progress_bar};
 use crate::views::bundled_asset_path;
 use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab};
+use crate::views::tray_runtime_card::PopoverTopConsumer;
 
 /// 菜单栏快捷状态浮窗（紧凑轻量 Popover，贴近屏幕右上角菜单栏正下方弹出）。
 pub struct TrayPopoverView {
@@ -40,6 +42,10 @@ impl TrayPopoverView {
         self.was_active = false;
         self.focus_handle.focus(window, cx);
     }
+
+    pub(crate) fn mark_inactive(&mut self) {
+        self.was_active = false;
+    }
 }
 
 struct PopoverSnapshot {
@@ -53,6 +59,8 @@ struct PopoverSnapshot {
     scanning: bool,
     scan_pct: u32,
     vol: Option<appcycle_core::fs_utils::VolumeSpace>,
+    mem: SystemMemorySnapshot,
+    top_consumers: Vec<PopoverTopConsumer>,
 }
 
 impl Default for PopoverSnapshot {
@@ -68,6 +76,8 @@ impl Default for PopoverSnapshot {
             scanning: false,
             scan_pct: 0,
             vol: None,
+            mem: SystemMemorySnapshot::default(),
+            top_consumers: Vec::new(),
         }
     }
 }
@@ -92,6 +102,20 @@ impl Render for TrayPopoverView {
                     let clean_bytes: u64 = v.cleanup_items.iter().map(|c| c.size_bytes).sum();
                     let startup_enabled = v.startup_items.iter().filter(|i| i.enabled).count();
                     let scan_pct = (v.scan_progress_ratio * 100.0).round().clamp(0.0, 99.0) as u32;
+                    let top_consumers: Vec<PopoverTopConsumer> = v
+                        .runtime
+                        .snapshot
+                        .families
+                        .iter()
+                        .filter(|f| !f.is_protected && f.total_footprint_bytes > 0)
+                        .take(2)
+                        .map(|f| PopoverTopConsumer {
+                            family_key: f.family_key.clone(),
+                            name: f.display_name.clone(),
+                            footprint_bytes: f.total_footprint_bytes,
+                            process_count: f.process_count,
+                        })
+                        .collect();
                     PopoverSnapshot {
                         theme_mode: v.theme,
                         app_count: v.apps.len(),
@@ -103,6 +127,8 @@ impl Render for TrayPopoverView {
                         scanning: v.scanning,
                         scan_pct,
                         vol: v.volume_space,
+                        mem: v.runtime.snapshot.memory,
+                        top_consumers,
                     }
                 })
             })
@@ -200,7 +226,7 @@ impl Render for TrayPopoverView {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                 if event.keystroke.modifiers.platform && event.keystroke.key == "q" {
-                    appcycle_core::admin_session::lock_admin_session();
+                    crate::cleanup_before_quit();
                     cx.quit();
                     return;
                 }
@@ -211,13 +237,13 @@ impl Render for TrayPopoverView {
             }))
             .w_full()
             .h_full()
-            .p(px(13.0))
+            .p(px(12.0))
             .bg(p.surface)
             .border_1()
             .border_color(p.border_strong)
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(8.0))
             // 顶部品牌栏 + 轻量工具按钮（主题切换 / 刷新 / 收起）
             .child(
                 div()
@@ -362,7 +388,7 @@ impl Render for TrayPopoverView {
                 div()
                     .id("pop-disk-card")
                     .cursor_pointer()
-                    .p(px(10.0))
+                    .p(px(9.0))
                     .rounded(px(10.0))
                     .bg(p.bg)
                     .border_1()
@@ -430,6 +456,8 @@ impl Render for TrayPopoverView {
                             .child(div().text_color(p.accent_text).child("空间透视 →")),
                     ),
             )
+            // 统一内存压力与 Top 大户快退卡片
+            .child(self.render_tray_runtime_card(snap.mem, snap.top_consumers, p, cx))
             // 待更新速览
             .child(
                 div()
@@ -680,7 +708,7 @@ impl Render for TrayPopoverView {
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
                             .on_click(|_, _, cx| {
-                                appcycle_core::admin_session::lock_admin_session();
+                                crate::cleanup_before_quit();
                                 cx.quit();
                             })
                             .child("退出"),

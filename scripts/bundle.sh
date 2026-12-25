@@ -77,7 +77,8 @@ fi
 echo "Done! Bundle created at: ${APP_DIR}"
 BUNDLE_KB="$(du -sk "${APP_DIR}" | awk '{print $1}')"
 du -sh "${APP_DIR}"
-# 体积守护阈值：7.0 MB (7168 KB)
-if (( BUNDLE_KB > 7168 )); then
-  echo "WARNING: AppCycle.app bundle size (${BUNDLE_KB} KB) exceeds 7.0 MB governance threshold!" >&2
+# 体积守护硬门禁：7.5 MB (7680 KB)
+if (( BUNDLE_KB > 7680 )); then
+  echo "ERROR: AppCycle.app bundle size (${BUNDLE_KB} KB) exceeds 7.5 MB governance threshold!" >&2
+  exit 1
 fi

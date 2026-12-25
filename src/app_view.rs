@@ -10,7 +10,7 @@ use appcycle_core::discover::{DiscoverItem, DiscoverSource};
 use appcycle_core::fs_utils::{VolumeSpace, root_volume_space};
 use appcycle_core::history::{load_history, save_history};
 use appcycle_core::sparkle::is_newer_version;
-use appcycle_core::watcher::{AppRemovalEvent, detect_removed_apps, snapshot_app_paths};
+use appcycle_core::watcher::{AppRemovalEvent, snapshot_app_paths};
 use appcycle_core::{
     AppEntry, AppSettings, Arch, CleanupItem, CleanupKind, HistoryEntry, HistoryKind, StartupItem,
     UpdateItem, UpdateSource, deduped_total_bytes, format_size, mark_shared_residuals,
@@ -31,6 +31,7 @@ pub enum NavSection {
     Updates,
     Cleanup,
     Startup,
+    Runtime,
     History,
     Settings,
 }
@@ -51,6 +52,7 @@ pub enum AppFilter {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppSort {
     SizeDesc,
+    MemoryDesc,
     NameAsc,
     LastOpened,
 }
@@ -126,6 +128,7 @@ pub struct AppCycleView {
     pub(crate) adopt: crate::views::adopt_actions::AdoptUiState,
     pub(crate) self_update: crate::views::self_update_modal::SelfUpdateUiState,
     pub(crate) roadmap: crate::views::roadmap_state::RoadmapUiState,
+    pub(crate) runtime: crate::runtime_actions::RuntimeUiState,
     pub(crate) discover_query: String,
     pub(crate) discover_cursor: usize,
     pub(crate) discover_marked_range: Option<Range<usize>>,
@@ -178,6 +181,7 @@ impl AppCycleView {
             .into_iter()
             .filter(|e| !e.title.starts_with("刷新本机快照") && e.title != "AppCycle Core 已启动")
             .collect();
+        let init_runtime = crate::runtime_actions::RuntimeUiState::new(&init_apps, &init_startup);
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             theme: initial_theme,
@@ -227,6 +231,7 @@ impl AppCycleView {
             adopt: Default::default(),
             self_update: Default::default(),
             roadmap: crate::views::roadmap_state::RoadmapUiState::new(),
+            runtime: init_runtime,
             discover_query: String::new(),
             discover_cursor: 0,
             discover_marked_range: None,
@@ -267,6 +272,8 @@ impl AppCycleView {
         }
         view.start_trash_watcher(cx);
         view.start_status_poller(cx);
+        view.start_runtime_poller(cx);
+        view.refresh_runtime_now(false, cx);
         view.start_update_scheduler(cx);
         if !view.settings.offline_mode {
             view.trigger_self_update_check(true, cx);
@@ -301,14 +308,22 @@ impl AppCycleView {
         let refs: Vec<&AppEntry> = self.apps.iter().collect();
         let managed = deduped_total_bytes(&refs);
         let upd = self.visible_updates().len();
+        let mem = self.runtime.snapshot.memory;
+        let mem_str = format_size(mem.used_bytes);
         if let Some(state) = cx.try_global::<crate::GlobalTrayState>().cloned() {
             let mut guard = state.controller.borrow_mut();
             if let Some(ctrl) = guard.as_ref() {
-                ctrl.update_status(&format_size(managed), upd);
+                ctrl.update_status_with_memory(&format_size(managed), upd, mem.pressure, &mem_str);
                 return true;
             }
             match TrayController::new(&format_size(managed), upd) {
                 Ok(ctrl) => {
+                    ctrl.update_status_with_memory(
+                        &format_size(managed),
+                        upd,
+                        mem.pressure,
+                        &mem_str,
+                    );
                     *guard = Some(ctrl);
                     drop(guard);
                     cx.notify();
@@ -338,50 +353,14 @@ impl AppCycleView {
             let refs: Vec<&AppEntry> = self.apps.iter().collect();
             let managed = deduped_total_bytes(&refs);
             let upd = self.visible_updates().len();
-            tray.update_status(&format_size(managed), upd);
+            let mem = self.runtime.snapshot.memory;
+            tray.update_status_with_memory(
+                &format_size(managed),
+                upd,
+                mem.pressure,
+                &format_size(mem.used_bytes),
+            );
         }
-    }
-
-    fn start_trash_watcher(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(6)).await;
-                let Ok(maybe_snap) = this.update(cx, |view, _| {
-                    if !view.settings.watch_trash_for_residuals
-                        || view.loading
-                        || view.app_snapshot_map.is_empty()
-                    {
-                        return None;
-                    }
-                    Some(view.app_snapshot_map.clone())
-                }) else {
-                    break;
-                };
-
-                let Some(snap) = maybe_snap else {
-                    continue;
-                };
-
-                let removed = cx
-                    .background_executor()
-                    .spawn(async move { detect_removed_apps(&snap) })
-                    .await;
-
-                if removed.is_empty() {
-                    continue;
-                }
-
-                if this
-                    .update(cx, |view, cx| {
-                        view.handle_external_removals(removed, cx);
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 
     fn start_update_scheduler(&mut self, cx: &mut Context<Self>) {
@@ -561,6 +540,13 @@ impl AppCycleView {
 
         match self.app_sort {
             AppSort::SizeDesc => list.sort_by_key(|a| std::cmp::Reverse(a.total_size_bytes())),
+            AppSort::MemoryDesc => list.sort_by_key(|a| {
+                std::cmp::Reverse((
+                    self.runtime.app_footprint_bytes(a.id),
+                    a.running,
+                    a.total_size_bytes(),
+                ))
+            }),
             AppSort::NameAsc => list.sort_by_key(|a| a.name.to_lowercase()),
             AppSort::LastOpened => list.sort_by_key(|a| std::cmp::Reverse(a.last_opened_days)),
         }
@@ -582,6 +568,7 @@ impl Render for AppCycleView {
             NavSection::Updates => self.render_updates_page(cx).into_any_element(),
             NavSection::Cleanup => self.render_cleanup_page(cx).into_any_element(),
             NavSection::Startup => self.render_startup_page(cx).into_any_element(),
+            NavSection::Runtime => self.render_runtime_page(cx).into_any_element(),
             NavSection::History => self.render_history_page(cx).into_any_element(),
             NavSection::Settings => self.render_settings_page(cx).into_any_element(),
         };

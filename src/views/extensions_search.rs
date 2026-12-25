@@ -221,4 +221,15 @@ impl AppCycleView {
             cx,
         )
     }
+
+    pub(crate) fn render_runtime_search_box(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.render_inline_search_box(
+            InlineSearchKind::Runtime,
+            "runtime-search-box",
+            "runtime-search-clear",
+            "搜索应用、进程、PID 或 :端口",
+            235.0,
+            cx,
+        )
+    }
 }

@@ -33,9 +33,8 @@ fn ensure_root_owned_daemons_dir() -> Result<(), String> {
 }
 
 fn read_plist_real_label(path: &Path) -> Option<String> {
-    let val = Value::from_file(path).ok()?;
-    val.as_dictionary()?
-        .get("Label")?
+    let dict = crate::plist_safe::read_plist_dict_safe(path)?;
+    dict.get("Label")?
         .as_string()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -493,7 +492,7 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
     }
 
     // 更新 plist 的 Disabled 字段
-    let mut val = Value::from_file(&path).map_err(|e| format!("解析 plist 失败: {}", e))?;
+    let mut val = crate::plist_safe::read_plist_value_safe(&path)?;
     if let Some(dict) = val.as_dictionary_mut() {
         dict.insert("Disabled".to_string(), Value::Boolean(!enable));
         if enable {
@@ -563,7 +562,7 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
             if path.extension().and_then(|e| e.to_str()) != Some("plist") {
                 continue;
             }
-            let Ok(val) = Value::from_file(&path) else {
+            let Ok(val) = crate::plist_safe::read_plist_value_safe(&path) else {
                 continue;
             };
             let Some(dict) = val.as_dictionary() else {
