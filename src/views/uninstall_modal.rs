@@ -116,7 +116,8 @@ impl AppCycleView {
             },
             Some(format!("-{}", format_size(total_freed))),
         );
-        self.selected_app_id = self.apps.first().map(|a| a.id);
+        // 卸载完成后清空详情选中态，防止右侧自动跳选并暴露其他软件的卸载按钮引发误会或误删
+        self.selected_app_id = None;
         self.set_toast(
             if use_trash {
                 format!(
@@ -163,7 +164,8 @@ impl AppCycleView {
                 .selected_app_id
                 .is_some_and(|sid| removed_ids.contains(&sid))
             {
-                self.selected_app_id = self.apps.first().map(|a| a.id);
+                // 当前选中的应用被外部移除后清空选中态，不自动跳选其他软件
+                self.selected_app_id = None;
             }
             appcycle_core::cache::save_snapshot_cache(&appcycle_core::SystemSnapshot {
                 apps: self.apps.clone(),

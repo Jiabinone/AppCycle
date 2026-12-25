@@ -578,14 +578,14 @@ impl AppCycleView {
         {
             let list = self.filtered_apps();
             if !list.is_empty() {
-                let cur_idx = self
+                // 当前无显式命中项时（例如刚卸载软件或搜索词过滤后），按 ↑/↓ 先定位到过滤结果首项
+                let next_idx = match self
                     .selected_app_id
                     .and_then(|id| list.iter().position(|a| a.id == id))
-                    .unwrap_or(0);
-                let next_idx = if key == "down" {
-                    (cur_idx + 1).min(list.len() - 1)
-                } else {
-                    cur_idx.saturating_sub(1)
+                {
+                    Some(cur_idx) if key == "down" => (cur_idx + 1).min(list.len() - 1),
+                    Some(cur_idx) => cur_idx.saturating_sub(1),
+                    None => 0,
                 };
                 self.selected_app_id = Some(list[next_idx].id);
                 cx.notify();

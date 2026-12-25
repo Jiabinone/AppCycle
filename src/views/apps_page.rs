@@ -196,6 +196,9 @@ impl AppCycleView {
                 )
             });
 
+        // 严格仅渲染当前过滤列表中被显式选中的应用，绝不回退到 filtered.first() 或越过过滤条件回退到 self.selected_app()，
+        // 避免卸载完成或搜索无匹配时右侧自动定位到无关软件引发误认与误删风险。
+        let has_active_filter = !self.search_query.is_empty() || self.app_filter != AppFilter::All;
         let selected_detail: AnyElement = if self.loading {
             card(p)
                 .flex_1()
@@ -222,20 +225,78 @@ impl AppCycleView {
         } else if let Some(app) = self
             .selected_app_id
             .and_then(|id| filtered.iter().find(|a| a.id == id))
-            .or_else(|| filtered.first())
-            .or_else(|| self.selected_app())
         {
             self.render_app_detail(app, cx).into_any_element()
+        } else if filtered.is_empty() && has_active_filter {
+            card(p)
+                .flex_1()
+                .h_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text_muted)
+                        .child("当前搜索或筛选条件下没有匹配的应用"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(p.text_subtle)
+                        .child("若刚完成卸载，可清空当前搜索词或筛选条件返回全部列表"),
+                )
+                .child(
+                    div()
+                        .id("detail-reset-filter-btn")
+                        .cursor_pointer()
+                        .mt(px(4.0))
+                        .px(px(14.0))
+                        .py(px(6.0))
+                        .rounded(px(8.0))
+                        .bg(p.surface_elevated)
+                        .border_1()
+                        .border_color(p.border_strong)
+                        .text_size(px(12.0))
+                        .text_color(p.text)
+                        .hover(|s| s.bg(p.surface_hover))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.search_query.clear();
+                            this.search_cursor = 0;
+                            this.search_marked_range = None;
+                            this.search_selected_all = false;
+                            this.app_filter = AppFilter::All;
+                            window.notify_text_input_changed(&this.focus_handle);
+                            cx.notify();
+                        }))
+                        .child("清空搜索与筛选"),
+                )
+                .into_any_element()
         } else {
             card(p)
                 .flex_1()
                 .h_full()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_size(px(13.0))
-                .text_color(p.text_subtle)
-                .child("请从左侧选择一款应用查看详情与关联文件")
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text_muted)
+                        .child("未选中应用"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(p.text_subtle)
+                        .child("请从左侧列表点击一款应用（或按 ↑ / ↓ 键）查看详情与关联文件"),
+                )
                 .into_any_element()
         };
 

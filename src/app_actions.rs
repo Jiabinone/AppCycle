@@ -99,6 +99,7 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             let snapshot = full_task.await;
             let scan = this.update(cx, |view, cx| {
+                let had_apps_before = !view.apps.is_empty();
                 let prev_selected_bundle = view.selected_app().map(|a| a.bundle_id.clone());
 
                 view.app_snapshot_map = snapshot_app_paths(&snapshot.apps);
@@ -110,9 +111,12 @@ impl AppCycleView {
                 view.scan_progress_ratio = 0.88;
                 view.scan_progress_label = "检测 Homebrew / Sparkle 更新…".into();
 
-                view.selected_app_id = prev_selected_bundle
-                    .and_then(|bid| view.apps.iter().find(|a| a.bundle_id == bid).map(|a| a.id))
-                    .or_else(|| view.apps.first().map(|a| a.id));
+                // 仅在首次无缓存冷启动加载时默认选中首项；若用户刚卸载应用处于未选中态（或原选中应用已不存在），保持 None 防止误定位其他应用
+                view.selected_app_id = match prev_selected_bundle {
+                    Some(bid) => view.apps.iter().find(|a| a.bundle_id == bid).map(|a| a.id),
+                    None if !had_apps_before => view.apps.first().map(|a| a.id),
+                    None => None,
+                };
 
                 if view.settings.offline_mode {
                     // 本次扫描会重新分配应用 ID，旧更新项不能关联到新列表。
