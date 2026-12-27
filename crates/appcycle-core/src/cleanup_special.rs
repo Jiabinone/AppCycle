@@ -2,6 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::fs_utils::{age_from_path, dir_size_bounded, home_dir, shorten_home};
+use crate::i18n::{current_locale, pick_for};
+use crate::i18n_core;
 use crate::models::{CleanupItem, CleanupKind};
 
 const MIN_SPECIAL_BYTES: u64 = 20 * 1024 * 1024; // >= 20 MB
@@ -22,22 +24,10 @@ pub fn scan_special_cleanup_items(
     let mut items = Vec::new();
     let mut next_id = start_id;
 
+    let loc = current_locale();
     // 1. Xcode / iOS 模拟器专项
-    let xcode_targets = [
-        (
-            "Xcode Archives 归档包",
-            home.join("Library/Developer/Xcode/Archives"),
-        ),
-        (
-            "Xcode iOS DeviceSupport 调试符号",
-            home.join("Library/Developer/Xcode/iOS DeviceSupport"),
-        ),
-        (
-            "Xcode CoreSimulator 模拟器设备镜像",
-            home.join("Library/Developer/CoreSimulator/Devices"),
-        ),
-    ];
-    for (label, path) in xcode_targets {
+    for (rel, zh, en) in i18n_core::SPECIAL_XCODE_TARGETS {
+        let path = home.join(rel);
         if !is_real_dir(&path) || !seen_paths.insert(path.clone()) {
             continue;
         }
@@ -48,7 +38,7 @@ pub fn scan_special_cleanup_items(
         let (_, age_label) = age_from_path(&path);
         items.push(CleanupItem {
             id: next_id,
-            name: label.into(),
+            name: pick_for(loc, zh, en).into(),
             path: shorten_home(&path),
             kind: CleanupKind::Xcode,
             size_bytes,
@@ -59,18 +49,8 @@ pub fn scan_special_cleanup_items(
     }
 
     // 2. Docker / OrbStack 容器与构建缓存
-    let container_targets = [
-        ("Docker Buildx 构建缓存", home.join(".docker/buildx")),
-        (
-            "Docker Desktop 虚拟磁盘数据（谨慎：建议先用 docker system prune）",
-            home.join("Library/Containers/com.docker.docker/Data/vms"),
-        ),
-        (
-            "OrbStack 容器与虚拟机数据（谨慎：建议先用 orb delete / docker prune）",
-            home.join(".orbstack/data"),
-        ),
-    ];
-    for (label, path) in container_targets {
+    for (rel, zh, en) in i18n_core::SPECIAL_CONTAINER_TARGETS {
+        let path = home.join(rel);
         if !is_real_dir(&path) || !seen_paths.insert(path.clone()) {
             continue;
         }
@@ -81,7 +61,7 @@ pub fn scan_special_cleanup_items(
         let (_, age_label) = age_from_path(&path);
         items.push(CleanupItem {
             id: next_id,
-            name: label.into(),
+            name: pick_for(loc, zh, en).into(),
             path: shorten_home(&path),
             kind: CleanupKind::Container,
             size_bytes,
@@ -97,11 +77,7 @@ pub fn scan_special_cleanup_items(
         let size_bytes = dir_size_bounded(&ollama_blobs, 20_000);
         if size_bytes >= MIN_SPECIAL_BYTES {
             let model_count = count_ollama_manifests(&home.join(".ollama/models/manifests"));
-            let label = if model_count > 0 {
-                format!("Ollama 本地大模型权重（{} 个模型）", model_count)
-            } else {
-                "Ollama 本地大模型权重".into()
-            };
+            let label = i18n_core::ollama_weights_label(model_count, loc);
             let (_, age_label) = age_from_path(&ollama_blobs);
             items.push(CleanupItem {
                 id: next_id,
@@ -141,15 +117,10 @@ pub fn scan_special_cleanup_items(
                 .trim_start_matches("models--")
                 .trim_start_matches("datasets--")
                 .replace("--", "/");
-            let prefix = if raw.starts_with("datasets--") {
-                "HuggingFace 数据集"
-            } else {
-                "HuggingFace 模型"
-            };
             let (_, age_label) = age_from_path(&path);
             items.push(CleanupItem {
                 id: next_id,
-                name: format!("{} · {}", prefix, pretty),
+                name: i18n_core::huggingface_item_name(raw.starts_with("datasets--"), &pretty, loc),
                 path: shorten_home(&path),
                 kind: CleanupKind::AiModel,
                 size_bytes,
@@ -176,7 +147,7 @@ pub fn scan_special_cleanup_items(
         let (_, age_label) = age_from_path(&dir);
         items.push(CleanupItem {
             id: next_id,
-            name: "LM Studio 本地大模型目录".into(),
+            name: i18n_core::lmstudio_models_label(loc).into(),
             path: shorten_home(&dir),
             kind: CleanupKind::AiModel,
             size_bytes,

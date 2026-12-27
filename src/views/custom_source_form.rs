@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::search_input::clamp_char_boundary;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,37 +121,15 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
+        let [(n_l, n_p), (d_l, d_p), (v_l, v_p), (u_l, u_p), (c_l, c_p)] =
+            i18n::cs_field_labels(loc);
         let fields = [
-            (
-                CustomSourceField::Name,
-                "名称 *",
-                "例如：AppCycle",
-                form.name.clone(),
-            ),
-            (
-                CustomSourceField::Desc,
-                "简介",
-                "简短描述该软件的用途",
-                form.desc.clone(),
-            ),
-            (
-                CustomSourceField::Version,
-                "版本",
-                "例如：0.1.0 或 latest",
-                form.version.clone(),
-            ),
-            (
-                CustomSourceField::Url,
-                "主页 / 下载链接",
-                "https://github.com/owner/repo",
-                form.url.clone(),
-            ),
-            (
-                CustomSourceField::Cask,
-                "Homebrew Cask（可选）",
-                "例如：ghostty（填写后优先 brew install --cask）",
-                form.cask.clone(),
-            ),
+            (CustomSourceField::Name, n_l, n_p, form.name.clone()),
+            (CustomSourceField::Desc, d_l, d_p, form.desc.clone()),
+            (CustomSourceField::Version, v_l, v_p, form.version.clone()),
+            (CustomSourceField::Url, u_l, u_p, form.url.clone()),
+            (CustomSourceField::Cask, c_l, c_p, form.cask.clone()),
         ];
 
         div()
@@ -263,7 +242,7 @@ impl AppCycleView {
                                                     cx.notify();
                                                 }
                                             }))
-                                            .child("粘贴"),
+                                            .child(pick_for(loc, "粘贴", "Paste")),
                                     ),
                             )
                             .child(
@@ -340,7 +319,7 @@ impl AppCycleView {
                                     cx.notify();
                                 }
                             }))
-                            .child("返回列表"),
+                            .child(pick_for(loc, "返回列表", "Back")),
                     )
                     .child(
                         div()
@@ -372,12 +351,19 @@ impl AppCycleView {
                                             m.form = None;
                                         }
                                         this.refresh_discover_if_custom(cx);
-                                        this.set_toast("已保存自定义源条目", cx);
+                                        this.set_toast(
+                                            pick_for(
+                                                current_locale(),
+                                                "已保存自定义源条目",
+                                                "Saved custom source entry",
+                                            ),
+                                            cx,
+                                        );
                                     }
                                     Err(err) => this.set_toast(err, cx),
                                 }
                             }))
-                            .child("保存"),
+                            .child(pick_for(loc, "保存", "Save")),
                     ),
             )
     }

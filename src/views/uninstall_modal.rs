@@ -8,6 +8,7 @@ use gpui::{
 use std::collections::HashSet;
 
 use crate::app_view::{AppCycleView, UninstallModal};
+use crate::i18n::{current_locale, modals as tm};
 use crate::ui::checkbox;
 
 impl AppCycleView {
@@ -15,6 +16,7 @@ impl AppCycleView {
         let Some(modal) = self.modal.take() else {
             return;
         };
+        let loc = current_locale();
         let mut remove_ids = vec![modal.app_id];
         for (rid, _, _) in &modal.related_apps {
             if self.modal_related_selected.contains(rid) {
@@ -60,10 +62,7 @@ impl AppCycleView {
                 && std::fs::symlink_metadata(app_path_obj)
                     .is_ok_and(|m| m.is_dir() || m.file_type().is_symlink());
             if !is_valid_app_bundle {
-                self.set_toast(
-                    format!("卸载 {} 失败：目标应用路径异常或受保护", app_name),
-                    cx,
-                );
+                self.set_toast(tm::uninstall_invalid_path_toast(loc, &app_name), cx);
                 continue;
             }
             if app_running {
@@ -71,7 +70,7 @@ impl AppCycleView {
                 std::thread::sleep(std::time::Duration::from_millis(350));
             }
             if let Err(err) = remove_item(&app_path, self.settings.use_trash) {
-                self.set_toast(format!("卸载 {} 失败：{}", app_name, err), cx);
+                self.set_toast(tm::uninstall_failed_toast(loc, &app_name, &err), cx);
                 continue;
             }
             total_freed = total_freed.saturating_add(app_bin);
@@ -104,34 +103,19 @@ impl AppCycleView {
             startup_items: self.startup_items.clone(),
             fda_granted: self.fda_granted,
         });
-        let summary_name = removed_names.join("、");
+        let summary_name = removed_names.join(tm::name_list_sep(loc));
         let use_trash = self.settings.use_trash;
+        let freed_str = format_size(total_freed);
         self.push_history(
             HistoryKind::Uninstall,
-            format!("卸载 {}", summary_name),
-            if use_trash {
-                format!("已移入废纸篓 · 含 {} 项残留文件", total_removed_res)
-            } else {
-                format!("已永久删除 · 含 {} 项残留文件", total_removed_res)
-            },
-            Some(format!("-{}", format_size(total_freed))),
+            tm::uninstall_history_title(loc, &summary_name),
+            tm::uninstall_history_detail(loc, use_trash, total_removed_res),
+            Some(format!("-{}", freed_str)),
         );
         // 卸载完成后清空详情选中态，防止右侧自动跳选并暴露其他软件的卸载按钮引发误会或误删
         self.selected_app_id = None;
         self.set_toast(
-            if use_trash {
-                format!(
-                    "已将 {} 及 {} 移入废纸篓",
-                    summary_name,
-                    format_size(total_freed)
-                )
-            } else {
-                format!(
-                    "已永久卸载 {}（释放 {}）",
-                    summary_name,
-                    format_size(total_freed)
-                )
-            },
+            tm::uninstall_done_toast(loc, use_trash, &summary_name, &freed_str),
             cx,
         );
         self.sync_tray_status(cx);
@@ -177,13 +161,14 @@ impl AppCycleView {
             self.sync_tray_status(cx);
         }
         if let Some(first) = removed.into_iter().find(|e| !e.residuals.is_empty()) {
+            let loc = crate::i18n::current_locale();
             crate::notify::send_native_notification(
-                "AppCycle 残留提醒",
-                &format!(
-                    "检测到已移除 {}，发现 {} 项残留（{}）",
-                    first.app_name,
+                crate::i18n::shell::notif_residual_title(loc),
+                &crate::i18n::shell::notif_residual_body(
+                    loc,
+                    &first.app_name,
                     first.residuals.len(),
-                    format_size(first.total_residual_bytes())
+                    &format_size(first.total_residual_bytes()),
                 ),
             );
             self.pending_removal = Some(first);
@@ -197,6 +182,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let total = modal.binary_bytes + modal.residual_bytes;
         div()
             .id("uninstall-modal-backdrop")
@@ -236,34 +222,22 @@ impl AppCycleView {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(if self.settings.use_trash {
-                                format!("确认将 {} 移入废纸篓？", modal.app_name)
-                            } else {
-                                format!("确认永久卸载 {}？", modal.app_name)
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(p.text_muted)
-                            .child(format!(
-                                "将{}主程序（{}）及勾选的 {} 项关联残留（{}），总计 {}（{}）。",
-                                if self.settings.use_trash {
-                                    "通过 macOS 废纸篓安全移除"
-                                } else {
-                                    "直接永久删除"
-                                },
-                                format_size(modal.binary_bytes),
-                                modal.residual_count,
-                                format_size(modal.residual_bytes),
-                                format_size(total),
-                                if self.settings.use_trash {
-                                    "可随时从废纸篓还原"
-                                } else {
-                                    "无法还原"
-                                }
+                            .child(tm::uninstall_modal_title(
+                                loc,
+                                self.settings.use_trash,
+                                &modal.app_name,
                             )),
                     )
+                    .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
+                        tm::uninstall_modal_desc(
+                            loc,
+                            self.settings.use_trash,
+                            &format_size(modal.binary_bytes),
+                            modal.residual_count,
+                            &format_size(modal.residual_bytes),
+                            &format_size(total),
+                        ),
+                    ))
                     .child(
                         div()
                             .p(px(10.0))
@@ -278,14 +252,7 @@ impl AppCycleView {
                                     &self.roadmap.extensions,
                                     &modal.bundle_id,
                                 );
-                                if ext_cnt > 0 {
-                                    format!(
-                                        "Bundle ID：{} · 含 {} 项关联系统/应用扩展（可在自启动项→扩展与插件查看）",
-                                        modal.bundle_id, ext_cnt
-                                    )
-                                } else {
-                                    format!("Bundle ID：{}", modal.bundle_id)
-                                }
+                                tm::uninstall_modal_bundle_info(loc, &modal.bundle_id, ext_cnt)
                             }),
                     )
                     .when(!modal.related_apps.is_empty(), |d| {
@@ -304,7 +271,7 @@ impl AppCycleView {
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.warning)
-                                        .child("检测到同系列关联应用（可选一并卸载）："),
+                                        .child(tm::uninstall_related_apps_hint(loc)),
                                 )
                                 .children(modal.related_apps.iter().map(|(rid, rname, rbytes)| {
                                     let rid = *rid;
@@ -370,7 +337,7 @@ impl AppCycleView {
                                         this.modal_related_selected.clear();
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(tm::btn_cancel(loc)),
                             )
                             .child(
                                 div()
@@ -386,11 +353,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm_uninstall(cx);
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        "移入废纸篓"
-                                    } else {
-                                        "确认永久删除"
-                                    }),
+                                    .child(tm::uninstall_confirm_btn(loc, self.settings.use_trash)),
                             ),
                     ),
             )

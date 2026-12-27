@@ -5,6 +5,8 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::fs_utils::{expand_home, home_dir, shorten_home};
+use crate::i18n::{Locale, current_locale};
+use crate::i18n_core;
 use crate::models::AppEntry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -17,14 +19,12 @@ pub enum ExtensionKind {
 }
 
 impl ExtensionKind {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::extension_kind_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::SystemExtension => "系统扩展",
-            Self::AppPlugin => "App 插件",
-            Self::QuickLookOrSpotlight => "QuickLook / 聚焦",
-            Self::InputMethod => "输入法",
-            Self::BrowserExtension => "浏览器扩展",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -68,25 +68,13 @@ impl ExtensionItem {
             .as_deref()
             .is_some_and(|p| p.starts_with("/Library/"))
     }
-    /// 将底层英文/符号状态转为用户易读的中文状态标签与语义色阶。
+    /// 将底层英文/符号状态转为用户易读的状态标签与语义色阶。
+    pub fn state_display_for(&self, locale: Locale) -> (String, ExtensionStateTone) {
+        i18n_core::extension_state_display(self.kind, &self.state, locale)
+    }
+
     pub fn state_display(&self) -> (String, ExtensionStateTone) {
-        if self.kind == ExtensionKind::BrowserExtension {
-            return ("浏览器扩展".into(), ExtensionStateTone::Enabled);
-        }
-        let low = self.state.trim().to_lowercase();
-        if low.contains("activated enabled") {
-            ("已激活运行".into(), ExtensionStateTone::Active)
-        } else if low.contains("activated") {
-            ("已激活".into(), ExtensionStateTone::Active)
-        } else if self.state == "已启用" {
-            ("已启用".into(), ExtensionStateTone::Enabled)
-        } else if self.state == "已禁用" {
-            ("已禁用".into(), ExtensionStateTone::Disabled)
-        } else if self.state == "默认" {
-            ("系统默认".into(), ExtensionStateTone::Neutral)
-        } else {
-            (self.state.clone(), ExtensionStateTone::Neutral)
-        }
+        self.state_display_for(current_locale())
     }
 
     /// 缺少真实 PNG 图标时的字母兜底徽章与按分类区分的语义底色。
@@ -201,12 +189,13 @@ pub fn parse_pluginkit_output(raw: &str) -> Vec<ExtensionItem> {
         if t.is_empty() {
             continue;
         }
+        let loc = current_locale();
         let (state_prefix, body) = if let Some(rest) = t.strip_prefix('+') {
-            ("已启用", rest.trim())
+            (i18n_core::pluginkit_state_label('+', loc), rest.trim())
         } else if let Some(rest) = t.strip_prefix('-') {
-            ("已禁用", rest.trim())
+            (i18n_core::pluginkit_state_label('-', loc), rest.trim())
         } else {
-            ("默认", t)
+            (i18n_core::pluginkit_state_label(' ', loc), t)
         };
         let cols: Vec<&str> = body
             .split('\t')
@@ -300,7 +289,7 @@ fn scan_bundle_dir(
         let name = p
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("插件")
+            .unwrap_or_else(|| i18n_core::fallback_plugin_name(current_locale()))
             .to_string();
         let identifier = dict
             .get("CFBundleIdentifier")
@@ -425,14 +414,21 @@ fn scan_browser_extensions(home: &Path, out: &mut Vec<ExtensionItem>) {
     }
 }
 
-fn resolve_chrome_i18n_name(ver_dir: &Path, raw_name: &str) -> String {
+pub(crate) fn resolve_chrome_i18n_name_for(
+    ver_dir: &Path,
+    raw_name: &str,
+    locale: Locale,
+) -> String {
     let Some(msg_key) = raw_name
         .strip_prefix("__MSG_")
         .and_then(|s| s.strip_suffix("__"))
     else {
         return raw_name.to_string();
     };
-    let locales = ["zh_CN", "en", "en_US"];
+    let locales = match locale {
+        Locale::En => ["en", "en_US", "zh_CN"],
+        Locale::ZhHans => ["zh_CN", "en", "en_US"],
+    };
     for loc in locales {
         let path = ver_dir.join("_locales").join(loc).join("messages.json");
         let Ok(raw) = std::fs::read_to_string(&path) else {
@@ -453,6 +449,10 @@ fn resolve_chrome_i18n_name(ver_dir: &Path, raw_name: &str) -> String {
         }
     }
     raw_name.to_string()
+}
+
+fn resolve_chrome_i18n_name(ver_dir: &Path, raw_name: &str) -> String {
+    resolve_chrome_i18n_name_for(ver_dir, raw_name, current_locale())
 }
 
 /// 从 Chromium 扩展 `manifest.json` 安全解析最大尺寸的本地光栅图标（严格禁止软链与目录穿越）。
@@ -666,23 +666,24 @@ pub fn scan_all_extensions(apps: &[AppEntry]) -> Vec<ExtensionItem> {
         )));
     }
 
+    let loc = current_locale();
     let sys_dirs: Vec<(PathBuf, ExtensionKind, &str, &[&str])> = vec![
         (
             PathBuf::from("/Library/Spotlight"),
             ExtensionKind::QuickLookOrSpotlight,
-            "系统级 Spotlight",
+            i18n_core::bundle_scope_state("sys_spotlight", loc),
             &["mdimporter"],
         ),
         (
             PathBuf::from("/Library/QuickLook"),
             ExtensionKind::QuickLookOrSpotlight,
-            "系统级 QuickLook",
+            i18n_core::bundle_scope_state("sys_quicklook", loc),
             &["qlgenerator"],
         ),
         (
             PathBuf::from("/Library/Input Methods"),
             ExtensionKind::InputMethod,
-            "系统级输入法",
+            i18n_core::bundle_scope_state("sys_im", loc),
             &["app", "bundle"],
         ),
     ];
@@ -697,19 +698,19 @@ pub fn scan_all_extensions(apps: &[AppEntry]) -> Vec<ExtensionItem> {
             (
                 home.join("Library/Spotlight"),
                 ExtensionKind::QuickLookOrSpotlight,
-                "用户级 Spotlight",
+                i18n_core::bundle_scope_state("user_spotlight", loc),
                 &["mdimporter"],
             ),
             (
                 home.join("Library/QuickLook"),
                 ExtensionKind::QuickLookOrSpotlight,
-                "用户级 QuickLook",
+                i18n_core::bundle_scope_state("user_quicklook", loc),
                 &["qlgenerator"],
             ),
             (
                 home.join("Library/Input Methods"),
                 ExtensionKind::InputMethod,
-                "用户级输入法",
+                i18n_core::bundle_scope_state("user_im", loc),
                 &["app", "bundle"],
             ),
         ];

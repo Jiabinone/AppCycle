@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, AppFilter};
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card, checkbox, progress_bar};
 
 impl AppCycleView {
@@ -17,6 +18,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = self.p();
+        let loc = current_locale();
         if let Some((ratio, _)) = self.adopt.active.get(&app_id) {
             let pct = (*ratio * 100.0).round() as u32;
             return Some(
@@ -30,12 +32,12 @@ impl AppCycleView {
                     .border_color(p.accent)
                     .text_size(px(11.0))
                     .text_color(p.accent_text)
-                    .child(format!("接管中 {}%", pct))
+                    .child(i18n::adopt_in_progress_pct(loc, pct))
                     .into_any_element(),
             );
         }
         let cand = self.adopt.candidates.get(&app_id)?;
-        let label = format!("接管到 Homebrew ({})", cand.token);
+        let label = i18n::btn_adopt_to_brew(loc, &cand.token);
         Some(
             div()
                 .id("btn-adopt-homebrew")
@@ -87,6 +89,7 @@ impl AppCycleView {
     /// 「全部应用」页在「可接管」筛选或批量接管进行时展示的顶部引导/进度横幅。
     pub(crate) fn render_adopt_page_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.p();
+        let loc = current_locale();
         if let Some((cur, total, ratio, label)) = self.adopt.batch_progress.clone() {
             let pct = (ratio * 100.0).round() as u32;
             let stopping = self.adopt.batch_cancel_requested;
@@ -167,11 +170,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.request_cancel_batch_adopt(cx);
                                             }))
-                                            .child(if stopping {
-                                                "当前项后停止"
-                                            } else {
-                                                "停止后续"
-                                            }),
+                                            .child(i18n::btn_stop_queue(loc, stopping)),
                                     ),
                             ),
                     )
@@ -208,19 +207,13 @@ impl AppCycleView {
                                 .text_size(px(12.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(p.text)
-                                .child(format!(
-                                    "发现 {} 款手动安装应用可接管到 Homebrew（已通过 Bundle ID 与 .app 双重校验）",
-                                    total
-                                )),
+                                .child(i18n::adopt_banner_title(loc, total)),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
                                 .text_color(p.text_subtle)
-                                .child(format!(
-                                    "接管后可参与一键批量升级与 Brewfile 导出，用户配置与数据保留在 ~/Library 中 · 推荐接管 {} 款",
-                                    safe_cnt
-                                )),
+                                .child(i18n::adopt_banner_subtitle(loc, safe_cnt)),
                         ),
                 )
                 .child(
@@ -238,7 +231,7 @@ impl AppCycleView {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_batch_adopt_modal(cx);
                         }))
-                        .child("批量接管到 Homebrew"),
+                        .child(pick_for(loc, "批量接管到 Homebrew", "Batch Adopt")),
                 )
                 .into_any_element(),
         )
@@ -268,6 +261,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let app_id = app.id;
         div()
             .id("adopt-modal-backdrop")
@@ -306,7 +300,7 @@ impl AppCycleView {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(format!("将「{}」接管到 Homebrew？", app.name)),
+                            .child(i18n::adopt_single_title(loc, &app.name)),
                     )
                     .child(
                         div()
@@ -322,18 +316,17 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .text_color(p.text)
-                                    .child(format!("本机路径：{}（v{}）", app.path, app.version)),
+                                    .child(i18n::adopt_local_path(loc, &app.path, &app.version)),
                             )
-                            .child(div().text_color(p.accent_text).child(format!(
-                                "目标 Cask：{} · 远端版本 v{}",
-                                cand.token, cand.cask_version
-                            )))
+                            .child(div().text_color(p.accent_text).child(
+                                i18n::adopt_target_cask(loc, &cand.token, &cand.cask_version),
+                            ))
                             .when_some(cand.homepage.clone(), |d, hp| {
                                 d.child(
                                     div()
                                         .text_color(p.text_subtle)
                                         .overflow_hidden()
-                                        .child(format!("官方主页：{}", hp)),
+                                        .child(i18n::adopt_homepage(loc, &hp)),
                                 )
                             }),
                     )
@@ -365,7 +358,11 @@ impl AppCycleView {
                             div()
                                 .text_size(px(11.0))
                                 .text_color(p.warning)
-                                .child("检测到应用正在运行，接管前会自动尝试优雅退出。"),
+                                .child(pick_for(
+                                    loc,
+                                    "检测到应用正在运行，接管前会自动尝试优雅退出。",
+                                    "App is currently running and will be quit gracefully before adoption.",
+                                )),
                         )
                     })
                     .child(
@@ -389,7 +386,7 @@ impl AppCycleView {
                                         this.adopt.modal_app_id = None;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(pick_for(loc, "取消", "Cancel")),
                             )
                             .child(
                                 div()
@@ -409,13 +406,11 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.start_adopt_single(app_id, cx);
                                     }))
-                                    .child(if cand.is_downgrade {
-                                        "仍要降级接管"
-                                    } else if cand.is_same_version {
-                                        "无损接管"
-                                    } else {
-                                        "确认接管"
-                                    }),
+                                    .child(i18n::btn_adopt_confirm(
+                                        loc,
+                                        cand.is_downgrade,
+                                        cand.is_same_version,
+                                    )),
                             ),
                     ),
             )
@@ -423,6 +418,7 @@ impl AppCycleView {
 
     fn render_batch_adopt_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let mut rows: Vec<(&AppEntry, &AdoptCandidate)> = self
             .apps
             .iter()
@@ -481,20 +477,32 @@ impl AppCycleView {
                                     .text_size(px(16.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("批量接管应用到 Homebrew"),
+                                    .child(pick_for(
+                                        loc,
+                                        "批量接管应用到 Homebrew",
+                                        "Batch Adopt into Homebrew",
+                                    )),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(p.accent_text)
-                                    .child(format!("已选 {} / {} 款", selected_cnt, rows.len())),
+                                    .child(i18n::batch_adopt_selected(
+                                        loc,
+                                        selected_cnt,
+                                        rows.len(),
+                                    )),
                             ),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child("默认不勾选，可自由挑选或使用下方快选。同版本优先无损接管（--adopt）；运行中应用将排到队尾执行，避免代理类软件提前退出断网。"),
+                            .child(pick_for(
+                                loc,
+                                "默认不勾选，可自由挑选或使用下方快选。同版本优先无损接管（--adopt）；运行中应用将排到队尾执行，避免代理类软件提前退出断网。",
+                                "None selected by default. Matching versions use lossless --adopt; running apps run last to avoid interrupting network proxies.",
+                            )),
                     )
                     .child(
                         div()
@@ -517,7 +525,7 @@ impl AppCycleView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.select_adopt_lossless(cx);
                                         }))
-                                        .child(format!("仅选无损 ({})", lossless_cnt)),
+                                        .child(i18n::btn_select_lossless(loc, lossless_cnt)),
                                 )
                             })
                             .when(rec_cnt > 0, |d| {
@@ -537,7 +545,7 @@ impl AppCycleView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.select_adopt_recommended(cx);
                                         }))
-                                        .child(format!("全选推荐 ({})", rec_cnt)),
+                                        .child(i18n::btn_select_recommended(loc, rec_cnt)),
                                 )
                             })
                             .when(selected_cnt > 0, |d| {
@@ -556,7 +564,7 @@ impl AppCycleView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.clear_adopt_selection(cx);
                                         }))
-                                        .child("清空"),
+                                        .child(i18n::btn_clear(loc)),
                                 )
                             }),
                     )
@@ -576,14 +584,20 @@ impl AppCycleView {
                             .children(rows.into_iter().map(|(app, cand)| {
                                 let aid = app.id;
                                 let checked = self.adopt.batch_selected.contains(&aid);
-                                let (tag_txt, tag_bg, tag_fg) = if cand.is_same_version {
-                                    ("无损接管", p.success_soft, p.success)
+                                let tag_txt = i18n::adopt_tag(
+                                    loc,
+                                    cand.is_same_version,
+                                    cand.is_upgrade,
+                                    cand.is_downgrade,
+                                );
+                                let (tag_bg, tag_fg) = if cand.is_same_version {
+                                    (p.success_soft, p.success)
                                 } else if cand.is_upgrade {
-                                    ("升级接管", p.accent_soft, p.accent_text)
+                                    (p.accent_soft, p.accent_text)
                                 } else if cand.is_downgrade {
-                                    ("会降级", p.warning_soft, p.warning)
+                                    (p.warning_soft, p.warning)
                                 } else {
-                                    ("覆盖接管", p.track, p.text_muted)
+                                    (p.track, p.text_muted)
                                 };
                                 div()
                                     .id(("batch-adopt-row", aid))
@@ -624,7 +638,11 @@ impl AppCycleView {
                                             ))
                                             .child(badge(tag_txt, tag_bg, tag_fg))
                                             .when(app.running, |d| {
-                                                d.child(badge("运行中", p.warning_soft, p.warning))
+                                                d.child(badge(
+                                                    i18n::badge_running(loc),
+                                                    p.warning_soft,
+                                                    p.warning,
+                                                ))
                                             }),
                                     )
                                     .child(
@@ -660,7 +678,7 @@ impl AppCycleView {
                                         this.adopt.batch_modal_open = false;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(pick_for(loc, "取消", "Cancel")),
                             )
                             .child(
                                 div()
@@ -680,7 +698,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.start_batch_adopt(cx);
                                     }))
-                                    .child(format!("开始批量接管 ({})", selected_cnt)),
+                                    .child(i18n::btn_start_batch_adopt(loc, selected_cnt)),
                             ),
                     ),
             )

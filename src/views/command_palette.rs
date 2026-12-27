@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{Locale, current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::{RuntimeSubTab, SingleKillFollowUp, SingleProcTarget};
 use crate::search_input::clamp_char_boundary;
 use crate::theme::ThemeMode;
@@ -47,16 +48,60 @@ pub(crate) struct PaletteItem {
     pub(crate) action: PaletteAction,
 }
 
+fn global_command_actions() -> [PaletteAction; 20] {
+    [
+        PaletteAction::Rescan,
+        PaletteAction::Navigate(NavSection::Discover),
+        PaletteAction::Navigate(NavSection::Updates),
+        PaletteAction::Navigate(NavSection::Cleanup),
+        PaletteAction::Navigate(NavSection::Startup),
+        PaletteAction::Navigate(NavSection::Runtime),
+        PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
+        PaletteAction::OpenRuntimeTab(RuntimeSubTab::Orphans, None),
+        PaletteAction::OpenTrayPopover,
+        PaletteAction::Navigate(NavSection::History),
+        PaletteAction::Navigate(NavSection::Settings),
+        PaletteAction::ToggleTheme,
+        PaletteAction::OpenMigration,
+        PaletteAction::OpenBrewHub,
+        PaletteAction::OpenPurge,
+        PaletteAction::OpenSpaceLens,
+        PaletteAction::OpenExtensions,
+        PaletteAction::OpenDefaultApps,
+        PaletteAction::ToggleConsole,
+        PaletteAction::OpenShortcuts,
+    ]
+}
+
+/// 纯函数：按中英双语关键词检索内置全局命令，并依据 `loc` 渲染标题、副标题与分类标签。
+pub(crate) fn match_global_commands(loc: Locale, query: &str) -> Vec<PaletteItem> {
+    let q = query.trim().to_lowercase();
+    i18n_rt::GLOBAL_CMD_TEXTS
+        .iter()
+        .zip(global_command_actions())
+        .filter(|(spec, _)| spec.matches_query(&q))
+        .map(|(spec, action)| PaletteItem {
+            title: spec.title(loc).to_string(),
+            subtitle: spec.subtitle(loc).to_string(),
+            tag: spec.tag(loc),
+            icon: None,
+            action,
+        })
+        .collect()
+}
+
 impl AppCycleView {
     pub(crate) fn command_palette_items(&self) -> Vec<PaletteItem> {
+        let loc = current_locale();
         let q_raw = self.command_query.trim();
         let q = q_raw.to_lowercase();
         let mut items = Vec::new();
 
-        // `:3000` / `port 3000` / 纯端口号秒查杀：按需毫秒级直读内核监听 Socket FD
+        // `:3000` / `port 3000` / `端口 3000` / 纯端口号秒查杀：按需毫秒级直读内核监听 Socket FD
         let port_needle = q
             .strip_prefix(':')
             .or_else(|| q.strip_prefix("port "))
+            .or_else(|| q.strip_prefix("端口 "))
             .map(str::trim)
             .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
             .or_else(|| {
@@ -74,18 +119,25 @@ impl AppCycleView {
                 .take(6)
             {
                 hit_any = true;
-                let loc = pt
+                let addr_loc = pt
                     .project_cwd
                     .clone()
                     .unwrap_or_else(|| pt.bind_addr.clone());
                 if !pt.is_protected {
                     items.push(PaletteItem {
-                        title: format!(
-                            "释放端口 :{} · {} (PID {})",
-                            pt.port, pt.process_name, pt.pid
+                        title: i18n_rt::palette_release_port_title(
+                            loc,
+                            pt.port,
+                            &pt.process_name,
+                            pt.pid,
                         ),
-                        subtitle: format!("{} {} · {}", pt.protocol.label(), pt.bind_addr, loc),
-                        tag: "端口查杀",
+                        subtitle: format!(
+                            "{} {} · {}",
+                            pt.protocol.label(),
+                            pt.bind_addr,
+                            addr_loc
+                        ),
+                        tag: pick_for(loc, "端口查杀", "Kill Port"),
                         icon: None,
                         action: PaletteAction::ReleasePort {
                             port: pt.port,
@@ -98,9 +150,9 @@ impl AppCycleView {
                     });
                 }
                 items.push(PaletteItem {
-                    title: format!("在端口雷达中查看 :{} ({})", pt.port, pt.process_name),
-                    subtitle: format!("打开运行监控 -> 本地端口雷达并筛选 :{}", pt.port),
-                    tag: "端口",
+                    title: i18n_rt::palette_inspect_port_title(loc, pt.port, &pt.process_name),
+                    subtitle: i18n_rt::palette_inspect_port_sub(loc, pt.port),
+                    tag: pick_for(loc, "端口", "Port"),
                     icon: None,
                     action: PaletteAction::OpenRuntimeTab(
                         RuntimeSubTab::Ports,
@@ -110,150 +162,21 @@ impl AppCycleView {
             }
             if !hit_any && q_raw.starts_with(':') {
                 items.push(PaletteItem {
-                    title: format!("端口 :{} 当前无监听进程", p_digits),
-                    subtitle: "回车前往「运行监控 -> 本地端口雷达」查看本机全部活跃端口".into(),
-                    tag: "空闲",
+                    title: i18n_rt::palette_port_idle_title(loc, p_digits),
+                    subtitle: pick_for(
+                        loc,
+                        "回车前往「运行监控 -> 本地端口雷达」查看本机全部活跃端口",
+                        "Press Enter to view all active ports in Runtime -> Port Inspector",
+                    )
+                    .into(),
+                    tag: pick_for(loc, "空闲", "Idle"),
                     icon: None,
                     action: PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
                 });
             }
         }
 
-        let globals = vec![
-            (
-                "重新扫描本机应用",
-                "刷新应用列表、更新与清理建议",
-                "动作",
-                PaletteAction::Rescan,
-            ),
-            (
-                "前往 发现软件",
-                "多源搜索并安装 Cask / CLI / GitHub / 自定义软件",
-                "导航",
-                PaletteAction::Navigate(NavSection::Discover),
-            ),
-            (
-                "前往 软件更新",
-                "查看 Homebrew / App Store / Sparkle 更新",
-                "导航",
-                PaletteAction::Navigate(NavSection::Updates),
-            ),
-            (
-                "前往 深度清理",
-                "扫描缓存、孤儿残留与安装包",
-                "导航",
-                PaletteAction::Navigate(NavSection::Cleanup),
-            ),
-            (
-                "前往 自启动项",
-                "管理 LaunchAgents 与系统 Daemon",
-                "导航",
-                PaletteAction::Navigate(NavSection::Startup),
-            ),
-            (
-                "前往 运行监控",
-                "实时查看统一内存压力、应用家族进程总账与冻结治理",
-                "导航",
-                PaletteAction::Navigate(NavSection::Runtime),
-            ),
-            (
-                "本地端口雷达 (Port Inspector)",
-                "零 lsof 秒查并释放 :3000 / :5173 / :8080 等占用端口",
-                "端口",
-                PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
-            ),
-            (
-                "孤儿与后台暗桩进程排查",
-                "揪出已卸载残余进程与主软件未打开的常驻后台守护",
-                "监控",
-                PaletteAction::OpenRuntimeTab(RuntimeSubTab::Orphans, None),
-            ),
-            (
-                "打开 菜单栏快捷状态面板 (Popover)",
-                "在菜单栏下方弹出统一内存、空间与待更新快捷浮窗",
-                "托盘",
-                PaletteAction::OpenTrayPopover,
-            ),
-            (
-                "前往 操作记录",
-                "查看清理、卸载与配置变更历史",
-                "导航",
-                PaletteAction::Navigate(NavSection::History),
-            ),
-            (
-                "前往 设置",
-                "调整常驻托盘、安全策略与快捷键",
-                "导航",
-                PaletteAction::Navigate(NavSection::Settings),
-            ),
-            (
-                "切换 深色 / 浅色主题",
-                "立即切换界面外观模式",
-                "外观",
-                PaletteAction::ToggleTheme,
-            ),
-            (
-                "换机迁移 · Brewfile 导入与导出",
-                "导出当前软件栈 Brewfile 或导入差异安装",
-                "迁移",
-                PaletteAction::OpenMigration,
-            ),
-            (
-                "打开 Homebrew 深度控制台",
-                "查看 leaves 主动包、孤儿依赖 autoremove 与服务启停",
-                "Brew",
-                PaletteAction::OpenBrewHub,
-            ),
-            (
-                "项目构建产物清理 (Project Purge)",
-                "扫描 node_modules / target / .venv / Pods 释放数十 GB",
-                "清理",
-                PaletteAction::OpenPurge,
-            ),
-            (
-                "空间透视 (Space Lens)",
-                "图形化 Treemap 钻取目录真实物理磁盘占用",
-                "空间",
-                PaletteAction::OpenSpaceLens,
-            ),
-            (
-                "系统扩展与浏览器插件管理",
-                "查看 systemextensions / pluginkit / 浏览器扩展",
-                "扩展",
-                PaletteAction::OpenExtensions,
-            ),
-            (
-                "默认打开方式管理",
-                "一键切换浏览器、Markdown、JSON 与 PDF 默认应用",
-                "系统",
-                PaletteAction::OpenDefaultApps,
-            ),
-            (
-                "展开 / 收起实时控制台日志 (Console)",
-                "查看 brew 升级、迁移与工具链原始终端输出",
-                "日志",
-                PaletteAction::ToggleConsole,
-            ),
-            (
-                "打开 快捷键速查",
-                "查看所有应用内效率快捷键",
-                "帮助",
-                PaletteAction::OpenShortcuts,
-            ),
-        ];
-
-        for (title, sub, tag, action) in globals {
-            if q.is_empty() || title.to_lowercase().contains(&q) || sub.to_lowercase().contains(&q)
-            {
-                items.push(PaletteItem {
-                    title: title.to_string(),
-                    subtitle: sub.to_string(),
-                    tag,
-                    icon: None,
-                    action,
-                });
-            }
-        }
+        items.extend(match_global_commands(loc, q_raw));
 
         let app_limit = if q.is_empty() { 5 } else { 10 };
         let mut matched_apps = 0usize;
@@ -270,7 +193,7 @@ impl AppCycleView {
             items.push(PaletteItem {
                 title: app.name.clone(),
                 subtitle: format!("{} · v{}", app.bundle_id, app.version),
-                tag: "应用",
+                tag: pick_for(loc, "应用", "App"),
                 icon: Some((
                     app.icon_png_path.clone(),
                     app.icon_text.clone(),
@@ -404,6 +327,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_command_palette(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let items = self.command_palette_items();
         let sel = if items.is_empty() {
@@ -462,12 +386,13 @@ impl AppCycleView {
                                         .bg(p.accent)
                                         .flex_shrink_0(),
                                 )
-                                .child(
-                                    div()
-                                        .text_size(px(14.0))
-                                        .text_color(p.text_subtle)
-                                        .child("输入动作、应用名或 :端口号（如 :3000）…"),
-                                )
+                                .child(div().text_size(px(14.0)).text_color(p.text_subtle).child(
+                                    pick_for(
+                                        loc,
+                                        "输入动作、应用名或 :端口号（如 :3000）…",
+                                        "Type a command, app name, or :port (e.g. :3000)…",
+                                    ),
+                                ))
                                 .into_any_element()
                         } else if let Some(marked) = self.command_marked_range.clone() {
                             let s = &self.command_query;
@@ -552,7 +477,11 @@ impl AppCycleView {
                                         .justify_center()
                                         .text_size(px(12.0))
                                         .text_color(p.text_subtle)
-                                        .child("没有匹配的命令或应用"),
+                                        .child(pick_for(
+                                            loc,
+                                            "没有匹配的命令或应用",
+                                            "No matching commands or apps",
+                                        )),
                                 )
                             })
                             .children(items.into_iter().enumerate().map(|(idx, item)| {
@@ -634,9 +563,125 @@ impl AppCycleView {
                             .justify_between()
                             .text_size(px(11.0))
                             .text_color(p.text_subtle)
-                            .child("↑↓ 选择 · Enter 执行 · Backspace 删除")
-                            .child("⌘ K 切换"),
+                            .child(pick_for(
+                                loc,
+                                "↑↓ 选择 · Enter 执行 · Backspace 删除",
+                                "↑↓ Select · Enter Run · Backspace Delete",
+                            ))
+                            .child(pick_for(loc, "⌘ K 切换", "⌘ K Toggle")),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has_cjk(s: &str) -> bool {
+        s.chars().any(|c| {
+            ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c)
+        })
+    }
+
+    #[test]
+    fn bilingual_queries_match_core_commands_in_both_locales() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            for q in ["设置", "settings"] {
+                let hits = match_global_commands(loc, q);
+                let item = hits
+                    .iter()
+                    .find(|i| matches!(i.action, PaletteAction::Navigate(NavSection::Settings)));
+                assert!(
+                    item.is_some(),
+                    "query `{q}` should match Settings in {loc:?}"
+                );
+                if let Some(it) = item {
+                    match loc {
+                        Locale::ZhHans => {
+                            assert_eq!(it.title, "前往 设置");
+                            assert_eq!(it.tag, "导航");
+                        }
+                        Locale::En => {
+                            assert_eq!(it.title, "Go to Settings");
+                            assert_eq!(it.tag, "Nav");
+                        }
+                    }
+                }
+            }
+
+            for q in ["清理", "cleanup"] {
+                let hits = match_global_commands(loc, q);
+                let item = hits
+                    .iter()
+                    .find(|i| matches!(i.action, PaletteAction::Navigate(NavSection::Cleanup)));
+                assert!(
+                    item.is_some(),
+                    "query `{q}` should match Cleanup in {loc:?}"
+                );
+                if let Some(it) = item {
+                    match loc {
+                        Locale::ZhHans => assert_eq!(it.title, "前往 深度清理"),
+                        Locale::En => assert_eq!(it.title, "Go to Cleanup"),
+                    }
+                }
+            }
+
+            for q in ["端口", "port"] {
+                let hits = match_global_commands(loc, q);
+                let item = hits.iter().find(|i| {
+                    matches!(
+                        i.action,
+                        PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None)
+                    )
+                });
+                assert!(
+                    item.is_some(),
+                    "query `{q}` should match Port Inspector in {loc:?}"
+                );
+                if let Some(it) = item {
+                    match loc {
+                        Locale::ZhHans => assert_eq!(it.tag, "端口"),
+                        Locale::En => {
+                            assert_eq!(it.title, "Port Inspector");
+                            assert_eq!(it.tag, "Port");
+                        }
+                    }
+                }
+            }
+
+            for q in ["运行", "runtime"] {
+                let hits = match_global_commands(loc, q);
+                assert!(
+                    hits.iter()
+                        .any(|i| matches!(i.action, PaletteAction::Navigate(NavSection::Runtime))),
+                    "query `{q}` should match Runtime in {loc:?}"
+                );
+            }
+
+            for q in ["brew", "homebrew"] {
+                let hits = match_global_commands(loc, q);
+                assert!(
+                    hits.iter()
+                        .any(|i| matches!(i.action, PaletteAction::OpenBrewHub)),
+                    "query `{q}` should match Homebrew Hub in {loc:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn english_global_commands_contain_no_cjk_characters() {
+        let all_en = match_global_commands(Locale::En, "");
+        assert_eq!(all_en.len(), i18n_rt::GLOBAL_CMD_TEXTS.len());
+        for item in all_en {
+            assert!(!has_cjk(&item.title), "CJK in EN title: {}", item.title);
+            assert!(
+                !has_cjk(&item.subtitle),
+                "CJK in EN subtitle: {}",
+                item.subtitle
+            );
+            assert!(!has_cjk(item.tag), "CJK in EN tag: {}", item.tag);
+        }
     }
 }

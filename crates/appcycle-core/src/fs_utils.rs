@@ -79,7 +79,7 @@ pub fn encode_base64(input: &[u8]) -> String {
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if !clean.len().is_multiple_of(4) {
-        return Err("Base64 长度无效".into());
+        return Err(crate::i18n::pick("Base64 长度无效", "Invalid Base64 length").into());
     }
     let val_of = |b: u8| -> Option<u8> {
         match b {
@@ -91,27 +91,32 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
             _ => None,
         }
     };
+    let invalid_char = || {
+        crate::i18n::pick("Base64 包含非法字符", "Base64 contains invalid character").to_string()
+    };
+    let invalid_pad =
+        || crate::i18n::pick("Base64 填充位无效", "Invalid Base64 padding").to_string();
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
     for (idx, chunk) in clean.as_chunks::<4>().0.iter().enumerate() {
         let is_last = (idx + 1) * 4 == clean.len();
-        let a = val_of(chunk[0]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
-        let b = val_of(chunk[1]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        let a = val_of(chunk[0]).ok_or_else(invalid_char)?;
+        let b = val_of(chunk[1]).ok_or_else(invalid_char)?;
         out.push((a << 2) | (b >> 4));
         if chunk[2] == b'=' {
             if !is_last || chunk[3] != b'=' {
-                return Err("Base64 填充位无效".into());
+                return Err(invalid_pad());
             }
             break;
         }
-        let c = val_of(chunk[2]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        let c = val_of(chunk[2]).ok_or_else(invalid_char)?;
         out.push((b << 4) | (c >> 2));
         if chunk[3] == b'=' {
             if !is_last {
-                return Err("Base64 填充位无效".into());
+                return Err(invalid_pad());
             }
             break;
         }
-        let d = val_of(chunk[3]).ok_or_else(|| "Base64 包含非法字符".to_string())?;
+        let d = val_of(chunk[3]).ok_or_else(invalid_char)?;
         out.push((c << 6) | d);
     }
     Ok(out)
@@ -166,7 +171,7 @@ pub fn age_from_path(path: &Path) -> (u32, String) {
         .and_then(|m| m.accessed().or_else(|_| m.modified()))
         .ok();
     let Some(t) = modified else {
-        return (0, "未知".into());
+        return (0, crate::i18n::pick("未知", "Unknown").into());
     };
     let now = SystemTime::now();
     let secs = now
@@ -175,16 +180,43 @@ pub fn age_from_path(path: &Path) -> (u32, String) {
         .unwrap_or_default()
         .as_secs();
     let days = (secs / 86_400) as u32;
-    let label = if days == 0 {
-        "今天".into()
-    } else if days == 1 {
-        "昨天".into()
-    } else if days < 30 {
-        format!("{} 天前", days)
-    } else if days < 365 {
-        format!("{} 个月前", days / 30)
-    } else {
-        format!("{} 年前", days / 365)
+    let label = match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => {
+            if days == 0 {
+                "今天".into()
+            } else if days == 1 {
+                "昨天".into()
+            } else if days < 30 {
+                format!("{} 天前", days)
+            } else if days < 365 {
+                format!("{} 个月前", days / 30)
+            } else {
+                format!("{} 年前", days / 365)
+            }
+        }
+        crate::i18n::Locale::En => {
+            if days == 0 {
+                "Today".into()
+            } else if days == 1 {
+                "Yesterday".into()
+            } else if days < 30 {
+                format!("{} days ago", days)
+            } else if days < 365 {
+                let m = days / 30;
+                if m == 1 {
+                    "1 month ago".into()
+                } else {
+                    format!("{} months ago", m)
+                }
+            } else {
+                let y = days / 365;
+                if y == 1 {
+                    "1 year ago".into()
+                } else {
+                    format!("{} years ago", y)
+                }
+            }
+        }
     };
     (days, label)
 }
@@ -196,7 +228,12 @@ pub fn now_timestamp_label() -> String {
         .unwrap_or(0);
     let mins = (secs / 60) % 60;
     let hours = ((secs / 3600) + 8) % 24;
-    format!("今天 {:02}:{:02}", hours, mins)
+    format!(
+        "{} {:02}:{:02}",
+        crate::i18n::pick("今天", "Today"),
+        hours,
+        mins
+    )
 }
 
 /// 精准探测完全磁盘访问权限（FDA）状态：
@@ -306,12 +343,19 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {
-        return Err(format!("拒绝写入符号链接文件：{}", path.display()));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("拒绝写入符号链接文件：{}", path.display()),
+            crate::i18n::Locale::En => {
+                format!("Refusing to write to symbolic link: {}", path.display())
+            }
+        });
     }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| "无效的目标文件路径".to_string())?;
+        .ok_or_else(|| {
+            crate::i18n::pick("无效的目标文件路径", "Invalid target file path").to_string()
+        })?;
     let fname = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -338,26 +382,56 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
                 break;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("创建临时写入文件失败: {}", e)),
+            Err(e) => {
+                return Err(format!(
+                    "{}: {}",
+                    crate::i18n::pick(
+                        "创建临时写入文件失败",
+                        "Failed to create temporary write file"
+                    ),
+                    e
+                ));
+            }
         }
     }
-    let (tmp_path, mut file) = created.ok_or_else(|| "无法创建唯一临时写入文件".to_string())?;
+    let (tmp_path, mut file) = created.ok_or_else(|| {
+        crate::i18n::pick(
+            "无法创建唯一临时写入文件",
+            "Unable to create unique temporary file",
+        )
+        .to_string()
+    })?;
     if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
         let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!("写入临时文件失败: {}", e));
+        return Err(format!(
+            "{}: {}",
+            crate::i18n::pick("写入临时文件失败", "Failed to write temporary file"),
+            e
+        ));
     }
     drop(file);
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {
         let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!(
-            "目标已被替换为符号链接，已中止写入：{}",
-            path.display()
-        ));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!("目标已被替换为符号链接，已中止写入：{}", path.display())
+            }
+            crate::i18n::Locale::En => {
+                format!(
+                    "Target was replaced by a symbolic link; write aborted: {}",
+                    path.display()
+                )
+            }
+        });
     }
     std::fs::rename(&tmp_path, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp_path);
-        format!("原子替换文件失败: {}", e)
+        format!(
+            "{}: {}",
+            crate::i18n::pick("原子替换文件失败", "Failed to atomically replace file"),
+            e
+        )
     })
 }

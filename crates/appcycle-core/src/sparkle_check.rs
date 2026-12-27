@@ -362,7 +362,11 @@ where
             expected_sha256: None,
             expected_ed_signature: ed_sig,
             require_integrity_check: false,
-            notes: "检测到 Sparkle Appcast 远端新版本".into(),
+            notes: crate::i18n::pick(
+                "检测到 Sparkle Appcast 远端新版本",
+                "New Sparkle Appcast release available",
+            )
+            .into(),
         });
     }
 

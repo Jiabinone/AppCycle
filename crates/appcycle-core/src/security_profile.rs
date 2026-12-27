@@ -3,6 +3,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::i18n_core;
 use crate::models::{AppEntry, StartupItem};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -44,22 +46,13 @@ pub struct BtmEntry {
 }
 
 impl BtmEntry {
-    /// 将 `sfltool dumpbtm` 底层类型（如 `background tasks (0x2000)` / `app (0x2)`）转为清晰中文说明。
+    /// 将 `sfltool dumpbtm` 底层类型（如 `background tasks (0x2000)` / `app (0x2)`）转为清晰说明。
+    pub fn item_type_label_for(&self, locale: Locale) -> &'static str {
+        i18n_core::btm_item_type_label(&self.item_type, locale)
+    }
+
     pub fn item_type_label(&self) -> &'static str {
-        let low = self.item_type.to_lowercase();
-        if low.contains("background tasks") {
-            "系统后台活动总许可"
-        } else if low.contains("login item") || low.contains("curated") {
-            "登录启动项"
-        } else if low.contains("daemon") {
-            "系统级后台服务 (LaunchDaemon)"
-        } else if low.contains("agent") {
-            "用户级后台代理 (LaunchAgent)"
-        } else if low.contains("app") {
-            "主应用程序"
-        } else {
-            "后台驻留项"
-        }
+        self.item_type_label_for(current_locale())
     }
 }
 
@@ -85,15 +78,12 @@ impl TccService {
         }
     }
 
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::tcc_service_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "重置全部隐私权限",
-            Self::Accessibility => "重置辅助功能权限",
-            Self::ScreenCapture => "重置录屏权限",
-            Self::Camera => "重置摄像头权限",
-            Self::Microphone => "重置麦克风权限",
-            Self::SystemPolicyAllFiles => "重置完全磁盘访问权限",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -101,7 +91,7 @@ impl TccService {
 pub fn inspect_app_security_profile(app_path: &Path, bundle_id: &str) -> AppSecurityProfile {
     let mut profile = AppSecurityProfile {
         bundle_id: bundle_id.to_string(),
-        notarized_status: "未检测".into(),
+        notarized_status: pick_for(current_locale(), "未检测", "Not Checked").into(),
         ..Default::default()
     };
 
@@ -170,7 +160,8 @@ pub fn parse_codesign_dvv(text: &str, profile: &mut AppSecurityProfile) {
         {
             profile.hardened_runtime = true;
         } else if t.contains("Signature=adhoc") && profile.authority.is_empty() {
-            profile.authority = "Ad-hoc 临时签名".into();
+            profile.authority =
+                pick_for(current_locale(), "Ad-hoc 临时签名", "Ad-hoc Signature").into();
         }
     }
 }
@@ -201,37 +192,13 @@ pub fn parse_entitlements_xml(xml: &str, profile: &mut AppSecurityProfile) {
     if is_enabled("com.apple.security.app-sandbox") {
         profile.sandboxed = true;
     }
-    let markers = [
-        (
-            "com.apple.developer.networking.networkextension",
-            "网络扩展",
-        ),
-        ("com.apple.developer.endpoint-security.client", "端点安全"),
-        (
-            "com.apple.developer.system-extension.install",
-            "系统扩展安装",
-        ),
-        ("com.apple.security.device.camera", "摄像头"),
-        ("com.apple.security.device.audio-input", "麦克风"),
-        ("com.apple.security.automation.apple-events", "自动化控制"),
-        (
-            "com.apple.security.files.user-selected.read-write",
-            "用户文件读写",
-        ),
-        (
-            "com.apple.security.cs.disable-library-validation",
-            "关闭库校验",
-        ),
-        (
-            "com.apple.security.cs.allow-dyld-environment-variables",
-            "允许 DYLD 注入",
-        ),
-    ];
-    for (key, label) in markers {
+    let loc = current_locale();
+    for (key, zh, en) in i18n_core::ENTITLEMENT_MARKERS {
         if is_enabled(key) {
             if key.contains("system-extension") || key.contains("networkextension") {
                 profile.has_system_extension = true;
             }
+            let label = pick_for(loc, zh, en);
             if !profile.sensitive_entitlements.iter().any(|s| s == label) {
                 profile.sensitive_entitlements.push(label.to_string());
             }
@@ -268,27 +235,8 @@ fn percent_decode_utf8(input: &str) -> String {
 
 pub fn parse_spctl_output(text: &str, ok: bool, profile: &mut AppSecurityProfile) {
     let low = text.to_lowercase();
-    if ok {
-        profile.notarized_ok = true;
-        if low.contains("notarized developer id") {
-            profile.notarized_status = "Apple 已公证 (Notarized)".into();
-        } else if low.contains("mac app store") {
-            profile.notarized_status = "Mac App Store 官方签名".into();
-        } else if low.contains("apple system") {
-            profile.notarized_status = "Apple 系统内置签名".into();
-        } else {
-            profile.notarized_status = "Gatekeeper 已放行".into();
-        }
-    } else {
-        profile.notarized_ok = false;
-        if low.contains("rejected") {
-            profile.notarized_status = "未公证 / 未通过 Gatekeeper".into();
-        } else if low.contains("no usable signature") {
-            profile.notarized_status = "无有效代码签名".into();
-        } else {
-            profile.notarized_status = "未公证或本地自签".into();
-        }
-    }
+    profile.notarized_ok = ok;
+    profile.notarized_status = i18n_core::spctl_status_label(ok, &low, current_locale()).into();
 }
 
 /// 将 `sfltool dumpbtm` 输出的 `/Users/<uid>/...` 匿名路径还原为当前用户真实主目录路径。
@@ -406,7 +354,9 @@ pub fn parse_btm_dump(
             Path::new(&clean_path)
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("未知后台项")
+                .unwrap_or_else(|| {
+                    pick_for(current_locale(), "未知后台项", "Unknown Background Item")
+                })
                 .to_string()
         };
 
@@ -593,7 +543,7 @@ pub fn parse_btm_dump(
                 developer_name: dev_clean,
                 team_id: team.clone(),
                 item_type: if itype.is_empty() {
-                    "后台项".into()
+                    pick_for(current_locale(), "后台项", "Background Item").into()
                 } else {
                     itype.clone()
                 },
@@ -716,19 +666,25 @@ pub fn is_valid_bundle_id(bundle_id: &str) -> bool {
 
 /// 经白名单校验后调用 macOS 原生 `/usr/bin/tccutil reset` 重置指定应用的隐私授权记录。
 pub fn reset_tcc_permission(service: TccService, bundle_id: &str) -> Result<String, String> {
+    let loc = current_locale();
     if !is_valid_bundle_id(bundle_id) {
-        return Err(format!("无效的 Bundle ID：{}", bundle_id));
+        return Err(i18n_core::err_invalid_bundle_id(bundle_id, loc));
     }
     let out = Command::new("/usr/bin/tccutil")
         .args(["reset", service.as_arg(), bundle_id])
         .output()
-        .map_err(|e| format!("执行 tccutil 失败：{}", e))?;
+        .map_err(|e| i18n_core::fmt1(loc, "执行 tccutil 失败：", "Failed to run tccutil: ", e))?;
     if out.status.success() {
-        Ok(format!("已{}（{}）", service.label(), bundle_id))
+        Ok(i18n_core::ok_tcc_reset(service, bundle_id, loc))
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         Err(if err.is_empty() {
-            "重置隐私权限失败".into()
+            pick_for(
+                loc,
+                "重置隐私权限失败",
+                "Failed to reset privacy permissions",
+            )
+            .into()
         } else {
             err
         })
@@ -749,6 +705,13 @@ pub fn open_privacy_settings_pane(pane: &str) -> Result<(), String> {
     Command::new("/usr/bin/open")
         .arg(url)
         .status()
-        .map_err(|e| format!("打开系统设置失败：{}", e))?;
+        .map_err(|e| {
+            i18n_core::fmt1(
+                current_locale(),
+                "打开系统设置失败：",
+                "Failed to open System Settings: ",
+                e,
+            )
+        })?;
     Ok(())
 }

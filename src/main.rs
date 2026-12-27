@@ -3,6 +3,7 @@ mod app_actions_clean;
 mod app_view;
 mod cli;
 mod cli_runtime;
+mod i18n;
 mod notify;
 mod runtime_actions;
 mod search_ime;
@@ -328,6 +329,13 @@ pub(crate) fn open_or_focus_main_window(
     cx.activate(true);
 }
 
+pub(crate) fn refresh_app_menus(cx: &mut App) {
+    let loc = i18n::current_locale();
+    cx.set_menus([
+        Menu::new("AppCycle").items([MenuItem::action(i18n::shell::menu_quit(loc), QuitApp)])
+    ]);
+}
+
 fn main() -> ExitCode {
     if let Some(code) = cli::try_run_cli() {
         return code;
@@ -358,8 +366,9 @@ fn main() -> ExitCode {
             cleanup_before_quit();
             cx.quit();
         });
+        i18n::sync_locale(appcycle_core::AppSettings::load().language);
         cx.bind_keys([KeyBinding::new("cmd-q", QuitApp, None)]);
-        cx.set_menus([Menu::new("AppCycle").items([MenuItem::action("退出 AppCycle", QuitApp)])]);
+        refresh_app_menus(cx);
         notify::request_notification_permission();
 
         // 全局托盘轮询器：不随主窗口销毁而停止，确保待机态点击托盘随时可唤回

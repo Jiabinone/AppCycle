@@ -36,10 +36,19 @@ pub fn preset_space_roots() -> Vec<(String, String)> {
     let mut roots = Vec::new();
     if let Some(home) = home_dir() {
         let items = [
-            ("主目录 ~", home.clone()),
-            ("下载 Downloads", home.join("Downloads")),
-            ("资源库 ~/Library", home.join("Library")),
-            ("文稿 Documents", home.join("Documents")),
+            (crate::i18n::pick("主目录 ~", "Home ~"), home.clone()),
+            (
+                crate::i18n::pick("下载 Downloads", "Downloads"),
+                home.join("Downloads"),
+            ),
+            (
+                crate::i18n::pick("资源库 ~/Library", "Library ~/Library"),
+                home.join("Library"),
+            ),
+            (
+                crate::i18n::pick("文稿 Documents", "Documents"),
+                home.join("Documents"),
+            ),
         ];
         for (label, p) in items {
             if p.is_dir() {
@@ -48,7 +57,10 @@ pub fn preset_space_roots() -> Vec<(String, String)> {
         }
     }
     if Path::new("/Applications").is_dir() {
-        roots.push(("应用程序 /Applications".into(), "/Applications".into()));
+        roots.push((
+            crate::i18n::pick("应用程序 /Applications", "Applications /Applications").into(),
+            "/Applications".into(),
+        ));
     }
     roots
 }
@@ -127,9 +139,17 @@ pub fn is_space_protected_path(path: &Path) -> bool {
 pub fn scan_space_directory(root_spec: &str) -> Result<SpaceSnapshot, String> {
     let root = expand_home(root_spec);
     if !root.is_dir() {
-        return Err(format!("目录不存在或无法访问：{}", root_spec));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("目录不存在或无法访问：{}", root_spec),
+            crate::i18n::Locale::En => {
+                format!("Directory does not exist or is inaccessible: {}", root_spec)
+            }
+        });
     }
-    let read_dir = std::fs::read_dir(&root).map_err(|e| format!("读取目录失败：{}", e))?;
+    let read_dir = std::fs::read_dir(&root).map_err(|e| match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("读取目录失败：{}", e),
+        crate::i18n::Locale::En => format!("Failed to read directory: {}", e),
+    })?;
     let mut children: Vec<(String, PathBuf, bool)> = Vec::new();
     for entry in read_dir.flatten() {
         let path = entry.path();
@@ -243,21 +263,38 @@ pub fn delete_space_entry(path_spec: &str, use_trash: bool) -> Result<(), String
             .components()
             .any(|c| matches!(c, Component::ParentDir))
     {
-        return Err("无效路径".into());
+        return Err(crate::i18n::pick("无效路径", "Invalid path").into());
     }
     let full = expand_home(path_spec);
-    let meta = std::fs::symlink_metadata(&full).map_err(|e| format!("无法访问目标：{}", e))?;
+    let meta =
+        std::fs::symlink_metadata(&full).map_err(|e| match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("无法访问目标：{}", e),
+            crate::i18n::Locale::En => format!("Unable to access target: {}", e),
+        })?;
     if meta.file_type().is_symlink() {
-        return Err("拒绝删除符号链接".into());
+        return Err(
+            crate::i18n::pick("拒绝删除符号链接", "Refusing to delete symbolic link").into(),
+        );
     }
     if is_space_protected_path(&full) {
-        return Err("目标属于受保护的系统或敏感隐私目录，已拒绝删除".into());
+        return Err(crate::i18n::pick(
+            "目标属于受保护的系统或敏感隐私目录，已拒绝删除",
+            "Target is a protected system or sensitive privacy directory; deletion denied",
+        )
+        .into());
     }
     let canon = full
         .canonicalize()
-        .map_err(|e| format!("规范化路径失败：{}", e))?;
+        .map_err(|e| match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("规范化路径失败：{}", e),
+            crate::i18n::Locale::En => format!("Failed to canonicalize path: {}", e),
+        })?;
     if is_space_protected_path(&canon) {
-        return Err("规范化路径命中受保护目录，已拒绝删除".into());
+        return Err(crate::i18n::pick(
+            "规范化路径命中受保护目录，已拒绝删除",
+            "Resolved path points to a protected directory; deletion denied",
+        )
+        .into());
     }
     let canon_str = canon.to_string_lossy().to_string();
     if use_trash {

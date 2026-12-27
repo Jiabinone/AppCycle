@@ -104,8 +104,9 @@ pub fn parse_latest_release_json(
     raw: &str,
     current_version: &str,
 ) -> Result<Option<SelfUpdateRelease>, String> {
-    let parsed: GhLatestRelease =
-        serde_json::from_str(raw).map_err(|e| format!("解析 Release 信息失败: {}", e))?;
+    let parsed: GhLatestRelease = serde_json::from_str(raw).map_err(|e| {
+        crate::i18n_err::err_colon("解析 Release 信息失败", "Failed to parse release info", e)
+    })?;
     if parsed.draft || parsed.prerelease {
         return Ok(None);
     }
@@ -115,13 +116,21 @@ pub fn parse_latest_release_json(
         .trim_start_matches(['v', 'V'])
         .to_string();
     if version.is_empty() {
-        return Err("远端 Release 版本号为空".into());
+        return Err(crate::i18n::pick(
+            "远端 Release 版本号为空",
+            "Remote release version is empty",
+        )
+        .into());
     }
     if !is_newer_version(&version, current_version) {
         return Ok(None);
     }
     if !is_trusted_release_html_url(&parsed.html_url) {
-        return Err("远端 Release 页面链接不在受信任的 GitHub 仓库域名下".into());
+        return Err(crate::i18n::pick(
+            "远端 Release 页面链接不在受信任的 GitHub 仓库域名下",
+            "Remote release URL is not on a trusted GitHub repository host",
+        )
+        .into());
     }
 
     let expected_zip_name = format!("AppCycle-{}-arm64-macos.zip", version);
@@ -136,10 +145,19 @@ pub fn parse_latest_release_json(
                 .find(|a| a.name.starts_with("AppCycle-") && a.name.ends_with("-macos.zip"))
         });
     let Some(zip_asset) = zip_asset else {
-        return Err(format!("v{} 尚未上传 macOS 安装包资产", version));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("v{} 尚未上传 macOS 安装包资产", version),
+            crate::i18n::Locale::En => {
+                format!("v{} has no macOS package asset uploaded yet", version)
+            }
+        });
     };
     if !is_trusted_github_asset_url(&zip_asset.browser_download_url) {
-        return Err("安装包下载链接不在受信任的 HTTPS 域名下".into());
+        return Err(crate::i18n::pick(
+            "安装包下载链接不在受信任的 HTTPS 域名下",
+            "Package download URL is not on a trusted HTTPS host",
+        )
+        .into());
     }
 
     let sha_name = format!("{}.sha256", zip_asset.name);
@@ -172,7 +190,7 @@ pub fn parse_latest_release_json(
 /// 联网检查 GitHub Releases 最新版本（仅 HTTPS + 限量读）。
 pub fn check_self_update(current_version: &str) -> Result<Option<SelfUpdateRelease>, String> {
     if crate::settings::offline_checks() {
-        return Err("离线模式已开启".into());
+        return Err(crate::i18n::pick("离线模式已开启", "Offline mode is enabled").into());
     }
     let out = Command::new("/usr/bin/curl")
         .args([
@@ -192,13 +210,23 @@ pub fn check_self_update(current_version: &str) -> Result<Option<SelfUpdateRelea
             APPCYCLE_RELEASES_API,
         ])
         .output()
-        .map_err(|e| format!("无法执行 curl 检查更新: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon(
+                "无法执行 curl 检查更新",
+                "Failed to run curl to check updates",
+                e,
+            )
+        })?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "检查 GitHub 更新失败，请稍后重试".into()
+            crate::i18n::pick(
+                "检查 GitHub 更新失败，请稍后重试",
+                "Failed to check GitHub updates; please try again later",
+            )
+            .into()
         } else {
-            format!("检查更新失败: {}", stderr)
+            crate::i18n_err::err_colon("检查更新失败", "Update check failed", stderr)
         });
     }
     let body = String::from_utf8_lossy(&out.stdout);
@@ -240,7 +268,10 @@ pub fn current_updatable_app_bundle() -> Option<PathBuf> {
 
 fn fetch_small_https_text(url: &str, label: &str) -> Result<String, String> {
     if !is_trusted_github_asset_url(url) {
-        return Err(format!("{} 链接不受信任", label));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("{} 链接不受信任", label),
+            crate::i18n::Locale::En => format!("Untrusted URL for {}", label),
+        });
     }
     let out = Command::new("/usr/bin/curl")
         .args([
@@ -258,9 +289,17 @@ fn fetch_small_https_text(url: &str, label: &str) -> Result<String, String> {
             url,
         ])
         .output()
-        .map_err(|e| format!("下载 {} 失败: {}", label, e))?;
+        .map_err(|e| match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("下载 {} 失败: {}", label, e),
+            crate::i18n::Locale::En => format!("Failed to download {}: {}", label, e),
+        })?;
     if !out.status.success() {
-        return Err(format!("下载 {} 失败（HTTP 状态异常）", label));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("下载 {} 失败（HTTP 状态异常）", label),
+            crate::i18n::Locale::En => {
+                format!("Failed to download {} (unexpected HTTP status)", label)
+            }
+        });
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
@@ -274,7 +313,9 @@ where
     F: FnMut(f32, &str) + Send,
 {
     if !is_trusted_github_asset_url(url) {
-        return Err("安装包下载链接不受信任".into());
+        return Err(
+            crate::i18n::pick("安装包下载链接不受信任", "Untrusted package download URL").into(),
+        );
     }
     let mut child = Command::new("/usr/bin/curl")
         .args([
@@ -297,11 +338,17 @@ where
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("启动 curl 下载失败: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon("启动 curl 下载失败", "Failed to start curl download", e)
+        })?;
 
     let prog = Arc::new(Mutex::new((
         0.12f32,
-        "正在连接 GitHub 下载更新包…".to_string(),
+        crate::i18n::pick(
+            "正在连接 GitHub 下载更新包…",
+            "Connecting to GitHub to download update…",
+        )
+        .to_string(),
     )));
     let stderr = child.stderr.take();
     let p_reader = prog.clone();
@@ -324,7 +371,11 @@ where
                         && let Ok(mut g) = p_reader.lock()
                     {
                         g.0 = (0.14 + 0.56 * pct).clamp(g.0, 0.70);
-                        g.1 = format!("正在下载更新包 {}%", (pct * 100.0).round() as u32);
+                        g.1 = format!(
+                            "{} {}%",
+                            crate::i18n::pick("正在下载更新包", "Downloading update"),
+                            (pct * 100.0).round() as u32
+                        );
                     }
                 } else {
                     cur.push(ch);
@@ -340,52 +391,98 @@ where
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) => std::thread::sleep(Duration::from_millis(120)),
-            Err(e) => return Err(format!("等待下载结束失败: {}", e)),
+            Err(e) => {
+                return Err(crate::i18n_err::err_colon(
+                    "等待下载结束失败",
+                    "Failed waiting for download",
+                    e,
+                ));
+            }
         }
     };
     let _ = t.join();
 
     if !status.success() {
-        return Err("下载更新包失败，请检查网络连接".into());
+        return Err(crate::i18n::pick(
+            "下载更新包失败，请检查网络连接",
+            "Failed to download update package; check your network connection",
+        )
+        .into());
     }
     Ok(())
 }
 
 fn verify_bundle_id_and_signature(app_path: &Path, expected_version: &str) -> Result<(), String> {
-    let meta = fs::symlink_metadata(app_path).map_err(|e| format!("读取新版应用失败: {}", e))?;
+    let meta = fs::symlink_metadata(app_path).map_err(|e| {
+        crate::i18n_err::err_colon("读取新版应用失败", "Failed to inspect new app bundle", e)
+    })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("更新包内 AppCycle.app 非法（疑似软链接）".into());
+        return Err(crate::i18n::pick(
+            "更新包内 AppCycle.app 非法（疑似软链接）",
+            "Invalid AppCycle.app in update package (suspected symlink)",
+        )
+        .into());
     }
     let plist_val = crate::plist_safe::read_plist_value_safe(&app_path.join("Contents/Info.plist"))
-        .map_err(|e| format!("读取新版 Info.plist 失败: {}", e))?;
-    let dict = plist_val
-        .as_dictionary()
-        .ok_or_else(|| "新版 Info.plist 格式无效".to_string())?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon(
+                "读取新版 Info.plist 失败",
+                "Failed to read new Info.plist",
+                e,
+            )
+        })?;
+    let dict = plist_val.as_dictionary().ok_or_else(|| {
+        crate::i18n::pick("新版 Info.plist 格式无效", "Invalid new Info.plist format").to_string()
+    })?;
     let bid = dict
         .get("CFBundleIdentifier")
         .and_then(plist::Value::as_string)
         .unwrap_or("");
     if bid != APPCYCLE_BUNDLE_ID {
-        return Err(format!("新版 Bundle ID 不匹配：{}", bid));
+        return Err(crate::i18n_err::err_cn_colon(
+            "新版 Bundle ID 不匹配",
+            "New Bundle ID mismatch",
+            bid,
+        ));
     }
     let Some((ver, _)) = read_app_version_info(app_path) else {
-        return Err("无法读取新版版本号".into());
+        return Err(
+            crate::i18n::pick("无法读取新版版本号", "Unable to read new app version").into(),
+        );
     };
     if ver != expected_version {
-        return Err(format!(
-            "新版包内版本 ({}) 与 Release 版本 ({}) 不一致",
-            ver, expected_version
-        ));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!(
+                    "新版包内版本 ({}) 与 Release 版本 ({}) 不一致",
+                    ver, expected_version
+                )
+            }
+            crate::i18n::Locale::En => format!(
+                "Bundled version ({}) does not match release version ({})",
+                ver, expected_version
+            ),
+        });
     }
     // 版本必须精确匹配。客户端在下载前单独检查 Release 版本高于当前版本。
     let cs = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict", "--"])
         .arg(app_path)
         .output()
-        .map_err(|e| format!("执行 codesign 校验失败: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon(
+                "执行 codesign 校验失败",
+                "Failed to run codesign verification",
+                e,
+            )
+        })?;
     if !cs.status.success() {
         let stderr = String::from_utf8_lossy(&cs.stderr).trim().to_string();
-        return Err(format!("新版代码签名完整性校验失败: {}", stderr));
+        return Err(crate::i18n_err::err_colon(
+            "新版代码签名完整性校验失败",
+            "New code signature integrity check failed",
+            stderr,
+        ));
     }
     Ok(())
 }
@@ -398,10 +495,16 @@ impl Drop for TempDirGuard {
 }
 
 fn check_release_file(path: &Path, limit: u64) -> Result<(), String> {
-    let meta =
-        fs::symlink_metadata(path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+    let meta = fs::symlink_metadata(path).map_err(|e| match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("读取 {} 失败：{e}", path.display()),
+        crate::i18n::Locale::En => format!("Failed to read {}: {e}", path.display()),
+    })?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > limit {
-        return Err(format!("发布文件类型或大小异常：{}", path.display()));
+        return Err(crate::i18n_err::err_cn_colon(
+            "发布文件类型或大小异常",
+            "Invalid release file type or size",
+            path.display(),
+        ));
     }
     Ok(())
 }
@@ -413,16 +516,26 @@ pub fn verify_release_artifacts(zip: &Path, version: &str) -> Result<String, Str
     check_release_file(zip, MAX_ZIP_BYTES)?;
     check_release_file(&sha, MAX_SIG_FILE_BYTES)?;
     check_release_file(&sig, MAX_SIG_FILE_BYTES)?;
-    let manifest = fs::read_to_string(sha).map_err(|e| format!("读取摘要失败：{e}"))?;
-    let digest = parse_sha256_file_content(&manifest).ok_or("发布包摘要格式错误")?;
+    let manifest = fs::read_to_string(sha).map_err(|e| {
+        crate::i18n_err::err_cn_colon("读取摘要失败", "Failed to read checksum file", e)
+    })?;
+    let digest = parse_sha256_file_content(&manifest).ok_or_else(|| {
+        crate::i18n::pick("发布包摘要格式错误", "Invalid release checksum format")
+    })?;
     let name = zip
         .file_name()
         .and_then(|v| v.to_str())
-        .ok_or("发布包文件名无效")?;
+        .ok_or_else(|| crate::i18n::pick("发布包文件名无效", "Invalid release archive filename"))?;
     if manifest.trim_end() != format!("{digest}  {name}") {
-        return Err("摘要文件与发布包文件名不一致".into());
+        return Err(crate::i18n::pick(
+            "摘要文件与发布包文件名不一致",
+            "Checksum manifest filename does not match archive name",
+        )
+        .into());
     }
-    let signature = fs::read_to_string(sig).map_err(|e| format!("读取签名失败：{e}"))?;
+    let signature = fs::read_to_string(sig).map_err(|e| {
+        crate::i18n_err::err_cn_colon("读取签名失败", "Failed to read signature file", e)
+    })?;
     verify_sha256_hex(zip, &digest)?;
     verify_ed25519_file(zip, APPCYCLE_RELEASE_PUBKEY_B64, signature.trim())?;
     let tmp = TempDirGuard(create_secure_temp_dir("appcycle-release-check")?);
@@ -442,60 +555,128 @@ where
     F: FnMut(f32, &str) + Send,
 {
     let target_app = current_updatable_app_bundle().ok_or_else(|| {
-        "当前未从 /Applications/AppCycle.app 运行，无法原地替换，请前往 GitHub 下载更新".to_string()
+        crate::i18n::pick(
+            "当前未从 /Applications/AppCycle.app 运行，无法原地替换，请前往 GitHub 下载更新",
+            "AppCycle is not running from /Applications/AppCycle.app; cannot replace in place. Download the update from GitHub",
+        )
+        .to_string()
     })?;
-    let sha_url = release
-        .sha256_url
-        .as_deref()
-        .ok_or_else(|| "该 Release 缺少 .sha256 校验文件，已中止自动更新".to_string())?;
-    let sig_url = release
-        .sig_url
-        .as_deref()
-        .ok_or_else(|| "该 Release 缺少 Ed25519 .sig 离线签名文件，已中止自动更新".to_string())?;
+    let sha_url = release.sha256_url.as_deref().ok_or_else(|| {
+        crate::i18n::pick(
+            "该 Release 缺少 .sha256 校验文件，已中止自动更新",
+            "Release is missing .sha256 checksum file; auto-update aborted",
+        )
+        .to_string()
+    })?;
+    let sig_url = release.sig_url.as_deref().ok_or_else(|| {
+        crate::i18n::pick(
+            "该 Release 缺少 Ed25519 .sig 离线签名文件，已中止自动更新",
+            "Release is missing Ed25519 .sig signature file; auto-update aborted",
+        )
+        .to_string()
+    })?;
 
     if !is_newer_version(&release.version, current_version) {
-        return Err("远端版本不高于当前运行版本，拒绝更新".into());
+        return Err(crate::i18n::pick(
+            "远端版本不高于当前运行版本，拒绝更新",
+            "Remote version is not newer than current version; update rejected",
+        )
+        .into());
     }
 
     let tmp_dir = create_secure_temp_dir("appcycle-self-update")?;
     let _guard = TempDirGuard(tmp_dir.clone());
 
-    on_progress(0.05, "正在获取 SHA-256 与 Ed25519 签名文件…");
-    let sha_raw = fetch_small_https_text(sha_url, "SHA-256 校验文件")?;
-    let expected_sha256 = parse_sha256_file_content(&sha_raw)
-        .ok_or_else(|| "SHA-256 校验文件格式无效".to_string())?;
-    let sig_b64 = fetch_small_https_text(sig_url, "Ed25519 签名文件")?;
+    on_progress(
+        0.05,
+        crate::i18n::pick(
+            "正在获取 SHA-256 与 Ed25519 签名文件…",
+            "Fetching SHA-256 checksum and Ed25519 signature…",
+        ),
+    );
+    let sha_raw = fetch_small_https_text(
+        sha_url,
+        crate::i18n::pick("SHA-256 校验文件", "SHA-256 checksum file"),
+    )?;
+    let expected_sha256 = parse_sha256_file_content(&sha_raw).ok_or_else(|| {
+        crate::i18n::pick(
+            "SHA-256 校验文件格式无效",
+            "Invalid SHA-256 checksum file format",
+        )
+        .to_string()
+    })?;
+    let sig_b64 = fetch_small_https_text(
+        sig_url,
+        crate::i18n::pick("Ed25519 签名文件", "Ed25519 signature file"),
+    )?;
     if sig_b64.is_empty() {
-        return Err("Ed25519 签名文件内容为空".into());
+        return Err(crate::i18n::pick(
+            "Ed25519 签名文件内容为空",
+            "Ed25519 signature file is empty",
+        )
+        .into());
     }
 
     let zip_path = tmp_dir.join("update.zip");
     download_https_zip_with_progress(&release.zip_url, &zip_path, &mut on_progress)?;
 
-    on_progress(0.74, "正在校验 SHA-256 与 Ed25519 离线公钥签名…");
+    on_progress(
+        0.74,
+        crate::i18n::pick(
+            "正在校验 SHA-256 与 Ed25519 离线公钥签名…",
+            "Verifying SHA-256 checksum and Ed25519 signature…",
+        ),
+    );
     verify_sha256_hex(&zip_path, &expected_sha256)?;
     verify_ed25519_file(&zip_path, APPCYCLE_RELEASE_PUBKEY_B64, &sig_b64)?;
 
-    on_progress(0.82, "签名验证通过，正在安全解压更新包…");
+    on_progress(
+        0.82,
+        crate::i18n::pick(
+            "签名验证通过，正在安全解压更新包…",
+            "Signature verified; extracting update archive…",
+        ),
+    );
     let extract_dir = tmp_dir.join("extracted");
-    fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
+    fs::create_dir_all(&extract_dir).map_err(|e| {
+        crate::i18n_err::err_colon(
+            "创建解压目录失败",
+            "Failed to create extraction directory",
+            e,
+        )
+    })?;
     extract_zip_with_size_limit(&zip_path, &extract_dir)?;
 
     let new_app = extract_dir.join("AppCycle.app");
-    on_progress(0.88, "正在核验新版 Bundle ID、版本号与代码签名…");
+    on_progress(
+        0.88,
+        crate::i18n::pick(
+            "正在核验新版 Bundle ID、版本号与代码签名…",
+            "Verifying new Bundle ID, version, and code signature…",
+        ),
+    );
     verify_bundle_id_and_signature(&new_app, &release.version)?;
 
-    on_progress(0.93, "正在原子替换应用…");
+    on_progress(
+        0.93,
+        crate::i18n::pick("正在原子替换应用…", "Atomically replacing app bundle…"),
+    );
     let staged = unique_sibling_path(&target_app, "self_upd_staged")?;
 
     let copy_status = Command::new("/usr/bin/ditto")
         .arg(&new_app)
         .arg(&staged)
         .status()
-        .map_err(|e| format!("复制新版应用失败: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon("复制新版应用失败", "Failed to copy new app bundle", e)
+        })?;
     if !copy_status.success() {
         let _ = fs::remove_dir_all(&staged);
-        return Err("复制到 /Applications 失败（可能缺少写入权限）".into());
+        return Err(crate::i18n::pick(
+            "复制到 /Applications 失败（可能缺少写入权限）",
+            "Failed to copy to /Applications (write permission may be missing)",
+        )
+        .into());
     }
 
     if let Err(err) = verify_bundle_id_and_signature(&staged, &release.version) {
@@ -505,7 +686,13 @@ where
 
     install_staged(&staged, &target_app, PreviousApp::Remove)?;
 
-    on_progress(1.0, "更新完成，准备重启 AppCycle…");
+    on_progress(
+        1.0,
+        crate::i18n::pick(
+            "更新完成，准备重启 AppCycle…",
+            "Update complete; restarting AppCycle…",
+        ),
+    );
     Ok(target_app)
 }
 
@@ -518,6 +705,12 @@ pub fn spawn_relaunch_helper(app_path: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("启动重启辅助进程失败: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon(
+                "启动重启辅助进程失败",
+                "Failed to launch relaunch helper",
+                e,
+            )
+        })?;
     Ok(())
 }

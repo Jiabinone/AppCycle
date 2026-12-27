@@ -12,6 +12,7 @@ use crate::views::bundled_asset_path;
 
 impl AppCycleView {
     pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let app_count = self.apps.len();
         let update_count = self.visible_updates().len();
@@ -21,13 +22,17 @@ impl AppCycleView {
         let startup_enabled = self.startup_items.iter().filter(|i| i.enabled).count();
         let mem = self.runtime.snapshot.memory;
         let runtime_pill = match mem.pressure {
-            appcycle_core::proc_ffi::MemoryPressure::Critical => "临界".into(),
-            appcycle_core::proc_ffi::MemoryPressure::Warning => "偏高".into(),
+            appcycle_core::proc_ffi::MemoryPressure::Critical => {
+                crate::i18n::shell::runtime_critical(loc).into()
+            }
+            appcycle_core::proc_ffi::MemoryPressure::Warning => {
+                crate::i18n::shell::runtime_high(loc).into()
+            }
             appcycle_core::proc_ffi::MemoryPressure::Normal => {
                 if mem.used_bytes > 0 {
                     format_size(mem.used_bytes)
                 } else {
-                    "正常".into()
+                    crate::i18n::shell::runtime_normal(loc).into()
                 }
             }
         };
@@ -37,51 +42,63 @@ impl AppCycleView {
             (
                 NavSection::Apps,
                 "◫",
-                "全部应用",
+                crate::i18n::shell::nav_apps(loc),
                 app_count.to_string(),
                 false,
             ),
-            (NavSection::Discover, "⊕", "发现软件", "多源".into(), false),
+            (
+                NavSection::Discover,
+                "⊕",
+                crate::i18n::shell::nav_discover(loc),
+                crate::i18n::shell::nav_discover_pill(loc).into(),
+                false,
+            ),
             (
                 NavSection::Updates,
                 "↻",
-                "软件更新",
+                crate::i18n::shell::nav_updates(loc),
                 update_count.to_string(),
                 update_count > 0,
             ),
             (
                 NavSection::Cleanup,
                 "✦",
-                "深度清理",
+                crate::i18n::shell::nav_cleanup(loc),
                 if cleanup_bytes > 0 {
                     format_size(cleanup_bytes)
                 } else {
-                    "干净".into()
+                    crate::i18n::shell::nav_cleanup_clean(loc).into()
                 },
                 false,
             ),
             (
                 NavSection::Startup,
                 "⚡",
-                "自启动项",
+                crate::i18n::shell::nav_startup(loc),
                 startup_enabled.to_string(),
                 false,
             ),
             (
                 NavSection::Runtime,
                 "◉",
-                "运行监控",
+                crate::i18n::shell::nav_runtime(loc),
                 runtime_pill,
                 runtime_highlight,
             ),
             (
                 NavSection::History,
                 "◷",
-                "操作记录",
+                crate::i18n::shell::nav_history(loc),
                 self.history.len().to_string(),
                 false,
             ),
-            (NavSection::Settings, "⚙", "设置", String::new(), false),
+            (
+                NavSection::Settings,
+                "⚙",
+                crate::i18n::shell::nav_settings(loc),
+                String::new(),
+                false,
+            ),
         ];
 
         div()
@@ -127,7 +144,7 @@ impl AppCycleView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_subtle)
-                                    .child("macOS 软件生命周期"),
+                                    .child(crate::i18n::shell::sidebar_subtitle(loc)),
                             ),
                     ),
             )
@@ -249,7 +266,7 @@ impl AppCycleView {
                                                 .text_size(px(10.0))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(p.accent_text)
-                                                .child("正在扫描"),
+                                                .child(crate::i18n::shell::sidebar_scanning(loc)),
                                         )
                                         .child(
                                             div()
@@ -281,14 +298,14 @@ impl AppCycleView {
                                     p.accent
                                 };
                                 (
-                                    "本机可用空间",
+                                    crate::i18n::shell::sidebar_disk_available(loc),
                                     format_size(vs.available_bytes),
                                     used_ratio.clamp(0.04, 1.0),
                                     color,
                                 )
                             }
                             None => (
-                                "已管理空间",
+                                crate::i18n::shell::sidebar_disk_managed(loc),
                                 format_size(total_managed_bytes),
                                 (total_managed_bytes as f32 / (200.0 * 1024.0 * 1024.0 * 1024.0))
                                     .clamp(0.06, 0.96),
@@ -296,19 +313,22 @@ impl AppCycleView {
                             ),
                         };
                         let sub_text = if self.reclaimed_total_bytes > 0 {
-                            format!(
-                                "已释放 {} · 应用 {}",
-                                format_size(self.reclaimed_total_bytes),
-                                format_size(total_managed_bytes)
+                            crate::i18n::shell::sidebar_sub_reclaimed(
+                                loc,
+                                &format_size(self.reclaimed_total_bytes),
+                                &format_size(total_managed_bytes),
                             )
                         } else if cleanup_bytes > 0 {
-                            format!(
-                                "应用 {} · 可清 {}",
-                                format_size(total_managed_bytes),
-                                format_size(cleanup_bytes)
+                            crate::i18n::shell::sidebar_sub_cleanable(
+                                loc,
+                                &format_size(total_managed_bytes),
+                                &format_size(cleanup_bytes),
                             )
                         } else {
-                            format!("应用占用 {}", format_size(total_managed_bytes))
+                            crate::i18n::shell::sidebar_sub_apps_only(
+                                loc,
+                                &format_size(total_managed_bytes),
+                            )
                         };
                         div()
                             .id("sidebar-disk-health")
@@ -386,13 +406,13 @@ impl AppCycleView {
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.danger)
-                                        .child("⚠ 永久删除模式"),
+                                        .child(crate::i18n::shell::sidebar_perm_delete(loc)),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(10.0))
                                         .text_color(p.danger)
-                                        .child("去恢复"),
+                                        .child(crate::i18n::shell::sidebar_restore(loc)),
                                 ),
                         )
                     })
@@ -430,16 +450,24 @@ impl AppCycleView {
                                             this.fda_granted = now_granted;
                                             cx.notify();
                                         }
+                                        let cur_loc = crate::i18n::current_locale();
                                         if !this.fda_granted {
                                             let _ = std::process::Command::new("/usr/bin/open")
                                                 .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
                                                 .status();
                                             this.set_toast(
-                                                "已打开完全磁盘访问设置：若刚升级版本，请先删旧 AppCycle 条目再重新添加并重启生效",
+                                                crate::i18n::shell::fda_open_settings_toast(
+                                                    cur_loc,
+                                                ),
                                                 cx,
                                             );
                                         } else {
-                                            this.set_toast("已检测到完全磁盘访问权限", cx);
+                                            this.set_toast(
+                                                crate::i18n::shell::fda_already_granted_toast(
+                                                    cur_loc,
+                                                ),
+                                                cx,
+                                            );
                                         }
                                     }))
                                     .child(
@@ -464,9 +492,9 @@ impl AppCycleView {
                                                 p.warning
                                             })
                                             .child(if self.fda_granted {
-                                                "权限已开"
+                                                crate::i18n::shell::fda_granted_label(loc)
                                             } else {
-                                                "开启权限"
+                                                crate::i18n::shell::fda_missing_label(loc)
                                             }),
                                     ),
                             )
@@ -495,8 +523,8 @@ impl AppCycleView {
                                         this.save_settings(cx);
                                     }))
                                     .child(match self.theme {
-                                        ThemeMode::Dark => "浅色",
-                                        ThemeMode::Light => "深色",
+                                        ThemeMode::Dark => crate::i18n::shell::theme_to_light(loc),
+                                        ThemeMode::Light => crate::i18n::shell::theme_to_dark(loc),
                                     }),
                             ),
                     ),

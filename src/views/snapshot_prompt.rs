@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, modals as tm};
 use crate::ui::badge;
 
 static CONFIRM_REQ_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -66,30 +67,22 @@ fn confirm_handler_slot() -> &'static Mutex<Option<SyncConfirmHandler>> {
 /// 若 GUI 桥接器已注册，仅通过 AppCycle 内置 GPUI 确认框处理（超时自动视为取消，绝不二次叠加弹出 `osascript`）；
 /// 仅在纯无头 CLI 模式下回退系统对话框。
 pub(super) fn continue_without_snapshot(name: &str, reason: &str) -> bool {
+    let loc = current_locale();
     let short_reason: String = reason
         .chars()
         .filter(|c| !c.is_control())
         .take(160)
         .collect();
-    let title = format!("{} 更新前快照未完成", name);
-    let detail = format!(
-        "原因：{}\n\n若继续更新，本次升级将无法通过 APFS 历史快照一键回滚。",
-        short_reason
-    );
+    let title = tm::snapshot_failed_title(loc, name);
+    let detail = tm::snapshot_failed_detail(loc, &short_reason);
 
     if let Some(handler) = confirm_handler_slot().lock().ok().and_then(|g| g.clone()) {
-        return handler(title, detail, "继续无快照更新".into()).unwrap_or(false);
+        return handler(title, detail, tm::snapshot_continue_btn(loc)).unwrap_or(false);
     }
 
-    const PROMPT: &str = r#"on run argv
-        set appName to item 1 of argv
-        set errReason to item 2 of argv
-        set msg to appName & " 的快照创建失败。" & return & "原因：" & errReason & return & return & "继续后无法通过本次快照回滚。"
-        set choice to display dialog msg with title "AppCycle" buttons {"取消", "继续更新"} default button "取消" cancel button "取消" with icon note giving up after 120
-        if not (gave up of choice) and (button returned of choice) is "继续更新" then return "confirmed"
-    end run"#;
+    let prompt = tm::snapshot_osascript_prompt(loc);
     Command::new("/usr/bin/osascript")
-        .args(["-e", PROMPT, "--", name, &short_reason])
+        .args(["-e", prompt, "--", name, &short_reason])
         .output()
         .is_ok_and(|out| out.status.success() && out.stdout == b"confirmed\n")
 }
@@ -174,7 +167,7 @@ impl AppCycleView {
                     view.confirm_modal = Some(NativeConfirmModal {
                         req_id: req.req_id,
                         title: req.title,
-                        badge_label: "回滚快照提示",
+                        badge_label: tm::snapshot_badge(current_locale()),
                         detail: req.detail,
                         confirm_label: req.confirm_label,
                         danger: false,
@@ -209,7 +202,7 @@ impl AppCycleView {
                     }
                 }
                 ConfirmModalAction::UniversalSlim { ref slim_name, .. } => {
-                    self.set_toast(format!("已取消瘦身 {}", slim_name), cx);
+                    self.set_toast(tm::slim_cancelled_toast(current_locale(), slim_name), cx);
                 }
             }
             cx.notify();
@@ -358,7 +351,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.cancel_native_confirm_modal(cx);
                                     }))
-                                    .child("取消 (Esc)"),
+                                    .child(tm::btn_cancel_esc(current_locale())),
                             )
                             .child(
                                 div()

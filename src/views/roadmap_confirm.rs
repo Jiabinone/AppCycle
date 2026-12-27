@@ -1,18 +1,19 @@
 use std::time::Duration;
 
+use appcycle_core::HistoryKind;
 use appcycle_core::admin_session::{
     admin_session_remaining_secs, cleanup_expired_admin_session, lock_admin_session,
 };
 use appcycle_core::extensions::{remove_standalone_extension, scan_all_extensions};
 use appcycle_core::security_profile::TccService;
 use appcycle_core::startup::{remove_startup_items_batch, scan_startup_items};
-use appcycle_core::{HistoryKind, format_size};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{Locale, current_locale, pick_for, startup as i18n};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 impl AppCycleView {
@@ -83,7 +84,14 @@ impl AppCycleView {
             .map(|i| (i.path.clone(), i.name.clone()))
             .collect();
         if pairs.is_empty() {
-            self.set_toast("请先勾选要移除的自启动项", cx);
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "请先勾选要移除的自启动项",
+                    "Select startup items to remove first",
+                ),
+                cx,
+            );
             return;
         }
         let use_trash = self.settings.use_trash;
@@ -105,26 +113,49 @@ impl AppCycleView {
                 view.roadmap.startup_batch_busy = false;
                 match res {
                     Ok(((removed, errors), fresh)) => {
+                        let loc = current_locale();
                         view.startup_items = fresh;
                         view.roadmap.startup_selected_ids.clear();
                         if removed > 0 {
+                            let item_word = if removed == 1 { "item" } else { "items" };
                             view.push_history(
                                 HistoryKind::Clean,
-                                format!("批量移除自启动项 ({} 项)", removed),
-                                "系统级项目已合并为单次管理员授权移除".into(),
+                                match loc {
+                                    Locale::ZhHans => format!("批量移除自启动项 ({removed} 项)"),
+                                    Locale::En => {
+                                        format!("Batch removed {removed} startup {item_word}")
+                                    }
+                                },
+                                pick_for(
+                                    loc,
+                                    "系统级项目已合并为单次管理员授权移除",
+                                    "System items were removed in a single admin authorization",
+                                )
+                                .into(),
                                 None,
                             );
                         }
                         if errors.is_empty() {
-                            view.set_toast(format!("已批量移除 {} 项自启动配置", removed), cx);
-                        } else {
+                            let item_word = if removed == 1 { "item" } else { "items" };
                             view.set_toast(
-                                format!(
-                                    "已移除 {} 项，{} 项跳过/失败：{}",
-                                    removed,
-                                    errors.len(),
-                                    errors[0]
-                                ),
+                                match loc {
+                                    Locale::ZhHans => format!("已批量移除 {removed} 项自启动配置"),
+                                    Locale::En => format!("Removed {removed} startup {item_word}"),
+                                },
+                                cx,
+                            );
+                        } else {
+                            let err_cnt = errors.len();
+                            let first_err = &errors[0];
+                            view.set_toast(
+                                match loc {
+                                    Locale::ZhHans => {
+                                        format!("已移除 {removed} 项，{err_cnt} 项跳过/失败：{first_err}")
+                                    }
+                                    Locale::En => {
+                                        format!("Removed {removed}, {err_cnt} skipped/failed: {first_err}")
+                                    }
+                                },
                                 cx,
                             );
                         }
@@ -165,22 +196,29 @@ impl AppCycleView {
                 view.roadmap.extensions_busy = false;
                 match res {
                     Ok(fresh) => {
+                        let loc = current_locale();
                         view.roadmap.extensions = fresh;
                         view.push_history(
                             HistoryKind::Clean,
-                            format!("移除独立插件 {}", name),
-                            format!(
-                                "已清理{} {}",
-                                if is_system {
-                                    "系统级插件"
-                                } else {
-                                    "用户级插件"
-                                },
-                                path
-                            ),
+                            match loc {
+                                Locale::ZhHans => format!("移除独立插件 {name}"),
+                                Locale::En => format!("Removed standalone plugin {name}"),
+                            },
+                            match (loc, is_system) {
+                                (Locale::ZhHans, true) => format!("已清理系统级插件 {path}"),
+                                (Locale::ZhHans, false) => format!("已清理用户级插件 {path}"),
+                                (Locale::En, true) => format!("Removed system plugin {path}"),
+                                (Locale::En, false) => format!("Removed user plugin {path}"),
+                            },
                             None,
                         );
-                        view.set_toast(format!("已移除插件 {}", name), cx);
+                        view.set_toast(
+                            match loc {
+                                Locale::ZhHans => format!("已移除插件 {name}"),
+                                Locale::En => format!("Removed plugin {name}"),
+                            },
+                            cx,
+                        );
                     }
                     Err(e) => view.set_toast(e, cx),
                 }
@@ -194,6 +232,7 @@ impl AppCycleView {
         missing_count: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let loc = current_locale();
         let p = self.p();
         let selected_items: Vec<_> = self
             .startup_items
@@ -226,10 +265,12 @@ impl AppCycleView {
                 .items_center()
                 .justify_between()
                 .gap(px(10.0))
-                .child(div().text_size(px(11.0)).text_color(p.success).child(format!(
-                    "会话级管理员授权已解锁（剩余 {}:{:02}）· 期间单个或批量操作 LaunchDaemon 均免重复输密码，退出自动销毁",
-                    mins, rem_s
-                )))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(p.success)
+                        .child(i18n::startup_admin_banner(loc, mins, rem_s)),
+                )
                 .child(
                     div()
                         .id("btn-admin-lock")
@@ -251,12 +292,12 @@ impl AppCycleView {
                                     })
                                     .await;
                                 let _ = this.update(cx, |view, cx| {
-                                    view.set_toast("已立即锁定并销毁临时管理员会话", cx);
+                                    view.set_toast(i18n::admin_toast_locked(current_locale()), cx);
                                 });
                             })
                             .detach();
                         }))
-                        .child("立即锁定"),
+                        .child(i18n::admin_btn_lock(loc)),
                 )
         });
 
@@ -272,33 +313,15 @@ impl AppCycleView {
                 .items_center()
                 .justify_between()
                 .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(p.text_muted)
-                        .child(if sel_count > 0 {
-                            if sys_count > 0 {
-                                if admin_rem.is_some() {
-                                    format!(
-                                        "已选 {} 项（含 {} 项系统 Daemon · 已在 5 分钟授权会话内，免密直接执行）",
-                                        sel_count, sys_count
-                                    )
-                                } else {
-                                    format!(
-                                        "已选 {} 项（含 {} 项系统 Daemon · 批量移除仅需输入 1 次管理员密码）",
-                                        sel_count, sys_count
-                                    )
-                                }
-                            } else {
-                                format!("已选 {} 项用户级 Agent（免密码直接移除）", sel_count)
-                            }
-                        } else {
-                            format!(
-                                "检测到 {} 项失效自启动配置，可多选后一次授权批量移除",
-                                missing_count
-                            )
-                        }),
-                )
+                .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
+                    i18n::batch_bar_summary(
+                        loc,
+                        sel_count,
+                        sys_count,
+                        missing_count,
+                        admin_rem.is_some(),
+                    ),
+                ))
                 .child(
                     div()
                         .flex()
@@ -322,7 +345,7 @@ impl AppCycleView {
                                     }
                                     cx.notify();
                                 }))
-                                .child(format!("选中全部失效项 ({})", missing_count))
+                                .child(i18n::batch_btn_select_missing(loc, missing_count))
                         }))
                         .children((sel_count > 0).then(|| {
                             div()
@@ -338,7 +361,7 @@ impl AppCycleView {
                                     this.roadmap.startup_selected_ids.clear();
                                     cx.notify();
                                 }))
-                                .child("清空")
+                                .child(pick_for(loc, "清空", "Clear"))
                         }))
                         .children((sel_count > 0).then(|| {
                             div()
@@ -362,11 +385,7 @@ impl AppCycleView {
                                         });
                                     cx.notify();
                                 }))
-                                .child(if busy {
-                                    "批量移除中…".to_string()
-                                } else {
-                                    format!("批量移除 ({} 项)", sel_count)
-                                })
+                                .child(i18n::batch_btn_remove(loc, busy, sel_count))
                         })),
                 )
         });
@@ -382,193 +401,15 @@ impl AppCycleView {
 
     /// 统一的危险操作二次确认弹窗（Project Purge / Space Lens / Brew 卸载 / 重置全部 TCC / 批量移除自启动项）。
     pub(crate) fn render_roadmap_confirm_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let Some(confirm) = self.roadmap.pending_confirm.clone() else {
             return div().into_any_element();
         };
         let use_trash = self.settings.use_trash;
-        let (title, desc, action_label, danger) = match &confirm {
-            PendingRoadmapConfirm::PurgeClean { count, total_bytes } => (
-                if use_trash {
-                    format!("确认将 {} 处项目构建产物移入废纸篓？", count)
-                } else {
-                    format!("确认永久删除 {} 处项目构建产物？", count)
-                },
-                format!(
-                    "预计释放 {}。{}",
-                    format_size(*total_bytes),
-                    if use_trash {
-                        "清理后可从废纸篓还原或随时重新构建。"
-                    } else {
-                        "当前处于永久删除模式，目录树将被直接不可逆移除！"
-                    }
-                ),
-                if use_trash {
-                    "确认移入废纸篓"
-                } else {
-                    "确认永久删除"
-                },
-                !use_trash,
-            ),
-            PendingRoadmapConfirm::SpaceDelete { path, size_bytes } => (
-                if use_trash {
-                    "确认将此目录/文件移入废纸篓？".to_string()
-                } else {
-                    "确认永久删除此目录/文件？".to_string()
-                },
-                format!(
-                    "目标：{}（占用 {}）。{}",
-                    path,
-                    format_size(*size_bytes),
-                    if use_trash {
-                        "可通过废纸篓还原。"
-                    } else {
-                        "当前处于永久删除模式，操作不可撤销！"
-                    }
-                ),
-                if use_trash {
-                    "确认移入废纸篓"
-                } else {
-                    "确认永久删除"
-                },
-                true,
-            ),
-            PendingRoadmapConfirm::BrewUninstall { name, is_cask } => (
-                format!(
-                    "确认卸载 Homebrew {} {}？",
-                    if *is_cask { "Cask" } else { "Formula" },
-                    name
-                ),
-                format!(
-                    "将执行 `brew uninstall {} -- {}`，过程输出会记录到实时控制台日志。",
-                    if *is_cask { "--cask" } else { "--formula" },
-                    name
-                ),
-                "确认卸载",
-                true,
-            ),
-            PendingRoadmapConfirm::BrewUntap { tap } => (
-                format!("确认移出 Homebrew Tap 源 {}？", tap),
-                format!(
-                    "将执行 `brew untap -- {}` 移出该第三方仓库（不加 `--force`，若仍有活跃已装软件依赖该 Tap，Homebrew 会自动阻止移出）。",
-                    tap
-                ),
-                "确认移出 Tap",
-                true,
-            ),
-            PendingRoadmapConfirm::ResetAllTcc {
-                app_name,
-                bundle_id,
-            } => (
-                format!("确认重置 {} 的全部系统隐私权限？", app_name),
-                format!(
-                    "将执行 `tccutil reset All {}`，重置后该应用下次访问磁盘、辅助功能、录屏、摄像头等均需重新授权。",
-                    bundle_id
-                ),
-                "确认重置权限",
-                true,
-            ),
-            PendingRoadmapConfirm::StartupBatchRemove { total, sys_count } => (
-                format!("确认批量移除选中的 {} 项自启动配置？", total),
-                if *sys_count > 0 {
-                    format!(
-                        "其中包含 {} 项系统级 LaunchDaemon，将合并为单次管理员密码授权执行 bootout 并移除，无需逐项重复输密码。",
-                        sys_count
-                    )
-                } else {
-                    "全部为用户级 LaunchAgent，将免密码卸载并移除 plist 配置文件。".into()
-                },
-                if *sys_count > 0 {
-                    "授权并批量移除"
-                } else {
-                    "确认批量移除"
-                },
-                true,
-            ),
-            PendingRoadmapConfirm::RemoveExtension {
-                name,
-                path,
-                is_system,
-                is_orphan,
-            } => {
-                let unlocked = admin_session_remaining_secs().is_some();
-                let hint = if *is_system {
-                    if unlocked {
-                        "该插件位于系统目录，将复用当前 5 分钟会话级管理员授权直接移除（免重复输密码，不可放入废纸篓）。"
-                    } else {
-                        "该插件位于系统目录，将请求一次管理员密码授权并直接移除（授权后 5 分钟内免重复输密码，不可放入废纸篓）。"
-                    }
-                } else if use_trash {
-                    "该插件位于用户目录，将免密码移入废纸篓，可随时还原。"
-                } else {
-                    "该插件位于用户目录，当前处于永久删除模式，操作不可撤销。"
-                };
-                let ime_note = if path.contains("/Library/Input Methods/") {
-                    "\n提示：若当前正在使用该输入法，请先切换为其他输入法后再移除。"
-                } else {
-                    ""
-                };
-                let orphan_note = if *is_orphan {
-                    "\n未在已安装应用或输入法中找到关联宿主（可能是已卸载软件的残留，也可能是独立安装的第三方插件），请核对路径后再确认。"
-                } else {
-                    ""
-                };
-                (
-                    format!(
-                        "确认移除{}{}？",
-                        if *is_orphan {
-                            "未匹配宿主的插件 "
-                        } else {
-                            "独立插件 "
-                        },
-                        name
-                    ),
-                    format!("目标路径：{}。\n{}{}{}", path, hint, orphan_note, ime_note),
-                    if *is_system && !unlocked {
-                        "授权并移除"
-                    } else {
-                        "确认移除"
-                    },
-                    true,
-                )
-            }
-            PendingRoadmapConfirm::RemoveBtmLaunchd {
-                name,
-                path,
-                is_system,
-                ..
-            } => {
-                let unlocked = admin_session_remaining_secs().is_some();
-                (
-                    format!("确认移除 {} 关联的后台配置？", name),
-                    format!(
-                        "目标配置：{}。\n{}",
-                        path,
-                        if *is_system {
-                            if unlocked {
-                                "将复用当前 5 分钟管理员会话执行 bootout 并移除该系统级 LaunchDaemon 配置（免重复输密码）。"
-                            } else {
-                                "将请求一次管理员授权并移除该系统级 LaunchDaemon 配置（授权后 5 分钟内免重复输密码）。"
-                            }
-                        } else {
-                            "该项为用户级 LaunchAgent，将免密码卸载并移除配置。"
-                        }
-                    ),
-                    if *is_system && !unlocked {
-                        "授权并移除"
-                    } else {
-                        "确认移除"
-                    },
-                    true,
-                )
-            }
-            PendingRoadmapConfirm::ResetBtmDatabase => (
-                "高危操作：确认重置系统 BTM 后台许可数据库？".into(),
-                "将执行 `sfltool resetbtm` 清空所有应用的登录项与后台活动许可记录。\n重置后，系统设置中的幽灵残留项将被彻底清除，但现有常用应用（如代理、输入法、密码管理器）的后台许可需重新允许，且建议重启 Mac 使系统完整重建。\n安全限制：此高危操作不复用 5 分钟会话，每次均需独立 Touch ID 指纹或管理员密码确认。".into(),
-                "指纹/密码确认并重置 BTM",
-                true,
-            ),
-        };
+        let unlocked = admin_session_remaining_secs().is_some();
+        let (title, desc, action_label, danger) =
+            i18n::confirm_modal_copy(loc, &confirm, use_trash, unlocked);
 
         div()
             .id("roadmap-confirm-backdrop")
@@ -635,7 +476,7 @@ impl AppCycleView {
                                         this.roadmap.pending_confirm = None;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(i18n::btn_cancel(loc)),
                             )
                             .child(
                                 div()

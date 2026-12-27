@@ -18,6 +18,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{current_locale, modals as tm};
 use crate::search_input::clamp_char_boundary;
 use crate::ui::badge;
 
@@ -339,11 +340,7 @@ impl AppCycleView {
                     Ok(msg) => {
                         view.push_history(
                             HistoryKind::Config,
-                            if outcome.1 {
-                                "开启 macOS sudo Touch ID 指纹授权".into()
-                            } else {
-                                "关闭 macOS sudo Touch ID 指纹授权".into()
-                            },
+                            tm::sudo_touch_id_history_title(current_locale(), outcome.1),
                             "/etc/pam.d/sudo_local (pam_tid.so)".into(),
                             None,
                         );
@@ -361,7 +358,16 @@ impl AppCycleView {
             .strip_prefix("升级 ")
             .or_else(|| action_label.strip_prefix("安装 "))
             .or_else(|| action_label.strip_prefix("接管 "))
-            .map(|s| s.strip_suffix(" 更新").unwrap_or(s).trim());
+            .or_else(|| action_label.strip_prefix("Upgrade "))
+            .or_else(|| action_label.strip_prefix("Install "))
+            .or_else(|| action_label.strip_prefix("Adopt "))
+            .map(|s| {
+                s.strip_suffix(" 更新")
+                    .or_else(|| s.strip_suffix(" update"))
+                    .or_else(|| s.strip_suffix(" Update"))
+                    .unwrap_or(s)
+                    .trim()
+            });
         if let Some(t) = target
             && !t.is_empty()
         {
@@ -393,6 +399,7 @@ impl AppCycleView {
             return div().into_any_element();
         };
         let p = self.p();
+        let loc = current_locale();
         let has_pw = !modal.password.is_empty();
         let reveal = modal.reveal_password;
         let attempt = modal.attempt;
@@ -441,20 +448,31 @@ impl AppCycleView {
                                     .text_size(px(15.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("管理员权限授权"),
+                                    .child(tm::sudo_modal_title(loc)),
                             )
-                            .child(badge("零留存直传", p.success_soft, p.success)),
+                            .child(badge(
+                                tm::sudo_zero_retention_badge(loc),
+                                p.success_soft,
+                                p.success,
+                            )),
                     )
                     .child(div().text_size(px(12.0)).text_color(p.text_muted).child({
                         let is_brew_op = action_label.starts_with("升级 ")
                             || action_label.starts_with("安装 ")
                             || action_label.starts_with("接管 ")
                             || action_label.starts_with("批量升级")
-                            || action_label.starts_with("brew ");
-                        if is_brew_op && !action_label.ends_with(" 更新") {
-                            format!("Homebrew 请求系统权限以执行「{}」", action_label)
+                            || action_label.starts_with("brew ")
+                            || action_label.starts_with("Upgrade ")
+                            || action_label.starts_with("Install ")
+                            || action_label.starts_with("Adopt ")
+                            || action_label.starts_with("Batch upgrade");
+                        let is_app_update = action_label.ends_with(" 更新")
+                            || action_label.ends_with(" update")
+                            || action_label.ends_with(" Update");
+                        if is_brew_op && !is_app_update {
+                            tm::sudo_subtitle_brew(loc, &action_label)
                         } else {
-                            format!("AppCycle 请求系统权限以「{}」", action_label)
+                            tm::sudo_subtitle_app(loc, &action_label)
                         }
                     })),
             );
@@ -501,7 +519,7 @@ impl AppCycleView {
                         div()
                             .text_size(px(12.5))
                             .text_color(p.text_subtle)
-                            .child("输入 macOS 登录密码，按 Enter 确认…"),
+                            .child(tm::sudo_password_placeholder(loc)),
                     )
                     .into_any_element()
             } else {
@@ -539,7 +557,7 @@ impl AppCycleView {
                         this.focus_handle.focus(window, cx);
                         cx.notify();
                     }))
-                    .child(if reveal { "隐藏" } else { "显示" }),
+                    .child(tm::sudo_reveal_btn(loc, reveal)),
             );
 
         div()
@@ -584,10 +602,7 @@ impl AppCycleView {
                                 .bg(p.danger_soft)
                                 .text_size(px(11.5))
                                 .text_color(p.danger)
-                                .child(format!(
-                                    "验证未通过，请重新输入登录密码（第 {}/3 次尝试）",
-                                    attempt
-                                )),
+                                .child(tm::sudo_retry_warning(loc, attempt)),
                         )
                     })
                     .child(input_box)
@@ -600,7 +615,7 @@ impl AppCycleView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_subtle)
-                                    .child("密码通过本地 0700 私有套接字（校验本进程树与单会话 3 次上限）直传系统 sudo，用完即刻全容量抹零，绝不落盘。"),
+                                    .child(tm::sudo_security_note(loc)),
                             )
                             .when(
                                 !self.sudo_touch_id_enabled && !action_label.contains("Touch ID"),
@@ -618,7 +633,7 @@ impl AppCycleView {
                                                 this.nav = NavSection::Settings;
                                                 cx.notify();
                                             }))
-                                            .child("支持指纹免密：前往「设置」开启 macOS sudo Touch ID →"),
+                                            .child(tm::sudo_touch_id_link(loc)),
                                     )
                                 },
                             ),
@@ -646,7 +661,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.cancel_sudo_modal(cx);
                                     }))
-                                    .child("取消 (Esc)"),
+                                    .child(tm::btn_cancel_esc(loc)),
                             )
                             .child(
                                 div()
@@ -657,18 +672,12 @@ impl AppCycleView {
                                     .bg(if has_pw { p.accent } else { p.track })
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(if has_pw {
-                                        rgb(0xffffff)
-                                    } else {
-                                        p.text_subtle
-                                    })
-                                    .when(has_pw, |d| {
-                                        d.cursor_pointer().hover(|s| s.opacity(0.92))
-                                    })
+                                    .text_color(if has_pw { rgb(0xffffff) } else { p.text_subtle })
+                                    .when(has_pw, |d| d.cursor_pointer().hover(|s| s.opacity(0.92)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.submit_sudo_modal(cx);
                                     }))
-                                    .child("授权执行 (Enter)"),
+                                    .child(tm::sudo_submit_btn(loc)),
                             ),
                     ),
             )

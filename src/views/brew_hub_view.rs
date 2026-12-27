@@ -9,12 +9,14 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::{BrewHubFilter, DiscoverSubTab, PendingRoadmapConfirm};
 
 impl AppCycleView {
     pub(crate) fn render_discover_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let tab = |id: &'static str, target: DiscoverSubTab, label: &'static str| {
             let active = self.roadmap.discover_tab == target;
             div()
@@ -53,12 +55,12 @@ impl AppCycleView {
             .child(tab(
                 "disc-sub-catalog",
                 DiscoverSubTab::Catalog,
-                "多源软件发现",
+                pick_for(loc, "多源软件发现", "Discover"),
             ))
             .child(tab(
                 "disc-sub-brew",
                 DiscoverSubTab::BrewHub,
-                "Homebrew 控制台",
+                i18n::tab_brew_console(loc),
             ))
     }
 
@@ -88,7 +90,14 @@ impl AppCycleView {
         if self.roadmap.brew_hub.busy_msg.is_some() {
             return;
         }
-        self.roadmap.brew_hub.busy_msg = Some("正在执行 brew autoremove…".into());
+        self.roadmap.brew_hub.busy_msg = Some(
+            pick_for(
+                current_locale(),
+                "正在执行 brew autoremove…",
+                "Running brew autoremove…",
+            )
+            .into(),
+        );
         self.roadmap.console_open = true;
         cx.notify();
 
@@ -98,19 +107,21 @@ impl AppCycleView {
                 .spawn(async move { run_brew_autoremove() })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.brew_hub.busy_msg = None;
                 match res {
                     Ok(msg) => {
                         view.push_history(
                             HistoryKind::Clean,
-                            "Homebrew 孤儿依赖清理".into(),
+                            pick_for(loc, "Homebrew 孤儿依赖清理", "Homebrew Orphan Cleanup")
+                                .into(),
                             msg.clone(),
                             None,
                         );
                         view.set_toast(msg, cx);
                         view.refresh_brew_hub(cx);
                     }
-                    Err(e) => view.set_toast(format!("autoremove 失败：{}", e), cx),
+                    Err(e) => view.set_toast(i18n::toast_autoremove_failed(loc, &e), cx),
                 }
             });
         })
@@ -121,7 +132,14 @@ impl AppCycleView {
         if self.roadmap.brew_hub.busy_msg.is_some() {
             return;
         }
-        self.roadmap.brew_hub.busy_msg = Some("正在执行 brew cleanup…".into());
+        self.roadmap.brew_hub.busy_msg = Some(
+            pick_for(
+                current_locale(),
+                "正在执行 brew cleanup…",
+                "Running brew cleanup…",
+            )
+            .into(),
+        );
         self.roadmap.console_open = true;
         cx.notify();
 
@@ -131,19 +149,20 @@ impl AppCycleView {
                 .spawn(async move { run_brew_cleanup() })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.brew_hub.busy_msg = None;
                 match res {
                     Ok(msg) => {
                         view.push_history(
                             HistoryKind::Clean,
-                            "Homebrew 缓存清理".into(),
+                            pick_for(loc, "Homebrew 缓存清理", "Homebrew Cache Cleanup").into(),
                             msg.clone(),
                             None,
                         );
                         view.set_toast(msg, cx);
                         view.refresh_brew_hub(cx);
                     }
-                    Err(e) => view.set_toast(format!("cleanup 失败：{}", e), cx),
+                    Err(e) => view.set_toast(i18n::toast_cleanup_failed(loc, &e), cx),
                 }
             });
         })
@@ -159,8 +178,7 @@ impl AppCycleView {
         if self.roadmap.brew_hub.busy_msg.is_some() {
             return;
         }
-        self.roadmap.brew_hub.busy_msg =
-            Some(format!("正在{} Homebrew 服务 {}…", action.label(), name));
+        self.roadmap.brew_hub.busy_msg = Some(i18n::busy_service(current_locale(), action, &name));
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -169,6 +187,7 @@ impl AppCycleView {
                 .spawn(async move { control_brew_service(&name, action) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.brew_hub.busy_msg = None;
                 match res {
                     Ok(msg) => {
@@ -181,7 +200,7 @@ impl AppCycleView {
                         view.set_toast(msg, cx);
                         view.refresh_brew_hub(cx);
                     }
-                    Err(e) => view.set_toast(format!("服务操作失败：{}", e), cx),
+                    Err(e) => view.set_toast(i18n::toast_service_failed(loc, &e), cx),
                 }
             });
         })
@@ -197,7 +216,7 @@ impl AppCycleView {
         if self.roadmap.brew_hub.busy_msg.is_some() {
             return;
         }
-        self.roadmap.brew_hub.busy_msg = Some(format!("正在卸载 {}…", name));
+        self.roadmap.brew_hub.busy_msg = Some(i18n::busy_uninstall(current_locale(), &name));
         self.roadmap.console_open = true;
         cx.notify();
 
@@ -207,19 +226,20 @@ impl AppCycleView {
                 .spawn(async move { uninstall_brew_package(&name, is_cask) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.brew_hub.busy_msg = None;
                 match res {
                     Ok(msg) => {
                         view.push_history(
                             HistoryKind::Uninstall,
                             msg.clone(),
-                            "Homebrew 控制台".into(),
+                            i18n::tab_brew_console(loc).into(),
                             None,
                         );
                         view.set_toast(msg, cx);
                         view.refresh_brew_hub(cx);
                     }
-                    Err(e) => view.set_toast(format!("卸载失败：{}", e), cx),
+                    Err(e) => view.set_toast(i18n::toast_uninstall_failed(loc, &e), cx),
                 }
             });
         })
@@ -228,6 +248,7 @@ impl AppCycleView {
 
     pub(crate) fn render_brew_hub_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let hub = &self.roadmap.brew_hub;
 
         if hub.loading && hub.inventory.is_none() {
@@ -240,7 +261,11 @@ impl AppCycleView {
                     div()
                         .text_size(px(13.0))
                         .text_color(p.text_muted)
-                        .child("正在读取本地 Homebrew 主动包、依赖树、缓存与服务状态…"),
+                        .child(pick_for(
+                            loc,
+                            "正在读取本地 Homebrew 主动包、依赖树、缓存与服务状态…",
+                            "Loading local Homebrew leaves, dependencies, cache, and services…",
+                        )),
                 )
                 .into_any_element();
         }
@@ -255,7 +280,11 @@ impl AppCycleView {
                     div()
                         .text_size(px(13.0))
                         .text_color(p.text_muted)
-                        .child("点击加载本机 Homebrew 全景控制台（leaves 主动包 / 孤儿依赖 / 缓存 / services）"),
+                        .child(pick_for(
+                            loc,
+                            "点击加载本机 Homebrew 全景控制台（leaves 主动包 / 孤儿依赖 / 缓存 / services）",
+                            "Click to load local Homebrew overview (leaves, orphans, cache, services)",
+                        )),
                 )
                 .child(
                     div()
@@ -270,7 +299,7 @@ impl AppCycleView {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.refresh_brew_hub(cx);
                         }))
-                        .child("立即载入"),
+                        .child(pick_for(loc, "立即载入", "Load Now")),
                 )
                 .into_any_element();
         };
@@ -296,14 +325,19 @@ impl AppCycleView {
             .collect();
         let filtered_taps: Vec<&String> = inv.taps.iter().filter(|s| match_str(s)).collect();
 
-        let mut list_body = match hub.filter {
-            BrewHubFilter::Leaves => filtered_leaves
-                .iter()
+        let render_removable = |row_pfx: &'static str,
+                                rm_pfx: &'static str,
+                                tag: &'static str,
+                                tag_bg: gpui::Rgba,
+                                tag_fg: gpui::Rgba,
+                                is_cask: bool,
+                                list: &[&String]| {
+            list.iter()
                 .enumerate()
                 .map(|(i, pkg)| {
                     let pkg_c = (*pkg).clone();
                     div()
-                        .id(("brew-leaf", i))
+                        .id((row_pfx, i))
                         .flex_shrink_0()
                         .px(px(12.0))
                         .py(px(8.0))
@@ -319,7 +353,7 @@ impl AppCycleView {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
-                                .child(badge("主动安装", p.accent_soft, p.accent_text))
+                                .child(badge(tag, tag_bg, tag_fg))
                                 .child(
                                     div()
                                         .text_size(px(12.0))
@@ -329,7 +363,7 @@ impl AppCycleView {
                         )
                         .child(
                             div()
-                                .id(("brew-leaf-rm", i))
+                                .id((rm_pfx, i))
                                 .cursor_pointer()
                                 .px(px(8.0))
                                 .py(px(3.0))
@@ -339,21 +373,33 @@ impl AppCycleView {
                                 .text_color(p.danger)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if this.roadmap.brew_hub.busy_msg.is_some() {
-                                        this.set_toast("已有 Homebrew 任务正在执行，请稍候", cx);
+                                        this.set_toast(i18n::toast_task_busy(current_locale()), cx);
                                         return;
                                     }
                                     this.roadmap.pending_confirm =
                                         Some(PendingRoadmapConfirm::BrewUninstall {
                                             name: pkg_c.clone(),
-                                            is_cask: false,
+                                            is_cask,
                                         });
                                     cx.notify();
                                 }))
-                                .child("卸载"),
+                                .child(pick_for(loc, "卸载", "Uninstall")),
                         )
                         .into_any_element()
                 })
-                .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        };
+
+        let mut list_body = match hub.filter {
+            BrewHubFilter::Leaves => render_removable(
+                "brew-leaf",
+                "brew-leaf-rm",
+                pick_for(loc, "主动安装", "Leaf"),
+                p.accent_soft,
+                p.accent_text,
+                false,
+                &filtered_leaves,
+            ),
             BrewHubFilter::AutoDeps => filtered_deps
                 .iter()
                 .enumerate()
@@ -377,9 +423,17 @@ impl AppCycleView {
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(if is_orphan {
-                                    badge("可清理孤儿依赖", p.warning_soft, p.warning)
+                                    badge(
+                                        pick_for(loc, "可清理孤儿依赖", "Orphan Dep"),
+                                        p.warning_soft,
+                                        p.warning,
+                                    )
                                 } else {
-                                    badge("自动依赖", p.surface_elevated, p.text_muted)
+                                    badge(
+                                        pick_for(loc, "自动依赖", "Auto Dep"),
+                                        p.surface_elevated,
+                                        p.text_muted,
+                                    )
                                 })
                                 .child(
                                     div()
@@ -391,63 +445,15 @@ impl AppCycleView {
                         .into_any_element()
                 })
                 .collect::<Vec<_>>(),
-            BrewHubFilter::Casks => filtered_casks
-                .iter()
-                .enumerate()
-                .map(|(i, pkg)| {
-                    let pkg_c = (*pkg).clone();
-                    div()
-                        .id(("brew-cask", i))
-                        .flex_shrink_0()
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(px(8.0))
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.border)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(badge("Cask", p.success_soft, p.success))
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(p.text)
-                                        .child(pkg_c.clone()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id(("brew-cask-rm", i))
-                                .cursor_pointer()
-                                .px(px(8.0))
-                                .py(px(3.0))
-                                .rounded(px(6.0))
-                                .bg(p.danger_soft)
-                                .text_size(px(11.0))
-                                .text_color(p.danger)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.roadmap.brew_hub.busy_msg.is_some() {
-                                        this.set_toast("已有 Homebrew 任务正在执行，请稍候", cx);
-                                        return;
-                                    }
-                                    this.roadmap.pending_confirm =
-                                        Some(PendingRoadmapConfirm::BrewUninstall {
-                                            name: pkg_c.clone(),
-                                            is_cask: true,
-                                        });
-                                    cx.notify();
-                                }))
-                                .child("卸载"),
-                        )
-                        .into_any_element()
-                })
-                .collect::<Vec<_>>(),
+            BrewHubFilter::Casks => render_removable(
+                "brew-cask",
+                "brew-cask-rm",
+                "Cask",
+                p.success_soft,
+                p.success,
+                true,
+                &filtered_casks,
+            ),
             BrewHubFilter::Services => filtered_services
                 .iter()
                 .enumerate()
@@ -473,7 +479,7 @@ impl AppCycleView {
                                 .items_center()
                                 .gap(px(8.0))
                                 .child(if running {
-                                    badge("运行中", p.success_soft, p.success)
+                                    badge(i18n::badge_running(loc), p.success_soft, p.success)
                                 } else {
                                     badge(&svc.status, p.surface_elevated, p.text_muted)
                                 })
@@ -514,7 +520,11 @@ impl AppCycleView {
                                                 cx,
                                             );
                                         }))
-                                        .child(if running { "停止" } else { "启动" }),
+                                        .child(if running {
+                                            pick_for(loc, "停止", "Stop")
+                                        } else {
+                                            pick_for(loc, "启动", "Start")
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -535,7 +545,7 @@ impl AppCycleView {
                                                 cx,
                                             );
                                         }))
-                                        .child("重启"),
+                                        .child(pick_for(loc, "重启", "Restart")),
                                 ),
                         )
                         .into_any_element()
@@ -544,21 +554,19 @@ impl AppCycleView {
             BrewHubFilter::Taps => self.render_brew_taps_rows(&filtered_taps, cx),
         };
 
+        let filter_counts = [
+            ("bh-leaves", BrewHubFilter::Leaves, filtered_leaves.len()),
+            ("bh-deps", BrewHubFilter::AutoDeps, filtered_deps.len()),
+            ("bh-casks", BrewHubFilter::Casks, filtered_casks.len()),
+            ("bh-svcs", BrewHubFilter::Services, filtered_services.len()),
+            ("bh-taps", BrewHubFilter::Taps, filtered_taps.len()),
+        ];
         if list_body.is_empty() {
-            let other_hits: Vec<(BrewHubFilter, &'static str, usize)> = [
-                (
-                    BrewHubFilter::Leaves,
-                    "主动安装 Formula",
-                    filtered_leaves.len(),
-                ),
-                (BrewHubFilter::AutoDeps, "自动依赖", filtered_deps.len()),
-                (BrewHubFilter::Casks, "已装 Cask", filtered_casks.len()),
-                (BrewHubFilter::Services, "后台服务", filtered_services.len()),
-                (BrewHubFilter::Taps, "Tap 源", filtered_taps.len()),
-            ]
-            .into_iter()
-            .filter(|(f, _, cnt)| *f != hub.filter && *cnt > 0)
-            .collect();
+            let other_hits: Vec<(BrewHubFilter, &'static str, usize)> = filter_counts
+                .iter()
+                .filter(|(_, f, cnt)| *f != hub.filter && *cnt > 0)
+                .map(|(_, f, cnt)| (*f, i18n::hub_filter_label(loc, *f), *cnt))
+                .collect();
             list_body.push(self.render_brew_hub_empty_state(kw_raw, other_hits, cx));
         }
         let search_box = self.render_brew_hub_search_box(cx);
@@ -606,19 +614,21 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(format!(
-                                        "Homebrew 控制台 · {} 主动包 · {} 依赖 · {} Cask · {} Taps",
+                                    .child(i18n::hub_summary_title(
+                                        loc,
                                         inv.leaves.len(),
                                         inv.auto_deps.len(),
                                         inv.casks.len(),
-                                        inv.taps.len()
+                                        inv.taps.len(),
                                     )),
                             )
                             .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
                                 hub.busy_msg.clone().unwrap_or_else(|| {
-                                    format!(
-                                        "缓存占用 {}（{}）· 可自动清理孤儿依赖 {} 个",
-                                        cache_str, inv.cache_dir, ar_count
+                                    i18n::hub_summary_subtitle(
+                                        loc,
+                                        &cache_str,
+                                        &inv.cache_dir,
+                                        ar_count,
                                     )
                                 }),
                             )),
@@ -655,14 +665,18 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if ar_count == 0 {
                                             this.set_toast(
-                                                "当前没有可清理的 Homebrew 孤儿依赖",
+                                                pick_for(
+                                                    current_locale(),
+                                                    "当前没有可清理的 Homebrew 孤儿依赖",
+                                                    "No removable Homebrew orphan dependencies",
+                                                ),
                                                 cx,
                                             );
                                             return;
                                         }
                                         this.trigger_brew_autoremove(cx);
                                     }))
-                                    .child(format!("清理孤儿依赖 ({})", ar_count)),
+                                    .child(i18n::btn_clean_orphans(loc, ar_count)),
                             )
                             .child(
                                 div()
@@ -679,7 +693,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.trigger_brew_cleanup(cx);
                                     }))
-                                    .child(format!("清理缓存 ({})", cache_str)),
+                                    .child(i18n::btn_clean_cache(loc, &cache_str)),
                             )
                             .child(
                                 div()
@@ -696,7 +710,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.refresh_brew_hub(cx);
                                     }))
-                                    .child("刷新"),
+                                    .child(pick_for(loc, "刷新", "Refresh")),
                             ),
                     ),
             )
@@ -712,31 +726,13 @@ impl AppCycleView {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
-                            .child(filter_pill(
-                                "bh-leaves",
-                                BrewHubFilter::Leaves,
-                                format!("主动安装 Formula ({})", filtered_leaves.len()),
-                            ))
-                            .child(filter_pill(
-                                "bh-deps",
-                                BrewHubFilter::AutoDeps,
-                                format!("自动依赖 ({})", filtered_deps.len()),
-                            ))
-                            .child(filter_pill(
-                                "bh-casks",
-                                BrewHubFilter::Casks,
-                                format!("已装 Cask ({})", filtered_casks.len()),
-                            ))
-                            .child(filter_pill(
-                                "bh-svcs",
-                                BrewHubFilter::Services,
-                                format!("后台服务 ({})", filtered_services.len()),
-                            ))
-                            .child(filter_pill(
-                                "bh-taps",
-                                BrewHubFilter::Taps,
-                                format!("Tap 源 ({})", filtered_taps.len()),
-                            )),
+                            .children(filter_counts.into_iter().map(|(id, f, cnt)| {
+                                filter_pill(
+                                    id,
+                                    f,
+                                    format!("{} ({})", i18n::hub_filter_label(loc, f), cnt),
+                                )
+                            })),
                     )
                     .child(search_box),
             )

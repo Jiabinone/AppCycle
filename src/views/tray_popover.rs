@@ -134,6 +134,7 @@ impl Render for TrayPopoverView {
             })
             .unwrap_or_default();
 
+        let loc = crate::i18n::current_locale();
         let p = Palette::for_mode(snap.theme_mode);
         let (avail_str, used_ratio, bar_color) = snap
             .vol
@@ -152,14 +153,20 @@ impl Render for TrayPopoverView {
                     c,
                 )
             })
-            .unwrap_or_else(|| ("未知".into(), 0.0, p.accent));
+            .unwrap_or_else(|| {
+                (
+                    crate::i18n::shell::popover_unknown(loc).into(),
+                    0.0,
+                    p.accent,
+                )
+            });
 
         let clean_sub = if snap.clean_bytes > 0 {
-            format!("可释放 {}", format_size(snap.clean_bytes))
+            crate::i18n::shell::popover_clean_sub_bytes(loc, &format_size(snap.clean_bytes))
         } else {
-            "当前缓存很干净".into()
+            crate::i18n::shell::popover_clean_sub_empty(loc).into()
         };
-        let startup_sub = format!("{} 项已启用 · 含 BTM/扩展", snap.startup_enabled);
+        let startup_sub = crate::i18n::shell::popover_startup_sub(loc, snap.startup_enabled);
 
         let tile = |id: &'static str,
                     icon: &'static str,
@@ -273,7 +280,7 @@ impl Render for TrayPopoverView {
                                     .child("AppCycle"),
                             )
                             .child(badge(
-                                format!("{} 款", snap.app_count),
+                                crate::i18n::shell::popover_app_count(loc, snap.app_count),
                                 p.accent_soft,
                                 p.accent_text,
                             )),
@@ -379,7 +386,7 @@ impl Render for TrayPopoverView {
                                         this.was_active = false;
                                         crate::close_tray_popover();
                                     }))
-                                    .child("收起"),
+                                    .child(crate::i18n::shell::popover_hide(loc)),
                             ),
                     ),
             )
@@ -431,14 +438,14 @@ impl Render for TrayPopoverView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
-                                    .child("本机可用空间"),
+                                    .child(crate::i18n::shell::sidebar_disk_available(loc)),
                             )
                             .child(
                                 div()
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(format!("剩余 {}", avail_str)),
+                                    .child(crate::i18n::shell::popover_remaining(loc, &avail_str)),
                             ),
                     )
                     .child(progress_bar(used_ratio, bar_color, p, 5.0))
@@ -448,12 +455,18 @@ impl Render for TrayPopoverView {
                             .items_center()
                             .justify_between()
                             .text_size(px(10.0))
-                            .child(div().text_color(p.text_subtle).child(format!(
-                                "应用 {} · 可清 {}",
-                                format_size(snap.managed_bytes),
-                                format_size(snap.clean_bytes)
-                            )))
-                            .child(div().text_color(p.accent_text).child("空间透视 →")),
+                            .child(div().text_color(p.text_subtle).child(
+                                crate::i18n::shell::sidebar_sub_cleanable(
+                                    loc,
+                                    &format_size(snap.managed_bytes),
+                                    &format_size(snap.clean_bytes),
+                                ),
+                            ))
+                            .child(
+                                div()
+                                    .text_color(p.accent_text)
+                                    .child(crate::i18n::shell::popover_space_lens_link(loc)),
+                            ),
                     ),
             )
             // 统一内存压力与 Top 大户快退卡片
@@ -483,11 +496,10 @@ impl Render for TrayPopoverView {
                                     } else {
                                         p.text
                                     })
-                                    .child(if snap.update_total_count > 0 {
-                                        format!("待更新软件 ({} 项)", snap.update_total_count)
-                                    } else {
-                                        "软件更新状态".into()
-                                    }),
+                                    .child(crate::i18n::shell::popover_updates_title(
+                                        loc,
+                                        snap.update_total_count,
+                                    )),
                             )
                             .child(
                                 div()
@@ -506,7 +518,7 @@ impl Render for TrayPopoverView {
                                             );
                                         });
                                     }))
-                                    .child("查看全部 →"),
+                                    .child(crate::i18n::shell::popover_view_all(loc)),
                             ),
                     )
                     .children(if snap.update_names.is_empty() {
@@ -515,9 +527,9 @@ impl Render for TrayPopoverView {
                                 .text_size(px(11.0))
                                 .text_color(p.text_subtle)
                                 .child(if snap.scanning {
-                                    "正在后台检测可用更新…"
+                                    crate::i18n::shell::popover_updates_scanning(loc)
                                 } else {
-                                    "当前所有检测源均已是最新版本"
+                                    crate::i18n::shell::popover_updates_empty(loc)
                                 })
                                 .into_any_element(),
                         ]
@@ -550,7 +562,7 @@ impl Render for TrayPopoverView {
                             "✦",
                             p.accent_soft,
                             p.accent_text,
-                            "深度清理",
+                            crate::i18n::shell::popover_tile_cleanup(loc),
                             clean_sub,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -579,7 +591,7 @@ impl Render for TrayPopoverView {
                             "◫",
                             p.warning_soft,
                             p.warning,
-                            "项目产物清理",
+                            crate::i18n::shell::popover_tile_purge(loc),
                             "target / node_modules".into(),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -616,8 +628,8 @@ impl Render for TrayPopoverView {
                             "⌘",
                             p.success_soft,
                             p.success,
-                            "Homebrew 控制台",
-                            "服务 · 依赖 · Tap 管理".into(),
+                            crate::i18n::shell::popover_tile_brew(loc),
+                            crate::i18n::shell::popover_tile_brew_sub(loc).into(),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.was_active = false;
@@ -648,7 +660,7 @@ impl Render for TrayPopoverView {
                             "⚡",
                             p.accent_soft,
                             p.accent_text,
-                            "自启动与后台",
+                            crate::i18n::shell::popover_tile_startup(loc),
                             startup_sub,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -692,7 +704,7 @@ impl Render for TrayPopoverView {
                                     crate::open_or_focus_main_window(cx, None, false);
                                 });
                             }))
-                            .child("打开 AppCycle 主窗口"),
+                            .child(crate::i18n::shell::popover_open_main(loc)),
                     )
                     .child(
                         div()
@@ -711,7 +723,7 @@ impl Render for TrayPopoverView {
                                 crate::cleanup_before_quit();
                                 cx.quit();
                             })
-                            .child("退出"),
+                            .child(crate::i18n::shell::popover_quit(loc)),
                     ),
             )
     }

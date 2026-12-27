@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use crate::fs_utils::{
     age_from_path, allocated_file_bytes, dir_size_bounded, home_dir, shorten_home,
 };
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::i18n_core;
 use crate::models::{CleanupItem, CleanupKind};
 
 const MIN_KNOWN_CACHE_BYTES: u64 = 5 * 1024 * 1024;
@@ -18,82 +20,18 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
     let mut seen_paths: HashSet<PathBuf> = HashSet::new();
     let mut next_id = 1usize;
 
-    let mut known_caches: Vec<(&str, PathBuf, bool)> = vec![
-        (
-            "Xcode DerivedData 编译缓存",
-            home.join("Library/Developer/Xcode/DerivedData"),
-            false,
-        ),
-        (
-            "Xcode CoreSimulator 缓存",
-            home.join("Library/Developer/CoreSimulator/Caches"),
-            false,
-        ),
-        (
-            "Homebrew 下载缓存",
-            home.join("Library/Caches/Homebrew"),
-            false,
-        ),
-        ("系统应用日志 (Logs)", home.join("Library/Logs"), false),
-    ];
+    let loc = current_locale();
+    let mut known_caches: Vec<(&str, PathBuf, bool)> = i18n_core::BASE_KNOWN_CACHES
+        .iter()
+        .map(|(rel, zh, en)| (pick_for(loc, zh, en), home.join(rel), false))
+        .collect();
 
     if include_dev_caches {
-        known_caches.extend([
-            (
-                "CocoaPods 缓存",
-                home.join("Library/Caches/CocoaPods"),
-                false,
-            ),
-            (
-                "Go 编译缓存 (go-build)",
-                home.join("Library/Caches/go-build"),
-                false,
-            ),
-            ("Go 模块缓存 (go/pkg/mod)", home.join("go/pkg/mod"), false),
-            (
-                "gopls 语言服务缓存",
-                home.join("Library/Caches/gopls"),
-                false,
-            ),
-            (
-                "staticcheck 分析缓存",
-                home.join("Library/Caches/staticcheck"),
-                false,
-            ),
-            (
-                "golangci-lint 缓存",
-                home.join("Library/Caches/golangci-lint"),
-                false,
-            ),
-            (
-                "Rust Cargo 下载缓存",
-                home.join(".cargo/registry/cache"),
-                false,
-            ),
-            (
-                "Rust Cargo 源码缓存",
-                home.join(".cargo/registry/src"),
-                false,
-            ),
-            (
-                "Rust Cargo Git 缓存",
-                home.join(".cargo/git/checkouts"),
-                false,
-            ),
-            ("Rustup 下载缓存", home.join(".rustup/downloads"), false),
-            ("npm 全局缓存", home.join(".npm/_cacache"), false),
-            ("pnpm Store 缓存", home.join("Library/pnpm/store"), false),
-            ("pnpm 隐藏缓存", home.join(".pnpm-store"), false),
-            ("Yarn 缓存", home.join(".yarn/cache"), false),
-            ("Bun 缓存", home.join(".bun/install/cache"), false),
-            ("Python uv 缓存", home.join(".cache/uv"), false),
-            ("Python pip 缓存", home.join("Library/Caches/pip"), false),
-            ("Python pip 缓存 (~/.cache)", home.join(".cache/pip"), false),
-            ("Conda 包缓存", home.join(".conda/pkgs"), false),
-            ("Gradle 缓存", home.join(".gradle/caches"), false),
-            ("Maven 本地仓库缓存", home.join(".m2/repository"), false),
-            ("Flutter / Dart Pub 缓存", home.join(".pub-cache"), false),
-        ]);
+        known_caches.extend(
+            i18n_core::DEV_KNOWN_CACHES
+                .iter()
+                .map(|(rel, zh, en)| (pick_for(loc, zh, en), home.join(rel), false)),
+        );
     }
 
     for (label, path, default_selected) in known_caches {
@@ -122,10 +60,10 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
 
     // 动态扫描 ~/Library/Caches 与 ~/.cache 中未命中已知规则的大型缓存目录（>= 10 MB）
     let dynamic_roots = [
-        (home.join("Library/Caches"), "应用缓存"),
-        (home.join(".cache"), "通用缓存"),
+        (home.join("Library/Caches"), true),
+        (home.join(".cache"), false),
     ];
-    for (root, suffix) in dynamic_roots {
+    for (root, is_app_cache) in dynamic_roots {
         let Ok(entries) = std::fs::read_dir(&root) else {
             continue;
         };
@@ -149,7 +87,7 @@ pub fn scan_cleanup_items(include_dev_caches: bool, include_installers: bool) ->
             let (_, age_label) = age_from_path(&path);
             items.push(CleanupItem {
                 id: next_id,
-                name: format!("{}（{}）", raw_name, suffix),
+                name: i18n_core::dynamic_cache_name(&raw_name, is_app_cache, loc),
                 path: shorten_home(&path),
                 kind: CleanupKind::Cache,
                 size_bytes,
@@ -273,50 +211,12 @@ pub fn should_skip_dynamic_cache(name: &str) -> bool {
 }
 
 /// 将清理项归入清晰的分类折叠组（供 UI 分组与组级全选使用）。
+pub fn cleanup_group_label_for(item: &CleanupItem, locale: Locale) -> &'static str {
+    i18n_core::cleanup_group_label_for(item, locale)
+}
+
 pub fn cleanup_group_label(item: &CleanupItem) -> &'static str {
-    match item.kind {
-        CleanupKind::Orphan => "孤儿残留",
-        CleanupKind::Installer => "安装包",
-        CleanupKind::AiModel => "AI 本地模型（高危 · 手动勾选）",
-        CleanupKind::Xcode => "Xcode / 模拟器（谨慎）",
-        CleanupKind::Container => "Docker / 容器数据（谨慎）",
-        CleanupKind::Cache => {
-            let p = item.path.to_lowercase();
-            let n = item.name.to_lowercase();
-            if p.contains("go-build")
-                || p.contains("go/pkg")
-                || n.contains("gopls")
-                || n.contains("staticcheck")
-                || n.contains("golangci")
-            {
-                "Go 工具链缓存"
-            } else if p.contains(".cargo") || p.contains(".rustup") {
-                "Rust 工具链缓存"
-            } else if p.contains(".npm")
-                || p.contains("pnpm")
-                || p.contains(".yarn")
-                || p.contains(".bun")
-            {
-                "Node 前端缓存"
-            } else if p.contains("/uv") || p.contains("pip") || p.contains("conda") {
-                "Python / 数据科学"
-            } else if p.contains(".gradle")
-                || p.contains(".m2")
-                || p.contains(".pub-cache")
-                || p.contains("cocoapods")
-            {
-                "Java / 移动端缓存"
-            } else if p.contains("xcode")
-                || p.contains("coresimulator")
-                || p.contains("homebrew")
-                || p.contains("library/logs")
-            {
-                "Xcode / 系统 / Homebrew"
-            } else {
-                "浏览器与应用缓存"
-            }
-        }
-    }
+    cleanup_group_label_for(item, current_locale())
 }
 
 /// 识别即时通讯软件缓存（清理前应提示先退出应用，且自动清理必须排除）。

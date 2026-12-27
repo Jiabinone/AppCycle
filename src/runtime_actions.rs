@@ -18,6 +18,7 @@ use appcycle_core::{AppEntry, HistoryKind, StartupItem, format_size};
 use gpui::Context;
 
 use crate::app_view::{AppCycleView, NavSection, StartupFilter, UninstallModal};
+use crate::i18n::{current_locale, runtime as i18n_rt};
 use crate::views::roadmap_state::{StartupSubTab, TextInputField};
 
 #[derive(Clone, Debug)]
@@ -340,21 +341,24 @@ impl AppCycleView {
                 if view.runtime.pending_critical_alert {
                     view.runtime.pending_critical_alert = false;
                     if s.memory.pressure == MemoryPressure::Critical {
+                        let loc = crate::i18n::current_locale();
                         let top_desc = s
                             .families
                             .iter()
                             .find(|f| !f.is_protected)
                             .map(|f| {
-                                format!(
-                                    "最高占用：{}（{}）",
-                                    f.display_name,
-                                    format_size(f.total_footprint_bytes)
+                                crate::i18n::shell::notif_mem_critical_top(
+                                    loc,
+                                    &f.display_name,
+                                    &format_size(f.total_footprint_bytes),
                                 )
                             })
-                            .unwrap_or_else(|| "建议打开快捷面板释放闲置应用".into());
-                        let title = format!(
-                            "内存压力临界 · Swap {}",
-                            format_size(s.memory.swap_used_bytes)
+                            .unwrap_or_else(|| {
+                                crate::i18n::shell::notif_mem_critical_fallback(loc).into()
+                            });
+                        let title = crate::i18n::shell::notif_mem_critical_title(
+                            loc,
+                            &format_size(s.memory.swap_used_bytes),
                         );
                         crate::notify::send_native_notification(&title, &top_desc);
                     }
@@ -470,34 +474,34 @@ impl AppCycleView {
                 .err()
                 .is_some_and(|e| is_user_canceled_quit_error(e));
 
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(()) => {
-                    if restart_after {
-                        view.push_history(
-                            HistoryKind::Config,
-                            format!("重启释放 {}", display_name),
-                            format!("重启前物理内存足迹 {}", format_size(freed_est)),
-                            None,
-                        );
-                        view.set_toast(format!("已重启 {} 以回收膨胀内存", display_name), cx);
-                    } else {
-                        view.set_toast(
-                            format!(
-                                "已请求退出 {}（预计释放 {}）",
-                                display_name,
-                                format_size(freed_est)
-                            ),
-                            cx,
-                        );
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(()) => {
+                        let est = format_size(freed_est);
+                        if restart_after {
+                            view.push_history(
+                                HistoryKind::Config,
+                                i18n_rt::hist_relaunch_title(loc, &display_name),
+                                i18n_rt::hist_relaunch_detail(loc, &est),
+                                None,
+                            );
+                            view.set_toast(i18n_rt::toast_relaunched(loc, &display_name), cx);
+                        } else {
+                            view.set_toast(
+                                i18n_rt::toast_quit_requested(loc, &display_name, &est),
+                                cx,
+                            );
+                        }
+                        view.refresh_runtime_now(need_ports, cx);
                     }
-                    view.refresh_runtime_now(need_ports, cx);
-                }
-                Err(e) => {
-                    if !restart_after && !user_canceled {
-                        view.runtime.pending_unresponsive =
-                            Some((family_key.clone(), display_name.clone()));
+                    Err(e) => {
+                        if !restart_after && !user_canceled {
+                            view.runtime.pending_unresponsive =
+                                Some((family_key.clone(), display_name.clone()));
+                        }
+                        view.set_toast(i18n_rt::toast_action_err(loc, &display_name, &e), cx);
                     }
-                    view.set_toast(format!("{}：{}", display_name, e), cx);
                 }
             });
 
@@ -547,13 +551,14 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| match res {
                 Ok(cnt) => {
+                    let loc = current_locale();
                     view.push_history(
                         HistoryKind::Clean,
-                        format!("强制终止 {}", name),
-                        format!("共终止 {} 个家族进程", cnt),
+                        i18n_rt::hist_force_kill_title(loc, &name),
+                        i18n_rt::hist_force_kill_detail(loc, cnt),
                         Some(format!("-{}", format_size(mem))),
                     );
-                    view.set_toast(format!("已强制终止 {}（{} 个进程）", name, cnt), cx);
+                    view.set_toast(i18n_rt::toast_force_killed(loc, &name, cnt), cx);
                     view.refresh_runtime_now(need_ports, cx);
                 }
                 Err(e) => view.set_toast(e, cx),
@@ -594,17 +599,13 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| match res {
                 Ok(cnt) => {
-                    if was_frozen {
-                        view.set_toast(format!("已恢复 {} 运行（{} 个进程）", name, cnt), cx);
+                    let loc = current_locale();
+                    let msg = if was_frozen {
+                        i18n_rt::toast_thawed(loc, &name, cnt)
                     } else {
-                        view.set_toast(
-                            format!(
-                                "已冻结 {}（{} 个进程，退出 AppCycle 时会自动恢复）",
-                                name, cnt
-                            ),
-                            cx,
-                        );
-                    }
+                        i18n_rt::toast_frozen(loc, &name, cnt)
+                    };
+                    view.set_toast(msg, cx);
                     view.refresh_runtime_now(need_ports, cx);
                 }
                 Err(e) => view.set_toast(e, cx),
@@ -621,7 +622,8 @@ impl AppCycleView {
                 .spawn(async move { thaw_all_frozen_processes() })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                view.set_toast(format!("已恢复全部 {} 个冻结进程", cnt), cx);
+                let loc = current_locale();
+                view.set_toast(i18n_rt::toast_thawed_all(loc, cnt), cx);
                 view.refresh_runtime_now(need_ports, cx);
             });
         })
@@ -653,16 +655,17 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| match res {
                 Ok(()) => {
+                    let loc = current_locale();
                     match follow_up {
                         SingleKillFollowUp::ReleasePort(port) => {
                             view.push_history(
                                 HistoryKind::Clean,
-                                format!("释放本地端口 :{}", port),
-                                format!("终止进程 {} (PID {})", proc_name, pid),
+                                i18n_rt::hist_release_port_title(loc, port),
+                                i18n_rt::hist_term_proc_detail(loc, &proc_name, pid),
                                 None,
                             );
                             view.set_toast(
-                                format!("已释放端口 :{}（终止 {} · PID {}）", port, proc_name, pid),
+                                i18n_rt::toast_released_port(loc, port, &proc_name, pid),
                                 cx,
                             );
                         }
@@ -671,15 +674,15 @@ impl AppCycleView {
                             view.roadmap.startup_tab = StartupSubTab::Launchd;
                             view.startup_filter = StartupFilter::All;
                             view.set_toast(
-                                format!(
-                                    "已终止 {}，请在自启动列表中禁用「{}」防止自动复活",
-                                    proc_name, label
-                                ),
+                                i18n_rt::toast_killed_goto_startup(loc, &proc_name, &label),
                                 cx,
                             );
                         }
                         SingleKillFollowUp::None => {
-                            view.set_toast(format!("已终止进程 {} (PID {})", proc_name, pid), cx);
+                            view.set_toast(
+                                i18n_rt::toast_terminated_proc(loc, &proc_name, pid),
+                                cx,
+                            );
                         }
                     }
                     view.refresh_runtime_now(need_ports, cx);
@@ -712,15 +715,18 @@ impl AppCycleView {
                 .background_executor()
                 .spawn(async move { quit_app(&b, &n) })
                 .await;
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(()) => {
-                    if let Some(a) = view.apps.iter_mut().find(|a| a.id == app_id) {
-                        a.running = false;
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(()) => {
+                        if let Some(a) = view.apps.iter_mut().find(|a| a.id == app_id) {
+                            a.running = false;
+                        }
+                        view.set_toast(i18n_rt::toast_quit_sent(loc, &app_name), cx);
+                        view.refresh_runtime_now(false, cx);
                     }
-                    view.set_toast(format!("已发送退出指令：{}", app_name), cx);
-                    view.refresh_runtime_now(false, cx);
+                    Err(e) => view.set_toast(i18n_rt::toast_action_err(loc, &app_name, &e), cx),
                 }
-                Err(e) => view.set_toast(format!("{}：{}", app_name, e), cx),
             });
         })
         .detach();

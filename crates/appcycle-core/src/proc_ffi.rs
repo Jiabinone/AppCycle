@@ -14,9 +14,9 @@ pub enum MemoryPressure {
 impl MemoryPressure {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Normal => "正常",
-            Self::Warning => "偏高",
-            Self::Critical => "临界",
+            Self::Normal => crate::i18n::pick("正常", "Normal"),
+            Self::Warning => crate::i18n::pick("偏高", "Elevated"),
+            Self::Critical => crate::i18n::pick("临界", "Critical"),
         }
     }
 
@@ -651,22 +651,16 @@ mod macos_impl {
         proc_name: &str,
     ) -> Result<(), String> {
         if !matches!(sig, SIG_TERM | SIG_KILL | SIG_STOP | SIG_CONT) {
-            return Err(format!("已拦截：不支持的进程控制信号 ({})", sig));
+            return Err(crate::i18n_err::proc_unsupported_sig(sig));
         }
         let Ok(pid_i32) = i32::try_from(pid) else {
-            return Err(format!("已拦截：无效 PID {}（超出正有符号整数范围）", pid));
+            return Err(crate::i18n_err::proc_invalid_pid(pid));
         };
         if pid_i32 <= 1 || pid == std::process::id() || pid == parent_pid() {
-            return Err(format!(
-                "已拦截：禁止向系统根进程、父进程或 AppCycle 自身 (PID {}) 发送信号",
-                pid
-            ));
+            return Err(crate::i18n_err::proc_self_or_root(pid));
         }
         if is_critical_protected_process(pid, exe_path, proc_name) {
-            return Err(format!(
-                "已拦截：{} (PID {}) 属于系统核心受保护进程",
-                proc_name, pid
-            ));
+            return Err(crate::i18n_err::proc_protected(proc_name, pid));
         }
 
         let Some((live_uid, live_start, live_exe, live_name)) = query_pid_live_identity_full(pid)
@@ -680,37 +674,22 @@ mod macos_impl {
             if probe != 0 && err == 3 {
                 return Ok(());
             }
-            return Err(format!(
-                "已安全中止：无法核实 PID {} 的内核实时身份（权限不足或状态异常）",
-                pid
-            ));
+            return Err(crate::i18n_err::proc_identity_unverified(pid));
         };
 
         if live_uid != current_uid() {
-            return Err(format!(
-                "已拦截：{} (PID {}) 属于其他系统用户 (UID {})，禁止跨用户发送信号",
-                live_name, pid, live_uid
-            ));
+            return Err(crate::i18n_err::proc_other_user(&live_name, pid, live_uid));
         }
         if sig == SIG_STOP && is_input_method_process(&live_exe) {
-            return Err(format!(
-                "已拦截：{} 属于输入法进程，冻结会导致全局键盘输入卡死（请改用退出或重启释放）",
-                live_name
-            ));
+            return Err(crate::i18n_err::proc_input_method_freeze(&live_name));
         }
         if let Some(exp) = expected_start_tvsec
             && (exp == 0 || live_start == 0 || live_start != exp)
         {
-            return Err(format!(
-                "目标进程已退出或 PID {} 已被新进程 ({}) 复用，已安全中止信号发送",
-                pid, live_name
-            ));
+            return Err(crate::i18n_err::proc_pid_reused(pid, &live_name));
         }
         if is_critical_protected_process(pid, &live_exe, &live_name) {
-            return Err(format!(
-                "已拦截：{} (PID {}) 属于系统核心受保护进程",
-                live_name, pid
-            ));
+            return Err(crate::i18n_err::proc_protected(&live_name, pid));
         }
 
         let rc = unsafe { kill(pid_i32, sig) };
@@ -723,14 +702,8 @@ mod macos_impl {
         };
         match err {
             3 => Ok(()),
-            1 => Err(format!(
-                "权限不足：无法向 {} (PID {}) 发送信号",
-                live_name, pid
-            )),
-            _ => Err(format!(
-                "向 {} (PID {}) 发送信号失败 (errno={})",
-                live_name, pid, err
-            )),
+            1 => Err(crate::i18n_err::proc_perm_denied(&live_name, pid)),
+            _ => Err(crate::i18n_err::proc_signal_failed(&live_name, pid, err)),
         }
     }
 }
@@ -781,7 +754,11 @@ mod macos_impl {
         _exe_path: &str,
         _proc_name: &str,
     ) -> Result<(), String> {
-        Err("当前平台不支持 macOS 进程信号控制".into())
+        Err(crate::i18n::pick(
+            "当前平台不支持 macOS 进程信号控制",
+            "macOS process signaling is not supported on this platform",
+        )
+        .into())
     }
 }
 

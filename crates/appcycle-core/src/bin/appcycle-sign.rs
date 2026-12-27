@@ -34,7 +34,7 @@ fn base64_encode(input: &[u8]) -> String {
 fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
     let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if !clean.len().is_multiple_of(4) {
-        return Err("Base64 长度不合法".into());
+        return Err(appcycle_core::i18n::pick("Base64 长度不合法", "Invalid Base64 length").into());
     }
     let val = |c: u8| -> Option<u32> {
         match c {
@@ -47,20 +47,21 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
         }
     };
     let mut out = Vec::with_capacity(clean.len() / 4 * 3);
+    let invalid_char = || appcycle_core::i18n::pick("Base64 非法字符", "Invalid Base64 character");
     for chunk in clean.chunks(4) {
-        let a = val(chunk[0]).ok_or("Base64 非法字符")?;
-        let b = val(chunk[1]).ok_or("Base64 非法字符")?;
+        let a = val(chunk[0]).ok_or_else(invalid_char)?;
+        let b = val(chunk[1]).ok_or_else(invalid_char)?;
         let pad2 = chunk[2] == b'=';
         let pad3 = chunk[3] == b'=';
         let c = if pad2 {
             0
         } else {
-            val(chunk[2]).ok_or("Base64 非法字符")?
+            val(chunk[2]).ok_or_else(invalid_char)?
         };
         let d = if pad3 {
             0
         } else {
-            val(chunk[3]).ok_or("Base64 非法字符")?
+            val(chunk[3]).ok_or_else(invalid_char)?
         };
         let triple = (a << 18) | (b << 12) | (c << 6) | d;
         out.push(((triple >> 16) & 0xff) as u8);
@@ -75,11 +76,21 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
 }
 
 fn load_signing_key(path: &Path) -> Result<SigningKey, String> {
-    let raw = fs::read_to_string(path).map_err(|e| format!("读取私钥失败: {}", e))?;
+    let raw = fs::read_to_string(path).map_err(|e| {
+        format!(
+            "{}: {}",
+            appcycle_core::i18n::pick("读取私钥失败", "Failed to read private key"),
+            e
+        )
+    })?;
     let bytes = base64_decode(raw.trim())?;
-    let arr: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| "私钥长度必须为 32 字节（Base64 编码）".to_string())?;
+    let arr: [u8; 32] = bytes.try_into().map_err(|_| {
+        appcycle_core::i18n::pick(
+            "私钥长度必须为 32 字节（Base64 编码）",
+            "Private key must be 32 bytes (Base64 encoded)",
+        )
+        .to_string()
+    })?;
     Ok(SigningKey::from_bytes(&arr))
 }
 
@@ -90,13 +101,30 @@ fn cmd_keygen(key_path: &Path) -> Result<(), String> {
         return Ok(());
     }
     if let Some(parent) = key_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建密钥目录失败: {}", e))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "{}: {}",
+                appcycle_core::i18n::pick("创建密钥目录失败", "Failed to create key directory"),
+                e
+            )
+        })?;
         let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
     }
     let mut seed = [0u8; 32];
-    let mut rng = fs::File::open("/dev/urandom").map_err(|e| format!("打开随机源失败: {}", e))?;
-    rng.read_exact(&mut seed)
-        .map_err(|e| format!("读取随机字节失败: {}", e))?;
+    let mut rng = fs::File::open("/dev/urandom").map_err(|e| {
+        format!(
+            "{}: {}",
+            appcycle_core::i18n::pick("打开随机源失败", "Failed to open random source"),
+            e
+        )
+    })?;
+    rng.read_exact(&mut seed).map_err(|e| {
+        format!(
+            "{}: {}",
+            appcycle_core::i18n::pick("读取随机字节失败", "Failed to read random bytes"),
+            e
+        )
+    })?;
 
     let sk = SigningKey::from_bytes(&seed);
     let mut f = OpenOptions::new()
@@ -104,16 +132,34 @@ fn cmd_keygen(key_path: &Path) -> Result<(), String> {
         .create_new(true)
         .mode(0o600)
         .open(key_path)
-        .map_err(|e| format!("写入私钥文件失败: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                appcycle_core::i18n::pick("写入私钥文件失败", "Failed to create private key file"),
+                e
+            )
+        })?;
     use std::io::Write;
-    writeln!(f, "{}", base64_encode(&seed)).map_err(|e| format!("保存私钥失败: {}", e))?;
+    writeln!(f, "{}", base64_encode(&seed)).map_err(|e| {
+        format!(
+            "{}: {}",
+            appcycle_core::i18n::pick("保存私钥失败", "Failed to save private key"),
+            e
+        )
+    })?;
     println!("{}", base64_encode(sk.verifying_key().as_bytes()));
     Ok(())
 }
 
 fn cmd_sign(key_path: &Path, target_path: &Path) -> Result<(), String> {
     let sk = load_signing_key(key_path)?;
-    let data = fs::read(target_path).map_err(|e| format!("读取待签名文件失败: {}", e))?;
+    let data = fs::read(target_path).map_err(|e| {
+        format!(
+            "{}: {}",
+            appcycle_core::i18n::pick("读取待签名文件失败", "Failed to read file to sign"),
+            e
+        )
+    })?;
     let sig = sk.sign(&data);
     println!("{}", base64_encode(&sig.to_bytes()));
     Ok(())
@@ -133,13 +179,18 @@ fn main() {
                 println!("{}", base64_encode(sk.verifying_key().as_bytes()));
             })
         }
-        _ => Err(
-            "用法:\n  appcycle-sign keygen <key_file>\n  appcycle-sign pubkey <key_file>\n  appcycle-sign sign <key_file> <artifact_file>\n  appcycle-sign verify <release.zip> <version>"
-                .into(),
-        ),
+        _ => Err(appcycle_core::i18n::pick(
+            "用法:\n  appcycle-sign keygen <key_file>\n  appcycle-sign pubkey <key_file>\n  appcycle-sign sign <key_file> <artifact_file>\n  appcycle-sign verify <release.zip> <version>",
+            "Usage:\n  appcycle-sign keygen <key_file>\n  appcycle-sign pubkey <key_file>\n  appcycle-sign sign <key_file> <artifact_file>\n  appcycle-sign verify <release.zip> <version>",
+        )
+        .into()),
     };
     if let Err(e) = res {
-        eprintln!("appcycle-sign 错误: {}", e);
+        eprintln!(
+            "{}: {}",
+            appcycle_core::i18n::pick("appcycle-sign 错误", "appcycle-sign error"),
+            e
+        );
         process::exit(1);
     }
 }

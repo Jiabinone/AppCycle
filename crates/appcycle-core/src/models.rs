@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::i18n::{Locale, current_locale};
+use crate::i18n_core;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AppSource {
     Homebrew,
@@ -11,13 +14,12 @@ pub enum AppSource {
 }
 
 impl AppSource {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::app_source_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Homebrew => "Homebrew",
-            Self::AppStore => "App Store",
-            Self::Manual => "手动安装",
-            Self::System => "系统内置",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -30,22 +32,20 @@ pub enum Arch {
 }
 
 impl Arch {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::arch_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Arm64 => "Apple Silicon",
-            Self::Universal => "Universal",
-            Self::Intel => "Intel (Rosetta)",
-            Self::Unknown => "未知架构",
-        }
+        self.label_for(current_locale())
+    }
+
+    pub fn short_for(self, locale: Locale) -> &'static str {
+        i18n_core::arch_short(self, locale)
     }
 
     pub fn short(self) -> &'static str {
-        match self {
-            Self::Arm64 => "ARM64",
-            Self::Universal => "Universal",
-            Self::Intel => "Intel",
-            Self::Unknown => "未知",
-        }
+        self.short_for(current_locale())
     }
 }
 
@@ -67,18 +67,18 @@ impl ResidualFile {
     }
 
     /// 残留文件风险分级（参考 Uninstally / AppCleaner 安全评分机制）。
+    pub fn safety_label_for(&self, locale: Locale) -> &'static str {
+        i18n_core::residual_safety_label(
+            !self.shared_with.is_empty(),
+            self.path.starts_with("/Library/"),
+            self.is_cache,
+            self.category == "Preferences" || self.category == "LaunchAgents",
+            locale,
+        )
+    }
+
     pub fn safety_label(&self) -> &'static str {
-        if !self.shared_with.is_empty() {
-            "共享数据 · 谨慎"
-        } else if self.path.starts_with("/Library/") {
-            "系统级 · 谨慎"
-        } else if self.is_cache {
-            "安全清理"
-        } else if self.category == "Preferences" || self.category == "LaunchAgents" {
-            "配置项"
-        } else {
-            "用户数据 · 谨慎"
-        }
+        self.safety_label_for(current_locale())
     }
 }
 
@@ -124,32 +124,20 @@ pub enum WebAppKind {
 }
 
 impl WebAppKind {
+    pub fn source_label_for(self, locale: Locale) -> &'static str {
+        i18n_core::web_app_source_label(self, locale)
+    }
+
     pub fn source_label(self) -> &'static str {
-        match self {
-            Self::Safari => "Safari 网页应用",
-            Self::Chrome => "Chrome 网页应用",
-            Self::Edge => "Edge 网页应用",
-            Self::Brave => "Brave 网页应用",
-            Self::Vivaldi => "Vivaldi 网页应用",
-            Self::Arc => "Arc 网页应用",
-            Self::Opera => "Opera 网页应用",
-            Self::Doubao => "豆包网页应用",
-            Self::Chromium => "Chromium 网页应用",
-        }
+        self.source_label_for(current_locale())
+    }
+
+    pub fn arch_label_for(self, locale: Locale) -> &'static str {
+        i18n_core::web_app_arch_label(self, locale)
     }
 
     pub fn arch_label(self) -> &'static str {
-        match self {
-            Self::Safari => "WebKit 网页应用容器",
-            Self::Chrome => "Chrome 网页应用容器",
-            Self::Edge => "Edge 网页应用容器",
-            Self::Brave => "Brave 网页应用容器",
-            Self::Vivaldi => "Vivaldi 网页应用容器",
-            Self::Arc => "Arc 网页应用容器",
-            Self::Opera => "Opera 网页应用容器",
-            Self::Doubao => "豆包网页应用容器",
-            Self::Chromium => "Chromium 网页应用容器",
-        }
+        self.arch_label_for(current_locale())
     }
 
     pub fn suite_key(self) -> &'static str {
@@ -240,28 +228,40 @@ impl AppEntry {
         self.web_app_kind() == Some(WebAppKind::Safari)
     }
 
-    pub fn source_label(&self) -> &'static str {
+    pub fn source_label_for(&self, locale: Locale) -> &'static str {
         if let Some(kind) = self.web_app_kind() {
-            kind.source_label()
+            kind.source_label_for(locale)
         } else {
-            self.source.label()
+            self.source.label_for(locale)
+        }
+    }
+
+    pub fn source_label(&self) -> &'static str {
+        self.source_label_for(current_locale())
+    }
+
+    pub fn arch_short_label_for(&self, locale: Locale) -> &'static str {
+        if self.is_web_app() {
+            i18n_core::web_app_short_arch(locale)
+        } else {
+            self.arch.short_for(locale)
         }
     }
 
     pub fn arch_short_label(&self) -> &'static str {
-        if self.is_web_app() {
-            "Web 容器"
+        self.arch_short_label_for(current_locale())
+    }
+
+    pub fn arch_label_for(&self, locale: Locale) -> &'static str {
+        if let Some(kind) = self.web_app_kind() {
+            kind.arch_label_for(locale)
         } else {
-            self.arch.short()
+            self.arch.label_for(locale)
         }
     }
 
     pub fn arch_label(&self) -> &'static str {
-        if let Some(kind) = self.web_app_kind() {
-            kind.arch_label()
-        } else {
-            self.arch.label()
-        }
+        self.arch_label_for(current_locale())
     }
     pub fn data_size_bytes(&self) -> u64 {
         self.residuals.iter().map(|r| r.size_bytes).sum()
@@ -313,23 +313,12 @@ impl AppEntry {
     }
 
     /// 自动识别同系列中的伴生组件角色（如 Safari 扩展、辅助进程、更新器等）。
+    pub fn companion_role_for(&self, locale: Locale) -> Option<&'static str> {
+        i18n_core::companion_role_label(&self.name.to_lowercase(), locale)
+    }
+
     pub fn companion_role(&self) -> Option<&'static str> {
-        let lower = self.name.to_lowercase();
-        if lower.contains("for safari") || lower.contains("safari extension") {
-            Some("Safari 扩展")
-        } else if lower.contains("for chrome") {
-            Some("Chrome 扩展")
-        } else if lower.contains("autoupdate") || lower.contains("updater") {
-            Some("更新器")
-        } else if lower.contains("uninstaller") {
-            Some("卸载器")
-        } else if lower.contains("helper") || lower.contains("daemon") || lower.contains("agent") {
-            Some("辅助组件")
-        } else if lower.contains("toolbox") {
-            Some("工具箱")
-        } else {
-            None
-        }
+        self.companion_role_for(current_locale())
     }
 }
 
@@ -390,37 +379,8 @@ pub fn deduped_total_bytes(apps: &[&AppEntry]) -> u64 {
 }
 
 /// 为应用套件生成友好显示名称（如 `1password` -> `1Password`、`microsoft` -> `Microsoft`）。
-pub fn suite_display_name(apps: &[&AppEntry], key: &str) -> String {
-    let known = match key {
-        "1password" => Some("1Password"),
-        "microsoft" => Some("Microsoft"),
-        "jetbrains" => Some("JetBrains"),
-        "adobe" => Some("Adobe"),
-        "google" => Some("Google"),
-        "apple" => Some("Apple"),
-        "safari-webapp" => Some("Safari 网页应用"),
-        "chrome-webapp" => Some("Chrome 网页应用"),
-        "edge-webapp" => Some("Edge 网页应用"),
-        "brave-webapp" => Some("Brave 网页应用"),
-        "vivaldi-webapp" => Some("Vivaldi 网页应用"),
-        "arc-webapp" => Some("Arc 网页应用"),
-        "opera-webapp" => Some("Opera 网页应用"),
-        "doubao-webapp" => Some("豆包网页应用"),
-        "chromium-webapp" => Some("Chromium 网页应用"),
-        "netease" => Some("网易 NetEase"),
-        "tencent" => Some("腾讯 Tencent"),
-        "bytedance" => Some("字节跳动"),
-        "alibaba" | "alipay" => Some("阿里巴巴"),
-        "github" => Some("GitHub"),
-        "openai" => Some("OpenAI"),
-        "anthropic" => Some("Anthropic"),
-        "docker" => Some("Docker"),
-        "spotify" => Some("Spotify"),
-        "raycast" => Some("Raycast"),
-        "setapp" => Some("Setapp"),
-        _ => None,
-    };
-    if let Some(name) = known {
+pub fn suite_display_name_for(apps: &[&AppEntry], key: &str, locale: Locale) -> String {
+    if let Some(name) = i18n_core::known_suite_display_name(key, locale) {
         return name.to_string();
     }
     if let Some(shortest) = apps.iter().min_by_key(|a| a.name.len()) {
@@ -437,8 +397,12 @@ pub fn suite_display_name(apps: &[&AppEntry], key: &str) -> String {
     let mut chars = key.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-        None => "其他应用".to_string(),
+        None => i18n_core::suite_other_apps(locale).to_string(),
     }
+}
+
+pub fn suite_display_name(apps: &[&AppEntry], key: &str) -> String {
+    suite_display_name_for(apps, key, current_locale())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,14 +415,12 @@ pub enum UpdateSource {
 }
 
 impl UpdateSource {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::update_source_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "全部",
-            Self::Homebrew => "Homebrew",
-            Self::AppStore => "App Store",
-            Self::Sparkle => "Sparkle",
-            Self::Toolchain => "开发工具链",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -522,15 +484,12 @@ pub enum CleanupKind {
 }
 
 impl CleanupKind {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::cleanup_kind_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Cache => "应用缓存",
-            Self::Orphan => "孤儿残留",
-            Self::Installer => "下载安装包",
-            Self::AiModel => "AI 本地模型",
-            Self::Xcode => "Xcode / 模拟器",
-            Self::Container => "Docker / 容器",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -553,12 +512,12 @@ pub enum StartupScope {
 }
 
 impl StartupScope {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::startup_scope_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::UserAgent => "用户 Agent",
-            Self::SystemDaemon => "系统 Daemon",
-            Self::LoginItem => "登录项",
-        }
+        self.label_for(current_locale())
     }
 }
 
@@ -650,14 +609,12 @@ pub enum HistoryKind {
 }
 
 impl HistoryKind {
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        i18n_core::history_kind_label(self, locale)
+    }
+
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Install => "安装",
-            Self::Update => "更新",
-            Self::Uninstall => "卸载",
-            Self::Clean => "清理",
-            Self::Config => "配置",
-        }
+        self.label_for(current_locale())
     }
 }
 

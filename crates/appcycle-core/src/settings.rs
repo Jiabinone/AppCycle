@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use crate::i18n::current_locale;
+use crate::i18n_core;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,6 +20,8 @@ pub(crate) fn offline_checks() -> bool {
 #[serde(default)]
 pub struct AppSettings {
     // 常规与外观
+    #[serde(default, deserialize_with = "crate::i18n::deserialize_app_language")]
+    pub language: crate::i18n::AppLanguage,
     pub dark_mode: bool,
     pub auto_scan_on_launch: bool,
     pub launch_at_login: bool,
@@ -66,6 +70,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            language: crate::i18n::AppLanguage::System,
             dark_mode: true,
             auto_scan_on_launch: true,
             launch_at_login: false,
@@ -161,12 +166,21 @@ impl AppSettings {
     }
 
     pub fn save(&self) -> Result<PathBuf, String> {
-        let path = Self::settings_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+        let loc = current_locale();
+        let path = Self::settings_path().ok_or_else(|| i18n_core::err_no_home_dir(loc))?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {}", e))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                i18n_core::fmt1(
+                    loc,
+                    "创建配置目录失败: ",
+                    "Failed to create config directory: ",
+                    e,
+                )
+            })?;
         }
-        let json =
-            serde_json::to_string_pretty(self).map_err(|e| format!("序列化设置失败: {}", e))?;
+        let json = serde_json::to_string_pretty(self).map_err(|e| {
+            i18n_core::fmt1(loc, "序列化设置失败: ", "Failed to serialize settings: ", e)
+        })?;
         write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
         OFFLINE_CHECKS.store(self.offline_mode, Ordering::Release);
         Ok(path)

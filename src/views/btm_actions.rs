@@ -8,6 +8,7 @@ use appcycle_core::startup::{remove_startup_item, scan_startup_items, toggle_sta
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, startup as i18n};
 
 pub(crate) struct BtmGroup {
     pub(crate) key: String,
@@ -81,27 +82,24 @@ impl AppCycleView {
                 view.roadmap.btm_busy = false;
                 match res {
                     Ok((fresh_startups, fresh_btm_opt)) => {
+                        let loc = current_locale();
                         view.startup_items = fresh_startups;
-                        let act = if enable { "启用" } else { "禁用" };
+                        let synced = fresh_btm_opt.is_some();
                         if let Some(fresh_btm) = fresh_btm_opt {
                             view.roadmap.btm_entries = fresh_btm;
                             view.roadmap.btm_scanned_once = true;
-                            view.set_toast(format!("已{} {}", act, label), cx);
                         } else {
                             for item in &mut view.roadmap.btm_entries {
                                 if item.linked_startup_path.as_deref() == Some(path.as_str()) {
                                     item.linked_startup_enabled = Some(enable);
                                 }
                             }
-                            view.set_toast(
-                                format!("已{} {}（点「刷新 BTM」可同步最新系统库）", act, label),
-                                cx,
-                            );
                         }
+                        view.set_toast(i18n::btm_toast_toggled(loc, enable, &label, synced), cx);
                         view.push_history(
                             HistoryKind::Config,
-                            format!("BTM 联动{} {}", act, label),
-                            format!("已同步更新 launchd 配置 {}", path),
+                            i18n::btm_history_toggle_title(loc, enable, &label),
+                            i18n::btm_history_toggle_detail(loc, &path),
                             None,
                         );
                     }
@@ -150,11 +148,12 @@ impl AppCycleView {
                 view.roadmap.btm_busy = false;
                 match res {
                     Ok((fresh_startups, fresh_btm_opt)) => {
+                        let loc = current_locale();
                         view.startup_items = fresh_startups;
+                        let synced = fresh_btm_opt.is_some();
                         if let Some(fresh_btm) = fresh_btm_opt {
                             view.roadmap.btm_entries = fresh_btm;
                             view.roadmap.btm_scanned_once = true;
-                            view.set_toast(format!("已移除 {} 的后台配置", name), cx);
                         } else {
                             for item in &mut view.roadmap.btm_entries {
                                 if item.linked_startup_path.as_deref() == Some(path.as_str()) {
@@ -163,18 +162,12 @@ impl AppCycleView {
                                     item.linked_startup_enabled = None;
                                 }
                             }
-                            view.set_toast(
-                                format!(
-                                    "已移除 {} 的后台配置（点「刷新 BTM」可同步最新系统库）",
-                                    name
-                                ),
-                                cx,
-                            );
                         }
+                        view.set_toast(i18n::btm_toast_removed(loc, &name, synced), cx);
                         view.push_history(
                             HistoryKind::Clean,
-                            format!("BTM 联动移除 {}", name),
-                            format!("已移除关联 launchd 配置 {}", path),
+                            i18n::btm_history_remove_title(loc, &name),
+                            i18n::btm_history_remove_detail(loc, &path),
                             None,
                         );
                     }
@@ -213,11 +206,22 @@ impl AppCycleView {
                 view.roadmap.btm_busy = false;
                 match res {
                     Ok((fresh_startups, fresh_btm_res)) => {
+                        let loc = current_locale();
                         view.startup_items = fresh_startups;
                         view.push_history(
                             HistoryKind::Clean,
-                            "重置 macOS BTM 后台许可数据库".into(),
-                            "已执行 sfltool resetbtm 清理幽灵残留记录".into(),
+                            pick_for(
+                                loc,
+                                "重置 macOS BTM 后台许可数据库",
+                                "Reset macOS BTM Database",
+                            )
+                            .into(),
+                            pick_for(
+                                loc,
+                                "已执行 sfltool resetbtm 清理幽灵残留记录",
+                                "Ran sfltool resetbtm to clear ghost background entries",
+                            )
+                            .into(),
                             None,
                         );
                         match fresh_btm_res {
@@ -225,18 +229,16 @@ impl AppCycleView {
                                 view.roadmap.btm_entries = fresh;
                                 view.roadmap.btm_scanned_once = true;
                                 view.set_toast(
-                                    "已重置 BTM 数据库（建议稍后重启 Mac 使登录项完全重建）",
+                                    pick_for(
+                                        loc,
+                                        "已重置 BTM 数据库（建议稍后重启 Mac 使登录项完全重建）",
+                                        "BTM database reset (restart your Mac to fully rebuild login items)",
+                                    ),
                                     cx,
                                 );
                             }
                             Err(err) => {
-                                view.set_toast(
-                                    format!(
-                                        "BTM 已重置，但重扫失败（{}），请稍后点「刷新 BTM」",
-                                        err
-                                    ),
-                                    cx,
-                                );
+                                view.set_toast(i18n::btm_toast_reset_rescan_err(loc, &err), cx);
                             }
                         }
                     }
@@ -291,7 +293,12 @@ impl AppCycleView {
             .map(|(key, group_items)| {
                 let is_other = key == "__other__";
                 let title = if is_other {
-                    "其他与未归属后台项".into()
+                    pick_for(
+                        current_locale(),
+                        "其他与未归属后台项",
+                        "Other & Unassigned Items",
+                    )
+                    .into()
                 } else {
                     key.clone()
                 };

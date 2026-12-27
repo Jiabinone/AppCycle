@@ -4,6 +4,7 @@ use appcycle_core::process::{copy_to_clipboard, read_from_clipboard};
 use gpui::{Context, KeyDownEvent, Window};
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{apps as t, current_locale};
 use crate::views::roadmap_state::{
     DiscoverSubTab, InlineSearchKind, StartupSubTab, TextInputField,
 };
@@ -135,27 +136,26 @@ impl AppCycleView {
 
         // 录制自定义快捷键模式：捕获 ⌘ + 单字符（按 Esc 取消，自动拦截保留冲突键）
         if let Some(slot) = self.recording_shortcut {
+            let loc = current_locale();
             if key == "escape" {
                 self.recording_shortcut = None;
-                self.set_toast("已取消快捷键录制", cx);
+                self.set_toast(t::shortcut_record_cancelled(loc), cx);
                 return;
             }
             if cmd && key.chars().count() == 1 {
                 let reserved = [
                     "1", "2", "3", "4", "5", "6", "7", "/", "k", "a", "c", "x", "v", "w", "q",
                 ];
+                let key_upper = key.to_uppercase();
                 if reserved.contains(&key) {
-                    self.set_toast(
-                        format!("⌘{} 为系统/保留键位，请换一个键", key.to_uppercase()),
-                        cx,
-                    );
+                    self.set_toast(t::shortcut_reserved_toast(loc, &key_upper), cx);
                     return;
                 }
                 let conflict = (slot != "search" && self.settings.shortcut_search == key)
                     || (slot != "rescan" && self.settings.shortcut_rescan == key)
                     || (slot != "settings" && self.settings.shortcut_settings == key);
                 if conflict {
-                    self.set_toast(format!("⌘{} 已被其他动作占用", key.to_uppercase()), cx);
+                    self.set_toast(t::shortcut_conflict_toast(loc, &key_upper), cx);
                     return;
                 }
                 match slot {
@@ -166,7 +166,7 @@ impl AppCycleView {
                 }
                 self.recording_shortcut = None;
                 self.save_settings(cx);
-                self.set_toast(format!("已更新快捷键为 ⌘{}", key.to_uppercase()), cx);
+                self.set_toast(t::shortcut_updated_toast(loc, &key_upper), cx);
                 return;
             }
             return;

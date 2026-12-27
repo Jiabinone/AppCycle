@@ -12,11 +12,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{cleanup as i18n, current_locale};
 use crate::ui::{badge, card, checkbox, progress_bar, section_header};
 use crate::views::roadmap_state::CleanupSubTab;
 
 impl AppCycleView {
     pub(crate) fn render_cleanup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         if self.roadmap.cleanup_tab != CleanupSubTab::System {
             let body: gpui::AnyElement = match self.roadmap.cleanup_tab {
@@ -32,8 +34,8 @@ impl AppCycleView {
                 .gap(px(12.0))
                 .overflow_hidden()
                 .child(section_header(
-                    "深度清理",
-                    "系统开发缓存、AI/Xcode/Docker 专项清理、项目产物 Purge 与空间透视".into(),
+                    i18n::page_title(loc),
+                    i18n::page_subtitle_alt(loc).into(),
                     None,
                     p,
                 ))
@@ -63,33 +65,33 @@ impl AppCycleView {
         );
 
         let mut tabs = vec![
-            (None, format!("全部 ({})", count_all)),
+            (None, i18n::filter_all(loc, count_all)),
             (
                 Some(CleanupKind::Cache),
-                format!("应用缓存 ({})", count_cache),
+                i18n::filter_cache(loc, count_cache),
             ),
             (
                 Some(CleanupKind::Orphan),
-                format!("孤儿残留 ({})", count_orphan),
+                i18n::filter_orphan(loc, count_orphan),
             ),
             (
                 Some(CleanupKind::Installer),
-                format!("安装包 ({})", count_installer),
+                i18n::filter_installer(loc, count_installer),
             ),
         ];
         if count_ai > 0 {
-            tabs.push((
-                Some(CleanupKind::AiModel),
-                format!("AI 模型 ({})", count_ai),
-            ));
+            tabs.push((Some(CleanupKind::AiModel), i18n::filter_ai(loc, count_ai)));
         }
         if count_xcode > 0 {
-            tabs.push((Some(CleanupKind::Xcode), format!("Xcode ({})", count_xcode)));
+            tabs.push((
+                Some(CleanupKind::Xcode),
+                i18n::filter_xcode(loc, count_xcode),
+            ));
         }
         if count_container > 0 {
             tabs.push((
                 Some(CleanupKind::Container),
-                format!("容器 ({})", count_container),
+                i18n::filter_container(loc, count_container),
             ));
         }
 
@@ -140,8 +142,8 @@ impl AppCycleView {
             .gap(px(14.0))
             .overflow_hidden()
             .child(section_header(
-                "深度清理",
-                "分类折叠管理开发缓存、AI/Xcode/Docker 专项、孤儿残留与项目构建产物".into(),
+                i18n::page_title(loc),
+                i18n::page_subtitle_system(loc).into(),
                 None,
                 p,
             ))
@@ -167,11 +169,11 @@ impl AppCycleView {
                                         div()
                                             .text_size(px(12.0))
                                             .text_color(p.text_subtle)
-                                            .child(format!("已选 {} 项可释放空间", selected_count)),
+                                            .child(i18n::selected_reclaimable(loc, selected_count)),
                                     )
                                     .when(hidden_selected_count > 0, |d| {
                                         d.child(badge(
-                                            format!("含其他分类 {} 项", hidden_selected_count),
+                                            i18n::hidden_selected_badge(loc, hidden_selected_count),
                                             p.warning_soft,
                                             p.warning,
                                         ))
@@ -221,15 +223,11 @@ impl AppCycleView {
                                             }
                                         }
                                         this.set_toast(
-                                            if cnt > 0 {
-                                                format!("已勾选当前视图下 {} 项安全缓存", cnt)
-                                            } else {
-                                                "当前视图下暂无可自动勾选的安全缓存".into()
-                                            },
+                                            i18n::toast_selected_safe_caches(current_locale(), cnt),
                                             cx,
                                         );
                                     }))
-                                    .child("仅选安全缓存"),
+                                    .child(i18n::btn_select_safe_caches(loc)),
                             )
                             .child(
                                 div()
@@ -247,7 +245,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.select_visible_cleanup_non_special(&visible_ids, cx);
                                     }))
-                                    .child("全选当前"),
+                                    .child(i18n::btn_select_visible(loc)),
                             )
                             .when(selected_count > 0, |d| {
                                 d.child(
@@ -269,7 +267,7 @@ impl AppCycleView {
                                             }
                                             cx.notify();
                                         }))
-                                        .child("清空"),
+                                        .child(i18n::btn_clear_selection(loc)),
                                 )
                             })
                             .child(
@@ -300,24 +298,27 @@ impl AppCycleView {
                                             this.cleanup_modal_open = true;
                                             cx.notify();
                                         } else {
-                                            this.set_toast("请先勾选要清理的项目", cx);
+                                            this.set_toast(
+                                                i18n::toast_select_items_first(current_locale()),
+                                                cx,
+                                            );
                                         }
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        format!("移入废纸篓 ({} 项)", selected_count)
-                                    } else {
-                                        format!("永久删除 ({} 项)", selected_count)
-                                    }),
+                                    .child(i18n::btn_run_clean(
+                                        loc,
+                                        self.settings.use_trash,
+                                        selected_count,
+                                    )),
                             ),
                     ),
             )
             // 空间占用 Top 5 排行卡片（默认收起，点击应用可跳转至详情）
             .when(!top_apps.is_empty(), |d| {
                 let expanded = self.top_apps_expanded;
-                let top_summary = format!(
-                    "最高：{} · {}",
-                    top_apps[0].name,
-                    format_size(top_apps[0].total_size_bytes())
+                let top_summary = i18n::top_apps_summary(
+                    loc,
+                    &top_apps[0].name,
+                    &format_size(top_apps[0].total_size_bytes()),
                 );
                 d.child(
                     card(p)
@@ -357,11 +358,7 @@ impl AppCycleView {
                                                 .text_size(px(12.0))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(p.text_muted)
-                                                .child(if expanded {
-                                                    "空间占用 Top 5 应用（点击直达详情）"
-                                                } else {
-                                                    "空间占用 Top 5 应用"
-                                                }),
+                                                .child(i18n::top_apps_title(loc, expanded)),
                                         ),
                                 )
                                 .child(
@@ -381,7 +378,7 @@ impl AppCycleView {
                                             div()
                                                 .text_size(px(11.0))
                                                 .text_color(p.text_subtle)
-                                                .child(if expanded { "收起" } else { "展开" }),
+                                                .child(i18n::collapse_toggle(loc, expanded)),
                                         ),
                                 ),
                         )
@@ -475,7 +472,7 @@ impl AppCycleView {
                                         .justify_center()
                                         .text_size(px(13.0))
                                         .text_color(p.text_subtle)
-                                        .child("当前分类暂无可清理项目"),
+                                        .child(i18n::empty_category(loc)),
                                 )
                             })
                             .children(group_order.into_iter().enumerate().map(|(g_idx, grp)| {
@@ -539,7 +536,7 @@ impl AppCycleView {
                                                             .child(grp),
                                                     )
                                                     .child(badge(
-                                                        format!("{} 项", grp_count),
+                                                        i18n::item_count_badge(loc, grp_count),
                                                         p.track,
                                                         p.text_muted,
                                                     )),
@@ -580,11 +577,10 @@ impl AppCycleView {
                                                                     cx.notify();
                                                                 },
                                                             ))
-                                                            .child(if grp_all_selected {
-                                                                "取消本组"
-                                                            } else {
-                                                                "全选本组"
-                                                            }),
+                                                            .child(i18n::group_select_toggle(
+                                                                loc,
+                                                                grp_all_selected,
+                                                            )),
                                                     )
                                                     .child(
                                                         div()
@@ -683,14 +679,14 @@ impl AppCycleView {
                                                                         ))
                                                                         .when(is_running, |bd| {
                                                                             bd.child(badge(
-                                                                                "运行中保护",
+                                                                                i18n::badge_running_protected(loc),
                                                                                 p.warning_soft,
                                                                                 p.warning,
                                                                             ))
                                                                         })
                                                                         .when(is_msg, |bd| {
                                                                             bd.child(badge(
-                                                                                "通讯缓存",
+                                                                                i18n::badge_messaging_cache(loc),
                                                                                 p.danger_soft,
                                                                                 p.danger,
                                                                             ))
@@ -734,16 +730,16 @@ impl AppCycleView {
                                                                             )
                                                                         {
                                                                             this.set_toast(
-                                                                                format!(
-                                                                                    "打开 Finder 失败：{}",
-                                                                                    e
+                                                                                i18n::toast_reveal_failed(
+                                                                                    current_locale(),
+                                                                                    &e,
                                                                                 ),
                                                                                 cx,
                                                                             );
                                                                         }
                                                                     },
                                                                 ))
-                                                                .child("定位"),
+                                                                .child(i18n::btn_reveal(loc)),
                                                         )
                                                         .child(
                                                             div()

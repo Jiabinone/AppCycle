@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 
 impl AppCycleView {
     pub(crate) fn trigger_toolchain_upgrade(
@@ -22,8 +23,13 @@ impl AppCycleView {
         if self.active_updates.contains_key(&ukey) {
             return;
         }
-        self.active_updates
-            .insert(ukey.clone(), (0.25, format!("正在升级 {}…", display_name)));
+        self.active_updates.insert(
+            ukey.clone(),
+            (
+                0.25,
+                i18n::progress_upgrading_tool(current_locale(), &display_name),
+            ),
+        );
         self.roadmap.console_open = true;
         cx.notify();
 
@@ -34,13 +40,14 @@ impl AppCycleView {
                 .spawn(async move { upgrade_toolchain_item(&pkg_spec) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.active_updates.remove(&ukey_done);
                 match res {
                     Ok(msg) => {
                         view.updates.retain(|u| u.stable_key() != ukey_done);
                         view.push_history(
                             HistoryKind::Update,
-                            format!("升级工具链 {}", display_name),
+                            i18n::history_upgrade_toolchain(loc, &display_name),
                             msg.clone(),
                             None,
                         );
@@ -62,13 +69,8 @@ impl AppCycleView {
         let p = self.p();
         let cnt = console_log_count();
         let active = self.roadmap.console_open;
-        let label = if cnt > 99 {
-            "日志 99+".to_string()
-        } else if cnt > 0 {
-            format!("日志 {}", cnt)
-        } else {
-            "日志".to_string()
-        };
+        let loc = crate::i18n::current_locale();
+        let label = crate::i18n::shell::console_btn_label(loc, cnt);
         div()
             .id(id)
             .cursor_pointer()
@@ -96,6 +98,7 @@ impl AppCycleView {
             return div().into_any_element();
         }
         let p = self.p();
+        let loc = current_locale();
         let logs = snapshot_console_logs();
         let count = logs.len();
 
@@ -131,13 +134,13 @@ impl AppCycleView {
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("实时控制台日志 (Console)"),
+                                    .child(pick_for(loc, "实时控制台日志 (Console)", "Live Console")),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_subtle)
-                                    .child(format!("最近 {} 条（倒序最新在上）", count)),
+                                    .child(i18n::console_count(loc, count)),
                             ),
                     )
                     .child(
@@ -158,19 +161,32 @@ impl AppCycleView {
                                     .text_size(px(11.0))
                                     .text_color(p.text)
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        let loc = current_locale();
                                         let txt = format_console_logs_plain();
                                         if txt.is_empty() {
-                                            this.set_toast("当前尚无控制台输出", cx);
+                                            this.set_toast(
+                                                pick_for(
+                                                    loc,
+                                                    "当前尚无控制台输出",
+                                                    "No console output yet",
+                                                ),
+                                                cx,
+                                            );
                                         } else {
                                             match copy_text_to_clipboard(&txt) {
-                                                Ok(()) => {
-                                                    this.set_toast("已复制控制台完整日志到剪贴板", cx)
-                                                }
+                                                Ok(()) => this.set_toast(
+                                                    pick_for(
+                                                        loc,
+                                                        "已复制控制台完整日志到剪贴板",
+                                                        "Copied full console log to clipboard",
+                                                    ),
+                                                    cx,
+                                                ),
                                                 Err(e) => this.set_toast(e, cx),
                                             }
                                         }
                                     }))
-                                    .child("复制日志"),
+                                    .child(pick_for(loc, "复制日志", "Copy Log")),
                             )
                             .child(
                                 div()
@@ -188,7 +204,7 @@ impl AppCycleView {
                                         clear_console_logs();
                                         cx.notify();
                                     }))
-                                    .child("清空"),
+                                    .child(i18n::btn_clear(loc)),
                             )
                             .child(
                                 div()
@@ -206,7 +222,7 @@ impl AppCycleView {
                                         this.roadmap.console_open = false;
                                         cx.notify();
                                     }))
-                                    .child("收起"),
+                                    .child(pick_for(loc, "收起", "Hide")),
                             ),
                     ),
             )
@@ -225,7 +241,11 @@ impl AppCycleView {
                             div()
                                 .text_size(px(11.0))
                                 .text_color(p.text_subtle)
-                                .child("执行 Homebrew 升级、接管、清理、换机导入或工具链更新后，原始输出将实时显示在这里。")
+                                .child(pick_for(
+                                    loc,
+                                    "执行 Homebrew 升级、接管、清理、换机导入或工具链更新后，原始输出将实时显示在这里。",
+                                    "Raw output from Homebrew upgrades, adoption, cleanup, migration, and toolchain updates appears here in real time.",
+                                ))
                                 .into_any_element(),
                         ]
                     } else {
@@ -269,15 +289,30 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let lower = msg.to_ascii_lowercase();
         let has_real_failure =
-            msg.contains("失败") && !msg.contains("失败 0 项") && !msg.contains("失败 0 个");
+            (msg.contains("失败") && !msg.contains("失败 0 项") && !msg.contains("失败 0 个"))
+                || (lower.contains("failed") && !lower.contains("0 failed"));
         let tone = if has_real_failure
             || msg.contains("错误")
             || msg.contains("拒绝")
             || msg.contains("无法")
+            || lower.contains("error")
+            || lower.contains("denied")
+            || lower.contains("rejected")
+            || lower.contains("blocked")
+            || lower.contains("aborted")
+            || lower.contains("cannot ")
+            || lower.contains("unable ")
         {
             p.danger
-        } else if msg.contains("警告") || msg.contains("请先") || msg.contains("仅支持") {
+        } else if msg.contains("警告")
+            || msg.contains("请先")
+            || msg.contains("仅支持")
+            || lower.contains("warning")
+            || lower.contains("please ")
+            || lower.contains("only ")
+        {
             p.warning
         } else {
             p.accent

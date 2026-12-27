@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, updates as i18n};
 use crate::search_input::clamp_char_boundary;
 use crate::ui::{app_icon_badge, badge, card, section_header};
 use crate::views::roadmap_state::DiscoverSubTab;
@@ -70,6 +71,7 @@ impl AppCycleView {
 
     pub(crate) fn render_discover_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         if self.roadmap.discover_tab == DiscoverSubTab::BrewHub {
             return div()
                 .flex_1()
@@ -79,9 +81,8 @@ impl AppCycleView {
                 .flex_col()
                 .gap(px(12.0))
                 .child(section_header(
-                    "发现与 Homebrew 管理",
-                    "多源发现新软件 · 深度管理 Homebrew 主动包、孤儿依赖、下载缓存与后台服务"
-                        .into(),
+                    i18n::discover_brew_hub_title(loc),
+                    i18n::discover_brew_hub_subtitle(loc).into(),
                     None,
                     p,
                 ))
@@ -110,7 +111,7 @@ impl AppCycleView {
                     div()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("搜索 Cask 应用、CLI 工具、GitHub 开源项目或自定义源…"),
+                        .child(i18n::discover_search_placeholder(loc)),
                 )
                 .into_any_element()
         } else if let Some(marked) = self.discover_marked_range.clone() {
@@ -182,11 +183,12 @@ impl AppCycleView {
                     .text_color(p.text_muted)
                     .hover(|s| s.border_color(p.accent).text_color(p.text))
                     .on_click(cx.listener(|this, _, _, cx| {
+                        let loc = current_locale();
                         if this.settings.offline_mode {
-                            this.set_toast("离线模式已开启", cx);
+                            this.set_toast(i18n::toast_offline_enabled(loc), cx);
                             return;
                         }
-                        this.set_toast("正在强制刷新 Homebrew 目录缓存…", cx);
+                        this.set_toast(i18n::toast_refreshing_catalog(loc), cx);
                         cx.spawn(async move |this, cx| {
                             let res = cx
                                 .background_executor()
@@ -198,7 +200,7 @@ impl AppCycleView {
                             let _ = this.update(cx, |view, cx| match res {
                                 Ok((c, f)) => {
                                     view.set_toast(
-                                        format!("目录已更新：{} 款 Cask · {} 款 CLI 工具", c, f),
+                                        i18n::toast_catalog_updated(current_locale(), c, f),
                                         cx,
                                     );
                                     view.trigger_discover_search(cx);
@@ -208,7 +210,7 @@ impl AppCycleView {
                         })
                         .detach();
                     }))
-                    .child("刷新目录"),
+                    .child(i18n::btn_refresh_catalog(loc)),
             )
             .child(
                 div()
@@ -226,7 +228,7 @@ impl AppCycleView {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_custom_source_modal(cx);
                     }))
-                    .child("管理自定义源"),
+                    .child(i18n::btn_manage_custom_sources(loc)),
             )
             .into_any_element();
 
@@ -290,7 +292,7 @@ impl AppCycleView {
                         div()
                             .text_size(px(10.0))
                             .text_color(p.text_subtle)
-                            .child("热搜:"),
+                            .child(i18n::label_hot_keywords(loc)),
                     )
                     .children(get_hot_keyword_chips(6).into_iter().enumerate().map(
                         |(i, (kw, is_history))| {
@@ -412,11 +414,7 @@ impl AppCycleView {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.trigger_discover_search(cx);
                     }))
-                    .child(if self.discover_loading {
-                        "搜索中…"
-                    } else {
-                        "搜索"
-                    }),
+                    .child(i18n::btn_search(loc, self.discover_loading)),
             );
 
         div()
@@ -427,11 +425,8 @@ impl AppCycleView {
             .flex_col()
             .gap(px(12.0))
             .child(section_header(
-                "发现软件",
-                format!(
-                    "多源聚合：Homebrew Cask / CLI Formula / GitHub Releases / 自定义源 · 当前 {} 项",
-                    total_cnt
-                ),
+                i18n::discover_title(loc),
+                i18n::discover_subtitle(loc, total_cnt),
                 Some(header_actions),
                 p,
             ))
@@ -458,7 +453,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(p.text_subtle)
-                                        .child("正在加载软件目录…"),
+                                        .child(i18n::discover_loading(loc)),
                                 ),
                         )
                     })
@@ -475,15 +470,11 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(p.text_subtle)
-                                        .child(match self.discover_source {
-                                            DiscoverSource::Custom => {
-                                                "暂无匹配自定义源，点击右上角「管理自定义源」编辑、导入或导出"
-                                            }
-                                            _ if self.discover_query.trim().is_empty() => {
-                                                "点击下方按钮加载精选软件目录"
-                                            }
-                                            _ => "未找到匹配软件，试试其他关键词或切换来源",
-                                        }),
+                                        .child(i18n::discover_empty(
+                                            loc,
+                                            self.discover_source,
+                                            self.discover_query.trim().is_empty(),
+                                        )),
                                 )
                                 .when(self.discover_query.trim().is_empty(), |d2| {
                                     d2.child(
@@ -502,7 +493,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.trigger_discover_search(cx);
                                             }))
-                                            .child("加载精选目录"),
+                                            .child(i18n::btn_load_featured(loc)),
                                     )
                                 }),
                         )
@@ -540,17 +531,8 @@ impl AppCycleView {
                         };
                         let needs_brew = !self.is_brew_installed()
                             && item.source == DiscoverSource::Formula;
-                        let action_label = if installing {
-                            "处理中…"
-                        } else if needs_brew {
-                            "需 Homebrew"
-                        } else {
-                            match item.source {
-                                DiscoverSource::GitHub => "下载",
-                                DiscoverSource::Custom => "获取",
-                                _ => "安装",
-                            }
-                        };
+                        let action_label =
+                            i18n::discover_action_label(loc, installing, needs_brew, item.source);
 
                         card(p)
                             .px(px(14.0))
@@ -607,7 +589,7 @@ impl AppCycleView {
                                                     })
                                                     .when(item.installed, |d| {
                                                         d.child(badge(
-                                                            "已安装",
+                                                            i18n::badge_installed(loc),
                                                             p.success_soft,
                                                             p.success,
                                                         ))
@@ -651,7 +633,7 @@ impl AppCycleView {
                                                         this.set_toast(e, cx);
                                                     }
                                                 }))
-                                                .child("主页 ↗"),
+                                                .child(i18n::btn_homepage(loc)),
                                         )
                                     })
                                     .child(if item.installed {
@@ -662,7 +644,7 @@ impl AppCycleView {
                                             .bg(p.track)
                                             .text_size(px(11.0))
                                             .text_color(p.text_subtle)
-                                            .child("已安装")
+                                            .child(i18n::badge_installed(loc))
                                             .into_any_element()
                                     } else {
                                         div()
@@ -700,7 +682,10 @@ impl AppCycleView {
                                                 }
                                                 this.discover_installing.insert(key.clone());
                                                 this.set_toast(
-                                                    format!("正在获取 {}…", name_bg),
+                                                    i18n::toast_fetching(
+                                                        current_locale(),
+                                                        &name_bg,
+                                                    ),
                                                     cx,
                                                 );
                                                 let item_run = item_bg.clone();
@@ -716,6 +701,7 @@ impl AppCycleView {
                                                         })
                                                         .await;
                                                     let _ = this.update(cx, |view, cx| {
+                                                        let loc = current_locale();
                                                         view.discover_installing.remove(&k_done);
                                                         match res {
                                                             Ok(msg) => {
@@ -736,7 +722,9 @@ impl AppCycleView {
                                                                 }
                                                                 view.push_history(
                                                                     HistoryKind::Install,
-                                                                    format!("获取 {}", nm),
+                                                                    i18n::history_fetch_title(
+                                                                        loc, &nm,
+                                                                    ),
                                                                     msg.clone(),
                                                                     None,
                                                                 );
@@ -744,7 +732,9 @@ impl AppCycleView {
                                                             }
                                                             Err(err) => {
                                                                 view.set_toast(
-                                                                    format!("操作失败：{}", err),
+                                                                    i18n::toast_action_failed(
+                                                                        loc, &err,
+                                                                    ),
                                                                     cx,
                                                                 );
                                                             }

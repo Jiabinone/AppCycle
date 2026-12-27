@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{apps as t, current_locale};
 use crate::ui::badge;
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
@@ -104,7 +105,7 @@ impl AppCycleView {
         let bid = app.bundle_id.clone();
         let name = app.name.clone();
         let ver = app.version.clone();
-        self.roadmap.rollback_busy = Some(format!("正在为 {} 创建 APFS 快照…", name));
+        self.roadmap.rollback_busy = Some(t::snap_creating_busy(current_locale(), &name));
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -119,20 +120,18 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.rollback_busy = None;
+                let loc = current_locale();
                 match res {
                     Ok((snap, list)) => {
                         view.roadmap.rollbacks.insert(bid, list);
                         view.push_history(
                             HistoryKind::Config,
-                            format!("创建 APFS 快照 · {}", snap.app_name),
-                            format!("版本 {}（CoW 零额外占用）", snap.version),
+                            t::snap_create_history_title(loc, &snap.app_name),
+                            t::snap_create_history_detail(loc, &snap.version),
                             None,
                         );
                         view.set_toast(
-                            format!(
-                                "已为 {} ({}) 创建 APFS 毫秒快照",
-                                snap.app_name, snap.version
-                            ),
+                            t::snap_create_toast(loc, &snap.app_name, &snap.version),
                             cx,
                         );
                     }
@@ -152,8 +151,11 @@ impl AppCycleView {
             return;
         }
         let bid = snap.bundle_id.clone();
-        self.roadmap.rollback_busy =
-            Some(format!("正在回滚 {} 到 {}…", snap.app_name, snap.version));
+        self.roadmap.rollback_busy = Some(t::snap_restoring_busy(
+            current_locale(),
+            &snap.app_name,
+            &snap.version,
+        ));
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -169,11 +171,12 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.rollback_busy = None;
+                let loc = current_locale();
                 match res {
                     Ok((msg, updated)) => {
                         view.push_history(
                             HistoryKind::Update,
-                            format!("应用版本回滚 · {}", snap.app_name),
+                            t::snap_restore_history_title(loc, &snap.app_name),
                             msg.clone(),
                             None,
                         );
@@ -181,7 +184,7 @@ impl AppCycleView {
                         view.roadmap.rollbacks.insert(bid.clone(), updated);
                         view.trigger_scan(cx);
                     }
-                    Err(e) => view.set_toast(format!("回滚失败：{}", e), cx),
+                    Err(e) => view.set_toast(t::snap_restore_err(loc, &e), cx),
                 }
             });
         })
@@ -199,7 +202,7 @@ impl AppCycleView {
         let bid = snap.bundle_id.clone();
         let app_name = snap.app_name.clone();
         let ver = snap.version.clone();
-        self.roadmap.rollback_busy = Some(format!("正在删除 {} ({}) 快照…", app_name, ver));
+        self.roadmap.rollback_busy = Some(t::snap_deleting_busy(current_locale(), &app_name, &ver));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let bid_c = bid.clone();
@@ -212,10 +215,11 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.rollback_busy = None;
+                let loc = current_locale();
                 match res {
                     Ok(list) => {
                         view.roadmap.rollbacks.insert(bid, list);
-                        view.set_toast(format!("已删除 {} ({}) 快照", app_name, ver), cx);
+                        view.set_toast(t::snap_deleted_toast(loc, &app_name, &ver), cx);
                     }
                     Err(e) => view.set_toast(e, cx),
                 }
@@ -231,6 +235,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let bid = app.bundle_id.clone();
         let profile = self.roadmap.security_profiles.get(&bid).cloned();
         let loading_prof = self.roadmap.security_loading.contains(&bid);
@@ -278,11 +283,11 @@ impl AppCycleView {
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
-                                            .child("安全画像与隐私排障"),
+                                            .child(t::security_card_title(loc)),
                                     )
                                     .children((ext_count > 0).then(|| {
                                         badge(
-                                            format!("关联扩展 {}", ext_count),
+                                            t::linked_extensions_badge(loc, ext_count),
                                             p.accent_soft,
                                             p.accent_text,
                                         )
@@ -303,13 +308,11 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.trigger_load_security_profile(&app_clone_1, cx);
                                     }))
-                                    .child(if loading_prof {
-                                        "深度验签中…"
-                                    } else if profile.is_some() {
-                                        "重新深度核验"
-                                    } else {
-                                        "深度核验公证与权限"
-                                    }),
+                                    .child(t::security_inspect_btn(
+                                        loc,
+                                        loading_prof,
+                                        profile.is_some(),
+                                    )),
                             ),
                     )
                     .children(profile.map(|prof| {
@@ -346,7 +349,7 @@ impl AppCycleView {
                                         if prof.hardened_runtime {
                                             "Hardened Runtime"
                                         } else {
-                                            "无 Hardened Runtime"
+                                            t::no_hardened_runtime(loc)
                                         },
                                         p.surface,
                                         if prof.hardened_runtime {
@@ -359,23 +362,24 @@ impl AppCycleView {
                                         if prof.sandboxed {
                                             "App Sandbox"
                                         } else {
-                                            "非沙盒"
+                                            t::not_sandboxed(loc)
                                         },
                                         p.surface,
                                         p.text_muted,
                                     ))
                                     .children(prof.has_system_extension.then(|| {
-                                        badge("含系统/网络扩展", p.warning_soft, p.warning)
+                                        badge(
+                                            t::has_system_extension(loc),
+                                            p.warning_soft,
+                                            p.warning,
+                                        )
                                     })),
                             )
                             .children((!prof.sensitive_entitlements.is_empty()).then(|| {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
-                                    .child(format!(
-                                        "声明能力：{}",
-                                        prof.sensitive_entitlements.join(" · ")
-                                    ))
+                                    .child(t::entitlements_line(loc, &prof.sensitive_entitlements))
                             }))
                     }))
                     .child(
@@ -401,41 +405,56 @@ impl AppCycleView {
                                             this.set_toast(e, cx);
                                         }
                                     }))
-                                    .child("打开隐私设置 ↗"),
+                                    .child(t::open_privacy_settings(loc)),
                             )
-                            .children([
-                                ("tcc-acc", TccService::Accessibility, "重置辅助功能"),
-                                ("tcc-scr", TccService::ScreenCapture, "重置录屏"),
-                                ("tcc-all", TccService::All, "重置全部 TCC"),
-                            ].into_iter().map(|(id, svc, label)| {
-                                let bid_c = bid.clone();
-                                let name_c = app_name_tcc.clone();
-                                div()
-                                    .id(id)
-                                    .cursor_pointer()
-                                    .px(px(8.0))
-                                    .py(px(3.0))
-                                    .rounded(px(6.0))
-                                    .bg(p.surface)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .text_size(px(10.0))
-                                    .text_color(p.text_muted)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if svc == TccService::All {
-                                            this.roadmap.pending_confirm = Some(
-                                                PendingRoadmapConfirm::ResetAllTcc {
-                                                    app_name: name_c.clone(),
-                                                    bundle_id: bid_c.clone(),
-                                                },
-                                            );
-                                            cx.notify();
-                                        } else {
-                                            this.trigger_reset_tcc_async(svc, bid_c.clone(), cx);
-                                        }
-                                    }))
-                                    .child(label)
-                            })),
+                            .children(
+                                [
+                                    (
+                                        "tcc-acc",
+                                        TccService::Accessibility,
+                                        t::tcc_reset_accessibility(loc),
+                                    ),
+                                    (
+                                        "tcc-scr",
+                                        TccService::ScreenCapture,
+                                        t::tcc_reset_screen(loc),
+                                    ),
+                                    ("tcc-all", TccService::All, t::tcc_reset_all(loc)),
+                                ]
+                                .into_iter()
+                                .map(|(id, svc, label)| {
+                                    let bid_c = bid.clone();
+                                    let name_c = app_name_tcc.clone();
+                                    div()
+                                        .id(id)
+                                        .cursor_pointer()
+                                        .px(px(8.0))
+                                        .py(px(3.0))
+                                        .rounded(px(6.0))
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(10.0))
+                                        .text_color(p.text_muted)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if svc == TccService::All {
+                                                this.roadmap.pending_confirm =
+                                                    Some(PendingRoadmapConfirm::ResetAllTcc {
+                                                        app_name: name_c.clone(),
+                                                        bundle_id: bid_c.clone(),
+                                                    });
+                                                cx.notify();
+                                            } else {
+                                                this.trigger_reset_tcc_async(
+                                                    svc,
+                                                    bid_c.clone(),
+                                                    cx,
+                                                );
+                                            }
+                                        }))
+                                        .child(label)
+                                }),
+                            ),
                     ),
             )
             // 2. APFS CoW 更新前快照与一键回滚卡片
@@ -466,15 +485,12 @@ impl AppCycleView {
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
-                                            .child(format!("APFS 版本快照与回滚 ({})", snaps.len())),
+                                            .child(t::apfs_card_title(loc, snaps.len())),
                                     )
                                     .child(
-                                        div()
-                                            .text_size(px(10.0))
-                                            .text_color(p.text_subtle)
-                                            .child(busy.unwrap_or_else(|| {
-                                                "采用 APFS Copy-on-Write 克隆，同卷备份几乎不占额外空间（每应用保留最近 3 份）".into()
-                                            })),
+                                        div().text_size(px(10.0)).text_color(p.text_subtle).child(
+                                            busy.unwrap_or_else(|| t::apfs_card_subtitle(loc)),
+                                        ),
                                     ),
                             )
                             .child(
@@ -500,11 +516,7 @@ impl AppCycleView {
                                                     cx,
                                                 );
                                             }))
-                                            .child(if snaps_loaded {
-                                                "刷新快照"
-                                            } else {
-                                                "加载历史快照"
-                                            }),
+                                            .child(t::apfs_refresh_btn(loc, snaps_loaded)),
                                     )
                                     .child(
                                         div()
@@ -524,7 +536,7 @@ impl AppCycleView {
                                                     cx,
                                                 );
                                             }))
-                                            .child("立即快照备份"),
+                                            .child(t::apfs_create_btn(loc)),
                                     ),
                             ),
                     )
@@ -553,14 +565,13 @@ impl AppCycleView {
                                         p.accent_text,
                                     ))
                                     .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_muted)
-                                            .child(format!(
+                                        div().text_size(px(11.0)).text_color(p.text_muted).child(
+                                            format!(
                                                 "{} · {}",
                                                 snap.created_label,
                                                 format_size(snap.size_bytes)
-                                            )),
+                                            ),
+                                        ),
                                     ),
                             )
                             .child(
@@ -580,7 +591,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.trigger_restore_snapshot(snap_r.clone(), cx);
                                             }))
-                                            .child("一键回滚"),
+                                            .child(t::apfs_restore_btn(loc)),
                                     )
                                     .child(
                                         div()
@@ -595,7 +606,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.trigger_delete_snapshot(snap_d.clone(), cx);
                                             }))
-                                            .child("删除"),
+                                            .child(t::apfs_delete_btn(loc)),
                                     ),
                             )
                     })),

@@ -56,10 +56,14 @@ pub fn quit_app_by_pid(pid: u32) -> Result<(), String> {
     }
 
     let Ok(pid_i32) = i32::try_from(pid) else {
-        return Err("无效的目标 PID".into());
+        return Err(crate::i18n::pick("无效的目标 PID", "Invalid target PID").into());
     };
     if pid_i32 <= 1 || pid == std::process::id() {
-        return Err("已拦截：禁止向系统根进程或 AppCycle 自身发送退出事件".into());
+        return Err(crate::i18n::pick(
+            "已拦截：禁止向系统根进程或 AppCycle 自身发送退出事件",
+            "Blocked: cannot send quit event to system root process or AppCycle itself",
+        )
+        .into());
     }
 
     const TYPE_KERNEL_PROCESS_ID: u32 = 0x6b70_6964; // 'kpid'
@@ -83,7 +87,15 @@ pub fn quit_app_by_pid(pid: u32) -> Result<(), String> {
             &mut target,
         );
         if s_desc != 0 {
-            return Err(format!("构造退出事件目标失败 (OSStatus={})", s_desc));
+            return Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("构造退出事件目标失败 (OSStatus={})", s_desc)
+                }
+                crate::i18n::Locale::En => format!(
+                    "Failed to construct quit event target (OSStatus={})",
+                    s_desc
+                ),
+            });
         }
 
         let mut event = AeDesc {
@@ -100,7 +112,14 @@ pub fn quit_app_by_pid(pid: u32) -> Result<(), String> {
         );
         let _ = AEDisposeDesc(&mut target);
         if s_evt != 0 {
-            return Err(format!("构造退出 AppleEvent 失败 (OSStatus={})", s_evt));
+            return Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("构造退出 AppleEvent 失败 (OSStatus={})", s_evt)
+                }
+                crate::i18n::Locale::En => {
+                    format!("Failed to construct quit AppleEvent (OSStatus={})", s_evt)
+                }
+            });
         }
 
         let mut reply = AeDesc {
@@ -134,29 +153,57 @@ pub fn quit_app_by_pid(pid: u32) -> Result<(), String> {
         let code = if s_send != 0 { s_send } else { app_err };
         match code {
             0 | -600 | -609 => Ok(()), // 0=成功, -600=procNotFound(已退出), -609=connectionInvalid(退出断开)
-            -128 => Err("用户已取消退出（应用存在未保存的更改）".into()),
-            -1712 => Err("应用超过 3 秒未响应退出请求".into()),
-            other => Err(format!("应用未完成退出请求 (AppleEvent={})", other)),
+            -128 => Err(crate::i18n::pick(
+                "用户已取消退出（应用存在未保存的更改）",
+                "User canceled quit (app has unsaved changes)",
+            )
+            .into()),
+            -1712 => Err(crate::i18n::pick(
+                "应用超过 3 秒未响应退出请求",
+                "App did not respond to quit request within 3 seconds",
+            )
+            .into()),
+            other => Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => format!("应用未完成退出请求 (AppleEvent={})", other),
+                crate::i18n::Locale::En => {
+                    format!("App did not complete quit request (AppleEvent={})", other)
+                }
+            }),
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn quit_app_by_pid(_pid: u32) -> Result<(), String> {
-    Err("当前平台不支持 AppleEvent 退出".into())
+    Err(crate::i18n::pick(
+        "当前平台不支持 AppleEvent 退出",
+        "AppleEvent quit is not supported on this platform",
+    )
+    .into())
 }
 
 /// 通过 AppleScript 优雅退出正在运行的 macOS 应用（优先按 Bundle ID，内置 3 秒超时与核心宿主防伪造保护）。
 pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
     if is_protected_bundle_or_app_name(bundle_id, app_name) {
-        return Err(format!(
-            "已拦截：{} 属于系统核心桌面宿主或受保护应用，禁止发送退出指令",
-            if app_name.trim().is_empty() {
-                bundle_id
-            } else {
-                app_name
+        let target = if app_name.trim().is_empty() {
+            bundle_id
+        } else {
+            app_name
+        };
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!(
+                    "已拦截：{} 属于系统核心桌面宿主或受保护应用，禁止发送退出指令",
+                    target
+                )
             }
-        ));
+            crate::i18n::Locale::En => {
+                format!(
+                    "Blocked: {} is a core system host or protected app and cannot be quit",
+                    target
+                )
+            }
+        });
     }
     let inner = if !bundle_id.trim().is_empty() {
         format!(
@@ -169,24 +216,45 @@ pub fn quit_app(bundle_id: &str, app_name: &str) -> Result<(), String> {
             escape_applescript_string(app_name.trim())
         )
     } else {
-        return Err("缺少应用标识，无法发送退出请求".into());
+        return Err(crate::i18n::pick(
+            "缺少应用标识，无法发送退出请求",
+            "Missing app identifier; cannot send quit request",
+        )
+        .into());
     };
     let script = format!("with timeout of 3 seconds\n{}\nend timeout", inner);
     let out = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(&script)
         .output()
-        .map_err(|e| format!("调用 osascript 失败: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("调用 osascript 失败", "Failed to run osascript"),
+                e
+            )
+        })?;
     if out.status.success() {
         Ok(())
     } else {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         if err.contains("(-128)") || err.contains("User canceled") {
-            Err("用户已取消退出（应用存在未保存的更改）".into())
+            Err(crate::i18n::pick(
+                "用户已取消退出（应用存在未保存的更改）",
+                "User canceled quit (app has unsaved changes)",
+            )
+            .into())
         } else if err.contains("(-1712)") || err.contains("timed out") {
-            Err("应用超过 3 秒未响应退出请求".into())
+            Err(crate::i18n::pick(
+                "应用超过 3 秒未响应退出请求",
+                "App did not respond to quit request within 3 seconds",
+            )
+            .into())
         } else if err.is_empty() {
-            Err("应用未响应退出请求".into())
+            Err(
+                crate::i18n::pick("应用未响应退出请求", "App did not respond to quit request")
+                    .into(),
+            )
         } else {
             Err(err)
         }
@@ -220,7 +288,13 @@ pub fn force_quit_app(app_path: &str) -> Result<(), String> {
     let out = Command::new("/usr/bin/pkill")
         .args(["-9", "-f", "--", &pattern])
         .output()
-        .map_err(|e| format!("调用 pkill 失败: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("调用 pkill 失败", "Failed to run pkill"),
+                e
+            )
+        })?;
     if out.status.success() || out.status.code() == Some(1) {
         Ok(())
     } else {
@@ -243,7 +317,7 @@ pub fn inspect_codesign(app_path: &Path) -> Option<String> {
         }
     }
     if stderr.contains("Signature=adhoc") {
-        return Some("Ad-hoc 本地签名".into());
+        return Some(crate::i18n::pick("Ad-hoc 本地签名", "Local Ad-hoc Signature").into());
     }
     None
 }
@@ -256,19 +330,33 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let mut child = Command::new("/usr/bin/pbcopy")
         .stdin(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("无法调用 pbcopy: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("无法调用 pbcopy", "Unable to invoke pbcopy"),
+                e
+            )
+        })?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(text.as_bytes())
-            .map_err(|e| format!("写入剪贴板失败: {}", e))?;
+        stdin.write_all(text.as_bytes()).map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("写入剪贴板失败", "Failed to write to clipboard"),
+                e
+            )
+        })?;
     }
-    let status = child
-        .wait()
-        .map_err(|e| format!("等待 pbcopy 失败: {}", e))?;
+    let status = child.wait().map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("等待 pbcopy 失败", "Failed waiting for pbcopy"),
+            e
+        )
+    })?;
     if status.success() {
         Ok(())
     } else {
-        Err("复制到剪贴板失败".into())
+        Err(crate::i18n::pick("复制到剪贴板失败", "Failed to copy to clipboard").into())
     }
 }
 

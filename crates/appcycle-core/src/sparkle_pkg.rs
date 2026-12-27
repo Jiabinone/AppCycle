@@ -119,12 +119,25 @@ where
     F: FnMut(f32, &str),
 {
     if !pkg_path.is_absolute() {
-        return Err("安装包路径必须为绝对路径".into());
+        return Err(crate::i18n::pick(
+            "安装包路径必须为绝对路径",
+            "Installer package path must be absolute",
+        )
+        .into());
     }
-    let meta =
-        std::fs::symlink_metadata(pkg_path).map_err(|e| format!("无法校验安装包文件: {}", e))?;
+    let meta = std::fs::symlink_metadata(pkg_path).map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("无法校验安装包文件", "Unable to inspect installer package"),
+            e
+        )
+    })?;
     if meta.file_type().is_symlink() || (meta.is_dir() && contains_symlink_recursive(pkg_path)) {
-        return Err("安装包包含符号链接，已安全中止安装".into());
+        return Err(crate::i18n::pick(
+            "安装包包含符号链接，已安全中止安装",
+            "Installer package contains symlinks; installation aborted safely",
+        )
+        .into());
     }
     verify_pkg_signature_for_app(pkg_path, app_path)?;
 
@@ -135,10 +148,20 @@ where
     {
         let old_team = extract_team_id(app_path);
         if let (Some(pkg_str), Some(expected_team)) = (pkg_path.to_str(), old_team.as_deref()) {
-            on_progress(0.93, "等待指纹/管理员授权静默安装更新…");
+            on_progress(
+                0.93,
+                crate::i18n::pick(
+                    "等待指纹/管理员授权静默安装更新…",
+                    "Waiting for Touch ID / administrator authorization to install update silently…",
+                ),
+            );
             let script_b64 = crate::fs_utils::encode_base64(ROOT_PKG_INSTALL_PERL.as_bytes());
+            let reason = match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => format!("安装 {} 更新", app_name),
+                crate::i18n::Locale::En => format!("Install {} update", app_name),
+            };
             if let Ok(out) = crate::brew_askpass::run_sudo_privileged_command(
-                &format!("安装 {} 更新", app_name),
+                &reason,
                 true,
                 &[
                     "/usr/bin/env",
@@ -160,8 +183,8 @@ where
                             Some(b) if b.starts_with(&format!("{}.", v)) => b,
                             _ => v,
                         })
-                        .unwrap_or_else(|| "最新版本".into());
-                    on_progress(1.0, "更新完成");
+                        .unwrap_or_else(|| crate::i18n::pick("最新版本", "Latest").into());
+                    on_progress(1.0, crate::i18n::pick("更新完成", "Update complete"));
                     return Ok(UpdateOutcome::Updated { new_version });
                 }
                 let raw_stderr = String::from_utf8_lossy(&out.stderr);
@@ -177,16 +200,33 @@ where
                     || stderr.contains("root stage unsafe")
                     || stderr.contains("source pkg")
                 {
-                    return Err("root 隔离区二次哈希、签名或公证复验未通过，已安全中止安装".into());
+                    return Err(crate::i18n::pick(
+                        "root 隔离区二次哈希、签名或公证复验未通过，已安全中止安装",
+                        "Secondary hash, signature, or notarization verification in root staging failed; installation aborted safely",
+                    )
+                    .into());
                 }
             }
         }
     }
 
     let saved_name = verify_and_open_pkg(pkg_path, app_path, raw_name)?;
-    on_progress(1.0, "正在打开安装器…");
+    on_progress(
+        1.0,
+        crate::i18n::pick("正在打开安装器…", "Opening installer…"),
+    );
     Ok(UpdateOutcome::OpenedExternally {
-        message: format!("已验签并保存 {} 至「下载」，正在启动安装器", saved_name),
+        message: match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!("已验签并保存 {} 至「下载」，正在启动安装器", saved_name)
+            }
+            crate::i18n::Locale::En => {
+                format!(
+                    "Verified and saved {} to Downloads; launching installer",
+                    saved_name
+                )
+            }
+        },
     })
 }
 

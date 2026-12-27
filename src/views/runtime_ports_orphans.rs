@@ -16,12 +16,14 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{current_locale, runtime as i18n_rt};
 use crate::runtime_actions::{PortCategoryFilter, SingleKillFollowUp, SingleProcTarget};
 use crate::ui::{app_icon, badge, card};
 use crate::views::roadmap_state::CleanupSubTab;
 
 impl AppCycleView {
     pub(crate) fn render_runtime_orphans_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let q = self.runtime.search.query.trim().to_lowercase();
         let mut list: Vec<&OrphanProcessItem> = self
@@ -62,7 +64,7 @@ impl AppCycleView {
                     .bg(p.surface_elevated)
                     .text_size(px(11.0))
                     .text_color(p.text_subtle)
-                    .child("交叉比对运行进程 × 已安装应用 × launchd 自启动项：识别主软件未打开仍常驻后台或卸载后遗留的暗桩进程，支持一键终止并跳转禁用自启"),
+                    .child(i18n_rt::orphans_banner(loc)),
             )
             .child(
                 div()
@@ -86,13 +88,13 @@ impl AppCycleView {
                                         .text_size(px(13.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.success)
-                                        .child("当前未检测到孤儿残余进程或异常后台暗桩"),
+                                        .child(i18n_rt::orphans_empty_title(loc)),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(11.0))
                                         .text_color(p.text_subtle)
-                                        .child("所有活跃后台组件均与当前正在运行的主应用正常对应"),
+                                        .child(i18n_rt::orphans_empty_desc(loc)),
                                 ),
                         )
                     })
@@ -111,6 +113,7 @@ impl AppCycleView {
         item: &OrphanProcessItem,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let oid = item.pid as usize;
         let is_uninstalled = item.kind == OrphanProcessKind::UninstalledResidual;
@@ -167,7 +170,11 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.0))
-                                    .child(badge(item.kind.label(), k_bg, k_fg))
+                                    .child(badge(
+                                        i18n_rt::orphan_kind_label(loc, item.kind),
+                                        k_bg,
+                                        k_fg,
+                                    ))
                                     .child(
                                         div()
                                             .text_size(px(13.0))
@@ -183,7 +190,7 @@ impl AppCycleView {
                                     )
                                     .when_some(item.matched_startup_label.clone(), |d, lbl| {
                                         d.child(badge(
-                                            format!("自启动：{}", lbl),
+                                            i18n_rt::badge_startup(loc, &lbl),
                                             p.accent_soft,
                                             p.accent_text,
                                         ))
@@ -241,7 +248,7 @@ impl AppCycleView {
                             .on_click(move |_, _, _| {
                                 let _ = reveal_in_finder(&exe_reveal);
                             })
-                            .child("定位"),
+                            .child(i18n_rt::btn_reveal(loc)),
                     )
                     .when_some(
                         (!item.is_protected).then_some(startup_label).flatten(),
@@ -268,7 +275,7 @@ impl AppCycleView {
                                             cx,
                                         );
                                     }))
-                                    .child("终止并管自启 →"),
+                                    .child(i18n_rt::btn_kill_and_startup(loc)),
                             )
                         },
                     )
@@ -292,7 +299,7 @@ impl AppCycleView {
                                     this.cleanup_filter = Some(CleanupKind::Orphan);
                                     cx.notify();
                                 }))
-                                .child("查孤儿残留 →"),
+                                .child(i18n_rt::btn_check_orphan_residuals(loc)),
                         )
                     })
                     .when(!item.is_protected, |d| {
@@ -317,7 +324,7 @@ impl AppCycleView {
                                         cx,
                                     );
                                 }))
-                                .child("结束"),
+                                .child(i18n_rt::btn_end_proc(loc)),
                         )
                         .child(
                             div()
@@ -352,7 +359,7 @@ impl AppCycleView {
                                         );
                                     }
                                 }))
-                                .child(if confirm_armed { "确认?" } else { "强杀" }),
+                                .child(i18n_rt::btn_force_kill_short(loc, confirm_armed)),
                         )
                     }),
             )
@@ -360,6 +367,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_runtime_ports_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let q = self
             .runtime
@@ -396,10 +404,10 @@ impl AppCycleView {
             .collect();
 
         let chips = [
-            (PortCategoryFilter::All, "全部端口"),
-            (PortCategoryFilter::WebFrontend, "Web 前端 (3000/5173/8080)"),
-            (PortCategoryFilter::BackendApi, "后端服务 (4000-9090)"),
-            (PortCategoryFilter::DatabaseCache, "数据库与缓存"),
+            PortCategoryFilter::All,
+            PortCategoryFilter::WebFrontend,
+            PortCategoryFilter::BackendApi,
+            PortCategoryFilter::DatabaseCache,
         ];
 
         card(p)
@@ -420,7 +428,7 @@ impl AppCycleView {
                     .justify_between()
                     .gap(px(8.0))
                     .child(div().flex().items_center().gap(px(6.0)).children(
-                        chips.into_iter().enumerate().map(|(i, (f, label))| {
+                        chips.into_iter().enumerate().map(|(i, f)| {
                             let active = cat == f;
                             div()
                                 .id(("port-cat-chip", i))
@@ -437,14 +445,14 @@ impl AppCycleView {
                                     this.runtime.port_filter = f;
                                     cx.notify();
                                 }))
-                                .child(label)
+                                .child(i18n_rt::port_chip_label(loc, f))
                         }),
                     ))
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_subtle)
-                            .child("支持按 ⌘K 输入 :3000 全局秒查杀"),
+                            .child(i18n_rt::ports_hint(loc)),
                     ),
             )
             .child(
@@ -464,7 +472,7 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(12.0))
                                 .text_color(p.text_subtle)
-                                .child("当前筛选条件下没有检测到监听中的本地端口"),
+                                .child(i18n_rt::ports_empty(loc)),
                         )
                     })
                     .children(
@@ -482,6 +490,7 @@ impl AppCycleView {
         pt: &ListeningPortItem,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let port = pt.port;
         let pid_port_id =
@@ -575,7 +584,7 @@ impl AppCycleView {
                                     .when_some(pt.host_family_name.clone(), |d, host| {
                                         if host != pt.process_name {
                                             d.child(badge(
-                                                format!("宿主：{}", host),
+                                                i18n_rt::badge_host(loc, &host),
                                                 p.track,
                                                 p.text_muted,
                                             ))
@@ -591,7 +600,7 @@ impl AppCycleView {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .child(if let Some(ref cwd) = pt.project_cwd {
-                                        format!("工作目录：{}", cwd)
+                                        i18n_rt::port_cwd_line(loc, cwd)
                                     } else {
                                         shorten_home(Path::new(&pt.exe_path))
                                     }),
@@ -626,10 +635,14 @@ impl AppCycleView {
                             .text_color(p.text_muted)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if copy_to_clipboard(&endpoint_to_copy).is_ok() {
-                                    this.set_toast(format!("已复制 {}", endpoint_to_copy), cx);
+                                    let loc = current_locale();
+                                    this.set_toast(
+                                        i18n_rt::toast_copied_endpoint(loc, &endpoint_to_copy),
+                                        cx,
+                                    );
                                 }
                             }))
-                            .child("复制地址"),
+                            .child(i18n_rt::btn_copy_addr(loc)),
                     )
                     .when_some(cwd_for_open, |d, cwd| {
                         d.child(
@@ -655,7 +668,7 @@ impl AppCycleView {
                                     };
                                     let _ = reveal_in_finder(&full);
                                 })
-                                .child("目录"),
+                                .child(i18n_rt::btn_open_dir(loc)),
                         )
                     })
                     .when(!pt.is_protected, |d| {
@@ -680,7 +693,7 @@ impl AppCycleView {
                                         cx,
                                     );
                                 }))
-                                .child("释放端口"),
+                                .child(i18n_rt::btn_release_port(loc)),
                         )
                         .child(
                             div()
@@ -715,7 +728,7 @@ impl AppCycleView {
                                         );
                                     }
                                 }))
-                                .child(if confirm_armed { "确认?" } else { "强杀" }),
+                                .child(i18n_rt::btn_force_kill_short(loc, confirm_armed)),
                         )
                     }),
             )

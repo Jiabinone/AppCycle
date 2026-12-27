@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{cleanup as i18n, current_locale};
 use crate::ui::{badge, card, checkbox};
 use crate::views::roadmap_state::{CleanupSubTab, PendingRoadmapConfirm};
 
@@ -37,10 +38,7 @@ impl AppCycleView {
         }
         if skipped_special > 0 {
             self.set_toast(
-                format!(
-                    "已跳过 {} 项高危专项（AI 模型/Xcode/容器），请逐项手动勾选",
-                    skipped_special
-                ),
+                i18n::toast_skipped_special(current_locale(), skipped_special),
                 cx,
             );
         } else {
@@ -49,6 +47,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_cleanup_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let tab = |id: &'static str, target: CleanupSubTab, label: &'static str| {
             let active = self.roadmap.cleanup_tab == target;
@@ -88,17 +87,17 @@ impl AppCycleView {
             .child(tab(
                 "clean-tab-sys",
                 CleanupSubTab::System,
-                "系统与专项清理",
+                i18n::subtab_system(loc),
             ))
             .child(tab(
                 "clean-tab-purge",
                 CleanupSubTab::ProjectPurge,
-                "项目构建产物 (Purge)",
+                i18n::subtab_purge(loc),
             ))
             .child(tab(
                 "clean-tab-space",
                 CleanupSubTab::SpaceLens,
-                "空间透视 (Space Lens)",
+                i18n::subtab_space_lens(loc),
             ))
     }
 
@@ -135,12 +134,11 @@ impl AppCycleView {
     }
 
     pub(crate) fn add_purge_root_action(&mut self, cx: &mut Context<Self>) {
+        let prompt = i18n::purge_pick_dir_prompt(current_locale());
         cx.spawn(async move |this, cx| {
             let picked = cx
                 .background_executor()
-                .spawn(async move {
-                    pick_directory_path("选择要扫描构建产物的代码根目录")
-                })
+                .spawn(async move { pick_directory_path(prompt) })
                 .await;
             let Some(dir) = picked else {
                 return;
@@ -153,7 +151,7 @@ impl AppCycleView {
                 if !view.settings.purge_roots.iter().any(|r| r == &short) {
                     view.settings.purge_roots.push(short.clone());
                     view.save_settings(cx);
-                    view.set_toast(format!("已添加代码目录 {}", short), cx);
+                    view.set_toast(i18n::purge_toast_added_root(current_locale(), &short), cx);
                     view.trigger_purge_scan(cx);
                 }
             });
@@ -174,7 +172,7 @@ impl AppCycleView {
             .cloned()
             .collect();
         if targets.is_empty() {
-            self.set_toast("请先勾选要清理的构建产物目录", cx);
+            self.set_toast(i18n::purge_toast_select_first(current_locale()), cx);
             return;
         }
         let roots = self.effective_purge_roots();
@@ -188,40 +186,30 @@ impl AppCycleView {
                 .spawn(async move { clean_purge_artifacts(&targets, &roots, use_trash) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.purge.cleaning = false;
+                let size_str = format_size(reclaimed);
                 if cleaned > 0 {
                     view.reclaimed_total_bytes =
                         view.reclaimed_total_bytes.saturating_add(reclaimed);
                     view.volume_space = appcycle_core::fs_utils::root_volume_space();
-                    let action = if use_trash {
-                        "移入废纸篓"
-                    } else {
-                        "永久删除"
-                    };
                     view.push_history(
                         HistoryKind::Clean,
-                        format!("项目构建产物清理 ({} 项)", cleaned),
-                        format!("{}，共释放 {}", action, format_size(reclaimed)),
-                        Some(format!("-{}", format_size(reclaimed))),
+                        i18n::purge_history_title(loc, cleaned),
+                        i18n::purge_history_detail(loc, use_trash, &size_str),
+                        Some(format!("-{}", size_str)),
                     );
                 }
                 if errors.is_empty() {
-                    view.set_toast(
-                        format!(
-                            "已清理 {} 个构建目录，释放 {}",
-                            cleaned,
-                            format_size(reclaimed)
-                        ),
-                        cx,
-                    );
+                    view.set_toast(i18n::purge_toast_cleaned(loc, cleaned, &size_str), cx);
                 } else {
                     view.set_toast(
-                        format!(
-                            "已清理 {} 项（释放 {}），{} 项失败：{}",
+                        i18n::purge_toast_partial(
+                            loc,
                             cleaned,
-                            format_size(reclaimed),
+                            &size_str,
                             errors.len(),
-                            errors[0]
+                            &errors[0],
                         ),
                         cx,
                     );
@@ -233,6 +221,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_purge_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let st = &self.roadmap.purge;
         let roots = self.effective_purge_roots();
@@ -294,17 +283,17 @@ impl AppCycleView {
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
-                                            .child(format!(
-                                                "Project Purge · 发现 {} 处构建产物（共 {}）",
+                                            .child(i18n::purge_header_title(
+                                                loc,
                                                 st.items.len(),
-                                                format_size(total_bytes)
+                                                &format_size(total_bytes),
                                             )),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(11.0))
                                             .text_color(p.text_muted)
-                                            .child("精准识别 target / node_modules / .venv / .next / .gradle / Pods / dist / build（仅含项目标记文件防误删）"),
+                                            .child(i18n::purge_header_desc(loc)),
                                     ),
                             )
                             .child(
@@ -327,7 +316,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.trigger_purge_scan(cx);
                                             }))
-                                            .child(if st.loading { "扫描中…" } else { "扫描项目产物" }),
+                                            .child(i18n::purge_btn_scan(loc, st.loading)),
                                     )
                                     .child(
                                         div()
@@ -354,7 +343,9 @@ impl AppCycleView {
                                                 if selected_count == 0 || this.roadmap.purge.cleaning
                                                 {
                                                     this.set_toast(
-                                                        "请先勾选要清理的构建产物目录",
+                                                        i18n::purge_toast_select_first(
+                                                            current_locale(),
+                                                        ),
                                                         cx,
                                                     );
                                                     return;
@@ -367,21 +358,13 @@ impl AppCycleView {
                                                 );
                                                 cx.notify();
                                             }))
-                                            .child(if st.cleaning {
-                                                "清理中…".to_string()
-                                            } else if self.settings.use_trash {
-                                                format!(
-                                                    "移入废纸篓 ({} · {})",
-                                                    selected_count,
-                                                    format_size(selected_bytes)
-                                                )
-                                            } else {
-                                                format!(
-                                                    "永久删除 ({} · {})",
-                                                    selected_count,
-                                                    format_size(selected_bytes)
-                                                )
-                                            }),
+                                            .child(i18n::purge_btn_clean(
+                                                loc,
+                                                st.cleaning,
+                                                self.settings.use_trash,
+                                                selected_count,
+                                                &format_size(selected_bytes),
+                                            )),
                                     ),
                             ),
                     )
@@ -402,7 +385,7 @@ impl AppCycleView {
                                         div()
                                             .text_size(px(11.0))
                                             .text_color(p.text_subtle)
-                                            .child("扫描目录："),
+                                            .child(i18n::purge_roots_label(loc)),
                                     )
                                     .children(roots.into_iter().enumerate().map(|(i, r)| {
                                         let r_rm = r.clone();
@@ -452,7 +435,7 @@ impl AppCycleView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.add_purge_root_action(cx);
                                             }))
-                                            .child("+ 添加代码目录"),
+                                            .child(i18n::purge_btn_add_root(loc)),
                                     ),
                             )
                             .child(
@@ -460,10 +443,10 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.0))
-                                    .child(day_pill(0, "全部项目"))
-                                    .child(day_pill(7, "静置 ≥7天"))
-                                    .child(day_pill(14, "静置 ≥14天"))
-                                    .child(day_pill(30, "静置 ≥30天")),
+                                    .child(day_pill(0, i18n::purge_day_pill(loc, 0)))
+                                    .child(day_pill(7, i18n::purge_day_pill(loc, 7)))
+                                    .child(day_pill(14, i18n::purge_day_pill(loc, 14)))
+                                    .child(day_pill(30, i18n::purge_day_pill(loc, 30))),
                             ),
                     ),
             )
@@ -485,7 +468,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(p.text_muted)
-                                        .child("正在并发统计代码目录中的构建产物真实磁盘占用…"),
+                                        .child(i18n::purge_loading(loc)),
                                 )
                                 .into_any_element(),
                         ]
@@ -495,13 +478,12 @@ impl AppCycleView {
                                 .p(px(28.0))
                                 .flex()
                                 .justify_center()
-                                .child(div().text_size(px(13.0)).text_color(p.text_muted).child(
-                                    if st.scanned_once {
-                                        "当前筛选条件下未发现可清理的大型项目构建产物（可尝试切到「全部项目」或添加代码目录）。"
-                                    } else {
-                                        "点击右上角「扫描项目产物」开始排查 node_modules / target / .venv 等构建黑洞。"
-                                    },
-                                ))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .text_color(p.text_muted)
+                                        .child(i18n::purge_empty(loc, st.scanned_once)),
+                                )
                                 .into_any_element(),
                         ]
                     } else {
@@ -627,7 +609,9 @@ impl AppCycleView {
                                                                         &path_rev,
                                                                     );
                                                                     this.set_toast(
-                                                                        "已在 Finder 中显示",
+                                                                        i18n::toast_revealed_in_finder(
+                                                                            current_locale(),
+                                                                        ),
                                                                         cx,
                                                                     );
                                                                 },

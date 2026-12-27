@@ -6,11 +6,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick, startup as i18n};
 use crate::search_input::clamp_char_boundary;
 use crate::views::roadmap_state::InlineSearchKind;
 
 impl AppCycleView {
     pub(crate) fn render_ext_admin_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let loc = current_locale();
         let p = self.p();
         admin_session_remaining_secs().map(|secs| {
             let mins = secs / 60;
@@ -27,10 +29,12 @@ impl AppCycleView {
                 .items_center()
                 .justify_between()
                 .gap(px(10.0))
-                .child(div().text_size(px(11.0)).text_color(p.success).child(format!(
-                    "会话级管理员授权已解锁（剩余 {}:{:02}）· 期间移除系统级残留插件与自启动项均免重复输密码",
-                    mins, rem_s
-                )))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(p.success)
+                        .child(i18n::ext_admin_banner(loc, mins, rem_s)),
+                )
                 .child(
                     div()
                         .id("btn-ext-admin-lock")
@@ -52,12 +56,12 @@ impl AppCycleView {
                                     })
                                     .await;
                                 let _ = this.update(cx, |view, cx| {
-                                    view.set_toast("已立即锁定并销毁临时管理员会话", cx);
+                                    view.set_toast(i18n::admin_toast_locked(current_locale()), cx);
                                 });
                             })
                             .detach();
                         }))
-                        .child("立即锁定"),
+                        .child(i18n::admin_btn_lock(loc)),
                 )
                 .into_any_element()
         })
@@ -194,7 +198,7 @@ impl AppCycleView {
             InlineSearchKind::Extensions,
             "ext-search-box",
             "ext-search-clear",
-            "搜索扩展、宿主或 ID",
+            pick("搜索扩展、宿主或 ID", "Search extension, host, or ID"),
             210.0,
             cx,
         )
@@ -205,7 +209,10 @@ impl AppCycleView {
             InlineSearchKind::Btm,
             "btm-search-box",
             "btm-search-clear",
-            "搜索 BTM 名称、宿主或路径",
+            pick(
+                "搜索 BTM 名称、宿主或路径",
+                "Search BTM name, host, or path",
+            ),
             210.0,
             cx,
         )
@@ -216,7 +223,10 @@ impl AppCycleView {
             InlineSearchKind::BrewHub,
             "brew-hub-search-box",
             "brew-hub-search-clear",
-            "搜索包名、依赖、服务或 Tap",
+            pick(
+                "搜索包名、依赖、服务或 Tap",
+                "Search package, dependency, service, or tap",
+            ),
             220.0,
             cx,
         )
@@ -227,7 +237,10 @@ impl AppCycleView {
             InlineSearchKind::Runtime,
             "runtime-search-box",
             "runtime-search-clear",
-            "搜索应用、进程、PID 或 :端口",
+            pick(
+                "搜索应用、进程、PID 或 :端口",
+                "Search app, process, PID, or :port",
+            ),
             235.0,
             cx,
         )

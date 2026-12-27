@@ -20,6 +20,8 @@ use appcycle_core::{
     scan_updates_for_apps_full_with_progress, serialize_pretty_json,
 };
 
+use crate::i18n::{Locale, cli as i18n_cli, current_locale};
+
 /// 向标准输出安全写入一行：当下游管道提前关闭（`BrokenPipe` / `EPIPE`，例如 `| head -n 5`）时，
 /// 干净返回 `Err(ExitCode::SUCCESS)` 终止输出，绝不触发 `println!` 的主线程 Panic。
 pub(crate) fn write_stdout_line(args: std::fmt::Arguments<'_>) -> Result<(), ExitCode> {
@@ -28,7 +30,11 @@ pub(crate) fn write_stdout_line(args: std::fmt::Arguments<'_>) -> Result<(), Exi
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(ExitCode::SUCCESS),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "写入标准输出失败: {}", e);
+            let _ = writeln!(
+                io::stderr(),
+                "{}",
+                i18n_cli::err_write_stdout(e, current_locale())
+            );
             Err(ExitCode::FAILURE)
         }
     }
@@ -51,33 +57,12 @@ macro_rules! cli_some_println {
     };
 }
 
-fn print_help() -> ExitCode {
-    cli_println!(
-        "\
-AppCycle v{} — macOS 原生应用全生命周期管理 CLI
+pub(crate) fn help_text(locale: Locale) -> String {
+    i18n_cli::help_text(env!("CARGO_PKG_VERSION"), locale)
+}
 
-用法:
-  appcycle                           启动图形界面
-  appcycle scan [--json]             扫描本机应用、清理项与自启动状态
-  appcycle updates [--json] [--toolchain]
-                                     检测全部可用更新（可选含多语言开发工具链）
-  appcycle adopt [--json]            检测可安全接管到 Homebrew 的手动应用
-  appcycle purge [--days N] [--apply] [--yes] [--json]
-                                     扫描项目构建产物（默认仅预览，加 --apply 清理；--days 0 或永久模式需加 --yes）
-  appcycle export [brewfile|json]    导出换机 Brewfile 或完整应用清单 JSON
-  appcycle brew [inventory|autoremove|cleanup] [--json]
-                                     查看 Homebrew 全景或执行孤儿依赖/缓存清理
-  appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
-  appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
-  appcycle rollbacks [--json]        列出所有 APFS 更新前快照
-  appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
-  appcycle ps [--orphans] [--cpu] [--limit N] [--json]
-                                     查看统一内存压力、应用家族真实内存排行或孤儿后台进程
-  appcycle ports [PORT] [--kill] [--force] [--json]
-                                     零 lsof 查看本机监听端口或指定端口一键释放
-  appcycle --version                 输出版本号",
-        env!("CARGO_PKG_VERSION")
-    );
+fn print_help() -> ExitCode {
+    cli_println!("{}", help_text(current_locale()));
     ExitCode::SUCCESS
 }
 
@@ -106,7 +91,7 @@ pub(crate) fn validate_flags(
         }
         if allowed_value_flags.contains(&arg) {
             if i + 1 >= args.len() {
-                return Err(format!("选项 {} 缺少参数值", arg));
+                return Err(i18n_cli::err_flag_missing_value(arg, current_locale()));
             }
             i += 2;
             continue;
@@ -116,9 +101,9 @@ pub(crate) fn validate_flags(
             continue;
         }
         if arg.starts_with('-') {
-            return Err(format!(
-                "未知选项：{}（使用 appcycle --help 查看支持的参数）",
-                sanitize_terminal_text(arg)
+            return Err(i18n_cli::err_unknown_option(
+                &sanitize_terminal_text(arg),
+                current_locale(),
             ));
         }
         i += 1;
@@ -134,33 +119,27 @@ pub(crate) fn parse_u32_flag(args: &[String], flag: &str, default_val: u32) -> R
     while i < args.len() {
         let cur = args[i].as_str();
         if cur == flag {
+            let loc = current_locale();
             let val = args
                 .get(i + 1)
-                .ok_or_else(|| format!("选项 {} 缺少非负整数参数值", flag))?;
+                .ok_or_else(|| i18n_cli::err_flag_missing_u32(flag, loc))?;
             let n = val.parse::<u32>().map_err(|_| {
-                format!(
-                    "选项 {} 的值 \"{}\" 不是有效的非负整数",
-                    flag,
-                    sanitize_terminal_text(val)
-                )
+                i18n_cli::err_flag_invalid_u32(flag, &sanitize_terminal_text(val), loc)
             })?;
             if parsed.is_some() {
-                return Err(format!("选项 {} 重复指定，请仅传入一次", flag));
+                return Err(i18n_cli::err_flag_duplicate(flag, loc));
             }
             parsed = Some(n);
             i += 2;
             continue;
         }
         if let Some(raw) = cur.strip_prefix(&eq_prefix) {
+            let loc = current_locale();
             let n = raw.parse::<u32>().map_err(|_| {
-                format!(
-                    "选项 {} 的值 \"{}\" 不是有效的非负整数",
-                    flag,
-                    sanitize_terminal_text(raw)
-                )
+                i18n_cli::err_flag_invalid_u32(flag, &sanitize_terminal_text(raw), loc)
             })?;
             if parsed.is_some() {
-                return Err(format!("选项 {} 重复指定，请仅传入一次", flag));
+                return Err(i18n_cli::err_flag_duplicate(flag, loc));
             }
             parsed = Some(n);
         }
@@ -223,12 +202,15 @@ pub fn try_run_cli() -> Option<ExitCode> {
             let total_app_bytes = deduped_total_bytes(&refs);
             let clean_bytes: u64 = snap.cleanup_items.iter().map(|i| i.size_bytes).sum();
             cli_some_println!(
-                "已扫描 {} 款应用（去重占用 {}）· {} 项可清理（{}）· {} 项自启动配置",
-                snap.apps.len(),
-                format_size(total_app_bytes),
-                snap.cleanup_items.len(),
-                format_size(clean_bytes),
-                snap.startup_items.len()
+                "{}",
+                i18n_cli::scan_summary(
+                    snap.apps.len(),
+                    &format_size(total_app_bytes),
+                    snap.cleanup_items.len(),
+                    &format_size(clean_bytes),
+                    snap.startup_items.len(),
+                    current_locale()
+                )
             );
             Some(ExitCode::SUCCESS)
         }
@@ -239,7 +221,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
             let settings = AppSettings::load();
             if settings.offline_mode {
-                eprintln!("离线模式已开启，未检测更新");
+                eprintln!("{}", i18n_cli::err_offline_mode(current_locale()));
                 return Some(ExitCode::FAILURE);
             }
             let snap = scan_local_full(&settings);
@@ -254,9 +236,12 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 return Some(print_json(serialize_pretty_json(&updates)));
             }
             if updates.is_empty() {
-                cli_some_println!("所有已检测软件均为最新版本。");
+                cli_some_println!("{}", i18n_cli::updates_all_latest(current_locale()));
             } else {
-                cli_some_println!("发现 {} 项可用更新：", updates.len());
+                cli_some_println!(
+                    "{}",
+                    i18n_cli::updates_found_header(updates.len(), current_locale())
+                );
                 for u in updates {
                     cli_some_println!(
                         "  - [{}] {} : {} -> {}",
@@ -280,7 +265,10 @@ pub fn try_run_cli() -> Option<ExitCode> {
             if as_json {
                 return Some(print_json(serialize_pretty_json(&candidates)));
             }
-            cli_some_println!("发现 {} 款可安全接管到 Homebrew 的应用：", candidates.len());
+            cli_some_println!(
+                "{}",
+                i18n_cli::adopt_found_header(candidates.len(), current_locale())
+            );
             for (aid, c) in candidates {
                 let (name, ver) = snap
                     .apps
@@ -320,12 +308,8 @@ pub fn try_run_cli() -> Option<ExitCode> {
             if has_flag(rest, "--apply") {
                 if (days == 0 || !settings.use_trash) && !has_flag(rest, "--yes") {
                     eprintln!(
-                        "安全拦截：当前{}，请在核对预览清单后追加 --yes 明确确认执行。",
-                        if !settings.use_trash {
-                            "已关闭废纸篓保护（将永久删除）"
-                        } else {
-                            "指定了 --days 0（包含当天活跃项目）"
-                        }
+                        "{}",
+                        i18n_cli::err_purge_safety_block(!settings.use_trash, current_locale())
                     );
                     return Some(ExitCode::FAILURE);
                 }
@@ -345,10 +329,13 @@ pub fn try_run_cli() -> Option<ExitCode> {
                     });
                 }
                 cli_some_println!(
-                    "已清理 {} 个项目构建目录，释放 {}（失败 {} 项）",
-                    cleaned,
-                    format_size(reclaimed),
-                    errors.len()
+                    "{}",
+                    i18n_cli::purge_applied_summary(
+                        cleaned,
+                        &format_size(reclaimed),
+                        errors.len(),
+                        current_locale()
+                    )
                 );
                 for err in &errors {
                     eprintln!("  ! {}", sanitize_terminal_text(err));
@@ -364,11 +351,14 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
             let total: u64 = items.iter().map(|i| i.size_bytes).sum();
             cli_some_println!(
-                "在 {:?} 扫描到 {} 处静置 ≥{} 天的构建产物（共 {}，加 --apply 执行清理）：",
-                roots,
-                items.len(),
-                days,
-                format_size(total)
+                "{}",
+                i18n_cli::purge_preview_header(
+                    &roots,
+                    items.len(),
+                    days,
+                    &format_size(total),
+                    current_locale()
+                )
             );
             for item in items.iter().take(25) {
                 cli_some_println!(
@@ -387,14 +377,17 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 return Some(ExitCode::FAILURE);
             }
             if rest.len() > 1 {
-                eprintln!("export 子命令最多接受一个格式参数（brewfile 或 json）");
+                eprintln!("{}", i18n_cli::err_export_too_many_args(current_locale()));
                 return Some(ExitCode::FAILURE);
             }
             let fmt = rest.first().map(|s| s.as_str()).unwrap_or("brewfile");
             if fmt != "brewfile" && fmt != "json" {
                 eprintln!(
-                    "不支持的导出格式：{}（仅支持 brewfile 或 json）",
-                    sanitize_terminal_text(fmt)
+                    "{}",
+                    i18n_cli::err_export_unsupported_format(
+                        &sanitize_terminal_text(fmt),
+                        current_locale()
+                    )
                 );
                 return Some(ExitCode::FAILURE);
             }
@@ -421,7 +414,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 .map(String::as_str)
                 .collect();
             if pos.len() > 1 {
-                eprintln!("brew 子命令最多接受一个动作参数（inventory / autoremove / cleanup）");
+                eprintln!("{}", i18n_cli::err_brew_too_many_args(current_locale()));
                 return Some(ExitCode::FAILURE);
             }
             let sub = pos.first().copied().unwrap_or("inventory");
@@ -458,21 +451,27 @@ pub fn try_run_cli() -> Option<ExitCode> {
                         return Some(print_json(serialize_pretty_json(&inv)));
                     }
                     cli_some_println!(
-                        "Homebrew ({}) · 主动包 {} · 自动依赖 {} · Cask {} · 孤儿依赖 {} · 缓存 {} · 服务 {}",
-                        sanitize_terminal_text(&inv.brew_path),
-                        inv.leaves.len(),
-                        inv.auto_deps.len(),
-                        inv.casks.len(),
-                        inv.autoremove_candidates.len(),
-                        format_size(inv.cache_bytes),
-                        inv.services.len()
+                        "{}",
+                        i18n_cli::brew_inventory_summary(
+                            &sanitize_terminal_text(&inv.brew_path),
+                            inv.leaves.len(),
+                            inv.auto_deps.len(),
+                            inv.casks.len(),
+                            inv.autoremove_candidates.len(),
+                            &format_size(inv.cache_bytes),
+                            inv.services.len(),
+                            current_locale()
+                        )
                     );
                     Some(ExitCode::SUCCESS)
                 }
                 _ => {
                     eprintln!(
-                        "不支持的 brew 子命令：{}（仅支持 inventory / autoremove / cleanup）",
-                        sanitize_terminal_text(sub)
+                        "{}",
+                        i18n_cli::err_brew_unsupported_sub(
+                            &sanitize_terminal_text(sub),
+                            current_locale()
+                        )
                     );
                     Some(ExitCode::FAILURE)
                 }
@@ -489,7 +488,10 @@ pub fn try_run_cli() -> Option<ExitCode> {
             if as_json {
                 return Some(print_json(serialize_pretty_json(&exts)));
             }
-            cli_some_println!("共检测到 {} 项第三方系统/应用/浏览器扩展：", exts.len());
+            cli_some_println!(
+                "{}",
+                i18n_cli::extensions_found_header(exts.len(), current_locale())
+            );
             for e in exts.iter().take(40) {
                 cli_some_println!(
                     "  - [{}] {} ({})",
@@ -511,7 +513,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 .map(String::as_str)
                 .collect();
             if pos.len() > 1 {
-                eprintln!("space 子命令最多接受一个目录路径参数");
+                eprintln!("{}", i18n_cli::err_space_too_many_args(current_locale()));
                 return Some(ExitCode::FAILURE);
             }
             let target = pos.first().copied().unwrap_or("~");
@@ -521,9 +523,12 @@ pub fn try_run_cli() -> Option<ExitCode> {
                         return Some(print_json(serialize_pretty_json(&snap)));
                     }
                     cli_some_println!(
-                        "空间透视 {} · 总计 {}：",
-                        sanitize_terminal_text(&snap.root_path),
-                        format_size(snap.total_bytes)
+                        "{}",
+                        i18n_cli::space_header(
+                            &sanitize_terminal_text(&snap.root_path),
+                            &format_size(snap.total_bytes),
+                            current_locale()
+                        )
                     );
                     for e in snap.entries.iter().take(20) {
                         cli_some_println!(
@@ -551,7 +556,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 return Some(print_json(serialize_pretty_json(&snaps)));
             }
             if snaps.is_empty() {
-                cli_some_println!("当前无 APFS 更新前快照。");
+                cli_some_println!("{}", i18n_cli::rollbacks_empty(current_locale()));
             } else {
                 for s in snaps {
                     cli_some_println!(
@@ -589,8 +594,8 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "ports" => Some(crate::cli_runtime::run_cli_ports(rest, as_json)),
         _ => {
             eprintln!(
-                "未知子命令：{}（使用 appcycle --help 查看全部命令）",
-                sanitize_terminal_text(first)
+                "{}",
+                i18n_cli::err_unknown_subcommand(&sanitize_terminal_text(first), current_locale())
             );
             Some(ExitCode::FAILURE)
         }
@@ -643,5 +648,31 @@ mod tests {
         assert!(validate_flags(&vec_s(&["--days"]), &["--json"], &["--days"]).is_err());
         assert!(is_macos_psn_arg("-psn_0_12345"));
         assert!(!is_macos_psn_arg("--help"));
+    }
+
+    #[test]
+    fn help_text_switches_between_locales_and_lists_core_commands() {
+        let zh = help_text(Locale::ZhHans);
+        let en = help_text(Locale::En);
+        assert!(zh.contains("用法:"));
+        assert!(en.contains("Usage:"));
+        assert!(!en.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+        for cmd in [
+            "appcycle scan",
+            "appcycle updates",
+            "appcycle adopt",
+            "appcycle purge",
+            "appcycle export",
+            "appcycle brew",
+            "appcycle extensions",
+            "appcycle space",
+            "appcycle rollbacks",
+            "appcycle defaults",
+            "appcycle ps",
+            "appcycle ports",
+        ] {
+            assert!(zh.contains(cmd), "zh help missing {}", cmd);
+            assert!(en.contains(cmd), "en help missing {}", cmd);
+        }
     }
 }

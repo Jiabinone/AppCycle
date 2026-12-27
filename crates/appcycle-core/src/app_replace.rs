@@ -15,23 +15,34 @@ pub(crate) fn install_staged(
     previous: PreviousApp,
 ) -> Result<(), String> {
     if staged == target || staged.parent() != target.parent() || !staged.is_absolute() {
-        return Err("应用与暂存目录必须位于同一目录".into());
+        return Err(crate::i18n::pick(
+            "应用与暂存目录必须位于同一目录",
+            "App and staging directory must be in the same folder",
+        )
+        .into());
     }
     let is_bundle = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
     if !is_bundle(staged) {
-        return Err("暂存应用目录无效".into());
+        return Err(crate::i18n::pick("暂存应用目录无效", "Invalid staged app bundle").into());
     }
     let flags = match previous {
         PreviousApp::Absent => RenameFlags::NOREPLACE,
         _ if is_bundle(target) => RenameFlags::EXCHANGE,
         _ => {
             let _ = std::fs::remove_dir_all(staged);
-            return Err("原应用已移走或路径无效，已停止替换".into());
+            return Err(crate::i18n::pick(
+                "原应用已移走或路径无效，已停止替换",
+                "Original app was moved or is invalid; replacement aborted",
+            )
+            .into());
         }
     };
     if let Err(err) = renameat_with(CWD, staged, CWD, target, flags) {
         let _ = std::fs::remove_dir_all(staged);
-        return Err(format!("应用切换失败，未替换目标：{err}"));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("应用切换失败，未替换目标：{err}"),
+            crate::i18n::Locale::En => format!("App swap failed; target left unchanged: {err}"),
+        });
     }
 
     // 交换成功后旧版位于 staged。清理出错时保留它并记录位置，不再改动已生效的新版。
@@ -40,13 +51,22 @@ pub(crate) fn install_staged(
         PreviousApp::Remove => std::fs::remove_dir_all(staged).map_err(|e| e.to_string()),
         PreviousApp::Trash => staged
             .to_str()
-            .ok_or_else(|| "路径编码无效".to_string())
+            .ok_or_else(|| crate::i18n::pick("路径编码无效", "Invalid path encoding").to_string())
             .and_then(crate::trash::move_to_trash),
     };
     if let Err(err) = cleanup {
+        let detail = match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!("旧版清理失败，请检查 {}（{err}）", staged.display())
+            }
+            crate::i18n::Locale::En => format!(
+                "Failed to clean up previous version; check {} ({err})",
+                staged.display()
+            ),
+        };
         crate::console_log::append_console_log(
-            "应用切换",
-            &format!("旧版清理失败，请检查 {}（{err}）", staged.display()),
+            crate::i18n::pick("应用切换", "App Swap"),
+            &detail,
             true,
         );
     }

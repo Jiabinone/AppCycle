@@ -14,6 +14,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, modals as tm};
 use crate::ui::{badge, progress_bar};
 
 #[derive(Default)]
@@ -35,7 +36,7 @@ impl AppCycleView {
         self.self_update.checking = true;
         self.self_update.last_error = None;
         if !silent {
-            self.set_toast("正在检查 AppCycle 新版本…", cx);
+            self.set_toast(tm::self_update_checking_toast(current_locale()), cx);
         } else {
             cx.notify();
         }
@@ -65,7 +66,7 @@ impl AppCycleView {
                         view.self_update.available = Some(rel);
                         if !silent {
                             view.self_update.modal_open = true;
-                            view.set_toast(format!("发现 AppCycle 新版本 v{}", ver), cx);
+                            view.set_toast(tm::self_update_found_toast(current_locale(), &ver), cx);
                         } else {
                             cx.notify();
                         }
@@ -74,7 +75,10 @@ impl AppCycleView {
                         view.self_update.available = None;
                         if !silent {
                             view.set_toast(
-                                format!("AppCycle v{} 已是最新版本", env!("CARGO_PKG_VERSION")),
+                                tm::self_update_latest_toast(
+                                    current_locale(),
+                                    env!("CARGO_PKG_VERSION"),
+                                ),
                                 cx,
                             );
                         } else {
@@ -104,10 +108,11 @@ impl AppCycleView {
         };
         self.self_update.updating = true;
         self.self_update.last_error = None;
-        self.self_update.progress = Some((0.04, "正在准备自更新…".into()));
+        let prep_msg = tm::self_update_preparing(current_locale());
+        self.self_update.progress = Some((0.04, prep_msg.clone()));
         cx.notify();
 
-        let shared = Arc::new(Mutex::new((0.04f32, "正在准备自更新…".to_string())));
+        let shared = Arc::new(Mutex::new((0.04f32, prep_msg)));
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let s_poll = shared.clone();
         let d_poll = done.clone();
@@ -155,28 +160,31 @@ impl AppCycleView {
                 .await;
             done.store(true, std::sync::atomic::Ordering::Relaxed);
 
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(app_path) => {
-                    view.self_update.updating = false;
-                    view.self_update.progress = Some((1.0, "更新完成，正在重启 AppCycle…".into()));
-                    view.push_history(
-                        HistoryKind::Update,
-                        format!("升级 AppCycle → v{}", release.version),
-                        "已通过 SHA-256 + Ed25519 离线公钥验签".into(),
-                        None,
-                    );
-                    if let Err(err) = spawn_relaunch_helper(&app_path) {
-                        view.self_update.last_error = Some(err.clone());
-                        view.set_toast(format!("已更新完毕，请手动重启 AppCycle：{}", err), cx);
-                    } else {
-                        cx.quit();
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(app_path) => {
+                        view.self_update.updating = false;
+                        view.self_update.progress = Some((1.0, tm::self_update_relaunching(loc)));
+                        view.push_history(
+                            HistoryKind::Update,
+                            tm::self_update_history_title(loc, &release.version),
+                            tm::self_update_history_detail(loc),
+                            None,
+                        );
+                        if let Err(err) = spawn_relaunch_helper(&app_path) {
+                            view.self_update.last_error = Some(err.clone());
+                            view.set_toast(tm::self_update_relaunch_err_toast(loc, &err), cx);
+                        } else {
+                            cx.quit();
+                        }
                     }
-                }
-                Err(err) => {
-                    view.self_update.updating = false;
-                    view.self_update.progress = None;
-                    view.self_update.last_error = Some(err.clone());
-                    view.set_toast(format!("自更新失败：{}", err), cx);
+                    Err(err) => {
+                        view.self_update.updating = false;
+                        view.self_update.progress = None;
+                        view.self_update.last_error = Some(err.clone());
+                        view.set_toast(tm::self_update_failed_toast(loc, &err), cx);
+                    }
                 }
             });
         })
@@ -186,6 +194,7 @@ impl AppCycleView {
     /// 侧边栏底部的新版本轻量提醒胶囊（静默检测到新版时才显示）。
     pub(crate) fn render_self_update_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let rel = self.self_update.available.as_ref()?;
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let ver = rel.version.clone();
         Some(
@@ -211,13 +220,13 @@ impl AppCycleView {
                         .text_size(px(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.accent_text)
-                        .child(format!("↑ 发现新版 v{}", ver)),
+                        .child(crate::i18n::shell::self_update_pill_text(loc, &ver)),
                 )
                 .child(
                     div()
                         .text_size(px(10.0))
                         .text_color(p.accent_text)
-                        .child("查看"),
+                        .child(crate::i18n::shell::self_update_pill_view(loc)),
                 )
                 .into_any_element(),
         )
@@ -230,12 +239,13 @@ impl AppCycleView {
         }
         let rel = self.self_update.available.as_ref()?;
         let p = self.p();
+        let loc = current_locale();
         let can_in_place =
             rel.supports_verified_in_place_update() && current_updatable_app_bundle().is_some();
         let html_url = rel.html_url.clone();
         let skip_ver = rel.version.clone();
         let notes = if rel.notes.is_empty() {
-            "请查看 GitHub Release 页面了解完整更新内容。".to_string()
+            tm::self_update_default_notes(loc)
         } else {
             rel.notes.clone()
         };
@@ -283,10 +293,7 @@ impl AppCycleView {
                                         .text_size(px(16.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text)
-                                        .child(format!(
-                                            "AppCycle 新版本 v{}",
-                                            rel.version
-                                        )),
+                                        .child(tm::self_update_modal_title(loc, &rel.version)),
                                 )
                                 .child(badge(
                                     format!("v{} → v{}", env!("CARGO_PKG_VERSION"), rel.version),
@@ -301,11 +308,10 @@ impl AppCycleView {
                                 .items_center()
                                 .gap(px(6.0))
                                 .child(badge(
-                                    if rel.supports_verified_in_place_update() {
-                                        "SHA-256 + Ed25519 公钥验签"
-                                    } else {
-                                        "未附带 .sig 签名（仅支持网页下载）"
-                                    },
+                                    tm::self_update_sig_badge(
+                                        loc,
+                                        rel.supports_verified_in_place_update(),
+                                    ),
                                     if rel.supports_verified_in_place_update() {
                                         p.success_soft
                                     } else {
@@ -317,7 +323,11 @@ impl AppCycleView {
                                         p.warning
                                     },
                                 ))
-                                .child(badge("原子替换 · 失败自动回滚", p.track, p.text_muted)),
+                                .child(badge(
+                                    tm::self_update_atomic_badge(loc),
+                                    p.track,
+                                    p.text_muted,
+                                )),
                         )
                         .child(
                             div()
@@ -373,11 +383,7 @@ impl AppCycleView {
                             div()
                                 .text_size(px(10.0))
                                 .text_color(p.text_subtle)
-                                .child(if can_in_place {
-                                    "提示：公开 Release 使用 10 年期固定证书签名（同证书升级可直接继承完全磁盘访问权限）；若从 v0.1.6 及更早版本升级，首次切换后在系统设置重新确认一次权限即可。"
-                                } else {
-                                    "当前运行路径不支持原地替换（或该版本未附带离线签名），可点击下方前往 GitHub 手动下载或通过 Homebrew Tap 升级。"
-                                }),
+                                .child(tm::self_update_footer_note(loc, can_in_place)),
                         )
                         .child(
                             div()
@@ -399,16 +405,20 @@ impl AppCycleView {
                                             if this.self_update.updating {
                                                 return;
                                             }
-                                            this.settings.skip_version(APPCYCLE_BUNDLE_ID, &skip_ver);
+                                            this.settings
+                                                .skip_version(APPCYCLE_BUNDLE_ID, &skip_ver);
                                             this.self_update.modal_open = false;
                                             this.self_update.available = None;
                                             this.save_settings(cx);
                                             this.set_toast(
-                                                format!("已跳过 AppCycle v{}", skip_ver),
+                                                tm::self_update_skipped_toast(
+                                                    current_locale(),
+                                                    &skip_ver,
+                                                ),
                                                 cx,
                                             );
                                         }))
-                                        .child("跳过此版"),
+                                        .child(tm::self_update_skip_btn(loc)),
                                 )
                                 .child(
                                     div()
@@ -432,7 +442,7 @@ impl AppCycleView {
                                                         this.set_toast(e, cx);
                                                     }
                                                 }))
-                                                .child("前往 GitHub ↗"),
+                                                .child(tm::self_update_github_btn(loc)),
                                         )
                                         .when(can_in_place, |d| {
                                             d.child(
@@ -457,11 +467,10 @@ impl AppCycleView {
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.start_self_update_install(cx);
                                                     }))
-                                                    .child(if self.self_update.updating {
-                                                        "更新中…"
-                                                    } else {
-                                                        "一键更新并重启"
-                                                    }),
+                                                    .child(tm::self_update_install_btn(
+                                                        loc,
+                                                        self.self_update.updating,
+                                                    )),
                                             )
                                         }),
                                 ),

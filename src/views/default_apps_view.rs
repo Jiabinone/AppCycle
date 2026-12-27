@@ -7,11 +7,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::SettingsSubTab;
 
 impl AppCycleView {
     pub(crate) fn render_settings_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let tab = |id: &'static str, target: SettingsSubTab, label: &'static str| {
             let active = self.roadmap.settings_tab == target;
@@ -48,16 +50,17 @@ impl AppCycleView {
             .child(tab(
                 "set-tab-gen",
                 SettingsSubTab::General,
-                "常规与安全设置",
+                crate::i18n::settings::tab_general(loc),
             ))
             .child(tab(
                 "set-tab-def",
                 SettingsSubTab::DefaultApps,
-                "默认打开方式",
+                crate::i18n::settings::tab_default_apps(loc),
             ))
     }
 
     pub(crate) fn render_cli_companion_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let cmd =
             "ln -sf /Applications/AppCycle.app/Contents/MacOS/AppCycle /opt/homebrew/bin/appcycle";
@@ -77,13 +80,13 @@ impl AppCycleView {
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text)
-                            .child("无头命令行伴侣 (appcycle CLI)"),
+                            .child(crate::i18n::settings::cli_title(loc)),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child("支持 appcycle scan / updates / adopt / purge / export brewfile / space --json，零弹窗无头执行。"),
+                            .child(crate::i18n::settings::cli_desc(loc)),
                     ),
             )
             .child(
@@ -100,15 +103,15 @@ impl AppCycleView {
                     .text_size(px(11.0))
                     .text_color(p.text)
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        let cur_loc = crate::i18n::current_locale();
                         match copy_text_to_clipboard(cmd) {
-                            Ok(()) => this.set_toast(
-                                "已复制 CLI 链接命令到剪贴板，粘贴至终端即可全局使用 appcycle",
-                                cx,
-                            ),
+                            Ok(()) => {
+                                this.set_toast(crate::i18n::settings::cli_copied_toast(cur_loc), cx)
+                            }
                             Err(e) => this.set_toast(e, cx),
                         }
                     }))
-                    .child("复制 CLI 链接命令"),
+                    .child(crate::i18n::settings::cli_copy_btn(loc)),
             )
             .into_any_element()
     }
@@ -136,6 +139,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_default_apps_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let slots = self.roadmap.default_apps.clone();
 
@@ -161,13 +165,21 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("默认打开方式管理 (LaunchServices)"),
+                                    .child(pick_for(
+                                        loc,
+                                        "默认打开方式管理 (LaunchServices)",
+                                        "Default Apps (LaunchServices)",
+                                    )),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
-                                    .child("直接调用 macOS CoreServices 实时查看与切换浏览器、Markdown、JSON、源码、PDF 与压缩包默认应用。"),
+                                    .child(pick_for(
+                                        loc,
+                                        "直接调用 macOS CoreServices 实时查看与切换浏览器、Markdown、JSON、源码、PDF 与压缩包默认应用。",
+                                        "View and switch default macOS apps for browser, Markdown, JSON, source code, PDF, and archives via CoreServices.",
+                                    )),
                             ),
                     )
                     .child(
@@ -186,9 +198,9 @@ impl AppCycleView {
                                 this.refresh_default_apps(cx);
                             }))
                             .child(if self.roadmap.default_apps_loading {
-                                "读取中…"
+                                pick_for(loc, "读取中…", "Loading…")
                             } else {
-                                "刷新"
+                                pick_for(loc, "刷新", "Refresh")
                             }),
                     ),
             )
@@ -236,7 +248,14 @@ impl AppCycleView {
                                             ),
                                     )
                                     .child(badge(
-                                        format!("当前：{}", slot.current_app_name),
+                                        match loc {
+                                            Locale::ZhHans => {
+                                                format!("当前：{}", slot.current_app_name)
+                                            }
+                                            Locale::En => {
+                                                format!("Current: {}", slot.current_app_name)
+                                            }
+                                        },
                                         p.accent_soft,
                                         p.accent_text,
                                     )),
@@ -270,17 +289,34 @@ impl AppCycleView {
                                             match set_default_app_for_slot(&spec_c, is_url, &bid_c)
                                             {
                                                 Ok(()) => {
+                                                    let cur_loc = current_locale();
                                                     this.push_history(
                                                         HistoryKind::Config,
-                                                        format!("切换默认应用 · {}", lbl_c),
+                                                        match cur_loc {
+                                                            Locale::ZhHans => {
+                                                                format!("切换默认应用 · {}", lbl_c)
+                                                            }
+                                                            Locale::En => {
+                                                                format!(
+                                                                    "Changed default app · {}",
+                                                                    lbl_c
+                                                                )
+                                                            }
+                                                        },
                                                         format!("{} ({})", disp_c, bid_c),
                                                         None,
                                                     );
                                                     this.set_toast(
-                                                        format!(
-                                                            "已将「{}」默认打开方式设为 {}",
-                                                            lbl_c, disp_c
-                                                        ),
+                                                        match cur_loc {
+                                                            Locale::ZhHans => format!(
+                                                                "已将「{}」默认打开方式设为 {}",
+                                                                lbl_c, disp_c
+                                                            ),
+                                                            Locale::En => format!(
+                                                                "Set default app for \"{}\" to {}",
+                                                                lbl_c, disp_c
+                                                            ),
+                                                        },
                                                         cx,
                                                     );
                                                     this.refresh_default_apps(cx);

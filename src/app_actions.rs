@@ -7,6 +7,7 @@ use appcycle_core::watcher::snapshot_app_paths;
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{apps as t, current_locale};
 
 impl AppCycleView {
     pub(crate) fn trigger_scan(&mut self, cx: &mut Context<Self>) {
@@ -17,11 +18,11 @@ impl AppCycleView {
         self.loading = is_empty;
         self.scanning = true;
         self.scan_progress_ratio = 0.05;
-        self.scan_progress_label = "准备扫描本机应用…".into();
+        let prep_lbl = t::scan_preparing(current_locale());
+        self.scan_progress_label = prep_lbl.clone();
         cx.notify();
 
-        let progress_shared: Arc<Mutex<(f32, String)>> =
-            Arc::new(Mutex::new((0.05, "准备扫描本机应用…".to_string())));
+        let progress_shared: Arc<Mutex<(f32, String)>> = Arc::new(Mutex::new((0.05, prep_lbl)));
 
         // 启动轻量的进度同步定时器（每 120ms 刷新一次 UI，扫描结束后自动退出）
         let p_poll = progress_shared.clone();
@@ -66,6 +67,14 @@ impl AppCycleView {
                         view.selected_app_id = fast.apps.first().map(|a| a.id);
                         view.apps = fast.apps;
                         view.startup_items = fast.startup_items;
+                        appcycle_core::i18n_refresh::relocalize_app_state(
+                            &mut view.apps,
+                            &mut view.cleanup_items,
+                            &mut view.startup_items,
+                            &mut view.updates,
+                            &mut [],
+                            current_locale(),
+                        );
                         view.fda_granted = fast.fda_granted;
                         view.loading = false;
                         cx.notify();
@@ -106,10 +115,18 @@ impl AppCycleView {
                 view.apps = snapshot.apps;
                 view.cleanup_items = snapshot.cleanup_items;
                 view.startup_items = snapshot.startup_items;
+                appcycle_core::i18n_refresh::relocalize_app_state(
+                    &mut view.apps,
+                    &mut view.cleanup_items,
+                    &mut view.startup_items,
+                    &mut view.updates,
+                    &mut [],
+                    current_locale(),
+                );
                 view.fda_granted = snapshot.fda_granted;
                 view.loading = false;
                 view.scan_progress_ratio = 0.88;
-                view.scan_progress_label = "检测 Homebrew / Sparkle 更新…".into();
+                view.scan_progress_label = t::scan_checking_updates(current_locale());
 
                 // 仅在首次无缓存冷启动加载时默认选中首项；若用户刚卸载应用处于未选中态（或原选中应用已不存在），保持 None 防止误定位其他应用
                 view.selected_app_id = match prev_selected_bundle {
@@ -123,7 +140,7 @@ impl AppCycleView {
                     view.updates.clear();
                     view.scanning = false;
                     view.scan_progress_ratio = 1.0;
-                    view.scan_progress_label = "本地扫描完成".into();
+                    view.scan_progress_label = t::scan_local_done(current_locale());
                     view.volume_space = appcycle_core::fs_utils::root_volume_space();
                 }
                 save_snapshot_cache(&appcycle_core::SystemSnapshot {
@@ -150,7 +167,7 @@ impl AppCycleView {
             };
 
             if let Ok(mut g) = progress_shared.lock() {
-                *g = (0.83, "检测 Homebrew outdated…".to_string());
+                *g = (0.83, t::scan_checking_brew_outdated(current_locale()));
             }
 
             // 阶段 3：完全独立异步检测更新（细粒度推送每一项进度）
@@ -177,7 +194,7 @@ impl AppCycleView {
                 if view.settings.offline_mode {
                     view.scanning = false;
                     view.scan_progress_ratio = 1.0;
-                    view.scan_progress_label = "本地扫描完成".into();
+                    view.scan_progress_label = t::scan_local_done(current_locale());
                     cx.notify();
                     return;
                 }
@@ -189,7 +206,7 @@ impl AppCycleView {
                 // 温柔差分合并：保留所有当前正在升级中的条目，防止重扫打断或抹掉进度条
                 view.scanning = false;
                 view.scan_progress_ratio = 1.0;
-                view.scan_progress_label = "扫描完成".into();
+                view.scan_progress_label = t::scan_done(current_locale());
                 view.volume_space = appcycle_core::fs_utils::root_volume_space();
                 view.merge_updates_and_notify(updates, false, cx);
             });
@@ -200,7 +217,7 @@ impl AppCycleView {
     /// 「软件更新」页主动触发的轻量并发更新重检（无需重扫全盘大目录，实时展示多源检测进度并弹出完成提示）。
     pub(crate) fn trigger_manual_update_check(&mut self, cx: &mut Context<Self>) {
         if self.settings.offline_mode {
-            self.set_toast("当前已开启离线模式，联网更新检测已暂停", cx);
+            self.set_toast(t::offline_update_toast(current_locale()), cx);
             return;
         }
         if self.scanning || self.checking_updates || self.loading {
@@ -211,13 +228,12 @@ impl AppCycleView {
             return;
         }
         self.checking_updates = true;
-        self.update_check_label = "正在并发检测 Homebrew / Sparkle / 官方源…".into();
+        let chk_lbl = t::checking_updates_concurrent(current_locale());
+        self.update_check_label = chk_lbl.clone();
         self.last_update_check = std::time::Instant::now();
         cx.notify();
 
-        let shared = Arc::new(Mutex::new(
-            "正在并发检测 Homebrew / Sparkle / 官方源…".to_string(),
-        ));
+        let shared = Arc::new(Mutex::new(chk_lbl));
         let s_poll = shared.clone();
         cx.spawn(async move |this, cx| {
             loop {
@@ -386,7 +402,8 @@ impl AppCycleView {
                 })
                 .collect();
             if !newly_found.is_empty() {
-                let title = format!("发现 {} 项软件更新", newly_found.len());
+                let loc = crate::i18n::current_locale();
+                let title = crate::i18n::shell::notif_updates_title(loc, newly_found.len());
                 let body = if newly_found.len() == 1 {
                     format!("{} → {}", newly_found[0].name, newly_found[0].to_version)
                 } else {
@@ -395,40 +412,17 @@ impl AppCycleView {
                         .take(3)
                         .map(|u| format!("{} {}", u.name, u.to_version))
                         .collect();
-                    names.join("、")
+                    names.join(crate::i18n::shell::notif_updates_sep(loc))
                 };
                 crate::notify::send_native_notification(&title, &body);
             }
         }
 
         if !silent {
-            if visible_count > 0 && ignored_count > 0 {
-                self.set_toast(
-                    format!(
-                        "扫描完成 · {} 款应用，发现 {} 项更新（另已忽略 {} 项）",
-                        app_count, visible_count, ignored_count
-                    ),
-                    cx,
-                );
-            } else if visible_count > 0 {
-                self.set_toast(
-                    format!(
-                        "扫描完成 · {} 款应用，发现 {} 项更新",
-                        app_count, visible_count
-                    ),
-                    cx,
-                );
-            } else if ignored_count > 0 {
-                self.set_toast(
-                    format!(
-                        "扫描完成 · {} 款应用，暂无新更新（已忽略 {} 项）",
-                        app_count, ignored_count
-                    ),
-                    cx,
-                );
-            } else {
-                self.set_toast(format!("扫描完成 · 共 {} 款应用，已是最新", app_count), cx);
-            }
+            self.set_toast(
+                t::scan_complete_toast(current_locale(), app_count, visible_count, ignored_count),
+                cx,
+            );
         } else {
             cx.notify();
         }
@@ -499,16 +493,14 @@ impl AppCycleView {
                             startup_items: view.startup_items.clone(),
                             fda_granted: view.fda_granted,
                         });
+                        let loc = current_locale();
                         view.push_history(
                             HistoryKind::Update,
-                            format!("完成更新 {} → {}", name_done, disp_ver),
-                            "来源：Sparkle（.pkg 安装器已完成）".into(),
+                            t::pkg_update_history_title(loc, &name_done, &disp_ver),
+                            t::pkg_update_history_detail(loc),
                             None,
                         );
-                        view.set_toast(
-                            format!("{} 已更新至 {}，列表已自动刷新", name_done, disp_ver),
-                            cx,
-                        );
+                        view.set_toast(t::pkg_update_toast(loc, &name_done, &disp_ver), cx);
                         view.sync_tray_status(cx);
                     });
                     return;
@@ -534,26 +526,22 @@ impl AppCycleView {
             .collect();
         if queue.is_empty() {
             if !visible.is_empty() {
-                self.set_toast(
-                    "批量升级仅支持 Homebrew，Sparkle / App Store 请逐项更新",
-                    cx,
-                );
+                self.set_toast(t::batch_brew_only_toast(current_locale()), cx);
             }
             return;
         }
 
+        let loc = current_locale();
         let total = queue.len();
         self.upgrading_all = true;
         for (idx, item) in queue.iter().enumerate() {
             let key = item.stable_key();
             if idx == 0 {
                 self.active_updates
-                    .insert(key, (0.05, "准备执行 brew upgrade…".into()));
+                    .insert(key, (0.05, t::batch_brew_preparing(loc)));
             } else {
-                self.active_updates.insert(
-                    key,
-                    (0.0, format!("排队中（第 {}/{} 项）…", idx + 1, total)),
-                );
+                self.active_updates
+                    .insert(key, (0.0, t::batch_brew_queued(loc, idx + 1, total)));
             }
         }
         let first_name = queue[0].name.clone();
@@ -561,12 +549,9 @@ impl AppCycleView {
             1,
             total,
             0.02,
-            format!(
-                "正在升级 {} (1/{}) · 准备执行 brew upgrade…",
-                first_name, total
-            ),
+            t::batch_brew_first_progress(loc, &first_name, total),
         ));
-        self.set_toast(format!("开始批量升级 {} 项 Homebrew 软件…", total), cx);
+        self.set_toast(t::batch_brew_start_toast(loc, total), cx);
 
         cx.spawn(async move |this, cx| {
             let mut succeeded: Vec<String> = Vec::new();
@@ -582,18 +567,22 @@ impl AppCycleView {
                 let is_cask = item.is_cask;
                 let item_app_id = item.app_id;
 
-                let shared = Arc::new(Mutex::new((0.05f32, format!("准备升级 {}…", pkg_label))));
+                let prep_item = t::batch_brew_item_preparing(current_locale(), &pkg_label);
+                let shared = Arc::new(Mutex::new((0.05f32, prep_item)));
                 let done_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 let _ = this.update(cx, |view, cx| {
+                    let loc = current_locale();
                     let overall = ((idx as f32 + 0.05) / total as f32).clamp(0.02, 0.99);
-                    view.active_updates
-                        .insert(ukey.clone(), (0.05, format!("准备升级 {}…", pkg_label)));
+                    view.active_updates.insert(
+                        ukey.clone(),
+                        (0.05, t::batch_brew_item_preparing(loc, &pkg_label)),
+                    );
                     view.batch_upgrade_progress = Some((
                         idx + 1,
                         total,
                         overall,
-                        format!("正在升级 {} ({}/{})…", pkg_label, idx + 1, total),
+                        t::batch_brew_item_upgrading(loc, &pkg_label, idx + 1, total),
                     ));
                     cx.notify();
                 });
@@ -627,12 +616,12 @@ impl AppCycleView {
                                         idx + 1,
                                         total,
                                         overall,
-                                        format!(
-                                            "正在升级 {} ({}/{}) · {}",
-                                            label_poll,
+                                        t::batch_brew_item_progress(
+                                            current_locale(),
+                                            &label_poll,
                                             idx + 1,
                                             total,
-                                            msg
+                                            &msg,
                                         ),
                                     ));
                                     cx.notify();
@@ -701,51 +690,26 @@ impl AppCycleView {
                         (idx + 1).min(total),
                         total,
                         next_overall,
-                        format!("已完成 {}/{} 项", idx + 1, total),
+                        t::batch_brew_step_done(current_locale(), idx + 1, total),
                     ));
                     cx.notify();
                 });
             }
 
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.upgrading_all = false;
                 view.batch_upgrade_progress = None;
                 let ok_cnt = succeeded.len();
-                let fail_cnt = failed.len();
                 if ok_cnt > 0 {
-                    let detail = if fail_cnt == 0 {
-                        format!("已升级：{}", succeeded.join("、"))
-                    } else {
-                        let fail_names: Vec<&str> =
-                            failed.iter().map(|(n, _)| n.as_str()).collect();
-                        format!(
-                            "成功 {} 项（{}）· 失败 {} 项（{}）",
-                            ok_cnt,
-                            succeeded.join("、"),
-                            fail_cnt,
-                            fail_names.join("、")
-                        )
-                    };
                     view.push_history(
                         HistoryKind::Update,
-                        format!("批量升级 Homebrew ({}/{})", ok_cnt, total),
-                        detail,
+                        t::batch_brew_history_title(loc, ok_cnt, total),
+                        t::batch_brew_history_detail(loc, &succeeded, &failed),
                         None,
                     );
                 }
-                let toast = if fail_cnt == 0 {
-                    format!("批量升级完成：全部 {} 项 Homebrew 软件已更新", ok_cnt)
-                } else if ok_cnt > 0 {
-                    let first_err = &failed[0];
-                    format!(
-                        "批量升级完成：成功 {} 项，失败 {} 项（{}：{}）",
-                        ok_cnt, fail_cnt, first_err.0, first_err.1
-                    )
-                } else {
-                    let first_err = &failed[0];
-                    format!("批量升级失败（{}）：{}", first_err.0, first_err.1)
-                };
-                view.set_toast(toast, cx);
+                view.set_toast(t::batch_brew_finish_toast(loc, ok_cnt, &failed), cx);
                 view.sync_tray_status(cx);
             });
         })

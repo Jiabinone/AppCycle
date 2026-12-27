@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::theme::Palette;
 
 pub(crate) fn keycap(label: &str, p: Palette) -> impl IntoElement {
@@ -31,27 +32,30 @@ pub(crate) fn format_cmd_key(key: &str) -> String {
 
 impl AppCycleView {
     pub(crate) fn render_shortcuts_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let s = &self.settings;
-        let rows: Vec<(&str, String)> = vec![
-            ("聚焦并全选搜索框", format_cmd_key(&s.shortcut_search)),
-            ("重新扫描本机应用", format_cmd_key(&s.shortcut_rescan)),
-            ("打开设置页面", format_cmd_key(&s.shortcut_settings)),
-            ("关闭窗口（保留托盘）", "⌘ W".into()),
-            ("完全退出 AppCycle", "⌘ Q".into()),
-            ("打开命令面板", "⌘ K".into()),
-            ("呼出 / 关闭快捷键速查", "⌘ /".into()),
-            ("切换 全部应用", "⌘ 1".into()),
-            ("切换 发现软件", "⌘ 2".into()),
-            ("切换 软件更新", "⌘ 3".into()),
-            ("切换 深度清理", "⌘ 4".into()),
-            ("切换 自启动项", "⌘ 5".into()),
-            ("切换 运行监控", "⌘ 6".into()),
-            ("切换 操作记录", "⌘ 7".into()),
-            ("应用列表上下切换", "↑ / ↓".into()),
-            ("关闭弹窗 / 清空搜索", "Esc".into()),
-            ("搜索框全选 / 复制 / 剪切 / 粘贴", "⌘ A / C / X / V".into()),
+        let labels = i18n_rt::shortcut_row_labels(loc);
+        let combos: [String; 17] = [
+            format_cmd_key(&s.shortcut_search),
+            format_cmd_key(&s.shortcut_rescan),
+            format_cmd_key(&s.shortcut_settings),
+            "⌘ W".into(),
+            "⌘ Q".into(),
+            "⌘ K".into(),
+            "⌘ /".into(),
+            "⌘ 1".into(),
+            "⌘ 2".into(),
+            "⌘ 3".into(),
+            "⌘ 4".into(),
+            "⌘ 5".into(),
+            "⌘ 6".into(),
+            "⌘ 7".into(),
+            "↑ / ↓".into(),
+            "Esc".into(),
+            "⌘ A / C / X / V".into(),
         ];
+        let rows: Vec<(&str, String)> = labels.into_iter().zip(combos).collect();
 
         div()
             .id("shortcuts-modal-backdrop")
@@ -95,13 +99,13 @@ impl AppCycleView {
                                     .text_size(px(16.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("键盘快捷键速查"),
+                                    .child(pick_for(loc, "键盘快捷键速查", "Keyboard Shortcuts")),
                             )
                             .child(div().text_size(px(11.0)).text_color(p.text_subtle).child(
                                 if s.shortcuts_enabled {
-                                    "按 Esc 或 ⌘/ 关闭"
+                                    pick_for(loc, "按 Esc 或 ⌘/ 关闭", "Press Esc or ⌘/ to close")
                                 } else {
-                                    "已在设置中禁用"
+                                    pick_for(loc, "已在设置中禁用", "Disabled in Settings")
                                 },
                             )),
                     )
@@ -147,7 +151,11 @@ impl AppCycleView {
                                         this.nav = crate::app_view::NavSection::Settings;
                                         cx.notify();
                                     }))
-                                    .child("前往设置自定义键位 →"),
+                                    .child(pick_for(
+                                        loc,
+                                        "前往设置自定义键位 →",
+                                        "Customize in Settings →",
+                                    )),
                             )
                             .child(
                                 div()
@@ -166,7 +174,7 @@ impl AppCycleView {
                                         this.shortcuts_modal_open = false;
                                         cx.notify();
                                     }))
-                                    .child("关闭"),
+                                    .child(pick_for(loc, "关闭", "Close")),
                             ),
                     ),
             )

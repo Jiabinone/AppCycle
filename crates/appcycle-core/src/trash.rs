@@ -166,13 +166,23 @@ fn move_to_trash_via_finder(path: &Path) -> Result<(), String> {
         .args(["-e", SCRIPT, "--"])
         .arg(path)
         .output()
-        .map_err(|e| format!("无法调用 osascript: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("无法调用 osascript", "Unable to invoke osascript"),
+                e
+            )
+        })?;
     if output.status.success() {
         Ok(())
     } else {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(if stderr.is_empty() {
-            "移入废纸篓失败（用户取消认证或项目仍被占用）".into()
+            crate::i18n::pick(
+                "移入废纸篓失败（用户取消认证或项目仍被占用）",
+                "Failed to move to Trash (authorization canceled or item is in use)",
+            )
+            .into()
         } else {
             stderr
         })
@@ -184,17 +194,35 @@ fn move_to_trash_via_finder(path: &Path) -> Result<(), String> {
 /// 若遇到管理员属主权限不足或系统未提供 `/usr/bin/trash`，自动回退至 Finder 原生移入废纸篓（可自动唤起系统认证框）。
 pub fn move_to_trash(path_str: &str) -> Result<(), String> {
     if path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
-        return Err("路径包含非法控制字符，拒绝删除".into());
+        return Err(crate::i18n::pick(
+            "路径包含非法控制字符，拒绝删除",
+            "Path contains invalid control characters; deletion denied",
+        )
+        .into());
     }
     let path = expand_home(path_str);
     if !path.is_absolute() {
-        return Err(format!("仅支持绝对路径移入废纸篓：{}", path.display()));
+        return Err(format!(
+            "{}{}",
+            crate::i18n::pick(
+                "仅支持绝对路径移入废纸篓：",
+                "Only absolute paths can be moved to Trash: "
+            ),
+            path.display()
+        ));
     }
     if std::fs::symlink_metadata(&path).is_err() {
         return Ok(());
     }
     if is_protected_path(&path) {
-        return Err(format!("受系统保护的路径，拒绝删除：{}", path.display()));
+        return Err(format!(
+            "{}{}",
+            crate::i18n::pick(
+                "受系统保护的路径，拒绝删除：",
+                "System-protected path; deletion denied: "
+            ),
+            path.display()
+        ));
     }
 
     // 注意：macOS 原生 /usr/bin/trash 不支持 `--` 选项终止符（会把 `--` 当成文件名报错），
@@ -204,7 +232,13 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
         let output = Command::new(native_trash)
             .arg(&path)
             .output()
-            .map_err(|e| format!("无法调用 /usr/bin/trash: {}", e))?;
+            .map_err(|e| {
+                format!(
+                    "{}: {}",
+                    crate::i18n::pick("无法调用 /usr/bin/trash", "Unable to invoke /usr/bin/trash"),
+                    e
+                )
+            })?;
         if output.status.success() {
             return Ok(());
         }
@@ -214,7 +248,11 @@ pub fn move_to_trash(path_str: &str) -> Result<(), String> {
             return Ok(());
         }
         return Err(if trash_err.is_empty() {
-            "项目正在使用中或无权限移入废纸篓".into()
+            crate::i18n::pick(
+                "项目正在使用中或无权限移入废纸篓",
+                "Item is in use or lacks permission to move to Trash",
+            )
+            .into()
         } else {
             trash_err
         });
@@ -416,18 +454,31 @@ pub fn is_allowed_privileged_remove_target(path: &Path) -> bool {
 
 fn remove_permanently_with_privilege(path: &Path) -> Result<(), String> {
     let resolved = resolve_allowed_privileged_remove_target(path).ok_or_else(|| {
-        "目标不在受信任的系统级第三方应用/残留白名单内，已拒绝特权永久删除".to_string()
+        crate::i18n::pick(
+            "目标不在受信任的系统级第三方应用/残留白名单内，已拒绝特权永久删除",
+            "Target is not in the trusted system third-party app/leftover allowlist; privileged deletion denied",
+        )
+        .to_string()
     })?;
-    let path_str = resolved
-        .to_str()
-        .ok_or_else(|| "路径包含非 UTF-8 字符，拒绝特权删除".to_string())?;
+    let path_str = resolved.to_str().ok_or_else(|| {
+        crate::i18n::pick(
+            "路径包含非 UTF-8 字符，拒绝特权删除",
+            "Path contains non-UTF-8 characters; privileged deletion denied",
+        )
+        .to_string()
+    })?;
     let item_name = resolved
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("系统级项目");
+        .unwrap_or_else(|| crate::i18n::pick("系统级项目", "System item"));
     let script_b64 = crate::fs_utils::encode_base64(PRIV_RM_PERL.as_bytes());
+    let reason = format!(
+        "{} {}",
+        crate::i18n::pick("永久删除", "Permanently delete"),
+        item_name
+    );
     let out = crate::brew_askpass::run_sudo_privileged_command(
-        &format!("永久删除 {}", item_name),
+        &reason,
         true,
         &[
             "/usr/bin/env",
@@ -450,9 +501,16 @@ fn remove_permanently_with_privilege(path: &Path) -> Result<(), String> {
         }
         let msg = stderr.trim();
         Err(if msg.is_empty() {
-            "特权永久删除失败".into()
+            crate::i18n::pick("特权永久删除失败", "Privileged permanent deletion failed").into()
         } else {
-            format!("特权永久删除失败：{}", msg)
+            format!(
+                "{}{}",
+                crate::i18n::pick(
+                    "特权永久删除失败：",
+                    "Privileged permanent deletion failed: "
+                ),
+                msg
+            )
         })
     }
 }
@@ -463,17 +521,35 @@ fn remove_permanently_with_privilege(path: &Path) -> Result<(), String> {
 /// 自动通过 Touch ID 指纹或内置授权框提权删除。
 pub fn remove_permanently(path_str: &str) -> Result<(), String> {
     if path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
-        return Err("路径包含非法控制字符，拒绝删除".into());
+        return Err(crate::i18n::pick(
+            "路径包含非法控制字符，拒绝删除",
+            "Path contains invalid control characters; deletion denied",
+        )
+        .into());
     }
     let path = expand_home(path_str);
     if !path.is_absolute() {
-        return Err(format!("仅支持绝对路径删除：{}", path.display()));
+        return Err(format!(
+            "{}{}",
+            crate::i18n::pick(
+                "仅支持绝对路径删除：",
+                "Only absolute paths can be deleted: "
+            ),
+            path.display()
+        ));
     }
     let Ok(meta) = std::fs::symlink_metadata(&path) else {
         return Ok(());
     };
     if is_protected_path(&path) {
-        return Err(format!("受系统保护的路径，拒绝删除：{}", path.display()));
+        return Err(format!(
+            "{}{}",
+            crate::i18n::pick(
+                "受系统保护的路径，拒绝删除：",
+                "System-protected path; deletion denied: "
+            ),
+            path.display()
+        ));
     }
     let res = if meta.file_type().is_symlink() || meta.is_file() {
         std::fs::remove_file(&path)
@@ -493,12 +569,17 @@ pub fn remove_permanently(path_str: &str) -> Result<(), String> {
             if is_allowed_privileged_remove_target(&path) {
                 return remove_permanently_with_privilege(&path);
             }
-            Err(
-                "无权限删除该路径（非白名单系统目录），请点击「在 Finder 显示」核实后手动处理"
-                    .into(),
+            Err(crate::i18n::pick(
+                "无权限删除该路径（非白名单系统目录），请点击「在 Finder 显示」核实后手动处理",
+                "Permission denied (non-allowlisted system path); click Reveal in Finder to inspect and handle manually",
             )
+            .into())
         }
-        Err(e) => Err(format!("永久删除失败：{}", e)),
+        Err(e) => Err(format!(
+            "{}{}",
+            crate::i18n::pick("永久删除失败：", "Permanent deletion failed: "),
+            e
+        )),
     }
 }
 
@@ -515,17 +596,27 @@ pub fn remove_item(path_str: &str, use_trash: bool) -> Result<(), String> {
 pub fn reveal_in_finder(path_str: &str) -> Result<(), String> {
     let path = expand_home(path_str);
     if !path.exists() {
-        return Err(format!("路径不存在：{}", path.display()));
+        return Err(format!(
+            "{}{}",
+            crate::i18n::pick("路径不存在：", "Path does not exist: "),
+            path.display()
+        ));
     }
     let status = Command::new("/usr/bin/open")
         .args(["-R", "--"])
         .arg(&path)
         .status()
-        .map_err(|e| format!("无法调用 open: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("无法调用 open", "Unable to invoke open"),
+                e
+            )
+        })?;
     if status.success() {
         Ok(())
     } else {
-        Err("在 Finder 中显示失败".into())
+        Err(crate::i18n::pick("在 Finder 中显示失败", "Failed to reveal in Finder").into())
     }
 }
 

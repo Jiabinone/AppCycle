@@ -10,6 +10,7 @@ use appcycle_core::migration::{
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 
 pub(crate) fn is_third_party_tap_entry(entry: &BrewfileEntry) -> bool {
     entry.kind == BrewfileEntryKind::Tap || entry.name.contains('/')
@@ -37,35 +38,50 @@ impl AppCycleView {
     }
 
     pub(crate) fn export_brewfile_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
         let Some(preview) = self.roadmap.migration.preview.clone() else {
-            self.set_toast("正在生成 Brewfile 预览，请稍候", cx);
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "正在生成 Brewfile 预览，请稍候",
+                    "Generating Brewfile preview, please wait",
+                ),
+                cx,
+            );
             return;
         };
+        let prompt = pick_for(
+            loc,
+            "选择导出 AppCycle 换机 Brewfile 的位置",
+            "Choose where to export AppCycle Brewfile",
+        );
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(path) =
-                        pick_export_path("Brewfile", "选择导出 AppCycle 换机 Brewfile 的位置")
-                    else {
+                    let Some(path) = pick_export_path("Brewfile", prompt) else {
                         return Ok(None);
                     };
                     save_text_file_safe(&path, &preview.brewfile_text)?;
                     Ok::<Option<String>, String>(Some(path.to_string_lossy().to_string()))
                 })
                 .await;
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(Some(p)) => {
-                    view.push_history(
-                        HistoryKind::Config,
-                        "导出换机 Brewfile".into(),
-                        p.clone(),
-                        None,
-                    );
-                    view.set_toast(format!("已导出 Brewfile 至 {}", p), cx);
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(Some(p)) => {
+                        view.push_history(
+                            HistoryKind::Config,
+                            pick_for(loc, "导出换机 Brewfile", "Exported Migration Brewfile")
+                                .into(),
+                            p.clone(),
+                            None,
+                        );
+                        view.set_toast(i18n::toast_exported_brewfile(loc, &p), cx);
+                    }
+                    Ok(None) => {}
+                    Err(err) => view.set_toast(i18n::toast_export_failed(loc, &err), cx),
                 }
-                Ok(None) => {}
-                Err(err) => view.set_toast(format!("导出失败：{}", err), cx),
             });
         })
         .detach();
@@ -73,50 +89,68 @@ impl AppCycleView {
 
     pub(crate) fn export_apps_json_action(&mut self, cx: &mut Context<Self>) {
         let apps = self.apps.clone();
+        let prompt = pick_for(
+            current_locale(),
+            "选择导出完整应用清单 JSON 的位置",
+            "Choose where to export full app list JSON",
+        );
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
                     let json = export_apps_json(&apps)?;
-                    let Some(path) =
-                        pick_export_path("appcycle-apps.json", "选择导出完整应用清单 JSON 的位置")
-                    else {
+                    let Some(path) = pick_export_path("appcycle-apps.json", prompt) else {
                         return Ok(None);
                     };
                     save_text_file_safe(&path, &json)?;
                     Ok::<Option<String>, String>(Some(path.to_string_lossy().to_string()))
                 })
                 .await;
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(Some(p)) => {
-                    view.push_history(
-                        HistoryKind::Config,
-                        "导出完整应用清单 JSON".into(),
-                        p.clone(),
-                        None,
-                    );
-                    view.set_toast(format!("已导出 JSON 清单至 {}", p), cx);
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(Some(p)) => {
+                        view.push_history(
+                            HistoryKind::Config,
+                            pick_for(loc, "导出完整应用清单 JSON", "Exported Full App List JSON")
+                                .into(),
+                            p.clone(),
+                            None,
+                        );
+                        view.set_toast(i18n::toast_exported_json(loc, &p), cx);
+                    }
+                    Ok(None) => {}
+                    Err(err) => view.set_toast(i18n::toast_export_failed(loc, &err), cx),
                 }
-                Ok(None) => {}
-                Err(err) => view.set_toast(format!("导出失败：{}", err), cx),
             });
         })
         .detach();
     }
 
     pub(crate) fn import_brewfile_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
         if self.roadmap.migration.installing {
-            self.set_toast("批量安装进行中，请等待完成或先点击「停止后续」", cx);
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "批量安装进行中，请等待完成或先点击「停止后续」",
+                    "Batch install in progress. Wait for completion or click Stop Queue",
+                ),
+                cx,
+            );
             return;
         }
         let local_apps = self.apps.clone();
+        let prompt = pick_for(
+            loc,
+            "选择要导入的 Brewfile 或 AppCycle JSON 清单（与本机自动比对差异）",
+            "Select a Brewfile or AppCycle JSON list to compare with this Mac",
+        );
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(path) = pick_import_file_path(
-                        "选择要导入的 Brewfile 或 AppCycle JSON 清单（与本机自动比对差异）",
-                    ) else {
+                    let Some(path) = pick_import_file_path(prompt) else {
                         return Ok(None);
                     };
                     let (is_json, entries) = read_migration_file_from_path(&path, &local_apps)?;
@@ -127,70 +161,64 @@ impl AppCycleView {
                     )))
                 })
                 .await;
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(Some((path, is_json, entries))) => {
-                    if view.roadmap.migration.installing {
-                        view.set_toast("批量安装进行中，已忽略新导入文件", cx);
-                        return;
-                    }
-                    // JSON 导入中的 Cask 名称按应用名推断，出于安全考虑默认不自动勾选，交由用户核实后勾选
-                    let auto_sel: Vec<usize> = if is_json {
-                        Vec::new()
-                    } else {
-                        entries
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, e)| {
-                                !e.installed
-                                    && e.is_auto_installable()
-                                    && !is_third_party_tap_entry(e)
-                            })
-                            .map(|(idx, _)| idx)
-                            .collect()
-                    };
-                    let total_cnt = entries.len();
-                    let missing_cnt = entries.iter().filter(|e| !e.installed).count();
-                    let installable_missing = entries
-                        .iter()
-                        .filter(|e| !e.installed && e.is_auto_installable())
-                        .count();
-                    let skipped_third_party = entries
-                        .iter()
-                        .filter(|e| !e.installed && is_third_party_tap_entry(e))
-                        .count();
-                    let sel_cnt = auto_sel.len();
-                    view.roadmap.migration.imported_path = Some(path);
-                    view.roadmap.migration.imported_entries = entries;
-                    view.roadmap.migration.selected_indices = auto_sel.into_iter().collect();
-                    let toast = if is_json {
-                        if installable_missing > 0 {
-                            format!(
-                                "已载入 JSON 清单（共 {} 款，已装 {} 款，缺失 {} 款；{} 款按名推断的 Cask 请核对后手动勾选）",
-                                total_cnt,
-                                total_cnt.saturating_sub(missing_cnt),
-                                missing_cnt,
-                                installable_missing
-                            )
-                        } else {
-                            format!(
-                                "已载入 JSON 清单（共 {} 款，本机已装 {} 款，缺失 {} 款）",
-                                total_cnt,
-                                total_cnt.saturating_sub(missing_cnt),
-                                missing_cnt
-                            )
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(Some((path, is_json, entries))) => {
+                        if view.roadmap.migration.installing {
+                            view.set_toast(
+                                pick_for(
+                                    loc,
+                                    "批量安装进行中，已忽略新导入文件",
+                                    "Batch install in progress; ignored newly imported file",
+                                ),
+                                cx,
+                            );
+                            return;
                         }
-                    } else if skipped_third_party > 0 {
-                        format!(
-                            "已载入 Brewfile，自动勾选 {} 项官方缺失软件（{} 项第三方 Tap 未默认勾选）",
-                            sel_cnt, skipped_third_party
-                        )
-                    } else {
-                        format!("已载入 Brewfile，自动勾选 {} 项缺失软件", sel_cnt)
-                    };
-                    view.set_toast(toast, cx);
+                        // JSON 导入中的 Cask 名称按应用名推断，出于安全考虑默认不自动勾选，交由用户核实后勾选
+                        let auto_sel: Vec<usize> = if is_json {
+                            Vec::new()
+                        } else {
+                            entries
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, e)| {
+                                    !e.installed
+                                        && e.is_auto_installable()
+                                        && !is_third_party_tap_entry(e)
+                                })
+                                .map(|(idx, _)| idx)
+                                .collect()
+                        };
+                        let total_cnt = entries.len();
+                        let missing_cnt = entries.iter().filter(|e| !e.installed).count();
+                        let installable_missing = entries
+                            .iter()
+                            .filter(|e| !e.installed && e.is_auto_installable())
+                            .count();
+                        let skipped_third_party = entries
+                            .iter()
+                            .filter(|e| !e.installed && is_third_party_tap_entry(e))
+                            .count();
+                        let sel_cnt = auto_sel.len();
+                        view.roadmap.migration.imported_path = Some(path);
+                        view.roadmap.migration.imported_entries = entries;
+                        view.roadmap.migration.selected_indices = auto_sel.into_iter().collect();
+                        let toast = i18n::toast_mig_loaded(
+                            loc,
+                            is_json,
+                            total_cnt,
+                            missing_cnt,
+                            installable_missing,
+                            sel_cnt,
+                            skipped_third_party,
+                        );
+                        view.set_toast(toast, cx);
+                    }
+                    Ok(None) => {}
+                    Err(err) => view.set_toast(i18n::toast_import_failed(loc, &err), cx),
                 }
-                Ok(None) => {}
-                Err(err) => view.set_toast(format!("导入失败：{}", err), cx),
             });
         })
         .detach();
@@ -209,8 +237,16 @@ impl AppCycleView {
             .filter(|(idx, _)| self.roadmap.migration.selected_indices.contains(idx))
             .map(|(idx, e)| (idx, e.clone()))
             .collect();
+        let loc = current_locale();
         if queue.is_empty() {
-            self.set_toast("请先勾选要安装的条目", cx);
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "请先勾选要安装的条目",
+                    "Please select at least one entry to install",
+                ),
+                cx,
+            );
             return;
         }
         // Tap 优先安装，其次 Formula，最后 Cask 与 MAS
@@ -219,7 +255,11 @@ impl AppCycleView {
         let cancel = Arc::new(AtomicBool::new(false));
         self.roadmap.migration.installing = true;
         self.roadmap.migration.cancel_flag = Some(cancel.clone());
-        self.roadmap.migration.install_progress = Some((0, queue.len(), "准备导入安装…".into()));
+        self.roadmap.migration.install_progress = Some((
+            0,
+            queue.len(),
+            pick_for(loc, "准备导入安装…", "Preparing migration install…").into(),
+        ));
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -234,8 +274,11 @@ impl AppCycleView {
                 }
                 let name = entry.name.clone();
                 let _ = this.update(cx, |view, cx| {
-                    view.roadmap.migration.install_progress =
-                        Some((pos + 1, total, format!("正在安装 {}…", name)));
+                    view.roadmap.migration.install_progress = Some((
+                        pos + 1,
+                        total,
+                        i18n::progress_mig_installing(current_locale(), &name),
+                    ));
                     cx.notify();
                 });
 
@@ -266,23 +309,22 @@ impl AppCycleView {
 
             let stopped = cancel.load(Ordering::Relaxed);
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.roadmap.migration.installing = false;
                 view.roadmap.migration.install_progress = None;
                 view.roadmap.migration.cancel_flag = None;
-                let mut summary = match (stopped, fail_count) {
-                    (true, 0) => format!("已停止导入：已完成 {} 项", ok_count),
-                    (true, f) => format!("已停止导入：完成 {} 项，失败 {} 项", ok_count, f),
-                    (false, 0) => format!("换机导入完成：成功 {} 项", ok_count),
-                    (false, f) => format!("换机导入完成：成功 {} 项，失败 {} 项", ok_count, f),
-                };
-                if let Some(err) = first_error {
-                    summary.push_str(&format!("（首条失败：{}）", err));
-                }
+                let summary = i18n::mig_install_summary(
+                    loc,
+                    stopped,
+                    ok_count,
+                    fail_count,
+                    first_error.as_deref(),
+                );
                 view.push_history(
                     HistoryKind::Install,
-                    "换机迁移导入".into(),
+                    pick_for(loc, "换机迁移导入", "Migration Import").into(),
                     summary.clone(),
-                    Some(format!("+{} 项", ok_count)),
+                    Some(i18n::history_mig_badge(loc, ok_count)),
                 );
                 view.set_toast(summary, cx);
                 if ok_count > 0 {

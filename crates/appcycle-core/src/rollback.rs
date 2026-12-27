@@ -131,8 +131,15 @@ fn verify_rollback_identity(
     stage_cdhash: Option<&str>,
 ) -> Result<(), String> {
     if target_team.is_some() || stage_team.is_some() {
-        return crate::update_verify::verify_team_id_match_values(target_team, stage_team)
-            .map_err(|e| format!("回滚开发者身份校验失败：{}", e));
+        return crate::update_verify::verify_team_id_match_values(target_team, stage_team).map_err(
+            |e| {
+                crate::i18n_err::err_cn_colon(
+                    "回滚开发者身份校验失败",
+                    "Rollback developer identity check failed",
+                    e,
+                )
+            },
+        );
     }
     if let (Some(ta), Some(sa)) = (target_authority, stage_authority)
         && ta == sa
@@ -145,7 +152,11 @@ fn verify_rollback_identity(
     {
         return Ok(());
     }
-    Err("无 Team ID 且缺少一致的真实证书 Authority 或快照 CDHash，已拒绝 Ad-hoc 泛匹配回滚".into())
+    Err(crate::i18n::pick(
+        "无 Team ID 且缺少一致的真实证书 Authority 或快照 CDHash，已拒绝 Ad-hoc 泛匹配回滚",
+        "Missing Team ID and matching certificate authority or snapshot CDHash; ad-hoc rollback denied",
+    )
+    .into())
 }
 
 pub fn rollbacks_root_dir() -> Option<PathBuf> {
@@ -203,43 +214,82 @@ pub(crate) fn is_valid_app_target(path: &Path) -> bool {
 fn canonical_snapshot_paths_in_root(
     snapshot_app_path: &Path,
 ) -> Result<(PathBuf, PathBuf), String> {
-    let root = rollbacks_root_dir().ok_or_else(|| "无法定位快照根目录".to_string())?;
-    let canon_root = root
-        .canonicalize()
-        .map_err(|e| format!("校验快照根目录失败：{}", e))?;
-    let app_meta = std::fs::symlink_metadata(snapshot_app_path)
-        .map_err(|e| format!("无法访问快照应用包：{}", e))?;
+    let root = rollbacks_root_dir().ok_or_else(|| {
+        crate::i18n::pick(
+            "无法定位快照根目录",
+            "Unable to locate snapshot root directory",
+        )
+        .to_string()
+    })?;
+    let canon_root = root.canonicalize().map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "校验快照根目录失败",
+            "Failed to verify snapshot root directory",
+            e,
+        )
+    })?;
+    let app_meta = std::fs::symlink_metadata(snapshot_app_path).map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "无法访问快照应用包",
+            "Unable to access snapshot app bundle",
+            e,
+        )
+    })?;
     if app_meta.file_type().is_symlink() || !app_meta.is_dir() {
-        return Err("快照应用包无效或为符号链接".into());
+        return Err(crate::i18n::pick(
+            "快照应用包无效或为符号链接",
+            "Snapshot app bundle is invalid or a symlink",
+        )
+        .into());
     }
-    let snap_dir = snapshot_app_path
-        .parent()
-        .ok_or_else(|| "无效快照目录".to_string())?;
-    let dir_meta =
-        std::fs::symlink_metadata(snap_dir).map_err(|e| format!("无法访问快照目录：{}", e))?;
+    let snap_dir = snapshot_app_path.parent().ok_or_else(|| {
+        crate::i18n::pick("无效快照目录", "Invalid snapshot directory").to_string()
+    })?;
+    let dir_meta = std::fs::symlink_metadata(snap_dir).map_err(|e| {
+        crate::i18n_err::err_cn_colon("无法访问快照目录", "Unable to access snapshot directory", e)
+    })?;
     if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
-        return Err("快照目录无效或为符号链接".into());
+        return Err(crate::i18n::pick(
+            "快照目录无效或为符号链接",
+            "Snapshot directory is invalid or a symlink",
+        )
+        .into());
     }
-    let canon_app = snapshot_app_path
-        .canonicalize()
-        .map_err(|e| format!("规范化快照应用路径失败：{}", e))?;
-    let canon_dir = snap_dir
-        .canonicalize()
-        .map_err(|e| format!("规范化快照目录失败：{}", e))?;
+    let canon_app = snapshot_app_path.canonicalize().map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "规范化快照应用路径失败",
+            "Failed to canonicalize snapshot app path",
+            e,
+        )
+    })?;
+    let canon_dir = snap_dir.canonicalize().map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "规范化快照目录失败",
+            "Failed to canonicalize snapshot directory",
+            e,
+        )
+    })?;
     if !canon_dir.starts_with(&canon_root)
         || canon_dir == canon_root
         || !canon_app.starts_with(&canon_dir)
     {
-        return Err("快照路径越界，已拒绝操作".into());
+        return Err(crate::i18n::pick(
+            "快照路径越界，已拒绝操作",
+            "Snapshot path is out of bounds; operation denied",
+        )
+        .into());
     }
     Ok((canon_dir, canon_app))
 }
 
 fn verify_snapshot_bundle(app: &Path, expected_id: &str) -> Result<String, String> {
-    let bid = read_bundle_id_from_app(app).ok_or("快照缺少应用标识")?;
+    let bid = read_bundle_id_from_app(app).ok_or_else(|| {
+        crate::i18n::pick("快照缺少应用标识", "Snapshot is missing bundle identifier")
+    })?;
     if !bid.eq_ignore_ascii_case(expected_id.trim()) {
-        return Err(format!(
-            "快照 Bundle ID ({bid}) 与预期 ({expected_id}) 不一致"
+        return Err(crate::i18n_err::rollback_bundle_id_mismatch(
+            &bid,
+            expected_id,
         ));
     }
     // 对已安装的旧包使用主体浅层校验（不加 Apple 已弃用的 --deep），避免 OBS 等含第三方插件/复杂子框架的应用被误判失败；
@@ -248,7 +298,13 @@ fn verify_snapshot_bundle(app: &Path, expected_id: &str) -> Result<String, Strin
         .args(["--verify", "--strict", "--"])
         .arg(app)
         .output()
-        .map_err(|e| format!("无法校验快照签名：{e}"))?;
+        .map_err(|e| {
+            crate::i18n_err::err_cn_colon(
+                "无法校验快照签名",
+                "Unable to verify snapshot signature",
+                e,
+            )
+        })?;
     if !result.status.success() {
         let detail = String::from_utf8_lossy(&result.stderr)
             .lines()
@@ -258,11 +314,7 @@ fn verify_snapshot_bundle(app: &Path, expected_id: &str) -> Result<String, Strin
             .chars()
             .take(120)
             .collect::<String>();
-        return Err(if detail.is_empty() {
-            "快照代码签名校验未通过".into()
-        } else {
-            format!("快照代码签名校验未通过（{detail}）")
-        });
+        return Err(crate::i18n_err::rollback_codesign_failed(&detail));
     }
     Ok(bid)
 }
@@ -275,20 +327,34 @@ pub fn create_apfs_snapshot(
     version: &str,
 ) -> Result<RollbackSnapshot, String> {
     if !is_valid_app_target(app_path) {
-        return Err(format!(
-            "拒绝为非标准应用路径创建快照：{}",
-            app_path.display()
+        return Err(crate::i18n_err::err_cn_colon(
+            "拒绝为非标准应用路径创建快照",
+            "Refusing to snapshot non-standard app path",
+            app_path.display(),
         ));
     }
-    let meta =
-        std::fs::symlink_metadata(app_path).map_err(|e| format!("无法读取原应用路径：{}", e))?;
+    let meta = std::fs::symlink_metadata(app_path).map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "无法读取原应用路径",
+            "Unable to inspect original app path",
+            e,
+        )
+    })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("原应用路径无效或为符号链接，已跳过快照".into());
+        return Err(crate::i18n::pick(
+            "原应用路径无效或为符号链接，已跳过快照",
+            "Original app path is invalid or a symlink; snapshot skipped",
+        )
+        .into());
     }
-    let root = rollbacks_root_dir().ok_or_else(|| "无法定位快照目录".to_string())?;
+    let root = rollbacks_root_dir().ok_or_else(|| {
+        crate::i18n::pick("无法定位快照目录", "Unable to locate snapshot directory").to_string()
+    })?;
     let safe_bid = sanitize_segment(bundle_id);
     let bundle_dir = root.join(&safe_bid);
-    std::fs::create_dir_all(&bundle_dir).map_err(|e| format!("创建快照目录失败：{}", e))?;
+    std::fs::create_dir_all(&bundle_dir).map_err(|e| {
+        crate::i18n_err::err_cn_colon("创建快照目录失败", "Failed to create snapshot directory", e)
+    })?;
 
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -309,13 +375,22 @@ pub fn create_apfs_snapshot(
     );
     let snap_dir = bundle_dir.join(&id);
     // 排他创建，杜绝覆盖已有快照或跟随预置软链
-    std::fs::create_dir(&snap_dir).map_err(|e| format!("创建唯一快照目录失败：{}", e))?;
+    std::fs::create_dir(&snap_dir).map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "创建唯一快照目录失败",
+            "Failed to create unique snapshot directory",
+            e,
+        )
+    })?;
 
     let snap = (|| -> Result<RollbackSnapshot, String> {
         let app_file_name = app_path
             .file_name()
             .and_then(|n| n.to_str())
-            .ok_or_else(|| "无法提取 .app 目录名".to_string())?;
+            .ok_or_else(|| {
+                crate::i18n::pick("无法提取 .app 目录名", "Unable to extract .app bundle name")
+                    .to_string()
+            })?;
         let snap_app_path = snap_dir.join(app_file_name);
 
         let out = Command::new("/bin/cp")
@@ -323,13 +398,23 @@ pub fn create_apfs_snapshot(
             .arg(app_path)
             .arg(&snap_app_path)
             .output()
-            .map_err(|e| format!("调用 APFS 克隆失败：{}", e))?;
+            .map_err(|e| {
+                crate::i18n_err::err_cn_colon(
+                    "调用 APFS 克隆失败",
+                    "Failed to invoke APFS clone",
+                    e,
+                )
+            })?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(if err.is_empty() {
-                "APFS CoW 快照失败（可能跨卷或权限不足）".into()
+                crate::i18n::pick(
+                    "APFS CoW 快照失败（可能跨卷或权限不足）",
+                    "APFS CoW snapshot failed (possibly cross-volume or insufficient permissions)",
+                )
+                .into()
             } else {
-                format!("APFS CoW 快照失败：{}", err)
+                crate::i18n_err::err_cn_colon("APFS CoW 快照失败", "APFS CoW snapshot failed", err)
             });
         }
 
@@ -337,7 +422,11 @@ pub fn create_apfs_snapshot(
         let size_bytes = dir_size_bounded(&snap_app_path, 40_000);
         let (_, cdhash) = extract_signing_authority_and_cdhash(&snap_app_path);
         if cdhash.is_none() {
-            return Err("无法读取快照签名标识".to_string());
+            return Err(crate::i18n::pick(
+                "无法读取快照签名标识",
+                "Unable to read snapshot signature identifier",
+            )
+            .to_string());
         }
         let snap = RollbackSnapshot {
             id: format!("{}/{}", safe_bid, id),
@@ -352,8 +441,13 @@ pub fn create_apfs_snapshot(
             cdhash,
         };
 
-        let meta_json = serde_json::to_string_pretty(&snap)
-            .map_err(|e| format!("序列化快照元数据失败：{}", e))?;
+        let meta_json = serde_json::to_string_pretty(&snap).map_err(|e| {
+            crate::i18n_err::err_cn_colon(
+                "序列化快照元数据失败",
+                "Failed to serialize snapshot metadata",
+                e,
+            )
+        })?;
         write_file_atomic_nofollow(&snap_dir.join("meta.json"), meta_json.as_bytes(), 0o600)?;
 
         Ok(snap)
@@ -364,8 +458,8 @@ pub fn create_apfs_snapshot(
 
     prune_old_snapshots(&bundle_dir, &snap.id);
     append_console_log(
-        "回滚快照",
-        &format!("已为 {} ({}) 创建 APFS CoW 更新前快照", app_name, version),
+        crate::i18n::pick("回滚快照", "Rollback Snapshot"),
+        &crate::i18n_ops::rollback_created_log(app_name, version),
         false,
     );
     Ok(snap)
@@ -442,7 +536,8 @@ pub fn list_all_rollbacks() -> Vec<RollbackSnapshot> {
 
 pub fn delete_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<(), String> {
     let (canon_dir, _) = canonical_snapshot_paths_in_root(Path::new(&snapshot.snapshot_app_path))?;
-    std::fs::remove_dir_all(&canon_dir).map_err(|e| format!("删除快照失败: {}", e))
+    std::fs::remove_dir_all(&canon_dir)
+        .map_err(|e| crate::i18n_err::err_colon("删除快照失败", "Failed to delete snapshot", e))
 }
 
 /// 使用同级暂存包原子替换将应用回滚到指定 APFS 快照；
@@ -453,12 +548,20 @@ pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, 
     let target_app = PathBuf::from(&snapshot.original_path);
 
     if !is_valid_app_target(&target_app) {
-        return Err("目标应用路径不在受信任的 Applications 目录下".into());
+        return Err(crate::i18n::pick(
+            "目标应用路径不在受信任的 Applications 目录下",
+            "Target app path is not inside a trusted Applications directory",
+        )
+        .into());
     }
     if let Ok(tmeta) = std::fs::symlink_metadata(&target_app)
         && tmeta.file_type().is_symlink()
     {
-        return Err("目标应用路径为符号链接，已拒绝覆盖".into());
+        return Err(crate::i18n::pick(
+            "目标应用路径为符号链接，已拒绝覆盖",
+            "Target app path is a symlink; overwrite denied",
+        )
+        .into());
     }
 
     let stage = crate::update_verify::unique_sibling_path(&target_app, "appcycle_rb_stage")?;
@@ -468,10 +571,20 @@ pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, 
         .arg(&canon_snap_app)
         .arg(&stage)
         .output()
-        .map_err(|e| format!("准备回滚暂存包失败：{}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_cn_colon(
+                "准备回滚暂存包失败",
+                "Failed to prepare rollback staging bundle",
+                e,
+            )
+        })?;
     if !cp_out.status.success() {
         let _ = std::fs::remove_dir_all(&stage);
-        return Err("无法复制快照到目标目录（请确认权限或是否跨卷）".into());
+        return Err(crate::i18n::pick(
+            "无法复制快照到目标目录（请确认权限或是否跨卷）",
+            "Failed to copy snapshot to target directory (check permissions or volume)",
+        )
+        .into());
     }
 
     let snap_bid = verify_snapshot_bundle(&stage, &snapshot.bundle_id).inspect_err(|_| {
@@ -484,20 +597,28 @@ pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, 
             .is_some_and(|actual| recorded.eq_ignore_ascii_case(actual))
     {
         let _ = std::fs::remove_dir_all(&stage);
-        return Err("快照签名标识与记录不一致，已中止回滚".into());
+        return Err(crate::i18n::pick(
+            "快照签名标识与记录不一致，已中止回滚",
+            "Snapshot signature identifier does not match record; rollback aborted",
+        )
+        .into());
     }
 
     let had_existing = target_app.exists();
     if had_existing {
         let Some(target_bid) = read_bundle_id_from_app(&target_app) else {
             let _ = std::fs::remove_dir_all(&stage);
-            return Err("无法读取当前应用的 CFBundleIdentifier，已中止覆盖".into());
+            return Err(crate::i18n::pick(
+                "无法读取当前应用的 CFBundleIdentifier，已中止覆盖",
+                "Unable to read current app's CFBundleIdentifier; overwrite aborted",
+            )
+            .into());
         };
         if !target_bid.eq_ignore_ascii_case(&snap_bid) {
             let _ = std::fs::remove_dir_all(&stage);
-            return Err(format!(
-                "目标应用 Bundle ID ({}) 与快照 ({}) 不一致，已拒绝覆盖",
-                target_bid, snap_bid
+            return Err(crate::i18n_err::rollback_target_bid_mismatch(
+                &target_bid,
+                &snap_bid,
             ));
         }
         let target_team = crate::update_verify::extract_team_id(&target_app);
@@ -524,16 +645,13 @@ pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, 
     install_staged(&stage, &target_app, previous)?;
 
     append_console_log(
-        "回滚快照",
-        &format!(
-            "已成功回滚 {} 到版本 {}",
-            snapshot.app_name, snapshot.version
-        ),
+        crate::i18n::pick("回滚快照", "Rollback Snapshot"),
+        &crate::i18n_ops::rollback_restored_log(&snapshot.app_name, &snapshot.version),
         false,
     );
-    Ok(format!(
-        "已将 {} 回滚到版本 {}",
-        snapshot.app_name, snapshot.version
+    Ok(crate::i18n_ops::rollback_restored_ok(
+        &snapshot.app_name,
+        &snapshot.version,
     ))
 }
 

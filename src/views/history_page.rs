@@ -7,10 +7,12 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card, section_header};
 
 impl AppCycleView {
     pub(crate) fn render_history_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
 
         let update_cnt = self
@@ -41,23 +43,32 @@ impl AppCycleView {
             })
             .collect();
 
+        let other_cnt = self
+            .history
+            .iter()
+            .filter(|e| matches!(e.kind, HistoryKind::Config | HistoryKind::Install))
+            .count();
+        let tab_label = |zh: &str, en: &str, cnt: usize| match loc {
+            Locale::ZhHans => format!("{zh} ({cnt})"),
+            Locale::En => format!("{en} ({cnt})"),
+        };
         let tabs = [
-            (None, format!("全部 ({})", self.history.len())),
-            (Some(HistoryKind::Update), format!("升级 ({})", update_cnt)),
+            (None, tab_label("全部", "All", self.history.len())),
+            (
+                Some(HistoryKind::Update),
+                tab_label("升级", "Updates", update_cnt),
+            ),
             (
                 Some(HistoryKind::Uninstall),
-                format!("卸载 ({})", uninstall_cnt),
+                tab_label("卸载", "Uninstalls", uninstall_cnt),
             ),
-            (Some(HistoryKind::Clean), format!("清理 ({})", clean_cnt)),
+            (
+                Some(HistoryKind::Clean),
+                tab_label("清理", "Cleanups", clean_cnt),
+            ),
             (
                 Some(HistoryKind::Config),
-                format!(
-                    "其他 ({})",
-                    self.history
-                        .iter()
-                        .filter(|e| matches!(e.kind, HistoryKind::Config | HistoryKind::Install))
-                        .count()
-                ),
+                tab_label("其他", "Other", other_cnt),
             ),
         ];
 
@@ -77,9 +88,16 @@ impl AppCycleView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.history.clear();
                     let _ = clear_history();
-                    this.set_toast("已清空操作记录", cx);
+                    this.set_toast(
+                        pick_for(
+                            current_locale(),
+                            "已清空操作记录",
+                            "Activity history cleared",
+                        ),
+                        cx,
+                    );
                 }))
-                .child("清空记录")
+                .child(pick_for(loc, "清空记录", "Clear History"))
                 .into_any_element()
         });
 
@@ -113,8 +131,13 @@ impl AppCycleView {
             .flex_col()
             .gap(px(14.0))
             .child(section_header(
-                "操作记录",
-                "仅记录升级、卸载、清理等真实变更，自动过滤常规扫描噪音".into(),
+                pick_for(loc, "操作记录", "Activity History"),
+                pick_for(
+                    loc,
+                    "仅记录升级、卸载、清理等真实变更，自动过滤常规扫描噪音",
+                    "Records real changes such as updates, uninstalls, and cleanups — routine scans are excluded",
+                )
+                .into(),
                 clear_action,
                 p,
             ))
@@ -122,11 +145,23 @@ impl AppCycleView {
                 div()
                     .flex()
                     .gap(px(10.0))
-                    .child(stat_tile("升级次数", update_cnt.to_string(), p.success))
-                    .child(stat_tile("卸载次数", uninstall_cnt.to_string(), p.danger))
-                    .child(stat_tile("清理次数", clean_cnt.to_string(), p.warning))
                     .child(stat_tile(
-                        "本次已释放",
+                        pick_for(loc, "升级次数", "Updates"),
+                        update_cnt.to_string(),
+                        p.success,
+                    ))
+                    .child(stat_tile(
+                        pick_for(loc, "卸载次数", "Uninstalls"),
+                        uninstall_cnt.to_string(),
+                        p.danger,
+                    ))
+                    .child(stat_tile(
+                        pick_for(loc, "清理次数", "Cleanups"),
+                        clean_cnt.to_string(),
+                        p.warning,
+                    ))
+                    .child(stat_tile(
+                        pick_for(loc, "本次已释放", "Reclaimed (Session)"),
                         format_size(self.reclaimed_total_bytes),
                         p.accent_text,
                     )),
@@ -176,7 +211,11 @@ impl AppCycleView {
                                         .justify_center()
                                         .text_size(px(13.0))
                                         .text_color(p.text_subtle)
-                                        .child("暂无真实变更记录 · 升级、卸载或清理后会自动记入"),
+                                        .child(pick_for(
+                                            loc,
+                                            "暂无真实变更记录 · 升级、卸载或清理后会自动记入",
+                                            "No recorded changes yet · Updates, uninstalls, and cleanups appear here",
+                                        )),
                                 )
                             })
                             .children(filtered.into_iter().enumerate().map(|(idx, entry)| {
@@ -187,11 +226,16 @@ impl AppCycleView {
                                     HistoryKind::Clean => (p.warning_soft, p.warning),
                                     HistoryKind::Config => (p.track, p.text_muted),
                                 };
+                                let detail_lower = entry.detail.to_lowercase();
+                                let has_trash = entry.detail.contains("废纸篓")
+                                    || detail_lower.contains("trash");
+                                let is_perm = entry.detail.contains("永久删除")
+                                    || detail_lower.contains("permanently");
                                 let can_open_trash = matches!(
                                     entry.kind,
                                     HistoryKind::Clean | HistoryKind::Uninstall
-                                ) && entry.detail.contains("废纸篓")
-                                    && !entry.detail.contains("永久删除");
+                                ) && has_trash
+                                    && !is_perm;
                                 div()
                                     .p(px(12.0))
                                     .rounded(px(9.0))
@@ -268,12 +312,16 @@ impl AppCycleView {
                                                                 .status();
                                                             } else {
                                                                 this.set_toast(
-                                                                    "无法打开废纸篓",
+                                                                    pick_for(
+                                                                        current_locale(),
+                                                                        "无法打开废纸篓",
+                                                                        "Unable to open Trash",
+                                                                    ),
                                                                     cx,
                                                                 );
                                                             }
                                                         }))
-                                                        .child("废纸篓"),
+                                                        .child(pick_for(loc, "废纸篓", "Trash")),
                                                 )
                                             })
                                             .child(

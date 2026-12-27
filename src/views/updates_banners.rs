@@ -5,12 +5,14 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, updates as i18n};
 use crate::ui::{badge, card};
 
 impl AppCycleView {
     /// 未安装 `mas` CLI 时在「软件更新」页展示的可选增强引导横幅。
     pub(crate) fn render_mas_guide_banner(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.p();
+        let loc = current_locale();
         let has_brew = self.is_brew_installed();
         let installing = self.installing_mas;
 
@@ -38,15 +40,27 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("增强 Mac App Store 更新能力（推荐安装 mas）"),
+                                    .child(pick_for(
+                                        loc,
+                                        "增强 Mac App Store 更新能力（推荐安装 mas）",
+                                        "Enhance Mac App Store Updates (Install mas)",
+                                    )),
                             )
-                            .child(badge("可选 CLI", p.accent_soft, p.accent_text)),
+                            .child(badge(
+                                pick_for(loc, "可选 CLI", "Optional CLI"),
+                                p.accent_soft,
+                                p.accent_text,
+                            )),
                     )
                     .child(
                         div()
                             .text_size(px(11.5))
                             .text_color(p.text_muted)
-                            .child("当前使用免登录公开目录接口（覆盖独立 Mac 应用）；安装 mas 后可补齐 iOS/Mac 通用购买应用检测与一键升级"),
+                            .child(pick_for(
+                                loc,
+                                "当前使用免登录公开目录接口（覆盖独立 Mac 应用）；安装 mas 后可补齐 iOS/Mac 通用购买应用检测与一键升级",
+                                "Currently using the public catalog API for standalone Mac apps. Install mas for universal purchase detection and one-click upgrades.",
+                            )),
                     ),
             )
             .child(
@@ -71,7 +85,7 @@ impl AppCycleView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.recheck_mas_status(cx);
                             }))
-                            .child("重新检测"),
+                            .child(pick_for(loc, "重新检测", "Recheck")),
                     )
                     .child(
                         div()
@@ -91,13 +105,7 @@ impl AppCycleView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.trigger_install_mas(cx);
                             }))
-                            .child(if installing {
-                                "正在安装 mas…"
-                            } else if has_brew {
-                                "一键安装 mas"
-                            } else {
-                                "复制 brew install mas"
-                            }),
+                            .child(i18n::btn_mas_action(loc, installing, has_brew)),
                     ),
             )
             .into_any_element()
@@ -106,6 +114,7 @@ impl AppCycleView {
     /// 「软件更新 → 开发工具链」分栏顶部的生态纳管概览与一键启用卡片。
     pub(crate) fn render_toolchain_overview_banner(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.p();
+        let loc = current_locale();
         if !self.settings.check_toolchain_updates {
             return card(p)
                 .p(px(14.0))
@@ -131,15 +140,27 @@ impl AppCycleView {
                                         .text_size(px(13.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text)
-                                        .child("多语言开发工具链更新检测尚未开启"),
+                                        .child(pick_for(
+                                            loc,
+                                            "多语言开发工具链更新检测尚未开启",
+                                            "Dev Toolchain Update Checks Disabled",
+                                        )),
                                 )
-                                .child(badge("未启用", p.warning_soft, p.warning)),
+                                .child(badge(
+                                    pick_for(loc, "未启用", "Disabled"),
+                                    p.warning_soft,
+                                    p.warning,
+                                )),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
                                 .text_color(p.text_muted)
-                                .child("开启后自动扫描 Rustup · Cargo · Node/npm · NVM · pnpm · Bun · uv · pipx · Go (~/go/bin) · gh 扩展"),
+                                .child(pick_for(
+                                    loc,
+                                    "开启后自动扫描 Rustup · Cargo · Node/npm · NVM · pnpm · Bun · uv · pipx · Go (~/go/bin) · gh 扩展",
+                                    "Scans Rustup · Cargo · Node/npm · NVM · pnpm · Bun · uv · pipx · Go (~/go/bin) · gh extensions",
+                                )),
                         ),
                 )
                 .child(
@@ -160,7 +181,7 @@ impl AppCycleView {
                             this.save_settings(cx);
                             this.trigger_manual_update_check(cx);
                         }))
-                        .child("一键开启并立即检测"),
+                        .child(pick_for(loc, "一键开启并立即检测", "Enable & Check Now")),
                 )
                 .into_any_element();
         }
@@ -192,16 +213,15 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(if pkg_total > 0 {
-                                        format!(
-                                            "本机已纳管 {} 类开发生态 · 共 {} 款全局 CLI 工具",
-                                            eco_count, pkg_total
-                                        )
-                                    } else {
-                                        "开发工具链更新检测已启用".to_string()
-                                    }),
+                                    .child(i18n::toolchain_overview_title(
+                                        loc, eco_count, pkg_total,
+                                    )),
                             )
-                            .child(badge("多源直读", p.success_soft, p.success)),
+                            .child(badge(
+                                pick_for(loc, "多源直读", "Multi-Source"),
+                                p.success_soft,
+                                p.success,
+                            )),
                     )
                     .child(
                         div()

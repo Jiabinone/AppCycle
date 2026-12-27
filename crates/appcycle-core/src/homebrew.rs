@@ -139,7 +139,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
-                notes: format!("Homebrew Cask 可用更新 ({})", cask.name),
+                notes: crate::i18n_ops::brew_cask_update_notes(&cask.name),
             });
             next_id += 1;
         } else {
@@ -148,7 +148,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
                 .first()
                 .map(|v| crate::brew_api::normalize_cask_version(v))
                 .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "已安装".into());
+                .unwrap_or_else(|| crate::i18n::pick("已安装", "Installed").into());
             items.push(UpdateItem {
                 id: next_id,
                 app_id: None,
@@ -165,7 +165,11 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
-                notes: "Homebrew Cask 可用更新".into(),
+                notes: crate::i18n::pick(
+                    "Homebrew Cask 可用更新",
+                    "Homebrew Cask update available",
+                )
+                .into(),
             });
             next_id += 1;
         }
@@ -176,7 +180,7 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             .installed_versions
             .first()
             .cloned()
-            .unwrap_or_else(|| "已安装".into());
+            .unwrap_or_else(|| crate::i18n::pick("已安装", "Installed").into());
         items.push(UpdateItem {
             id: next_id,
             app_id: None,
@@ -193,7 +197,11 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
-            notes: "Homebrew CLI Formula 可用更新".into(),
+            notes: crate::i18n::pick(
+                "Homebrew CLI Formula 可用更新",
+                "Homebrew CLI Formula update available",
+            )
+            .into(),
         });
         next_id += 1;
     }
@@ -262,13 +270,21 @@ pub(crate) fn select_brew_failure_message(
     if let Some(sl) = sudo_line {
         let low = sl.to_ascii_lowercase();
         if low.contains("incorrect password") {
-            return "管理员密码验证未通过，请重试".into();
+            return crate::i18n::pick(
+                "管理员密码验证未通过，请重试",
+                "Administrator password verification failed; please try again",
+            )
+            .into();
         }
         if low.contains("password is required")
             || low.contains("no password was provided")
             || low.contains("terminal is required")
         {
-            return "管理员密码授权已取消或未完成（系统级安装包需管理员权限）".into();
+            return crate::i18n::pick(
+                "管理员密码授权已取消或未完成（系统级安装包需管理员权限）",
+                "Administrator authorization was canceled or incomplete (system package requires admin privileges)",
+            )
+            .into();
         }
         return sl.to_string();
     }
@@ -278,7 +294,7 @@ pub(crate) fn select_brew_failure_message(
     if !last_line.is_empty() && !last_line.starts_with("==> Purging") {
         return last_line.to_string();
     }
-    format!("{} 升级失败，可点击左下角「日志」查看完整输出", pkg)
+    crate::i18n_err::brew_upgrade_failed_log(pkg)
 }
 
 struct BrewUpgradeRun {
@@ -323,19 +339,16 @@ where
         cmd.env_remove("HOMEBREW_NO_AUTO_UPDATE");
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        crate::i18n_err::err_colon("执行 brew upgrade 失败", "Failed to run brew upgrade", e)
+    })?;
 
     let last_line = Arc::new(Mutex::new(String::new()));
     let error_line = Arc::new(Mutex::new(None::<String>));
     let sudo_line = Arc::new(Mutex::new(None::<String>));
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let prog_state = Arc::new(Mutex::new((
-        0.08f32,
-        format!("正在连接 Homebrew ({})…", pkg),
-    )));
+    let prog_state = Arc::new(Mutex::new((0.08f32, crate::i18n_ops::brew_connecting(pkg))));
 
     let spawn_reader = |stream: Option<Box<dyn Read + Send>>,
                         is_stderr: bool,
@@ -388,20 +401,36 @@ where
                         {
                             *e = Some(line.clone());
                         }
-                        crate::console_log::append_console_log("Brew升级", &line, is_stderr);
+                        crate::console_log::append_console_log(
+                            crate::i18n::pick("Brew升级", "Brew Upgrade"),
+                            &line,
+                            is_stderr,
+                        );
                         if let Ok(mut st) = state.lock() {
                             if let Some(pct) = parse_brew_percent(&line) {
                                 st.0 = (0.20 + 0.52 * pct).clamp(st.0, 0.72);
-                                st.1 = format!("下载中 {}%", (pct * 100.0).round() as u32);
+                                st.1 = format!(
+                                    "{} {}%",
+                                    crate::i18n::pick("下载中", "Downloading"),
+                                    (pct * 100.0).round() as u32
+                                );
                             } else if line.contains("with `sudo`")
                                 || line.contains("Running installer")
                                 || line.contains("Uninstalling packages")
                             {
                                 st.0 = st.0.max(0.80);
-                                st.1 = "等待管理员密码授权或执行系统安装器…".into();
+                                st.1 = crate::i18n::pick(
+                                    "等待管理员密码授权或执行系统安装器…",
+                                    "Waiting for admin password or running system installer…",
+                                )
+                                .into();
                             } else if line.contains("Updating Homebrew") {
                                 st.0 = st.0.max(0.10);
-                                st.1 = "正在刷新 Homebrew 索引…".into();
+                                st.1 = crate::i18n::pick(
+                                    "正在刷新 Homebrew 索引…",
+                                    "Updating Homebrew index…",
+                                )
+                                .into();
                             } else if line.contains("Downloading") || line.contains("Fetching") {
                                 st.0 = st.0.max(0.18);
                                 st.1 = line.chars().take(48).collect();
@@ -419,10 +448,14 @@ where
                                 st.1 = line.chars().take(48).collect();
                             } else if line.contains("Purging") || line.contains("Cleaning") {
                                 st.0 = st.0.max(0.95);
-                                st.1 = "正在清理旧版本残留…".into();
+                                st.1 = crate::i18n::pick(
+                                    "正在清理旧版本残留…",
+                                    "Cleaning up old version files…",
+                                )
+                                .into();
                             } else if line.contains("successfully upgraded") {
                                 st.0 = 1.0;
-                                st.1 = "升级完成".into();
+                                st.1 = crate::i18n::pick("升级完成", "Upgrade complete").into();
                             }
                         }
                     } else {
@@ -459,7 +492,13 @@ where
                 }
                 std::thread::sleep(std::time::Duration::from_millis(120));
             }
-            Err(e) => return Err(format!("等待 brew upgrade 失败: {}", e)),
+            Err(e) => {
+                return Err(crate::i18n_err::err_colon(
+                    "等待 brew upgrade 失败",
+                    "Failed waiting for brew upgrade",
+                    e,
+                ));
+            }
         }
     };
 
@@ -500,21 +539,29 @@ pub fn upgrade_homebrew_package_with_progress<F>(
 where
     F: FnMut(f32, &str) + Send,
 {
-    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let brew = find_brew().ok_or_else(|| {
+        crate::i18n::pick("未检测到 Homebrew", "Homebrew not detected").to_string()
+    })?;
     let pkg = name.replace(" (Formula)", "").trim().to_string();
     if !is_valid_brew_package_name(&pkg) {
-        return Err(format!("非法的 Homebrew 包名：{}", pkg));
+        return Err(crate::i18n_err::err_cn_colon(
+            "非法的 Homebrew 包名",
+            "Invalid Homebrew package name",
+            &pkg,
+        ));
     }
     let touch_id_first = is_sudo_touch_id_enabled();
-    let action_label = format!("升级 {}", pkg);
+    let action_label = format!("{} {}", crate::i18n::pick("升级", "Upgrade"), pkg);
     let mut askpass = if touch_id_first {
         None
     } else {
         prepare_brew_askpass(&action_label)
     };
-    on_progress(0.05, &format!("准备升级 {}…", pkg));
+    let prep_msg = crate::i18n_ops::brew_preparing_upgrade(&pkg);
+    on_progress(0.05, &prep_msg);
+    let log_tag = crate::i18n::pick("Brew升级", "Brew Upgrade");
     crate::console_log::append_console_log(
-        "Brew升级",
+        log_tag,
         &format!(
             "$ brew upgrade {}-- {}",
             if is_cask { "--cask --greedy " } else { "" },
@@ -534,7 +581,13 @@ where
 
     if run.needs_askpass_fallback {
         askpass = prepare_brew_askpass(&action_label);
-        on_progress(0.78, "切换至密码授权继续升级…");
+        on_progress(
+            0.78,
+            crate::i18n::pick(
+                "切换至密码授权继续升级…",
+                "Switching to password authorization to continue upgrade…",
+            ),
+        );
         run = run_brew_upgrade_once(
             brew,
             &pkg,
@@ -548,10 +601,19 @@ where
     if run.skipped {
         // `brew update` 不需要任何特权，先释放可能存活的 askpass 套接字以收窄暴露窗口
         askpass = None;
-        on_progress(0.12, "本地索引可能落后，正在刷新 Homebrew 索引并重试…");
+        on_progress(
+            0.12,
+            crate::i18n::pick(
+                "本地索引可能落后，正在刷新 Homebrew 索引并重试…",
+                "Local index may be outdated; updating Homebrew index and retrying…",
+            ),
+        );
         crate::console_log::append_console_log(
-            "Brew升级",
-            "$ brew update  # 本地索引未检出新版，自动刷新后重试",
+            log_tag,
+            crate::i18n::pick(
+                "$ brew update  # 本地索引未检出新版，自动刷新后重试",
+                "$ brew update  # Local index missed new version; refreshing and retrying",
+            ),
             false,
         );
         let _ = Command::new(brew)
@@ -586,12 +648,13 @@ where
     }
 
     if run.success && !run.skipped {
-        on_progress(1.0, "升级完成");
-        Ok(format!("{} 升级完成", pkg))
+        on_progress(1.0, crate::i18n::pick("升级完成", "Upgrade complete"));
+        Ok(crate::i18n_ops::brew_upgrade_done(&pkg))
     } else if run.skipped {
-        Err(format!(
-            "本地 Homebrew 索引已最新，但未检测到可升级的新版本（可能已由应用内升级或并非当前 Cask 安装）：{}",
-            run.last_line
+        Err(crate::i18n_err::err_cn_colon(
+            "本地 Homebrew 索引已最新，但未检测到可升级的新版本（可能已由应用内升级或并非当前 Cask 安装）",
+            "Local Homebrew index is up to date, but no newer version was detected (may already be updated in-app or not installed via this Cask)",
+            &run.last_line,
         ))
     } else {
         Err(run.failure_msg)
@@ -605,10 +668,17 @@ pub fn upgrade_homebrew_package(name: &str, is_cask: bool) -> Result<String, Str
 
 /// 真实执行一键升级全部 Homebrew Formula & Cask。
 pub fn upgrade_all_homebrew() -> Result<String, String> {
-    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let brew = find_brew().ok_or_else(|| {
+        crate::i18n::pick("未检测到 Homebrew", "Homebrew not detected").to_string()
+    })?;
     let exec_all = |use_askpass: bool| {
         let askpass = use_askpass
-            .then(|| prepare_brew_askpass("批量升级全部 Homebrew 软件"))
+            .then(|| {
+                prepare_brew_askpass(crate::i18n::pick(
+                    "批量升级全部 Homebrew 软件",
+                    "Upgrade all Homebrew packages",
+                ))
+            })
             .flatten();
         let mut cmd = Command::new(brew);
         cmd.args(["upgrade", "--greedy"]);
@@ -616,31 +686,53 @@ pub fn upgrade_all_homebrew() -> Result<String, String> {
         cmd.output()
     };
     let touch_id = is_sudo_touch_id_enabled();
-    let mut out = exec_all(!touch_id).map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+    let mut out = exec_all(!touch_id).map_err(|e| {
+        crate::i18n_err::err_colon("执行 brew upgrade 失败", "Failed to run brew upgrade", e)
+    })?;
     if !out.status.success() && touch_id {
         let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
         if se.contains("terminal is required") || se.contains("password is required") {
-            out = exec_all(true).map_err(|e| format!("执行 brew upgrade 失败: {}", e))?;
+            out = exec_all(true).map_err(|e| {
+                crate::i18n_err::err_colon(
+                    "执行 brew upgrade 失败",
+                    "Failed to run brew upgrade",
+                    e,
+                )
+            })?;
         }
     }
     if out.status.success() {
-        Ok("Homebrew 全部可用更新已执行完毕".into())
+        Ok(crate::i18n::pick(
+            "Homebrew 全部可用更新已执行完毕",
+            "All available Homebrew upgrades completed",
+        )
+        .into())
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
             return Err(auth_err.to_string());
         }
         Err(if stderr.is_empty() {
-            "部分更新可能失败，请在终端查看 brew upgrade".into()
+            crate::i18n::pick(
+                "部分更新可能失败，请在终端查看 brew upgrade",
+                "Some upgrades may have failed; check brew upgrade in Terminal",
+            )
+            .into()
         } else {
-            stderr.lines().last().unwrap_or("更新失败").to_string()
+            stderr
+                .lines()
+                .last()
+                .unwrap_or_else(|| crate::i18n::pick("更新失败", "Update failed"))
+                .to_string()
         })
     }
 }
 
 /// 导出完整换机应用清单 JSON 字符串。
 pub fn export_apps_json(apps: &[AppEntry]) -> Result<String, String> {
-    serde_json::to_string_pretty(apps).map_err(|e| format!("序列化应用清单失败: {}", e))
+    serde_json::to_string_pretty(apps).map_err(|e| {
+        crate::i18n_err::err_colon("序列化应用清单失败", "Failed to serialize app manifest", e)
+    })
 }
 
 /// 生成标准 Brewfile 文本，方便换机备份。

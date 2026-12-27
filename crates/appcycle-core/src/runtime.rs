@@ -84,8 +84,8 @@ pub enum OrphanProcessKind {
 impl OrphanProcessKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::UninstalledResidual => "疑似卸载残留",
-            Self::BackgroundAgent => "后台常驻暗桩",
+            Self::UninstalledResidual => crate::i18n::pick("疑似卸载残留", "Uninstall Leftover"),
+            Self::BackgroundAgent => crate::i18n::pick("后台常驻暗桩", "Background Agent"),
         }
     }
 }

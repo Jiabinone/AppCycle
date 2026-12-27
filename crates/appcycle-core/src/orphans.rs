@@ -185,7 +185,12 @@ pub fn scan_orphan_residuals(installed_apps: &[AppEntry], base_id: usize) -> Vec
             let (_, age_label) = age_from_path(&path);
             orphans.push(CleanupItem {
                 id: next_id,
-                name: format!("疑似残留：{} ({})", fname, category),
+                name: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => format!("疑似残留：{} ({})", fname, category),
+                    crate::i18n::Locale::En => {
+                        format!("Suspected leftover: {} ({})", fname, category)
+                    }
+                },
                 path: short,
                 kind: CleanupKind::Orphan,
                 size_bytes,

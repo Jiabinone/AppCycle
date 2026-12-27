@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
+use crate::i18n::{apps as t, current_locale};
 use crate::runtime_actions::RuntimeSubTab;
 use crate::ui::badge;
 
@@ -19,6 +20,7 @@ impl AppCycleView {
     ) -> Option<AnyElement> {
         let family = self.runtime.family_for_app(app.id)?;
         let p = self.p();
+        let loc = current_locale();
         let is_frozen = family.is_frozen();
         let partial_frozen = family.is_partially_frozen();
         let has_rosetta = family.has_rosetta;
@@ -56,34 +58,38 @@ impl AppCycleView {
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.text)
-                                        .child(format!("实时运行内存 {}", footprint)),
+                                        .child(t::runtime_mem_title(loc, &footprint)),
                                 )
                                 .child(badge(
                                     format!("CPU {}", cpu_str),
                                     p.accent_soft,
                                     p.accent_text,
                                 ))
-                                .child(badge(format!("{} 个进程", proc_cnt), p.track, p.text_muted))
+                                .child(badge(
+                                    t::runtime_proc_count(loc, proc_cnt),
+                                    p.track,
+                                    p.text_muted,
+                                ))
                                 .when(is_frozen, |d| {
                                     d.child(badge(
-                                        if partial_frozen {
-                                            "部分冻结"
-                                        } else {
-                                            "已冻结"
-                                        },
+                                        t::runtime_frozen_badge(loc, partial_frozen),
                                         p.warning_soft,
                                         p.warning,
                                     ))
                                 })
                                 .when(has_rosetta, |d| {
-                                    d.child(badge("Rosetta 转译", p.warning_soft, p.warning))
+                                    d.child(badge(
+                                        t::runtime_rosetta_badge(loc),
+                                        p.warning_soft,
+                                        p.warning,
+                                    ))
                                 }),
                         )
                         .child(
                             div()
                                 .text_size(px(11.0))
                                 .text_color(p.text_subtle)
-                                .child("已自动合并主程序与全部 Helper / Renderer 子进程物理足迹"),
+                                .child(t::runtime_strip_subtitle(loc)),
                         ),
                 )
                 .child(
@@ -114,11 +120,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.action_toggle_freeze_family(fkey_freeze.clone(), cx);
                                     }))
-                                    .child(if is_frozen {
-                                        "恢复运行"
-                                    } else {
-                                        "临时冻结"
-                                    }),
+                                    .child(t::runtime_freeze_btn(loc, is_frozen)),
                             )
                         })
                         .child(
@@ -141,7 +143,7 @@ impl AppCycleView {
                                     this.refresh_runtime_now(false, cx);
                                     cx.notify();
                                 }))
-                                .child("进程树 →"),
+                                .child(t::runtime_tree_btn(loc)),
                         ),
                 )
                 .into_any_element(),

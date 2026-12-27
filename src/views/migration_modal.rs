@@ -7,27 +7,29 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, checkbox};
 use crate::views::migration_actions::is_third_party_tap_entry;
 
 impl AppCycleView {
     pub(crate) fn render_migration_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let st = &self.roadmap.migration;
         if !st.open {
             return div().into_any_element();
         }
         let preview_summary = if let Some(ref pre) = st.preview {
-            format!(
-                "Tap {} · CLI Formula {} · 桌面 Cask {} · App Store {} · 手动安装 {}",
+            i18n::mig_preview_summary(
+                loc,
                 pre.tap_count,
                 pre.formula_count,
                 pre.cask_count,
                 pre.appstore_count,
-                pre.manual_count
+                pre.manual_count,
             )
         } else {
-            "正在扫描本机软件栈…".into()
+            pick_for(loc, "正在扫描本机软件栈…", "Scanning local software stack…").into()
         };
         const MAX_PREVIEW_LINES: usize = 2000;
         let total_preview_lines = st
@@ -105,7 +107,11 @@ impl AppCycleView {
                                             .text_size(px(16.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.text)
-                                            .child("换机迁移中心 · Brewfile 导入与导出"),
+                                            .child(pick_for(
+                                                loc,
+                                                "换机迁移中心 · Brewfile 导入与导出",
+                                                "Migration Hub · Brewfile Import & Export",
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -132,7 +138,7 @@ impl AppCycleView {
                                             cx.notify();
                                         }
                                     }))
-                                    .child("关闭"),
+                                    .child(pick_for(loc, "关闭", "Close")),
                             ),
                     )
                     .child(
@@ -154,7 +160,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.export_brewfile_action(cx);
                                     }))
-                                    .child("导出 Brewfile"),
+                                    .child(pick_for(loc, "导出 Brewfile", "Export Brewfile")),
                             )
                             .child(
                                 div()
@@ -171,7 +177,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.export_apps_json_action(cx);
                                     }))
-                                    .child("导出完整 JSON 清单"),
+                                    .child(pick_for(loc, "导出完整 JSON 清单", "Export Full JSON")),
                             )
                             .child(
                                 div()
@@ -189,7 +195,11 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.import_brewfile_action(cx);
                                     }))
-                                    .child("导入 Brewfile / JSON 并比对…"),
+                                    .child(pick_for(
+                                        loc,
+                                        "导入 Brewfile / JSON 并比对…",
+                                        "Import Brewfile / JSON…",
+                                    )),
                             ),
                     )
                     .when_some(st.install_progress.clone(), |d, (cur, total, label)| {
@@ -208,7 +218,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(12.0))
                                         .text_color(p.text)
-                                        .child(format!("进度 {}/{} · {}", cur, total, label)),
+                                        .child(i18n::mig_progress(loc, cur, total, &label)),
                                 )
                                 .child(
                                     div()
@@ -224,10 +234,17 @@ impl AppCycleView {
                                             if let Some(flag) = &this.roadmap.migration.cancel_flag
                                             {
                                                 flag.store(true, Ordering::Relaxed);
-                                                this.set_toast("将在当前包完成后停止后续导入", cx);
+                                                this.set_toast(
+                                                    pick_for(
+                                                        current_locale(),
+                                                        "将在当前包完成后停止后续导入",
+                                                        "Will stop remaining imports after the current package",
+                                                    ),
+                                                    cx,
+                                                );
                                             }
                                         }))
-                                        .child("停止后续"),
+                                        .child(i18n::btn_stop_queue(loc, false)),
                                 ),
                         )
                     })
@@ -245,16 +262,13 @@ impl AppCycleView {
                                     .items_center()
                                     .justify_between()
                                     .child(
-                                        div().text_size(px(11.0)).text_color(p.text_muted).child(
-                                            if total_preview_lines > 0 {
-                                                format!(
-                                                    "完整 Brewfile 预览（共 {} 行，上下滚动查看全部）",
-                                                    total_preview_lines
-                                                )
-                                            } else {
-                                                "正在生成 Brewfile 预览…".into()
-                                            },
-                                        ),
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .child(i18n::mig_preview_header(
+                                                loc,
+                                                total_preview_lines,
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -276,14 +290,18 @@ impl AppCycleView {
                                                         &pre.brewfile_text,
                                                     ) {
                                                         Ok(()) => this.set_toast(
-                                                            "已复制完整 Brewfile 到剪贴板",
+                                                            pick_for(
+                                                                current_locale(),
+                                                                "已复制完整 Brewfile 到剪贴板",
+                                                                "Copied full Brewfile to clipboard",
+                                                            ),
                                                             cx,
                                                         ),
                                                         Err(e) => this.set_toast(e, cx),
                                                     }
                                                 }
                                             }))
-                                            .child("复制全文"),
+                                            .child(pick_for(loc, "复制全文", "Copy All")),
                                     ),
                             )
                             .child(
@@ -323,9 +341,9 @@ impl AppCycleView {
                                                 .pt(px(6.0))
                                                 .text_size(px(11.0))
                                                 .text_color(p.text_subtle)
-                                                .child(format!(
-                                                    "… 预览已省略末尾 {} 行（导出与复制仍包含全部内容）",
-                                                    truncated_lines
+                                                .child(i18n::mig_preview_truncated(
+                                                    loc,
+                                                    truncated_lines,
                                                 )),
                                         )
                                     }),
@@ -345,14 +363,15 @@ impl AppCycleView {
                                     .items_center()
                                     .justify_between()
                                     .child(
-                                        div().text_size(px(11.0)).text_color(p.text_muted).child(
-                                            format!(
-                                                "共解析 {} 项（缺失 {} 项，已选 {} 项）",
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .child(i18n::mig_import_summary(
+                                                loc,
                                                 imported.len(),
                                                 missing_count,
-                                                selected_count
-                                            ),
-                                        ),
+                                                selected_count,
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -386,7 +405,11 @@ impl AppCycleView {
                                                             set;
                                                         cx.notify();
                                                     }))
-                                                    .child("仅选可装缺失"),
+                                                    .child(pick_for(
+                                                        loc,
+                                                        "仅选可装缺失",
+                                                        "Select Missing",
+                                                    )),
                                             )
                                             .child(
                                                 div()
@@ -405,7 +428,7 @@ impl AppCycleView {
                                                             .clear();
                                                         cx.notify();
                                                     }))
-                                                    .child("清空"),
+                                                    .child(i18n::btn_clear(loc)),
                                             )
                                             .child(
                                                 div()
@@ -432,7 +455,11 @@ impl AppCycleView {
                                                             cx.notify();
                                                         }
                                                     }))
-                                                    .child("返回预览"),
+                                                    .child(pick_for(
+                                                        loc,
+                                                        "返回预览",
+                                                        "Back to Preview",
+                                                    )),
                                             ),
                                     ),
                             )
@@ -447,7 +474,11 @@ impl AppCycleView {
                                         .border_color(p.warning)
                                         .text_size(px(11.0))
                                         .text_color(p.warning)
-                                        .child("安全提示：第三方 Tap 或带 `/` 的外部仓库包会执行外部 Ruby 脚本，默认不自动勾选，请确认来源可信后再手动勾选。"),
+                                        .child(pick_for(
+                                            loc,
+                                            "安全提示：第三方 Tap 或带 `/` 的外部仓库包会执行外部 Ruby 脚本，默认不自动勾选，请确认来源可信后再手动勾选。",
+                                            "Security notice: Third-party taps or external repo packages (with `/`) run external Ruby scripts and are unchecked by default. Verify trust before selecting.",
+                                        )),
                                 )
                             })
                             .child(
@@ -512,11 +543,27 @@ impl AppCycleView {
                                                     ),
                                             )
                                             .child(if e.installed {
-                                                badge("已安装", p.success_soft, p.success)
+                                                badge(
+                                                    pick_for(loc, "已安装", "Installed"),
+                                                    p.success_soft,
+                                                    p.success,
+                                                )
                                             } else if auto_ok {
-                                                badge("缺失", p.warning_soft, p.warning)
+                                                badge(
+                                                    pick_for(loc, "缺失", "Missing"),
+                                                    p.warning_soft,
+                                                    p.warning,
+                                                )
                                             } else {
-                                                badge("缺失 · 仅核对", p.surface_elevated, p.text_muted)
+                                                badge(
+                                                    pick_for(
+                                                        loc,
+                                                        "缺失 · 仅核对",
+                                                        "Missing · Reference",
+                                                    ),
+                                                    p.surface_elevated,
+                                                    p.text_muted,
+                                                )
                                             })
                                     })),
                             )
@@ -543,11 +590,11 @@ impl AppCycleView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.start_migration_install(cx);
                                         }))
-                                        .child(if installing {
-                                            "批量安装中…".to_string()
-                                        } else {
-                                            format!("批量安装已选 ({} 项)", selected_count)
-                                        }),
+                                        .child(i18n::btn_mig_run_install(
+                                            loc,
+                                            installing,
+                                            selected_count,
+                                        )),
                                 ),
                             )
                             .into_any_element()

@@ -22,11 +22,11 @@ pub enum DiscoverSource {
 impl DiscoverSource {
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "全部",
-            Self::Cask => "Cask 应用",
-            Self::Formula => "CLI 工具",
-            Self::GitHub => "GitHub 开源",
-            Self::Custom => "自定义源",
+            Self::All => crate::i18n::pick("全部", "All"),
+            Self::Cask => crate::i18n::pick("Cask 应用", "Cask Apps"),
+            Self::Formula => crate::i18n::pick("CLI 工具", "CLI Tools"),
+            Self::GitHub => crate::i18n::pick("GitHub 开源", "GitHub Open Source"),
+            Self::Custom => crate::i18n::pick("自定义源", "Custom Sources"),
         }
     }
 }
@@ -120,14 +120,22 @@ pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
     vec![
         CustomSourceEntry {
             name: "AppCycle".into(),
-            desc: "纯 Rust + GPUI 原生 macOS 软件生命周期管理工具".into(),
+            desc: crate::i18n::pick(
+                "纯 Rust + GPUI 原生 macOS 软件生命周期管理工具",
+                "Native macOS app lifecycle manager built with Rust + GPUI",
+            )
+            .into(),
             version: env!("CARGO_PKG_VERSION").into(),
             url: Some("https://github.com/Jiabinone/AppCycle".into()),
             cask: None,
         },
         CustomSourceEntry {
             name: "Ghostty".into(),
-            desc: "示例：可通过 cask 字段直连 Homebrew 安装".into(),
+            desc: crate::i18n::pick(
+                "示例：可通过 cask 字段直连 Homebrew 安装",
+                "Example: installs directly via Homebrew using the cask field",
+            )
+            .into(),
             version: "latest".into(),
             url: Some("https://ghostty.org".into()),
             cask: Some("ghostty".into()),
@@ -137,15 +145,15 @@ pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
 
 /// 若自定义源配置文件尚不存在，则写入带示例条目的模板文件，方便用户直接编辑导入。
 pub fn ensure_custom_sources_template() -> Result<PathBuf, String> {
-    let path = custom_sources_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+    let path = custom_sources_path().ok_or_else(|| crate::i18n_verify::disc_err("no_home"))?;
     if !path.exists() {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+            std::fs::create_dir_all(parent).map_err(|e| crate::i18n_verify::disc_io("mkdir", e))?;
         }
         let template = default_custom_source_entries();
         let json = serde_json::to_string_pretty(&template)
-            .map_err(|e| format!("序列化模板失败: {}", e))?;
-        std::fs::write(&path, json).map_err(|e| format!("写入自定义源模板失败: {}", e))?;
+            .map_err(|e| crate::i18n_verify::disc_io("ser_tpl", e))?;
+        std::fs::write(&path, json).map_err(|e| crate::i18n_verify::disc_io("write_tpl", e))?;
     }
     Ok(path)
 }
@@ -202,17 +210,17 @@ pub fn load_custom_source_entries() -> Vec<CustomSourceEntry> {
 }
 
 pub fn save_custom_source_entries(entries: &[CustomSourceEntry]) -> Result<PathBuf, String> {
-    let path = custom_sources_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+    let path = custom_sources_path().ok_or_else(|| crate::i18n_verify::disc_err("no_home"))?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {}", e))?;
+        std::fs::create_dir_all(parent).map_err(|e| crate::i18n_verify::disc_io("mkdir", e))?;
     }
     let json =
-        serde_json::to_string_pretty(entries).map_err(|e| format!("序列化自定义源失败: {}", e))?;
+        serde_json::to_string_pretty(entries).map_err(|e| crate::i18n_verify::disc_io("ser", e))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| format!("写入临时文件失败: {}", e))?;
+    std::fs::write(&tmp, json).map_err(|e| crate::i18n_verify::disc_io("tmp", e))?;
     std::fs::rename(&tmp, &path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("保存自定义源失败: {}", e)
+        crate::i18n_verify::disc_io("save", e)
     })?;
     Ok(path)
 }
@@ -222,7 +230,7 @@ pub fn validate_custom_source_entry(
 ) -> Result<CustomSourceEntry, String> {
     let name = entry.name.trim().to_string();
     if name.is_empty() {
-        return Err("名称不能为空".into());
+        return Err(crate::i18n_verify::disc_err("empty_name"));
     }
     let desc = entry.desc.trim().to_string();
     let version = entry.version.trim().to_string();
@@ -235,7 +243,7 @@ pub fn validate_custom_source_entry(
     if let Some(u) = &url
         && !crate::update_verify::is_https_url(u)
     {
-        return Err("出于安全考虑，链接必须以 https:// 开头".into());
+        return Err(crate::i18n_verify::disc_err("https"));
     }
     let cask = entry
         .cask
@@ -246,10 +254,14 @@ pub fn validate_custom_source_entry(
     if let Some(c) = &cask
         && !is_valid_cask_token(c)
     {
-        return Err(format!("非法的 Cask 名称：{}", c));
+        return Err(crate::i18n_err::tc_invalid(
+            "非法的 Cask 名称",
+            "Invalid Cask name",
+            c,
+        ));
     }
     if url.is_none() && cask.is_none() {
-        return Err("请至少填写 URL 链接或 Homebrew Cask 名称".into());
+        return Err(crate::i18n_verify::disc_err("url_or_cask"));
     }
     Ok(CustomSourceEntry {
         name,
@@ -282,7 +294,7 @@ pub fn upsert_custom_source_entry(
 pub fn delete_custom_source_entry(index: usize) -> Result<Vec<CustomSourceEntry>, String> {
     let mut entries = load_custom_source_entries();
     if index >= entries.len() {
-        return Err("条目索引越界".into());
+        return Err(crate::i18n_verify::disc_err("oob"));
     }
     entries.remove(index);
     save_custom_source_entries(&entries)?;
@@ -295,7 +307,7 @@ pub fn merge_custom_sources_json(
     raw: &str,
 ) -> Result<(Vec<CustomSourceEntry>, usize), String> {
     let incoming: Vec<CustomSourceEntry> =
-        serde_json::from_str(raw).map_err(|e| format!("JSON 格式无效: {}", e))?;
+        serde_json::from_str(raw).map_err(|e| crate::i18n_verify::disc_io("json", e))?;
     let mut merged = existing.to_vec();
     let mut imported = 0usize;
     for item in incoming {
@@ -318,11 +330,12 @@ pub fn merge_custom_sources_json(
 pub fn import_custom_sources_from_file(
     path: &Path,
 ) -> Result<(Vec<CustomSourceEntry>, usize), String> {
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取导入文件失败: {}", e))?;
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| crate::i18n_verify::disc_io("read_imp", e))?;
     let existing = load_custom_source_entries();
     let (merged, count) = merge_custom_sources_json(&existing, &raw)?;
     if count == 0 {
-        return Err("文件中未找到有效的自定义源条目".into());
+        return Err(crate::i18n_verify::disc_err("empty_import"));
     }
     save_custom_source_entries(&merged)?;
     Ok((merged, count))
@@ -330,14 +343,17 @@ pub fn import_custom_sources_from_file(
 
 pub fn export_custom_sources_to_file(path: &Path) -> Result<usize, String> {
     let entries = load_custom_source_entries();
-    let json =
-        serde_json::to_string_pretty(&entries).map_err(|e| format!("序列化导出数据失败: {}", e))?;
-    std::fs::write(path, json).map_err(|e| format!("写入导出文件失败: {}", e))?;
+    let json = serde_json::to_string_pretty(&entries)
+        .map_err(|e| crate::i18n_verify::disc_io("ser_exp", e))?;
+    std::fs::write(path, json).map_err(|e| crate::i18n_verify::disc_io("write_exp", e))?;
     Ok(entries.len())
 }
 
 pub fn pick_import_json_path() -> Option<PathBuf> {
-    let script = r#"POSIX path of (choose file of type {"json", "public.json"} with prompt "选择要导入的自定义源 JSON 文件")"#;
+    let script = crate::i18n::pick(
+        r#"POSIX path of (choose file of type {"json", "public.json"} with prompt "选择要导入的自定义源 JSON 文件")"#,
+        r#"POSIX path of (choose file of type {"json", "public.json"} with prompt "Choose custom sources JSON file to import")"#,
+    );
     let out = Command::new("/usr/bin/osascript")
         .args(["-e", script])
         .output()
@@ -351,9 +367,10 @@ pub fn pick_import_json_path() -> Option<PathBuf> {
 
 pub fn pick_export_json_path(default_name: &str) -> Option<PathBuf> {
     let escaped = escape_applescript_string(default_name);
+    let prompt = crate::i18n::pick("导出自定义源 JSON", "Export custom sources JSON");
     let script = format!(
-        r#"POSIX path of (choose file name default name "{}" with prompt "导出自定义源 JSON")"#,
-        escaped
+        r#"POSIX path of (choose file name default name "{}" with prompt "{}")"#,
+        escaped, prompt
     );
     let out = Command::new("/usr/bin/osascript")
         .args(["-e", &script])
@@ -418,7 +435,7 @@ pub fn parse_and_search_formulae(raw: &str, query: &str, limit: usize) -> Vec<Di
                 desc,
                 version: ver,
                 badge: if rec.deprecated {
-                    Some("已弃用".into())
+                    Some(crate::i18n::pick("已弃用", "Deprecated").into())
                 } else {
                     Some("brew CLI".into())
                 },
@@ -571,7 +588,11 @@ pub fn is_valid_github_repo(full_name: &str) -> bool {
 
 fn resolve_github_latest_asset(full_name: &str) -> Result<(String, String), String> {
     if !is_valid_github_repo(full_name) {
-        return Err(format!("非法的 GitHub 仓库名称：{}", full_name));
+        return Err(crate::i18n_err::err_cn_colon(
+            "非法的 GitHub 仓库名称",
+            "Invalid GitHub repository name",
+            full_name,
+        ));
     }
     let url = format!("https://api.github.com/repos/{}/releases/latest", full_name);
     let out = Command::new("/usr/bin/curl")
@@ -590,12 +611,12 @@ fn resolve_github_latest_asset(full_name: &str) -> Result<(String, String), Stri
             &url,
         ])
         .output()
-        .map_err(|e| format!("请求 GitHub Release 失败: {}", e))?;
+        .map_err(|e| crate::i18n_verify::disc_io("gh", e))?;
     if !out.status.success() {
-        return Err("未找到公开的 GitHub Release".into());
+        return Err(crate::i18n_verify::disc_err("no_gh_rel"));
     }
     pick_best_macos_asset(&String::from_utf8_lossy(&out.stdout))
-        .ok_or_else(|| "最新 Release 未包含 macOS 安装包（.dmg / .zip / .pkg）".into())
+        .ok_or_else(|| crate::i18n_verify::disc_err("no_mac_asset"))
 }
 
 /// 扫描本机 Homebrew Cellar 目录，毫秒级识别已安装的 CLI Formula（零子进程开销）。
@@ -651,7 +672,7 @@ pub fn search_discover_items(
                 desc: c.desc,
                 version: c.version,
                 badge: if c.deprecated {
-                    Some("已弃用".into())
+                    Some(crate::i18n::pick("已弃用", "Deprecated").into())
                 } else {
                     Some("Cask".into())
                 },
@@ -694,22 +715,26 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
         }
         DiscoverSource::Formula => {
             if !is_valid_cask_token(&item.id) {
-                return Err(format!("非法的 Formula 名称：{}", item.id));
+                return Err(crate::i18n_err::err_cn_colon(
+                    "非法的 Formula 名称",
+                    "Invalid Formula name",
+                    &item.id,
+                ));
             }
             let Some(brew) = find_brew() else {
-                return Err("未检测到 Homebrew，无法安装 CLI 工具".into());
+                return Err(crate::i18n_verify::disc_err("no_brew"));
             };
             let out = Command::new(brew)
                 .args(["install", "--", &item.id])
                 .env("HOMEBREW_NO_AUTO_UPDATE", "1")
                 .output()
-                .map_err(|e| format!("无法调用 brew install: {}", e))?;
+                .map_err(|e| crate::i18n_verify::disc_io("brew", e))?;
             if out.status.success() {
-                Ok(format!("已通过 Homebrew 安装 CLI 工具 {}", item.id))
+                Ok(crate::i18n_ops::discover_installed_cli(&item.id))
             } else {
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 Err(if stderr.is_empty() {
-                    format!("brew install {} 失败", item.id)
+                    crate::i18n_err::discover_brew_install_failed(&item.id)
                 } else {
                     stderr
                 })
@@ -718,15 +743,15 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
         DiscoverSource::GitHub => match resolve_github_latest_asset(&item.id) {
             Ok((tag, dl_url)) => {
                 crate::update_verify::open_https_url(&dl_url)?;
-                Ok(format!("已在浏览器打开 {} 最新安装包（{}）", item.id, tag))
+                Ok(crate::i18n_ops::discover_opened_gh_asset(&item.id, &tag))
             }
             Err(_) => {
                 if let Some(hp) = &item.homepage {
                     let releases = format!("{}/releases", hp.trim_end_matches('/'));
                     crate::update_verify::open_https_url(&releases)?;
-                    Ok(format!("已打开 {} 的 Releases 页面", item.id))
+                    Ok(crate::i18n_ops::discover_opened_gh_releases(&item.id))
                 } else {
-                    Err("未找到可用安装包或主页".into())
+                    Err(crate::i18n_verify::disc_err("no_dl"))
                 }
             }
         },
@@ -736,10 +761,10 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
             }
             if let Some(url) = item.download_url.as_deref() {
                 crate::update_verify::open_https_url(url)?;
-                return Ok(format!("已在浏览器打开 {}", item.name));
+                return Ok(crate::i18n_ops::discover_opened_in_browser(&item.name));
             }
-            Err("该自定义源条目缺少有效 url 或 cask".into())
+            Err(crate::i18n_verify::disc_err("custom_empty"))
         }
-        DiscoverSource::All => Err("无效的来源类型".into()),
+        DiscoverSource::All => Err(crate::i18n_verify::disc_err("all")),
     }
 }

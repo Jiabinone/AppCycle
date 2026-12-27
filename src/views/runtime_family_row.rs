@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::{SingleKillFollowUp, SingleProcTarget};
 use crate::ui::{app_icon, badge};
 
@@ -29,6 +30,7 @@ impl AppCycleView {
         fam: &AppFamilyUsage,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let fid = stable_elem_id(&fam.family_key);
         let expanded =
@@ -132,7 +134,10 @@ impl AppCycleView {
                                             )
                                             .when(fam.process_count > 1, |d| {
                                                 d.child(badge(
-                                                    format!("{} 进程", fam.process_count),
+                                                    i18n_rt::badge_proc_count(
+                                                        loc,
+                                                        fam.process_count,
+                                                    ),
                                                     p.track,
                                                     p.text_muted,
                                                 ))
@@ -140,9 +145,13 @@ impl AppCycleView {
                                             .when(frozen, |d| {
                                                 d.child(badge(
                                                     if partial_frozen {
-                                                        "部分冻结"
+                                                        pick_for(
+                                                            loc,
+                                                            "部分冻结",
+                                                            "Partially Frozen",
+                                                        )
                                                     } else {
-                                                        "已冻结"
+                                                        pick_for(loc, "已冻结", "Frozen")
                                                     },
                                                     p.warning_soft,
                                                     p.warning,
@@ -150,13 +159,17 @@ impl AppCycleView {
                                             })
                                             .when(fam.has_rosetta, |d| {
                                                 d.child(badge(
-                                                    "Intel 转译",
+                                                    pick_for(loc, "Intel 转译", "Rosetta"),
                                                     p.warning_soft,
                                                     p.warning,
                                                 ))
                                             })
                                             .when(fam.is_protected, |d| {
-                                                d.child(badge("系统保护", p.track, p.text_subtle))
+                                                d.child(badge(
+                                                    pick_for(loc, "系统保护", "Protected"),
+                                                    p.track,
+                                                    p.text_subtle,
+                                                ))
                                             }),
                                     )
                                     .child(
@@ -166,13 +179,12 @@ impl AppCycleView {
                                             .gap(px(8.0))
                                             .text_size(px(11.0))
                                             .text_color(p.text_subtle)
-                                            .child(format!(
-                                                "主 PID {} · {}",
+                                            .child(i18n_rt::lead_pid_line(
+                                                loc,
                                                 fam.lead_pid,
                                                 fam.bundle_id
                                                     .as_deref()
-                                                    .or(fam.app_path.as_deref())
-                                                    .unwrap_or("独立命令行进程")
+                                                    .or(fam.app_path.as_deref()),
                                             ))
                                             .when_some(linked_app_id, |d, aid| {
                                                 d.child(
@@ -188,7 +200,11 @@ impl AppCycleView {
                                                                 );
                                                             },
                                                         ))
-                                                        .child("应用详情 →"),
+                                                        .child(pick_for(
+                                                            loc,
+                                                            "应用详情 →",
+                                                            "App Details →",
+                                                        )),
                                                 )
                                             }),
                                     ),
@@ -255,7 +271,11 @@ impl AppCycleView {
                                                         cx,
                                                     );
                                                 }))
-                                                .child(if frozen { "恢复" } else { "冻结" }),
+                                                .child(if frozen {
+                                                    pick_for(loc, "恢复", "Resume")
+                                                } else {
+                                                    pick_for(loc, "冻结", "Freeze")
+                                                }),
                                         )
                                         .when(fam.app_path.is_some(), |btns| {
                                             btns.child(
@@ -279,7 +299,7 @@ impl AppCycleView {
                                                             cx,
                                                         );
                                                     }))
-                                                    .child("重启释放"),
+                                                    .child(pick_for(loc, "重启释放", "Relaunch")),
                                             )
                                         })
                                         .child(
@@ -303,7 +323,7 @@ impl AppCycleView {
                                                         cx,
                                                     );
                                                 }))
-                                                .child("退出"),
+                                                .child(pick_for(loc, "退出", "Quit")),
                                         )
                                         .child(
                                             div()
@@ -345,9 +365,9 @@ impl AppCycleView {
                                                     }
                                                 }))
                                                 .child(if confirm_armed {
-                                                    "确认强退?"
+                                                    pick_for(loc, "确认强退?", "Confirm?")
                                                 } else {
-                                                    "强退"
+                                                    pick_for(loc, "强退", "Force Quit")
                                                 }),
                                         ),
                                 )
@@ -418,7 +438,11 @@ impl AppCycleView {
                                         d.child(badge("Intel", p.warning_soft, p.warning))
                                     })
                                     .when(mem.is_frozen, |d| {
-                                        d.child(badge("冻结", p.warning_soft, p.warning))
+                                        d.child(badge(
+                                            pick_for(loc, "冻结", "Frozen"),
+                                            p.warning_soft,
+                                            p.warning,
+                                        ))
                                     }),
                             )
                             .child(
@@ -464,7 +488,7 @@ impl AppCycleView {
                                                         cx,
                                                     );
                                                 }))
-                                                .child("结束"),
+                                                .child(pick_for(loc, "结束", "End")),
                                         )
                                     }),
                             )
@@ -476,7 +500,7 @@ impl AppCycleView {
                                 .pt(px(2.0))
                                 .text_size(px(10.0))
                                 .text_color(p.text_subtle)
-                                .child(format!("… 另有 {} 个低占用辅助子进程已折叠归并", extra)),
+                                .child(i18n_rt::extra_sub_procs(loc, extra)),
                         )
                     }),
             );

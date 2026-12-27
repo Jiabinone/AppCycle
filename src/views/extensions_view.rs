@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::theme::Palette;
 use crate::ui::{app_icon, badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
@@ -74,6 +75,7 @@ impl AppCycleView {
         in_group: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let host_info = self.find_extension_host_app(e);
         let host_app_id = host_info.as_ref().map(|(id, _)| *id);
@@ -166,11 +168,15 @@ impl AppCycleView {
                                         d.child(badge(state_label, st_bg, st_fg))
                                     })
                                     .when(is_orphan, |d| {
-                                        d.child(badge("未匹配宿主", p.warning_soft, p.warning))
+                                        d.child(badge(
+                                            pick_for(loc, "未匹配宿主", "No Host"),
+                                            p.warning_soft,
+                                            p.warning,
+                                        ))
                                     })
                                     .when_some(host_badge, |d, h| {
                                         d.child(badge(
-                                            format!("宿主：{}", h),
+                                            i18n::ext_badge_host(loc, &h),
                                             p.surface_elevated,
                                             p.text_muted,
                                         ))
@@ -209,7 +215,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.focus_app_in_list(aid, true, cx);
                                     }))
-                                    .child("应用"),
+                                    .child(i18n::btn_app(loc)),
                             )
                         })
                     })
@@ -267,7 +273,11 @@ impl AppCycleView {
                                             });
                                         cx.notify();
                                     }))
-                                    .child(if busy { "处理中…" } else { "移除" }),
+                                    .child(if busy {
+                                        pick_for(loc, "处理中…", "Working…")
+                                    } else {
+                                        i18n::btn_remove(loc)
+                                    }),
                             )
                         })
                     }),
@@ -299,7 +309,12 @@ impl AppCycleView {
             .map(|(key, group_items)| {
                 let is_standalone = key == "__standalone__";
                 let title = if is_standalone {
-                    "独立扩展与系统插件".into()
+                    pick_for(
+                        current_locale(),
+                        "独立扩展与系统插件",
+                        "Standalone & System Plugins",
+                    )
+                    .into()
                 } else {
                     key.clone()
                 };
@@ -347,6 +362,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_extensions_tab_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let all = &self.roadmap.extensions;
         let query_tokens: Vec<String> = self
@@ -389,50 +405,55 @@ impl AppCycleView {
         let grouped = self.roadmap.extensions_grouped;
 
         let kinds = [
-            (None, format!("全部 ({})", all.len())),
+            (None, i18n::ext_filter_label(loc, 0, all.len())),
             (
                 Some(ExtensionKind::SystemExtension),
-                format!(
-                    "系统扩展 ({})",
+                i18n::ext_filter_label(
+                    loc,
+                    1,
                     all.iter()
                         .filter(|e| e.kind == ExtensionKind::SystemExtension)
-                        .count()
+                        .count(),
                 ),
             ),
             (
                 Some(ExtensionKind::AppPlugin),
-                format!(
-                    "App 插件 ({})",
+                i18n::ext_filter_label(
+                    loc,
+                    2,
                     all.iter()
                         .filter(|e| e.kind == ExtensionKind::AppPlugin)
-                        .count()
+                        .count(),
                 ),
             ),
             (
                 Some(ExtensionKind::BrowserExtension),
-                format!(
-                    "浏览器扩展 ({})",
+                i18n::ext_filter_label(
+                    loc,
+                    3,
                     all.iter()
                         .filter(|e| e.kind == ExtensionKind::BrowserExtension)
-                        .count()
+                        .count(),
                 ),
             ),
             (
                 Some(ExtensionKind::InputMethod),
-                format!(
-                    "输入法 ({})",
+                i18n::ext_filter_label(
+                    loc,
+                    4,
                     all.iter()
                         .filter(|e| e.kind == ExtensionKind::InputMethod)
-                        .count()
+                        .count(),
                 ),
             ),
             (
                 Some(ExtensionKind::QuickLookOrSpotlight),
-                format!(
-                    "QuickLook / 聚焦 ({})",
+                i18n::ext_filter_label(
+                    loc,
+                    5,
                     all.iter()
                         .filter(|e| e.kind == ExtensionKind::QuickLookOrSpotlight)
-                        .count()
+                        .count(),
                 ),
             ),
         ];
@@ -445,13 +466,7 @@ impl AppCycleView {
                     .items_center()
                     .justify_center()
                     .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
-                        if self.roadmap.extensions_loading {
-                            "正在扫描系统扩展、pluginkit 插件与浏览器扩展…"
-                        } else if has_query {
-                            "未找到匹配当前搜索关键词的扩展或插件。"
-                        } else {
-                            "当前分类下未检测到第三方扩展。"
-                        },
+                        i18n::ext_empty(loc, self.roadmap.extensions_loading, has_query),
                     ))
                     .into_any_element(),
             ]
@@ -534,16 +549,20 @@ impl AppCycleView {
                                                 .child(g.title),
                                         )
                                         .child(badge(
-                                            format!("{} 项", count),
+                                            i18n::item_count_badge(loc, count),
                                             p.surface,
                                             p.text_muted,
                                         ))
                                         .when(g.has_system_ext, |d| {
-                                            d.child(badge("含系统扩展", p.warning_soft, p.warning))
+                                            d.child(badge(
+                                                pick_for(loc, "含系统扩展", "System Ext"),
+                                                p.warning_soft,
+                                                p.warning,
+                                            ))
                                         })
                                         .when(g.has_orphan, |d| {
                                             d.child(badge(
-                                                "含未匹配宿主",
+                                                pick_for(loc, "含未匹配宿主", "Unmatched Host"),
                                                 p.warning_soft,
                                                 p.warning,
                                             ))
@@ -567,7 +586,7 @@ impl AppCycleView {
                                                 cx.stop_propagation();
                                                 this.focus_app_in_list(aid, true, cx);
                                             }))
-                                            .child("定位宿主应用"),
+                                            .child(i18n::btn_locate_host_app(loc)),
                                     )
                                 }),
                         )
@@ -644,11 +663,7 @@ impl AppCycleView {
                                             !this.roadmap.extensions_grouped;
                                         cx.notify();
                                     }))
-                                    .child(if grouped {
-                                        "按宿主分组"
-                                    } else {
-                                        "平铺列表"
-                                    }),
+                                    .child(i18n::group_toggle_label(loc, grouped)),
                             )
                             .child(
                                 div()
@@ -669,7 +684,7 @@ impl AppCycleView {
                                             this.set_toast(err, cx);
                                         }
                                     }))
-                                    .child("系统设置"),
+                                    .child(i18n::btn_system_settings(loc)),
                             )
                             .child(
                                 div()
@@ -687,9 +702,9 @@ impl AppCycleView {
                                         this.refresh_extensions(cx);
                                     }))
                                     .child(if self.roadmap.extensions_loading {
-                                        "扫描中…"
+                                        pick_for(loc, "扫描中…", "Scanning…")
                                     } else {
-                                        "刷新扩展"
+                                        pick_for(loc, "刷新扩展", "Refresh")
                                     }),
                             ),
                     ),

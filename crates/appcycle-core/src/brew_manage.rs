@@ -40,9 +40,9 @@ impl BrewServiceAction {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Start => "启动",
-            Self::Stop => "停止",
-            Self::Restart => "重启",
+            Self::Start => crate::i18n::pick("启动", "Start"),
+            Self::Stop => crate::i18n::pick("停止", "Stop"),
+            Self::Restart => crate::i18n::pick("重启", "Restart"),
         }
     }
 }
@@ -215,7 +215,9 @@ pub fn inspect_brew_inventory() -> BrewInventory {
 }
 
 fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, String> {
-    let brew = find_brew().ok_or_else(|| "未检测到 Homebrew".to_string())?;
+    let brew = find_brew().ok_or_else(|| {
+        crate::i18n::pick("未检测到 Homebrew", "Homebrew not detected").to_string()
+    })?;
     let label = format!("brew {}", args.join(" "));
     append_console_log(tag, &format!("$ {}", label), false);
     let exec_once = |use_askpass: bool| {
@@ -231,11 +233,23 @@ fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, S
         cmd.output()
     };
     let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
-    let mut out = exec_once(!touch_id).map_err(|e| format!("执行 brew 失败: {}", e))?;
+    let mut out = exec_once(!touch_id).map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("执行 brew 失败", "Failed to run brew"),
+            e
+        )
+    })?;
     if !out.status.success() && touch_id {
         let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
         if se.contains("terminal is required") || se.contains("password is required") {
-            out = exec_once(true).map_err(|e| format!("执行 brew 失败: {}", e))?;
+            out = exec_once(true).map_err(|e| {
+                format!(
+                    "{}: {}",
+                    crate::i18n::pick("执行 brew 失败", "Failed to run brew"),
+                    e
+                )
+            })?;
         }
     }
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
@@ -254,7 +268,7 @@ fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, S
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .unwrap_or("执行失败")
+            .unwrap_or_else(|| crate::i18n::pick("执行失败", "Execution failed"))
             .trim()
             .to_string();
         Err(err)
@@ -266,7 +280,10 @@ pub fn run_brew_autoremove() -> Result<String, String> {
     run_brew_mutation(
         "Brew",
         &["autoremove"],
-        "已完成 Homebrew 孤儿依赖清理 (brew autoremove)",
+        crate::i18n::pick(
+            "已完成 Homebrew 孤儿依赖清理 (brew autoremove)",
+            "Cleaned up Homebrew unused dependencies (brew autoremove)",
+        ),
     )
 }
 
@@ -275,25 +292,44 @@ pub fn run_brew_cleanup() -> Result<String, String> {
     run_brew_mutation(
         "Brew",
         &["cleanup", "--prune=all"],
-        "已完成 Homebrew 下载缓存与旧版本清理",
+        crate::i18n::pick(
+            "已完成 Homebrew 下载缓存与旧版本清理",
+            "Cleaned up Homebrew download cache and old versions",
+        ),
     )
 }
 
 /// 启停或重启单个 Homebrew 后台服务（`brew services start|stop|restart <name>`）。
 pub fn control_brew_service(name: &str, action: BrewServiceAction) -> Result<String, String> {
     if !is_valid_brew_package_name(name) {
-        return Err(format!("非法的服务名：{}", name));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("非法的服务名：{}", name),
+            crate::i18n::Locale::En => format!("Invalid service name: {}", name),
+        });
     }
-    let ok = format!("已{} Homebrew 服务 {}", action.label(), name);
+    let ok = match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("已{} Homebrew 服务 {}", action.label(), name),
+        crate::i18n::Locale::En => match action {
+            BrewServiceAction::Start => format!("Started Homebrew service {}", name),
+            BrewServiceAction::Stop => format!("Stopped Homebrew service {}", name),
+            BrewServiceAction::Restart => format!("Restarted Homebrew service {}", name),
+        },
+    };
     run_brew_mutation("BrewService", &["services", action.as_arg(), name], &ok)
 }
 
 /// 卸载单个 Homebrew Formula 或 Cask。
 pub fn uninstall_brew_package(name: &str, is_cask: bool) -> Result<String, String> {
     if !is_valid_brew_package_name(name) {
-        return Err(format!("非法的 Homebrew 包名：{}", name));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("非法的 Homebrew 包名：{}", name),
+            crate::i18n::Locale::En => format!("Invalid Homebrew package name: {}", name),
+        });
     }
-    let ok = format!("已卸载 Homebrew {}", name);
+    let ok = match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("已卸载 Homebrew {}", name),
+        crate::i18n::Locale::En => format!("Uninstalled Homebrew package {}", name),
+    };
     if is_cask {
         run_brew_mutation("Brew", &["uninstall", "--cask", "--", name], &ok)
     } else {
@@ -328,11 +364,22 @@ pub fn is_valid_tap_name(tap: &str) -> bool {
 /// 安全移出指定 Homebrew 第三方 Tap（`brew untap -- <tap>`，不加 `--force` 避免连带误删仍在使用的已装软件）。
 pub fn untap_brew_repo(tap: &str) -> Result<String, String> {
     if !is_valid_tap_name(tap) {
-        return Err(format!("非法的 Homebrew Tap 名称：{}", tap));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("非法的 Homebrew Tap 名称：{}", tap),
+            crate::i18n::Locale::En => format!("Invalid Homebrew tap name: {}", tap),
+        });
     }
     if is_protected_core_tap(tap) {
-        return Err(format!("{} 为 Homebrew 核心仓库，已保护禁止移出", tap));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("{} 为 Homebrew 核心仓库，已保护禁止移出", tap),
+            crate::i18n::Locale::En => {
+                format!("{} is a core Homebrew tap and cannot be untapped", tap)
+            }
+        });
     }
-    let ok = format!("已移出 Homebrew Tap {}", tap);
+    let ok = match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("已移出 Homebrew Tap {}", tap),
+        crate::i18n::Locale::En => format!("Untapped Homebrew repo {}", tap),
+    };
     run_brew_mutation("Brew", &["untap", "--", tap], &ok)
 }

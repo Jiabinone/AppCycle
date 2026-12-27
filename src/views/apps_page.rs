@@ -6,12 +6,14 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, AppFilter, AppSort};
+use crate::i18n::{apps as t, current_locale};
 use crate::search_input::clamp_char_boundary;
 use crate::ui::{card, section_header};
 
 impl AppCycleView {
     pub(crate) fn render_apps_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let filtered = self.filtered_apps();
         let all_refs: Vec<&AppEntry> = self.apps.iter().collect();
         let total_size = deduped_total_bytes(&all_refs);
@@ -20,29 +22,29 @@ impl AppCycleView {
         let has_web_apps = self.apps.iter().any(|a| a.is_web_app());
         let adoptable_count = self.adopt.candidates.len();
         let mut filters: Vec<(AppFilter, String)> = vec![
-            (AppFilter::All, "全部".into()),
-            (AppFilter::Running, "运行中".into()),
-            (AppFilter::Updatable, "需更新".into()),
-            (AppFilter::IntelOnly, "仅 Intel".into()),
+            (AppFilter::All, t::filter_all(loc).into()),
+            (AppFilter::Running, t::filter_running(loc).into()),
+            (AppFilter::Updatable, t::filter_updatable(loc).into()),
+            (AppFilter::IntelOnly, t::filter_intel_only(loc).into()),
             (AppFilter::Universal, "Universal".into()),
-            (AppFilter::Large, "大体积".into()),
-            (AppFilter::Unused, "久未打开".into()),
+            (AppFilter::Large, t::filter_large(loc).into()),
+            (AppFilter::Unused, t::filter_unused(loc).into()),
         ];
         if has_web_apps {
-            filters.push((AppFilter::WebApps, "网页应用".into()));
+            filters.push((AppFilter::WebApps, t::filter_web_apps(loc).into()));
         }
         if adoptable_count > 0 {
             filters.push((
                 AppFilter::Adoptable,
-                format!("可接管 ({})", adoptable_count),
+                t::filter_adoptable(loc, adoptable_count),
             ));
         }
 
         let sort_label = match self.app_sort {
-            AppSort::SizeDesc => "排序：体积 ↓",
-            AppSort::MemoryDesc => "排序：运行内存 ↓",
-            AppSort::NameAsc => "排序：名称 A-Z",
-            AppSort::LastOpened => "排序：久未打开",
+            AppSort::SizeDesc => t::sort_size_desc(loc),
+            AppSort::MemoryDesc => t::sort_memory_desc(loc),
+            AppSort::NameAsc => t::sort_name_asc(loc),
+            AppSort::LastOpened => t::sort_last_opened(loc),
         };
 
         let ime_entity = cx.entity().clone();
@@ -65,7 +67,7 @@ impl AppCycleView {
                     div()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("搜索名称或 Bundle ID"),
+                        .child(t::search_placeholder(loc)),
                 )
                 .into_any_element()
         } else if self.search_selected_all && self.search_focused {
@@ -213,13 +215,13 @@ impl AppCycleView {
                         .text_size(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text)
-                        .child("正在扫描本机应用与残留文件…"),
+                        .child(t::loading_title(loc)),
                 )
                 .child(
                     div()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("首次扫描会提取应用图标并计算体积，请稍候"),
+                        .child(t::loading_subtitle(loc)),
                 )
                 .into_any_element()
         } else if let Some(app) = self
@@ -241,13 +243,13 @@ impl AppCycleView {
                         .text_size(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_muted)
-                        .child("当前搜索或筛选条件下没有匹配的应用"),
+                        .child(t::empty_filter_title(loc)),
                 )
                 .child(
                     div()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("若刚完成卸载，可清空当前搜索词或筛选条件返回全部列表"),
+                        .child(t::empty_filter_subtitle(loc)),
                 )
                 .child(
                     div()
@@ -272,7 +274,7 @@ impl AppCycleView {
                             window.notify_text_input_changed(&this.focus_handle);
                             cx.notify();
                         }))
-                        .child("清空搜索与筛选"),
+                        .child(t::empty_filter_reset_btn(loc)),
                 )
                 .into_any_element()
         } else {
@@ -289,13 +291,13 @@ impl AppCycleView {
                         .text_size(px(14.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_muted)
-                        .child("未选中应用"),
+                        .child(t::no_selection_title(loc)),
                 )
                 .child(
                     div()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("请从左侧列表点击一款应用（或按 ↑ / ↓ 键）查看详情与关联文件"),
+                        .child(t::no_selection_subtitle(loc)),
                 )
                 .into_any_element()
         };
@@ -308,25 +310,20 @@ impl AppCycleView {
             .flex_col()
             .gap(px(14.0))
             .child(section_header(
-                "全部应用",
+                t::page_title(loc),
                 if self.loading {
-                    "正在扫描 /Applications、~/Applications、/System/Applications…".into()
+                    t::header_loading(loc)
                 } else if self.scanning {
                     let pct = (self.scan_progress_ratio * 100.0).round() as u32;
-                    format!(
-                        "共 {} 款应用 · {} · 后台刷新中 {}%（{}）",
+                    t::header_scanning(
+                        loc,
                         self.apps.len(),
-                        format_size(total_size),
+                        &format_size(total_size),
                         pct,
-                        self.scan_progress_label
+                        &self.scan_progress_label,
                     )
                 } else {
-                    format!(
-                        "共 {} 款应用 · 总占用 {} · {} 款仅 Intel",
-                        self.apps.len(),
-                        format_size(total_size),
-                        intel_count
-                    )
+                    t::header_summary(loc, self.apps.len(), &format_size(total_size), intel_count)
                 },
                 Some(
                     div()
@@ -365,11 +362,7 @@ impl AppCycleView {
                                         this.trigger_scan(cx);
                                     }
                                 }))
-                                .child(if self.scanning {
-                                    "扫描中…"
-                                } else {
-                                    "↻ 刷新"
-                                }),
+                                .child(t::rescan_btn(loc, self.scanning)),
                         )
                         .into_any_element(),
                 ),
@@ -455,11 +448,7 @@ impl AppCycleView {
                                         this.group_by_suite = !this.group_by_suite;
                                         cx.notify();
                                     }))
-                                    .child(if self.group_by_suite {
-                                        "▤ 套件分组"
-                                    } else {
-                                        "▤ 平铺"
-                                    }),
+                                    .child(t::suite_toggle(loc, self.group_by_suite)),
                             )
                             .child(
                                 div()
@@ -494,23 +483,16 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings.deep_pro_mode = !this.settings.deep_pro_mode;
                                         this.save_settings(cx);
-                                        if this.settings.deep_pro_mode {
-                                            this.set_toast(
-                                                "已开启深度专业模式，正在深挖全盘关联…",
-                                                cx,
-                                            );
-                                        } else {
-                                            this.set_toast("已切换回标准扫描模式", cx);
-                                        }
+                                        let enabled = this.settings.deep_pro_mode;
+                                        this.set_toast(
+                                            t::deep_pro_toast(current_locale(), enabled),
+                                            cx,
+                                        );
                                         if !this.scanning {
                                             this.trigger_scan(cx);
                                         }
                                     }))
-                                    .child(if self.settings.deep_pro_mode {
-                                        "✦ 专业模式：开"
-                                    } else {
-                                        "✦ 专业模式"
-                                    }),
+                                    .child(t::deep_pro_toggle(loc, self.settings.deep_pro_mode)),
                             )
                             .child(
                                 div()
@@ -576,7 +558,7 @@ impl AppCycleView {
                                                 .justify_center()
                                                 .text_size(px(12.0))
                                                 .text_color(p.text_subtle)
-                                                .child("没有匹配的应用"),
+                                                .child(t::list_empty(loc)),
                                         )
                                     })
                                     .children(self.render_apps_list_items(&filtered, cx)),

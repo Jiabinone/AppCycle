@@ -220,7 +220,7 @@ fn find_matching_app(
                         .get("CFBundleShortVersionString")
                         .or_else(|| dict.get("CFBundleVersion"))
                         .and_then(plist::Value::as_string)
-                        .unwrap_or("新版本")
+                        .unwrap_or_else(|| crate::i18n::pick("新版本", "New Version"))
                         .to_string();
                     return Some((path, ver));
                 }
@@ -328,14 +328,15 @@ impl SnapshotPolicy<'_> {
             return Ok(());
         }
         if let Err(err) = create() {
-            let msg = format!("{name} 快照失败，{err}");
-            crate::console_log::append_console_log("回滚快照", &msg, true);
+            let tag = crate::i18n::pick("回滚快照", "Rollback Snapshot");
+            let msg = crate::i18n_err::sparkle_snapshot_failed(name, &err);
+            crate::console_log::append_console_log(tag, &msg, true);
             if !matches!(self, Self::ConfirmOnce(confirm) if confirm(&err)) {
-                return Err(format!("{msg}。更新已停止"));
+                return Err(crate::i18n_err::sparkle_snapshot_stopped(&msg));
             }
             crate::console_log::append_console_log(
-                "回滚快照",
-                &format!("{name} 已确认本次无快照更新"),
+                tag,
+                &crate::i18n_ops::sparkle_confirmed_no_snapshot(name),
                 false,
             );
         }
@@ -357,19 +358,31 @@ where
 {
     let app_path = Path::new(app_path_str);
     if is_protected_path(app_path) {
-        return Err("受系统保护的应用，拒绝自动替换".into());
+        return Err(crate::i18n::pick(
+            "受系统保护的应用，拒绝自动替换",
+            "System-protected app; automatic replacement denied",
+        )
+        .into());
     }
     if !is_https_url(download_url) {
-        return Err("出于安全考虑，仅允许 HTTPS 更新下载地址".into());
+        return Err(crate::i18n::pick(
+            "出于安全考虑，仅允许 HTTPS 更新下载地址",
+            "For security, only HTTPS update download URLs are allowed",
+        )
+        .into());
     }
 
     let Some(ext) = detect_package_ext(download_url) else {
         if crate::electron::is_metadata_feed_url(download_url) {
-            return Err("该更新链接指向清单文件而非安装包，请直接在应用内检查更新".into());
+            return Err(crate::i18n::pick(
+                "该更新链接指向清单文件而非安装包，请直接在应用内检查更新",
+                "This update URL points to a manifest file rather than an installer; check for updates inside the app",
+            )
+            .into());
         }
         open_https_url(download_url)?;
         return Ok(UpdateOutcome::OpenedExternally {
-            message: format!("已在浏览器打开 {} 更新页面", app_name),
+            message: crate::i18n_ops::sparkle_opened_update_page(app_name),
         });
     };
 
@@ -380,7 +393,10 @@ where
 
     // 先通过 HEAD 探测总大小（用于实时百分比），带上常规 User-Agent 降低 CDN 403 误拦
     let browser_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    on_progress(0.03, "连接更新服务器…");
+    on_progress(
+        0.03,
+        crate::i18n::pick("连接更新服务器…", "Connecting to update server…"),
+    );
     let total_bytes: u64 = Command::new("/usr/bin/curl")
         .args([
             "-fsSIL",
@@ -411,9 +427,8 @@ where
         .unwrap_or(0);
 
     if total_bytes > MAX_UPDATE_DOWNLOAD_BYTES {
-        return Err(format!(
-            "更新包体积（{}）超过安全下载上限，已中止下载",
-            crate::models::format_size(total_bytes)
+        return Err(crate::i18n_err::sparkle_pkg_too_large(
+            &crate::models::format_size(total_bytes),
         ));
     }
 
@@ -440,7 +455,9 @@ where
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("调用 curl 下载失败: {}", e))?;
+        .map_err(|e| {
+            crate::i18n_err::err_colon("调用 curl 下载失败", "Failed to run curl download", e)
+        })?;
 
     let status = loop {
         match child.try_wait() {
@@ -450,20 +467,27 @@ where
                 if total_bytes > 0 {
                     let dl_ratio = (cur as f32 / total_bytes as f32).clamp(0.0, 1.0);
                     let overall = 0.05 + 0.67 * dl_ratio;
-                    let msg = format!(
-                        "下载中 {}%（{} / {}）",
+                    let msg = crate::i18n_ops::sparkle_downloading_pct(
                         (dl_ratio * 100.0).round() as u32,
-                        crate::models::format_size(cur),
-                        crate::models::format_size(total_bytes)
+                        &crate::models::format_size(cur),
+                        &crate::models::format_size(total_bytes),
                     );
                     on_progress(overall, &msg);
                 } else {
-                    let msg = format!("下载中 {}…", crate::models::format_size(cur));
+                    let msg = crate::i18n_ops::sparkle_downloading_bytes(
+                        &crate::models::format_size(cur),
+                    );
                     on_progress(0.35, &msg);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(150));
             }
-            Err(e) => return Err(format!("等待下载进程失败: {}", e)),
+            Err(e) => {
+                return Err(crate::i18n_err::err_colon(
+                    "等待下载进程失败",
+                    "Failed waiting for download process",
+                    e,
+                ));
+            }
         }
     };
 
@@ -480,13 +504,19 @@ where
             .unwrap_or("")
             .trim();
         let friendly = if last_line.contains("error: 403") {
-            "服务器拒绝直链下载 (HTTP 403)，请点击「浏览器下载」".to_string()
+            crate::i18n_err::v_msg(
+                "服务器拒绝直链下载 (HTTP 403)，请点击「浏览器下载」",
+                "Server denied direct download (HTTP 403); use Browser Download",
+            )
         } else if last_line.contains("error: 404") {
-            "更新包链接已失效 (HTTP 404)".to_string()
+            crate::i18n_err::v_msg(
+                "更新包链接已失效 (HTTP 404)",
+                "Update package URL not found (HTTP 404)",
+            )
         } else if last_line.is_empty() {
-            "下载更新包失败".to_string()
+            crate::i18n_err::v_msg("下载更新包失败", "Failed to download update package")
         } else {
-            format!("下载失败：{}", last_line)
+            crate::i18n_err::err_cn_colon("下载失败", "Download failed", last_line)
         };
         return Err(friendly);
     }
@@ -494,15 +524,30 @@ where
     let pinned_pkg_sha256 = crate::update_verify::compute_file_sha256_hex(&pkg_file)?;
     verify_update_package_integrity(&pkg_file, app_path, spec, &mut on_progress)?;
     if crate::update_verify::compute_file_sha256_hex(&pkg_file)? != pinned_pkg_sha256 {
-        return Err("更新包在完整性校验期间发生并发变更，已安全中止安装".into());
+        return Err(crate::i18n_err::v_msg(
+            "更新包在完整性校验期间发生并发变更，已安全中止安装",
+            "Update package changed concurrently during integrity check; installation aborted safely",
+        ));
     }
 
     if ext == "pkg" {
-        on_progress(0.87, "校验 .pkg 安装包签名与开发者身份…");
+        on_progress(
+            0.87,
+            crate::i18n::pick(
+                "校验 .pkg 安装包签名与开发者身份…",
+                "Verifying .pkg installer signature and developer identity…",
+            ),
+        );
         crate::update_verify::verify_pkg_signature_for_app(&pkg_file, app_path)?;
         if app_path.exists() {
             snapshot.prepare(app_name, || {
-                on_progress(0.89, "正在创建更新前 APFS 快照备份…");
+                on_progress(
+                    0.89,
+                    crate::i18n::pick(
+                        "正在创建更新前 APFS 快照备份…",
+                        "Creating pre-update APFS snapshot backup…",
+                    ),
+                );
                 let old_ver = read_app_version_info(app_path)
                     .map(|(v, _)| v)
                     .unwrap_or_else(|| "unknown".into());
@@ -539,43 +584,54 @@ where
         mounted: false,
     };
     let search_root = if ext == "zip" {
-        on_progress(0.76, "正在校验并解压 .zip 更新包…");
+        on_progress(0.76, crate::i18n_verify::spk_step("zip"));
         let extract_dir = temp_dir.join("extract");
-        std::fs::create_dir_all(&extract_dir).map_err(|e| format!("创建解压目录失败: {}", e))?;
+        std::fs::create_dir_all(&extract_dir).map_err(|e| {
+            crate::i18n_err::err_colon(
+                "创建解压目录失败",
+                "Failed to create extraction directory",
+                e,
+            )
+        })?;
         extract_zip_with_size_limit(&pkg_file, &extract_dir)?;
         extract_dir
     } else {
-        on_progress(0.76, "正在挂载 .dmg 更新包…");
-        std::fs::create_dir_all(&dmg_guard.mount_point)
-            .map_err(|e| format!("创建挂载目录失败: {}", e))?;
+        on_progress(0.76, crate::i18n_verify::spk_step("dmg"));
+        std::fs::create_dir_all(&dmg_guard.mount_point).map_err(|e| {
+            crate::i18n_err::err_colon(
+                "创建挂载目录失败",
+                "Failed to create mount point directory",
+                e,
+            )
+        })?;
         let attach = Command::new("/usr/bin/hdiutil")
             .args(["attach", "-nobrowse", "-readonly", "-quiet", "-mountpoint"])
             .arg(&dmg_guard.mount_point)
             .arg(&pkg_file)
             .output()
-            .map_err(|e| format!("挂载 DMG 失败: {}", e))?;
+            .map_err(|e| crate::i18n_err::err_colon("挂载 DMG 失败", "Failed to mount DMG", e))?;
         if !attach.status.success() {
-            return Err("挂载 .dmg 更新包失败".into());
+            return Err(crate::i18n_verify::spk_err("mount"));
         }
         dmg_guard.mounted = true;
         if crate::update_verify::compute_file_sha256_hex(&pkg_file)? != pinned_pkg_sha256 {
-            return Err("DMG 更新包在挂载期间发生并发变更，已安全中止安装".into());
+            return Err(crate::i18n_verify::spk_err("changed"));
         }
         dmg_guard.mount_point.clone()
     };
 
-    on_progress(0.84, "校验 Bundle ID 与代码签名…");
+    on_progress(0.84, crate::i18n_verify::spk_step("sig"));
     let Some((new_app_path, new_version)) = find_matching_app(&search_root, expected_bundle_id, 2)
     else {
         // 部分应用（如 AdGuard）的 Sparkle DMG 内置的是 .pkg/.mpkg 安装器而非直接的 .app；
         // 复制到 ~/Downloads（避免随临时挂载点被卸载）后交由 macOS 安装器引导更新。
         if let Some(nested_pkg) = find_installer_pkg(&search_root, 2) {
-            on_progress(0.87, "校验内置安装器签名与开发者身份…");
+            on_progress(0.87, crate::i18n_verify::spk_step("pkg_sig"));
             crate::update_verify::verify_pkg_signature_for_app(&nested_pkg, app_path)?;
             let pinned_nested_sha = crate::update_verify::compute_file_sha256_hex(&nested_pkg).ok();
             if app_path.exists() {
                 snapshot.prepare(app_name, || {
-                    on_progress(0.89, "正在创建更新前 APFS 快照备份…");
+                    on_progress(0.89, crate::i18n_verify::spk_step("snap"));
                     let old_ver = read_app_version_info(app_path)
                         .map(|(v, _)| v)
                         .unwrap_or_else(|| "unknown".into());
@@ -602,21 +658,27 @@ where
                 &mut on_progress,
             );
         }
-        return Err("更新包内未找到匹配的 Bundle ID 应用或 .pkg 安装器，已中止替换".into());
+        return Err(crate::i18n_err::v_msg(
+            "更新包内未找到匹配的 Bundle ID 应用或 .pkg 安装器，已中止替换",
+            "No matching Bundle ID app or .pkg installer found in update archive; replacement aborted",
+        ));
     };
 
     if let (Ok(new_canon), Ok(app_canon)) = (new_app_path.canonicalize(), app_path.canonicalize())
         && new_canon == app_canon
     {
-        return Err("更新包解析到了本地旧版自身，已安全中止替换".into());
+        return Err(crate::i18n_err::v_msg(
+            "更新包解析到了本地旧版自身，已安全中止替换",
+            "Update package resolved to the existing local app; replacement aborted safely",
+        ));
     }
 
     if let Some((old_short, old_build)) = read_app_version_info(app_path)
         && !is_newer_than_app(&new_version, &old_short, old_build.as_deref())
     {
-        return Err(format!(
-            "新版版本号 ({}) 不高于当前本地版本 ({})，已中止可能的降级替换",
-            new_version, old_short
+        return Err(crate::i18n_err::sparkle_downgrade_blocked(
+            &new_version,
+            &old_short,
         ));
     }
 
@@ -624,7 +686,13 @@ where
     verify_team_id_match(app_path, &new_app_path)?;
 
     snapshot.prepare(app_name, || {
-        on_progress(0.88, "正在创建更新前 APFS 快照备份…");
+        on_progress(
+            0.88,
+            crate::i18n::pick(
+                "正在创建更新前 APFS 快照备份…",
+                "Creating pre-update APFS snapshot backup…",
+            ),
+        );
         let old_ver = read_app_version_info(app_path)
             .map(|(v, _)| v)
             .unwrap_or_else(|| "unknown".into());
@@ -632,7 +700,13 @@ where
             .map(|_| ())
     })?;
 
-    on_progress(0.91, "正在暂存新版并退出旧版…");
+    on_progress(
+        0.91,
+        crate::i18n::pick(
+            "正在暂存新版并退出旧版…",
+            "Staging new version and quitting old app…",
+        ),
+    );
     let staged_path = unique_sibling_path(app_path, "appcycle_staged")?;
     let stage = Command::new("/usr/bin/ditto")
         .arg(&new_app_path)
@@ -643,11 +717,19 @@ where
         Ok(out) => {
             let _ = std::fs::remove_dir_all(&staged_path);
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(format!("暂存新版失败（旧版未改动）：{}", stderr));
+            return Err(crate::i18n_err::err_cn_colon(
+                "暂存新版失败（旧版未改动）",
+                "Failed to stage new version (existing app unchanged)",
+                stderr,
+            ));
         }
         Err(e) => {
             let _ = std::fs::remove_dir_all(&staged_path);
-            return Err(format!("暂存新版异常（旧版未改动）：{}", e));
+            return Err(crate::i18n_err::err_cn_colon(
+                "暂存新版异常（旧版未改动）",
+                "Error staging new version (existing app unchanged)",
+                e,
+            ));
         }
     }
 
@@ -660,10 +742,16 @@ where
     let _ = quit_app(expected_bundle_id, app_name);
     std::thread::sleep(std::time::Duration::from_millis(450));
 
-    on_progress(0.96, "正在原子切换新版应用…");
+    on_progress(
+        0.96,
+        crate::i18n::pick(
+            "正在原子切换新版应用…",
+            "Atomically swapping to new app bundle…",
+        ),
+    );
     install_staged(&staged_path, app_path, PreviousApp::Trash)?;
 
-    on_progress(1.0, "更新完成");
+    on_progress(1.0, crate::i18n::pick("更新完成", "Update complete"));
     Ok(UpdateOutcome::Updated { new_version })
 }
 

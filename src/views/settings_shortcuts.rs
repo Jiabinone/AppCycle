@@ -4,14 +4,100 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{AppLanguage, settings as i18n_set};
+use crate::theme::Palette;
 use crate::views::settings_page::settings_group;
 use crate::views::shortcuts_modal::{format_cmd_key, keycap};
 
 impl AppCycleView {
+    pub(crate) fn render_language_setting_row(
+        &self,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let loc = crate::i18n::current_locale();
+        let current = self.settings.language;
+        let opts = [
+            ("lang-system", AppLanguage::System),
+            ("lang-zh", AppLanguage::ZhHans),
+            ("lang-en", AppLanguage::En),
+        ];
+        div()
+            .py(px(10.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text)
+                            .child(i18n_set::language_title(loc)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .child(i18n_set::language_desc(loc)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(6.0))
+                    .children(opts.into_iter().map(|(id, opt)| {
+                        let active = current == opt;
+                        div()
+                            .id(id)
+                            .cursor_pointer()
+                            .whitespace_nowrap()
+                            .px(px(10.0))
+                            .py(px(4.0))
+                            .rounded(px(999.0))
+                            .bg(if active {
+                                p.accent_soft
+                            } else {
+                                p.surface_elevated
+                            })
+                            .border_1()
+                            .border_color(if active { p.accent } else { p.border })
+                            .text_size(px(11.0))
+                            .font_weight(if active {
+                                FontWeight::MEDIUM
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if active { p.accent_text } else { p.text_muted })
+                            .hover(|st| st.border_color(p.accent))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings.language = opt;
+                                this.apply_language_change(cx);
+                                let active_loc = crate::i18n::current_locale();
+                                this.set_toast(
+                                    i18n_set::language_switched_toast(opt, active_loc),
+                                    cx,
+                                );
+                            }))
+                            .child(i18n_set::language_option_label(opt, loc))
+                    })),
+            )
+            .into_any_element()
+    }
+
     pub(crate) fn render_shortcuts_settings_section(
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let s = &self.settings;
 
@@ -77,12 +163,15 @@ impl AppCycleView {
                                 this.recording_shortcut = Some(slot);
                                 this.search_focused = false;
                                 this.focus_handle.focus(window, cx);
-                                this.set_toast("请按下新的 ⌘ + 键位（按 Esc 取消录制）", cx);
+                                this.set_toast(
+                                    i18n_set::shortcut_press_toast(crate::i18n::current_locale()),
+                                    cx,
+                                );
                             }
                             cx.notify();
                         }))
                         .child(if is_recording {
-                            "按下 ⌘ + 键…".to_string()
+                            i18n_set::shortcut_recording(loc).to_string()
                         } else {
                             combo
                         }),
@@ -103,10 +192,10 @@ impl AppCycleView {
                     .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
-                    .child(keycap("⌘ 1~7 切页", p))
-                    .child(keycap("⌘ / 速查", p))
-                    .child(keycap("↑ / ↓ 选应用", p))
-                    .child(keycap("Esc 取消/清空", p)),
+                    .child(keycap(i18n_set::keycap_switch_pages(loc), p))
+                    .child(keycap(i18n_set::keycap_cheat_sheet(loc), p))
+                    .child(keycap(i18n_set::keycap_select_app(loc), p))
+                    .child(keycap(i18n_set::keycap_esc(loc), p)),
             )
             .child(
                 div()
@@ -130,7 +219,7 @@ impl AppCycleView {
                                 this.shortcuts_modal_open = true;
                                 cx.notify();
                             }))
-                            .child("打开速查"),
+                            .child(i18n_set::btn_open_cheat_sheet(loc)),
                     )
                     .child(
                         div()
@@ -152,21 +241,24 @@ impl AppCycleView {
                                 this.settings.shortcut_rescan = "r".into();
                                 this.settings.shortcut_settings = ",".into();
                                 this.save_settings(cx);
-                                this.set_toast("已恢复默认快捷键", cx);
+                                this.set_toast(
+                                    i18n_set::shortcuts_reset_toast(crate::i18n::current_locale()),
+                                    cx,
+                                );
                             }))
-                            .child("恢复默认"),
+                            .child(i18n_set::btn_restore_shortcuts(loc)),
                     ),
             )
             .into_any_element();
 
         settings_group(
-            "键盘快捷键",
+            i18n_set::group_shortcuts(loc),
             vec![
                 self.setting_toggle_row(
                     "set-shortcuts-enabled",
-                    "启用应用内快捷键",
-                    "关闭后将忽略 ⌘F / ⌘R / ⌘1~7 / ↑↓ 等快捷键（保留搜索框基础编辑）。",
-                    Some("支持 ⌘/ 速查"),
+                    i18n_set::shortcuts_enable_title(loc),
+                    i18n_set::shortcuts_enable_desc(loc),
+                    Some(i18n_set::shortcuts_enable_tag(loc)),
                     s.shortcuts_enabled,
                     p,
                     cx.listener(|this, _, _, cx| {
@@ -178,22 +270,22 @@ impl AppCycleView {
                 make_recorder_row(
                     "rec-shortcut-search",
                     "search",
-                    "聚焦并全选搜索框",
-                    "点击右侧键帽可录制新快捷键。",
+                    i18n_set::shortcut_search_title(loc),
+                    i18n_set::shortcut_search_desc(loc),
                     &s.shortcut_search,
                 ),
                 make_recorder_row(
                     "rec-shortcut-rescan",
                     "rescan",
-                    "重新扫描本机应用",
-                    "触发全量扫描与更新检测。",
+                    i18n_set::shortcut_rescan_title(loc),
+                    i18n_set::shortcut_rescan_desc(loc),
                     &s.shortcut_rescan,
                 ),
                 make_recorder_row(
                     "rec-shortcut-settings",
                     "settings",
-                    "打开设置页面",
-                    "从任意页面快速进入设置。",
+                    i18n_set::shortcut_settings_title(loc),
+                    i18n_set::shortcut_settings_desc(loc),
                     &s.shortcut_settings,
                 ),
                 quick_ref_row,
@@ -203,6 +295,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_disable_trash_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         div()
             .id("disable-trash-backdrop")
@@ -241,13 +334,13 @@ impl AppCycleView {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.danger)
-                            .child("确认关闭废纸篓保护？"),
+                            .child(i18n_set::disable_trash_title(loc)),
                     )
                     .child(
                         div()
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
-                            .child("关闭后，卸载应用、清理缓存与安装包将直接永久删除文件，无法从废纸篓还原。系统核心白名单仍会保持锁定。"),
+                            .child(i18n_set::disable_trash_body(loc)),
                     )
                     .child(
                         div()
@@ -258,7 +351,7 @@ impl AppCycleView {
                             .border_color(p.warning)
                             .text_size(px(11.0))
                             .text_color(p.warning)
-                            .child("提示：若无特殊释放空间需求，建议保持开启废纸篓保护，随时可在设置中重新打开。"),
+                            .child(i18n_set::disable_trash_warn(loc)),
                     )
                     .child(
                         div()
@@ -282,7 +375,7 @@ impl AppCycleView {
                                         this.confirm_disable_trash_open = false;
                                         cx.notify();
                                     }))
-                                    .child("保持开启（推荐）"),
+                                    .child(i18n_set::disable_trash_keep(loc)),
                             )
                             .child(
                                 div()
@@ -300,11 +393,13 @@ impl AppCycleView {
                                         this.settings.use_trash = false;
                                         this.save_settings(cx);
                                         this.set_toast(
-                                            "已切换为永久删除模式，删除操作将无法还原",
+                                            i18n_set::disable_trash_toast(
+                                                crate::i18n::current_locale(),
+                                            ),
                                             cx,
                                         );
                                     }))
-                                    .child("确认永久删除模式"),
+                                    .child(i18n_set::disable_trash_confirm(loc)),
                             ),
                     ),
             )

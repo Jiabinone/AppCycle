@@ -7,10 +7,12 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{cleanup as i18n, current_locale};
 use crate::ui::badge;
 
 impl AppCycleView {
     pub(crate) fn render_cleanup_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let selected: Vec<CleanupItem> = self
             .cleanup_items
@@ -66,25 +68,15 @@ impl AppCycleView {
         let overflow_cnt = total_count.saturating_sub(preview_limit);
         let preview_items: Vec<CleanupItem> = selected.into_iter().take(preview_limit).collect();
 
-        let mut summary_parts = Vec::new();
-        if cache_cnt > 0 {
-            summary_parts.push(format!("缓存 {} 项", cache_cnt));
-        }
-        if orphan_cnt > 0 {
-            summary_parts.push(format!("孤儿残留 {} 项", orphan_cnt));
-        }
-        if inst_cnt > 0 {
-            summary_parts.push(format!("安装包 {} 项", inst_cnt));
-        }
-        if ai_cnt > 0 {
-            summary_parts.push(format!("AI 模型 {} 项", ai_cnt));
-        }
-        if xcode_cnt > 0 {
-            summary_parts.push(format!("Xcode/模拟器 {} 项", xcode_cnt));
-        }
-        if container_cnt > 0 {
-            summary_parts.push(format!("Docker/容器 {} 项", container_cnt));
-        }
+        let summary = i18n::modal_summary_parts(
+            loc,
+            cache_cnt,
+            orphan_cnt,
+            inst_cnt,
+            ai_cnt,
+            xcode_cnt,
+            container_cnt,
+        );
 
         div()
             .id("clean-modal-backdrop")
@@ -128,11 +120,11 @@ impl AppCycleView {
                                     .text_size(px(16.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(if self.settings.use_trash {
-                                        format!("确认将 {} 项移入废纸篓？", total_count)
-                                    } else {
-                                        format!("确认永久删除 {} 项？", total_count)
-                                    }),
+                                    .child(i18n::modal_title(
+                                        loc,
+                                        self.settings.use_trash,
+                                        total_count,
+                                    )),
                             )
                             .child(
                                 div()
@@ -146,15 +138,7 @@ impl AppCycleView {
                         div()
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
-                            .child(format!(
-                                "包含：{}。{}",
-                                summary_parts.join(" · "),
-                                if self.settings.use_trash {
-                                    "所有文件均通过 macOS 废纸篓移除，可随时还原。"
-                                } else {
-                                    "当前已关闭废纸篓保护，文件将被直接永久删除，无法还原！"
-                                }
-                            )),
+                            .child(i18n::modal_desc(loc, &summary, self.settings.use_trash)),
                     )
                     .when(special_cnt > 0, |d| {
                         d.child(
@@ -166,10 +150,7 @@ impl AppCycleView {
                                 .border_color(p.danger)
                                 .text_size(px(11.0))
                                 .text_color(p.danger)
-                                .child(format!(
-                                    "高危专项提醒：已勾选 {} 项 AI 本地模型 / Xcode 模拟器 / 容器数据，删除后可能需要重新下载数十 GB 镜像或丢失未提交容器卷，请先退出 Docker / OrbStack / Xcode 并确认无误！",
-                                    special_cnt
-                                )),
+                                .child(i18n::modal_special_warning(loc, special_cnt)),
                         )
                     })
                     .when(running_skip_cnt > 0 || msg_cnt > 0, |d| {
@@ -182,24 +163,10 @@ impl AppCycleView {
                                 .border_color(p.warning)
                                 .text_size(px(11.0))
                                 .text_color(p.warning)
-                                .child(format!(
-                                    "{}{}",
-                                    if running_skip_cnt > 0 {
-                                        format!(
-                                            "自动保护：{} 项运行中的应用缓存将被跳过。",
-                                            running_skip_cnt
-                                        )
-                                    } else {
-                                        String::new()
-                                    },
-                                    if msg_cnt > 0 {
-                                        format!(
-                                            " 提示：含 {} 项通讯缓存，建议清理后重启对应应用。",
-                                            msg_cnt
-                                        )
-                                    } else {
-                                        String::new()
-                                    }
+                                .child(i18n::modal_protection_notice(
+                                    loc,
+                                    running_skip_cnt,
+                                    msg_cnt,
                                 )),
                         )
                     })
@@ -261,7 +228,7 @@ impl AppCycleView {
                                         .pt(px(2.0))
                                         .text_size(px(11.0))
                                         .text_color(p.text_subtle)
-                                        .child(format!("…… 另有 {} 项已勾选内容", overflow_cnt)),
+                                        .child(i18n::modal_overflow(loc, overflow_cnt)),
                                 )
                             }),
                     )
@@ -287,7 +254,7 @@ impl AppCycleView {
                                         this.cleanup_modal_open = false;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(i18n::btn_cancel(loc)),
                             )
                             .child(
                                 div()
@@ -304,11 +271,7 @@ impl AppCycleView {
                                         this.cleanup_modal_open = false;
                                         this.run_cleanup(cx);
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        "确认移入废纸篓"
-                                    } else {
-                                        "确认永久删除"
-                                    }),
+                                    .child(i18n::btn_confirm_clean(loc, self.settings.use_trash)),
                             ),
                     ),
             )

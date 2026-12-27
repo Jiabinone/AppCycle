@@ -6,6 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signature, VerifyingKey};
 
+use crate::i18n_verify::{uv_err, uv_io, uv_step};
+
 static SECURE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 更新包下载上限（2 GiB）。
@@ -38,10 +40,20 @@ pub fn create_secure_temp_dir(prefix: &str) -> Result<PathBuf, String> {
         match builder.create(&candidate) {
             Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("创建安全临时目录失败: {}", e)),
+            Err(e) => {
+                return Err(crate::i18n_err::err_colon(
+                    "创建安全临时目录失败",
+                    "Failed to create secure temp directory",
+                    e,
+                ));
+            }
         }
     }
-    Err("创建安全临时目录重试次数耗尽".into())
+    Err(crate::i18n::pick(
+        "创建安全临时目录重试次数耗尽",
+        "Exhausted retries creating secure temp directory",
+    )
+    .into())
 }
 
 /// 读取 `.app/Contents/Info.plist` 的 `(CFBundleShortVersionString, CFBundleVersion)`。
@@ -110,13 +122,17 @@ pub fn is_https_url(url: &str) -> bool {
 pub fn open_https_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
     if !is_https_url(trimmed) {
-        return Err("出于安全考虑，仅允许打开 HTTPS 链接".into());
+        return Err(crate::i18n::pick(
+            "出于安全考虑，仅允许打开 HTTPS 链接",
+            "For security, only HTTPS links are allowed",
+        )
+        .into());
     }
     Command::new("/usr/bin/open")
         .arg(trimmed)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("无法打开链接: {}", e))
+        .map_err(|e| crate::i18n_err::err_colon("无法打开链接", "Unable to open URL", e))
 }
 
 /// 仅允许打开 `macappstore://` 或 `https://` 商店链接。
@@ -125,13 +141,13 @@ pub fn open_store_url(url: &str) -> Result<(), String> {
     if has_control_or_leading_dash(trimmed)
         || (!trimmed.starts_with("macappstore://") && !is_https_url(trimmed))
     {
-        return Err("无效的 App Store 链接协议".into());
+        return Err(uv_err("scheme"));
     }
     Command::new("/usr/bin/open")
         .arg(trimmed)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("无法打开 App Store: {}", e))
+        .map_err(|e| uv_io("open_mas", e))
 }
 
 /// 读取 `.app` 的 `TeamIdentifier`（排除空值与 `not set`）。
@@ -171,18 +187,18 @@ pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), Stri
         .args(["--verify", "--deep", "--strict", "--"])
         .arg(app_path)
         .output()
-        .map_err(|e| format!("签名校验执行失败: {}", e))?;
+        .map_err(|e| uv_io("codesign", e))?;
     if !sig.status.success() {
-        return Err("新版应用签名校验未通过（--deep --strict），已中止替换".into());
+        return Err(crate::i18n_err::verify_sig_failed());
     }
 
     let spctl = Command::new("/usr/sbin/spctl")
         .args(["--assess", "--type", "execute", "--"])
         .arg(app_path)
         .output()
-        .map_err(|e| format!("公证校验执行失败: {}", e))?;
+        .map_err(|e| uv_io("spctl", e))?;
     if !spctl.status.success() {
-        return Err("新版应用未通过 macOS Gatekeeper / 公证校验，已中止替换".into());
+        return Err(crate::i18n_err::verify_spctl_failed());
     }
 
     Ok(())
@@ -196,19 +212,10 @@ pub fn verify_team_id_match_values(
 ) -> Result<(), String> {
     match (old_team, new_team) {
         (Some(ot), Some(nt)) if ot == nt => Ok(()),
-        (Some(ot), Some(nt)) => Err(format!(
-            "新版开发者 Team ID ({}) 与旧版 ({}) 不一致，已安全中止替换",
-            nt, ot
-        )),
-        (Some(ot), None) => Err(format!(
-            "新版应用缺少开发者 Team ID（旧版为 {}），无法确认来源一致，已安全中止替换",
-            ot
-        )),
-        (None, Some(nt)) => Err(format!(
-            "本地旧版缺少开发者 Team ID（新版为 {}），无法交叉验证开发者身份，请手动更新",
-            nt
-        )),
-        (None, None) => Err("新旧应用均缺少开发者 Team ID，已拒绝自动静默替换".into()),
+        (Some(ot), Some(nt)) => Err(crate::i18n_err::verify_team_mismatch(nt, ot)),
+        (Some(ot), None) => Err(crate::i18n_err::verify_new_team_missing(ot)),
+        (None, Some(nt)) => Err(crate::i18n_err::verify_old_team_missing(nt)),
+        (None, None) => Err(crate::i18n_err::verify_both_team_missing()),
     }
 }
 
@@ -250,9 +257,9 @@ pub fn verify_pkg_signature(pkg_path: &Path) -> Result<String, String> {
         .arg("--check-signature")
         .arg(pkg_path)
         .output()
-        .map_err(|e| format!("无法调用 pkgutil 校验安装包签名: {}", e))?;
+        .map_err(|e| uv_io("pkgutil", e))?;
     if !out.status.success() {
-        return Err("安装包签名校验未通过（未签名或签名无效），已中止打开".into());
+        return Err(crate::i18n_err::verify_pkg_sig_failed());
     }
     let combined = format!(
         "{}\n{}",
@@ -260,7 +267,7 @@ pub fn verify_pkg_signature(pkg_path: &Path) -> Result<String, String> {
         String::from_utf8_lossy(&out.stderr)
     );
     if !combined.contains("Status: signed by a developer certificate issued by Apple") {
-        return Err("安装包缺少受信任的 Apple 开发者签名，已中止打开".into());
+        return Err(crate::i18n_err::verify_pkg_no_apple_sig());
     }
     Ok(combined)
 }
@@ -275,9 +282,9 @@ pub fn verify_pkg_signature_for_app(pkg_path: &Path, old_app: &Path) -> Result<(
         .args(["--assess", "--type", "install"])
         .arg(pkg_path)
         .output()
-        .map_err(|e| format!("安装包公证校验执行失败: {}", e))?;
+        .map_err(|e| uv_io("pkg_spctl", e))?;
     if !spctl.status.success() {
-        return Err("安装包未通过 macOS Gatekeeper / 公证校验，已中止打开".into());
+        return Err(crate::i18n_err::verify_pkg_spctl_failed());
     }
     Ok(())
 }
@@ -295,28 +302,25 @@ pub fn verify_update_package_integrity(
         spec.expected_sha256.as_deref().is_some() || spec.expected_sha512.as_deref().is_some();
     if let Some(pub_key) = read_sparkle_public_ed_key(old_app) {
         if let Some(sig) = spec.expected_ed_signature.as_deref() {
-            on_progress(0.72, "校验 Sparkle EdDSA 签名…");
+            on_progress(0.72, uv_step("eddsa"));
             verify_ed25519_file(pkg_file, &pub_key, sig)?;
         } else if !has_strong_digest {
-            return Err(
-                "应用声明了 SUPublicEDKey，但远端缺少 sparkle:edSignature 且无强摘要校验，已中止安装"
-                    .to_string(),
-            );
+            return Err(crate::i18n_err::verify_missing_ed_sig());
         }
     }
     if spec.require_sha512 {
         let sha512 = spec
             .expected_sha512
             .as_deref()
-            .ok_or_else(|| "Electron 更新源缺少 SHA-512 校验值，已拒绝自动安装".to_string())?;
-        on_progress(0.73, "校验更新包 SHA-512 摘要…");
+            .ok_or_else(crate::i18n_err::verify_missing_sha512)?;
+        on_progress(0.73, uv_step("sha512"));
         verify_sha512_base64(pkg_file, sha512)?;
     } else if let Some(sha512) = spec.expected_sha512.as_deref() {
-        on_progress(0.73, "校验更新包 SHA-512 摘要…");
+        on_progress(0.73, uv_step("sha512"));
         verify_sha512_base64(pkg_file, sha512)?;
     }
     if let Some(sha256) = spec.expected_sha256.as_deref() {
-        on_progress(0.74, "校验更新包 SHA-256 摘要…");
+        on_progress(0.74, uv_step("sha256"));
         verify_sha256_hex(pkg_file, sha256)?;
     }
     Ok(())
@@ -352,7 +356,7 @@ pub fn unique_sibling_path(target: &Path, tag: &str) -> Result<PathBuf, String> 
             return Ok(candidate);
         }
     }
-    Err("无法生成唯一的临时回滚路径".into())
+    Err(uv_err("uniq_rb"))
 }
 
 /// 校验解压目录的真实逻辑/物理体积与条目数上限（超条目数直接报错，杜绝静默截断漏算）。
@@ -370,10 +374,7 @@ pub fn check_extracted_limits(
     {
         entries += 1;
         if entries > max_entries {
-            return Err(format!(
-                "解压文件数量超过安全上限（{} 项），已中止解压",
-                max_entries
-            ));
+            return Err(crate::i18n_err::verify_zip_entries_exceeded(max_entries));
         }
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
             continue;
@@ -382,10 +383,9 @@ pub fn check_extracted_limits(
             let sz = meta.len().max(crate::fs_utils::allocated_file_bytes(&meta));
             total_bytes = total_bytes.saturating_add(sz);
             if total_bytes > max_bytes {
-                return Err(format!(
-                    "解压实际体积（{}）超过安全上限（{}），已中止解压",
-                    crate::models::format_size(total_bytes),
-                    crate::models::format_size(max_bytes)
+                return Err(crate::i18n_err::verify_zip_actual_size_exceeded(
+                    &crate::models::format_size(total_bytes),
+                    &crate::models::format_size(max_bytes),
                 ));
             }
         }
@@ -403,7 +403,7 @@ pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Resul
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|e| format!("解压失败: {}", e))?;
+        .map_err(|e| crate::i18n_err::err_colon("解压失败", "Extraction failed", e))?;
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
@@ -417,11 +417,11 @@ pub fn extract_zip_with_size_limit(zip_path: &Path, extract_dir: &Path) -> Resul
                 }
                 std::thread::sleep(std::time::Duration::from_millis(80));
             }
-            Err(e) => return Err(format!("等待解压进程失败: {}", e)),
+            Err(e) => return Err(uv_io("zip_wait", e)),
         }
     };
     if !status.success() {
-        return Err("解压 .zip 更新包失败".into());
+        return Err(uv_err("extract_zip"));
     }
     check_extracted_limits(extract_dir, MAX_ZIP_UNCOMPRESSED_BYTES, MAX_ZIP_ENTRIES)?;
     Ok(())
@@ -433,9 +433,9 @@ pub fn verify_zip_uncompressed_size(zip_path: &Path) -> Result<(), String> {
         .args(["-t"])
         .arg(zip_path)
         .output()
-        .map_err(|e| format!("无法调用 zipinfo 预检压缩包: {}", e))?;
+        .map_err(|e| uv_io("zipinfo", e))?;
     if !out.status.success() {
-        return Err("压缩包结构异常，已中止解压".into());
+        return Err(crate::i18n_err::verify_zip_bad());
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let total_uncompressed = text.lines().rev().find_map(|line| {
@@ -443,12 +443,11 @@ pub fn verify_zip_uncompressed_size(zip_path: &Path) -> Result<(), String> {
         line[..idx].split_whitespace().last()?.parse::<u64>().ok()
     });
     let Some(bytes) = total_uncompressed else {
-        return Err("无法解析压缩包未压缩大小，已中止解压".into());
+        return Err(crate::i18n_err::verify_zip_no_size());
     };
     if bytes > MAX_ZIP_UNCOMPRESSED_BYTES {
-        return Err(format!(
-            "压缩包解压后体积（{}）超过安全上限，已中止解压",
-            crate::models::format_size(bytes)
+        return Err(crate::i18n_err::verify_zip_uncompressed_exceeded(
+            &crate::models::format_size(bytes),
         ));
     }
     Ok(())
@@ -468,7 +467,7 @@ pub fn verify_and_open_pkg(
 
     let dest_pkg = if pkg_path.is_dir() {
         if contains_symlink_recursive(pkg_path) {
-            return Err("安装包目录内包含符号链接，已拒绝复制并打开".into());
+            return Err(crate::i18n_err::verify_pkg_symlink());
         }
         let mut created = None;
         for _ in 0..8 {
@@ -481,26 +480,25 @@ pub fn verify_and_open_pkg(
                     break;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(format!("创建安装包目标目录失败: {}", e)),
+                Err(e) => return Err(uv_io("mk_pkg_dir", e)),
             }
         }
-        let dest = created.ok_or_else(|| "无法创建唯一安装包目录".to_string())?;
+        let dest = created.ok_or_else(|| uv_err("uniq_dir"))?;
         let out = Command::new("/usr/bin/ditto")
             .arg(pkg_path)
             .arg(&dest)
             .output()
             .map_err(|e| {
                 let _ = std::fs::remove_dir_all(&dest);
-                format!("复制安装器失败: {}", e)
+                uv_io("ditto", e)
             })?;
         if !out.status.success() {
             let _ = std::fs::remove_dir_all(&dest);
-            return Err("复制 .mpkg 安装器失败".into());
+            return Err(uv_err("copy_mpkg"));
         }
         dest
     } else {
-        let mut src =
-            std::fs::File::open(pkg_path).map_err(|e| format!("读取安装包失败: {}", e))?;
+        let mut src = std::fs::File::open(pkg_path).map_err(|e| uv_io("read_pkg", e))?;
         let mut created = None;
         for _ in 0..8 {
             let candidate = unique_dest_path(&dest_dir, raw_name);
@@ -516,13 +514,13 @@ pub fn verify_and_open_pkg(
                     break;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(format!("创建安装包目标文件失败: {}", e)),
+                Err(e) => return Err(uv_io("mk_pkg_file", e)),
             }
         }
-        let (dest, mut dst) = created.ok_or_else(|| "无法创建唯一安装包文件".to_string())?;
+        let (dest, mut dst) = created.ok_or_else(|| uv_err("uniq_file"))?;
         if let Err(e) = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all()) {
             let _ = std::fs::remove_file(&dest);
-            return Err(format!("保存安装包失败: {}", e));
+            return Err(uv_io("save_pkg", e));
         }
         dest
     };
@@ -584,51 +582,50 @@ pub fn unique_dest_path(dir: &Path, raw_file_name: &str) -> PathBuf {
 pub fn verify_sha512_base64(file_path: &Path, expected_b64: &str) -> Result<(), String> {
     let expected = expected_b64.trim();
     if expected.is_empty() {
-        return Err("预期 SHA-512 校验值为空".into());
+        return Err(uv_err("sha512_empty"));
     }
     let out = Command::new("/usr/bin/shasum")
         .args(["-a", "512"])
         .arg(file_path)
         .output()
-        .map_err(|e| format!("无法调用 shasum 计算 SHA-512: {}", e))?;
+        .map_err(|e| uv_io("shasum512", e))?;
     if !out.status.success() {
-        return Err("计算更新包 SHA-512 失败".into());
+        return Err(uv_err("sha512_fail"));
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     let Some(hex) = stdout.split_whitespace().next() else {
-        return Err("无法解析 shasum 输出".into());
+        return Err(uv_err("shasum_parse"));
     };
-    let bytes = hex_to_bytes(hex).ok_or_else(|| "SHA-512 十六进制格式异常".to_string())?;
+    let bytes = hex_to_bytes(hex).ok_or_else(|| uv_err("sha512_hex"))?;
     let actual = crate::fs_utils::encode_base64(&bytes);
     if constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
         Ok(())
     } else {
-        Err("更新包 SHA-512 校验不匹配，可能已被篡改或下载损坏，已中止安装".into())
+        Err(crate::i18n_err::verify_sha512_mismatch())
     }
 }
 
 /// 计算常规文件的 64 位小写十六进制 SHA-256（拒绝符号链接与非常规文件）。
 pub(crate) fn compute_file_sha256_hex(file_path: &Path) -> Result<String, String> {
-    let meta = std::fs::symlink_metadata(file_path)
-        .map_err(|e| format!("无法读取文件元数据以计算 SHA-256: {}", e))?;
+    let meta = std::fs::symlink_metadata(file_path).map_err(|e| uv_io("meta256", e))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err("待计算 SHA-256 的路径不是常规文件（或为符号链接）".into());
+        return Err(crate::i18n_err::verify_sha256_not_regular());
     }
     let out = Command::new("/usr/bin/shasum")
         .args(["-a", "256", "--"])
         .arg(file_path)
         .output()
-        .map_err(|e| format!("无法调用 shasum 计算 SHA-256: {}", e))?;
+        .map_err(|e| uv_io("shasum256", e))?;
     if !out.status.success() {
-        return Err("计算更新包 SHA-256 失败".into());
+        return Err(uv_err("sha256_fail"));
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     let Some(hex) = stdout.split_whitespace().next() else {
-        return Err("无法解析 shasum 输出".into());
+        return Err(uv_err("shasum_parse"));
     };
     let actual = hex.trim().to_ascii_lowercase();
     if actual.len() != 64 || !actual.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("shasum 返回的 SHA-256 长度或字符异常".into());
+        return Err(crate::i18n_err::verify_sha256_bad_hex());
     }
     Ok(actual)
 }
@@ -637,13 +634,13 @@ pub(crate) fn compute_file_sha256_hex(file_path: &Path) -> Result<String, String
 pub fn verify_sha256_hex(file_path: &Path, expected_hex: &str) -> Result<(), String> {
     let expected = expected_hex.trim().to_ascii_lowercase();
     if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("预期 SHA-256 格式无效".into());
+        return Err(uv_err("sha256_exp"));
     }
     let actual = compute_file_sha256_hex(file_path)?;
     if constant_time_eq(actual.as_bytes(), expected.as_bytes()) {
         Ok(())
     } else {
-        Err("更新包 SHA-256 校验不匹配，可能已被篡改或下载损坏，已中止安装".into())
+        Err(crate::i18n_err::verify_sha256_mismatch())
     }
 }
 
@@ -653,19 +650,12 @@ pub fn verify_ed25519_file(
     public_key_b64: &str,
     signature_b64: &str,
 ) -> Result<(), String> {
-    let pk_bytes = base64_decode(public_key_b64)
-        .ok_or_else(|| "应用 SUPublicEDKey Base64 格式无效".to_string())?;
-    let pk_arr: [u8; 32] = pk_bytes
-        .try_into()
-        .map_err(|_| "应用 SUPublicEDKey 长度必须为 32 字节".to_string())?;
-    let vk = VerifyingKey::from_bytes(&pk_arr)
-        .map_err(|_| "应用 SUPublicEDKey 不是有效的 Ed25519 公钥".to_string())?;
+    let pk_bytes = base64_decode(public_key_b64).ok_or_else(|| uv_err("pk_b64"))?;
+    let pk_arr: [u8; 32] = pk_bytes.try_into().map_err(|_| uv_err("pk_len"))?;
+    let vk = VerifyingKey::from_bytes(&pk_arr).map_err(|_| uv_err("pk_ed"))?;
 
-    let sig_bytes = base64_decode(signature_b64)
-        .ok_or_else(|| "Sparkle edSignature Base64 格式无效".to_string())?;
-    let sig_arr: [u8; 64] = sig_bytes
-        .try_into()
-        .map_err(|_| "Sparkle edSignature 长度必须为 64 字节".to_string())?;
+    let sig_bytes = base64_decode(signature_b64).ok_or_else(|| uv_err("sig_b64"))?;
+    let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| uv_err("sig_len"))?;
     let sig = Signature::from_bytes(&sig_arr);
 
     use std::io::Read;
@@ -673,25 +663,22 @@ pub fn verify_ed25519_file(
         .read(true)
         .custom_flags(O_NOFOLLOW_FLAG)
         .open(file_path)
-        .map_err(|e| format!("拒绝或无法打开待验签更新包（不允许软链）: {}", e))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("无法读取待验签更新包句柄元数据: {}", e))?;
+        .map_err(crate::i18n_err::verify_open_pkg_err)?;
+    let meta = file.metadata().map_err(|e| uv_io("verify_meta", e))?;
     if !meta.is_file() {
-        return Err("待验签更新包不是常规文件，已中止安装".into());
+        return Err(uv_err("not_reg"));
     }
     let mut data = Vec::new();
     file.take(MAX_ED25519_VERIFY_BYTES + 1)
         .read_to_end(&mut data)
-        .map_err(|e| format!("读取待验签更新包失败: {}", e))?;
+        .map_err(|e| uv_io("verify_read", e))?;
     if (data.len() as u64) > MAX_ED25519_VERIFY_BYTES {
-        return Err(format!(
-            "待验签更新包体积超过 Ed25519 内存验签上限（{}），已中止安装",
-            crate::models::format_size(MAX_ED25519_VERIFY_BYTES)
+        return Err(crate::i18n_err::verify_ed25519_size_exceeded(
+            &crate::models::format_size(MAX_ED25519_VERIFY_BYTES),
         ));
     }
     vk.verify_strict(&data, &sig)
-        .map_err(|_| "Sparkle EdDSA 签名校验失败，已中止安装".to_string())
+        .map_err(|_| crate::i18n_err::verify_ed25519_sig_failed())
 }
 
 fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {

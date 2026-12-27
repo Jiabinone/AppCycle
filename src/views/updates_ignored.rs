@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar};
 
 impl AppCycleView {
@@ -68,6 +69,7 @@ impl AppCycleView {
 
     pub(crate) fn render_ignored_updates_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let mut ignored_rows: Vec<(String, String, String, Option<PathBuf>)> = Vec::new();
         for key in &self.settings.ignored_update_apps {
             let matched = self
@@ -78,7 +80,12 @@ impl AppCycleView {
                 .map(|a| a.name.clone())
                 .unwrap_or_else(|| key.clone());
             let icon = matched.and_then(|a| a.icon_png_path.clone());
-            ignored_rows.push((key.clone(), name, "永久忽略更新".into(), icon));
+            ignored_rows.push((
+                key.clone(),
+                name,
+                pick_for(loc, "永久忽略更新", "Ignored Forever").into(),
+                icon,
+            ));
         }
         for (key, ver) in &self.settings.skipped_versions {
             let matched = self
@@ -89,7 +96,7 @@ impl AppCycleView {
                 .map(|a| a.name.clone())
                 .unwrap_or_else(|| key.clone());
             let icon = matched.and_then(|a| a.icon_png_path.clone());
-            ignored_rows.push((key.clone(), name, format!("已跳过版本 {}", ver), icon));
+            ignored_rows.push((key.clone(), name, i18n::rule_skipped_ver(loc, ver), icon));
         }
         ignored_rows.sort_by_key(|r| r.1.to_lowercase());
         let d = div().flex_1().min_h(px(0.0)).flex().flex_col();
@@ -111,7 +118,11 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(13.0))
                                 .text_color(p.text_subtle)
-                                .child("当前没有已忽略的应用或跳过版本"),
+                                .child(pick_for(
+                                    loc,
+                                    "当前没有已忽略的应用或跳过版本",
+                                    "No ignored apps or skipped versions",
+                                )),
                         )
                     })
                     .children(ignored_rows.into_iter().enumerate().map(
@@ -181,11 +192,14 @@ impl AppCycleView {
                                             this.settings.unignore_key(&key);
                                             this.save_settings(cx);
                                             this.set_toast(
-                                                format!("已恢复 {} 的更新提醒", name),
+                                                i18n::toast_restored_ignore(
+                                                    current_locale(),
+                                                    &name,
+                                                ),
                                                 cx,
                                             );
                                         }))
-                                        .child("恢复提醒"),
+                                        .child(pick_for(loc, "恢复提醒", "Restore")),
                                 )
                         },
                     )),

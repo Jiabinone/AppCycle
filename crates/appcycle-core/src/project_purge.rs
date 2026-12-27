@@ -29,8 +29,8 @@ impl PurgeArtifactKind {
             Self::NextBuild => "Next.js .next",
             Self::GradleCache => "Gradle .gradle",
             Self::CocoaPods => "CocoaPods Pods",
-            Self::JsDist => "前端 dist",
-            Self::BuildDir => "构建产物 build",
+            Self::JsDist => crate::i18n::pick("前端 dist", "Frontend dist"),
+            Self::BuildDir => crate::i18n::pick("构建产物 build", "Build output"),
         }
     }
 
@@ -160,23 +160,50 @@ fn classify_artifact(parent: &Path, name: &str) -> Option<PurgeArtifactKind> {
 fn modified_days_ago(path: &Path) -> (u32, String) {
     let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let Some(t) = mtime else {
-        return (0, "未知".into());
+        return (0, crate::i18n::pick("未知", "Unknown").into());
     };
     let secs = SystemTime::now()
         .duration_since(t)
         .unwrap_or_default()
         .as_secs();
     let days = (secs / 86_400) as u32;
-    let label = if days == 0 {
-        "今天".into()
-    } else if days == 1 {
-        "昨天".into()
-    } else if days < 30 {
-        format!("{} 天前", days)
-    } else if days < 365 {
-        format!("{} 个月前", days / 30)
-    } else {
-        format!("{} 年前", days / 365)
+    let label = match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => {
+            if days == 0 {
+                "今天".into()
+            } else if days == 1 {
+                "昨天".into()
+            } else if days < 30 {
+                format!("{} 天前", days)
+            } else if days < 365 {
+                format!("{} 个月前", days / 30)
+            } else {
+                format!("{} 年前", days / 365)
+            }
+        }
+        crate::i18n::Locale::En => {
+            if days == 0 {
+                "Today".into()
+            } else if days == 1 {
+                "Yesterday".into()
+            } else if days < 30 {
+                format!("{} days ago", days)
+            } else if days < 365 {
+                let m = days / 30;
+                if m == 1 {
+                    "1 month ago".into()
+                } else {
+                    format!("{} months ago", m)
+                }
+            } else {
+                let y = days / 365;
+                if y == 1 {
+                    "1 year ago".into()
+                } else {
+                    format!("{} years ago", y)
+                }
+            }
+        }
     };
     (days, label)
 }
@@ -300,7 +327,7 @@ pub fn scan_project_artifacts(roots: &[String], min_inactive_days: u32) -> Vec<P
                     let project_name = project_dir
                         .file_name()
                         .and_then(|n| n.to_str())
-                        .unwrap_or("未命名项目")
+                        .unwrap_or_else(|| crate::i18n::pick("未命名项目", "Untitled Project"))
                         .to_string();
                     local.push(PurgeArtifact {
                         id: 0,
@@ -417,7 +444,17 @@ pub fn clean_purge_artifacts(
 
     for item in targets {
         if !is_safe_purge_target(&item.artifact_path, allowed_roots) {
-            errors.push(format!("已跳过越界或受保护路径：{}", item.artifact_path));
+            errors.push(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("已跳过越界或受保护路径：{}", item.artifact_path)
+                }
+                crate::i18n::Locale::En => {
+                    format!(
+                        "Skipped out-of-scope or protected path: {}",
+                        item.artifact_path
+                    )
+                }
+            });
             continue;
         }
         let full = expand_home(&item.artifact_path);
@@ -432,7 +469,12 @@ pub fn clean_purge_artifacts(
                 cleaned += 1;
                 reclaimed = reclaimed.saturating_add(item.size_bytes);
             }
-            Err(err) => errors.push(format!("{}：{}", item.artifact_path, err)),
+            Err(err) => errors.push(format!(
+                "{}{}{}",
+                item.artifact_path,
+                crate::i18n::pick("：", ": "),
+                err
+            )),
         }
     }
     (cleaned, reclaimed, errors)

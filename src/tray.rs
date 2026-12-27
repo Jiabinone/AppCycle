@@ -18,12 +18,8 @@ pub enum TrayAction {
     Quit,
 }
 
-fn updates_menu_label(update_count: usize) -> String {
-    if update_count > 0 {
-        format!("查看可用更新 ({})", update_count)
-    } else {
-        "检查更新".to_string()
-    }
+fn updates_menu_label(loc: crate::i18n::Locale, update_count: usize) -> String {
+    crate::i18n::shell::tray_updates_label(loc, update_count)
 }
 
 /// 面板因窗口失焦自动关闭后的极短时间内，抑制同一击左键点击图标重新弹起面板。
@@ -35,7 +31,11 @@ pub(crate) fn should_suppress_toggle_after_blur(last_blur: Option<Instant>, now:
 
 pub struct TrayController {
     tray: TrayIcon,
+    show_item: MenuItem,
+    popover_item: MenuItem,
     updates_item: MenuItem,
+    settings_item: MenuItem,
+    quit_item: MenuItem,
     popover_id: MenuId,
     show_id: MenuId,
     updates_id: MenuId,
@@ -45,12 +45,13 @@ pub struct TrayController {
 
 impl TrayController {
     pub fn new(managed_size: &str, update_count: usize) -> Result<Self, String> {
+        let loc = crate::i18n::current_locale();
         let menu = Menu::new();
-        let show_item = MenuItem::new("打开 AppCycle", true, None);
-        let popover_item = MenuItem::new("快捷状态面板", true, None);
-        let updates_item = MenuItem::new(updates_menu_label(update_count), true, None);
-        let settings_item = MenuItem::new("设置…", true, None);
-        let quit_item = MenuItem::new("退出 AppCycle", true, None);
+        let show_item = MenuItem::new(crate::i18n::shell::tray_open_app(loc), true, None);
+        let popover_item = MenuItem::new(crate::i18n::shell::tray_quick_panel(loc), true, None);
+        let updates_item = MenuItem::new(updates_menu_label(loc, update_count), true, None);
+        let settings_item = MenuItem::new(crate::i18n::shell::tray_settings(loc), true, None);
+        let quit_item = MenuItem::new(crate::i18n::shell::menu_quit(loc), true, None);
 
         let show_id = show_item.id().clone();
         let popover_id = popover_item.id().clone();
@@ -73,21 +74,9 @@ impl TrayController {
             TRAY_ICON_SIZE,
             2.0,
         )
-        .map_err(|e| format!("加载菜单栏图标失败: {}", e))?;
+        .map_err(|e| crate::i18n::shell::tray_err_icon(loc, &e))?;
 
-        let tooltip = if update_count > 0 {
-            format!(
-                "AppCycle · {} 项可用更新（左键快捷面板 · 右键菜单）",
-                update_count
-            )
-        } else if !managed_size.is_empty() {
-            format!(
-                "AppCycle · 已管理 {}（左键快捷面板 · 右键菜单）",
-                managed_size
-            )
-        } else {
-            "AppCycle · 左键快捷面板 · 右键菜单".to_string()
-        };
+        let tooltip = crate::i18n::shell::tray_tooltip_init(loc, managed_size, update_count);
 
         let title = if update_count > 0 {
             format!(" {}", update_count)
@@ -103,11 +92,15 @@ impl TrayController {
             .with_menu_on_left_click(false)
             .with_menu_on_right_click(true)
             .build()
-            .map_err(|e| format!("创建菜单栏图标失败: {}", e))?;
+            .map_err(|e| crate::i18n::shell::tray_err_build(loc, &e))?;
 
         Ok(Self {
             tray,
+            show_item,
+            popover_item,
             updates_item,
+            settings_item,
+            quit_item,
             popover_id,
             show_id,
             updates_id,
@@ -123,8 +116,17 @@ impl TrayController {
         pressure: appcycle_core::proc_ffi::MemoryPressure,
         mem_used: &str,
     ) {
-        self.updates_item.set_text(updates_menu_label(update_count));
+        let loc = crate::i18n::current_locale();
+        self.show_item
+            .set_text(crate::i18n::shell::tray_open_app(loc));
+        self.popover_item
+            .set_text(crate::i18n::shell::tray_quick_panel(loc));
+        self.updates_item
+            .set_text(updates_menu_label(loc, update_count));
         self.updates_item.set_enabled(true);
+        self.settings_item
+            .set_text(crate::i18n::shell::tray_settings(loc));
+        self.quit_item.set_text(crate::i18n::shell::menu_quit(loc));
         let critical = pressure == appcycle_core::proc_ffi::MemoryPressure::Critical;
         if update_count > 0 {
             let badge = if critical {
@@ -137,17 +139,11 @@ impl TrayController {
             self.tray.set_title(Some(if critical { " !" } else { "" }));
         }
         let tooltip = if critical {
-            format!(
-                "AppCycle · 内存压力临界（{}）· 已管理 {}",
-                mem_used, managed_size
-            )
+            crate::i18n::shell::tray_tooltip_critical(loc, mem_used, managed_size)
         } else if update_count > 0 {
-            format!(
-                "AppCycle · {} 项可用更新 · 内存 {} · 已管理 {}",
-                update_count, mem_used, managed_size
-            )
+            crate::i18n::shell::tray_tooltip_updates(loc, update_count, mem_used, managed_size)
         } else {
-            format!("AppCycle · 统一内存 {} · 已管理 {}", mem_used, managed_size)
+            crate::i18n::shell::tray_tooltip_normal(loc, mem_used, managed_size)
         };
         let _ = self.tray.set_tooltip(Some(tooltip));
     }
@@ -553,8 +549,22 @@ mod tests {
 
     #[test]
     fn updates_menu_label_reflects_count() {
-        assert_eq!(updates_menu_label(0), "检查更新");
-        assert_eq!(updates_menu_label(3), "查看可用更新 (3)");
+        assert_eq!(
+            updates_menu_label(crate::i18n::Locale::ZhHans, 0),
+            "检查更新"
+        );
+        assert_eq!(
+            updates_menu_label(crate::i18n::Locale::ZhHans, 3),
+            "查看可用更新 (3)"
+        );
+        assert_eq!(
+            updates_menu_label(crate::i18n::Locale::En, 0),
+            "Check for Updates"
+        );
+        assert_eq!(
+            updates_menu_label(crate::i18n::Locale::En, 3),
+            "View Updates (3)"
+        );
     }
 
     #[test]

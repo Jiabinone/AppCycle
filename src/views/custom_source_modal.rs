@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::search_input::clamp_char_boundary;
 use crate::ui::badge;
 use crate::views::custom_source_form::CustomSourceForm;
@@ -101,58 +102,61 @@ impl AppCycleView {
 
     pub(crate) fn render_custom_source_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let Some(state) = self.custom_source_modal.clone() else {
             return div().into_any_element();
         };
 
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .text_size(px(15.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child(if let Some(f) = &state.form {
-                                if f.editing_index.is_some() {
-                                    "编辑自定义源条目"
+        let header =
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(if let Some(f) = &state.form {
+                                    if f.editing_index.is_some() {
+                                        pick_for(loc, "编辑自定义源条目", "Edit Custom Source")
+                                    } else {
+                                        pick_for(loc, "新增自定义源条目", "Add Custom Source")
+                                    }
                                 } else {
-                                    "新增自定义源条目"
-                                }
-                            } else {
-                                "管理自定义源"
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child("支持界面增删改、导入外部 JSON 与导出备份"),
-                    ),
-            )
-            .child(
-                div()
-                    .id("cs-modal-close")
-                    .cursor_pointer()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(6.0))
-                    .text_size(px(14.0))
-                    .text_color(p.text_subtle)
-                    .hover(|s| s.bg(p.surface_hover).text_color(p.text))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.custom_source_modal = None;
-                        cx.notify();
-                    }))
-                    .child("×"),
-            );
+                                    pick_for(loc, "管理自定义源", "Manage Custom Sources")
+                                }),
+                        )
+                        .child(div().text_size(px(11.0)).text_color(p.text_subtle).child(
+                            pick_for(
+                                loc,
+                                "支持界面增删改、导入外部 JSON 与导出备份",
+                                "Add, edit, delete, import JSON, or export backups",
+                            ),
+                        )),
+                )
+                .child(
+                    div()
+                        .id("cs-modal-close")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(6.0))
+                        .text_size(px(14.0))
+                        .text_color(p.text_subtle)
+                        .hover(|s| s.bg(p.surface_hover).text_color(p.text))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.custom_source_modal = None;
+                            cx.notify();
+                        }))
+                        .child("×"),
+                );
 
         let body: AnyElement = if let Some(form) = state.form {
             self.render_custom_source_form(&form, cx).into_any_element()
@@ -206,6 +210,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let list = div()
             .id("cs-list-scroll")
             .flex_1()
@@ -227,7 +232,11 @@ impl AppCycleView {
                         .justify_center()
                         .text_size(px(12.0))
                         .text_color(p.text_subtle)
-                        .child("暂无自定义源条目，点击下方「+ 新增条目」或「导入 JSON」"),
+                        .child(pick_for(
+                            loc,
+                            "暂无自定义源条目，点击下方「+ 新增条目」或「导入 JSON」",
+                            "No custom sources yet. Click \"+ Add Entry\" or \"Import JSON\" below.",
+                        )),
                 )
             })
             .children(entries.iter().enumerate().map(|(idx, e)| {
@@ -320,7 +329,7 @@ impl AppCycleView {
                                             cx.notify();
                                         }
                                     }))
-                                    .child("编辑"),
+                                    .child(pick_for(loc, "编辑", "Edit")),
                             )
                             .child(
                                 div()
@@ -343,14 +352,17 @@ impl AppCycleView {
                                                 }
                                                 this.refresh_discover_if_custom(cx);
                                                 this.set_toast(
-                                                    format!("已删除自定义源 {}", name_del),
+                                                    i18n::toast_cs_deleted(
+                                                        current_locale(),
+                                                        &name_del,
+                                                    ),
                                                     cx,
                                                 );
                                             }
                                             Err(err) => this.set_toast(err, cx),
                                         }
                                     }))
-                                    .child("删除"),
+                                    .child(pick_for(loc, "删除", "Delete")),
                             ),
                     )
             }));
@@ -399,7 +411,10 @@ impl AppCycleView {
                                                 }
                                                 view.refresh_discover_if_custom(cx);
                                                 view.set_toast(
-                                                    format!("已成功导入 {} 条自定义源", count),
+                                                    i18n::toast_cs_imported(
+                                                        current_locale(),
+                                                        count,
+                                                    ),
                                                     cx,
                                                 );
                                             }
@@ -409,7 +424,7 @@ impl AppCycleView {
                                 })
                                 .detach();
                             }))
-                            .child("导入 JSON"),
+                            .child(pick_for(loc, "导入 JSON", "Import JSON")),
                     )
                     .child(
                         div()
@@ -438,7 +453,7 @@ impl AppCycleView {
                                     if let Some(outcome) = res {
                                         let _ = this.update(cx, |view, cx| match outcome {
                                             Ok(count) => view.set_toast(
-                                                format!("已导出 {} 条自定义源到 JSON", count),
+                                                i18n::toast_cs_exported(current_locale(), count),
                                                 cx,
                                             ),
                                             Err(err) => view.set_toast(err, cx),
@@ -447,7 +462,7 @@ impl AppCycleView {
                                 })
                                 .detach();
                             }))
-                            .child("导出 JSON"),
+                            .child(pick_for(loc, "导出 JSON", "Export JSON")),
                     )
                     .child(
                         div()
@@ -467,14 +482,18 @@ impl AppCycleView {
                                     Ok(path) => {
                                         let _ = reveal_in_finder(&path.to_string_lossy());
                                         this.set_toast(
-                                            "已在 Finder 中定位 custom_sources.json",
+                                            pick_for(
+                                                current_locale(),
+                                                "已在 Finder 中定位 custom_sources.json",
+                                                "Revealed custom_sources.json in Finder",
+                                            ),
                                             cx,
                                         );
                                     }
                                     Err(err) => this.set_toast(err, cx),
                                 }
                             }))
-                            .child("打开文件"),
+                            .child(pick_for(loc, "打开文件", "Reveal File")),
                     ),
             )
             .child(
@@ -496,7 +515,7 @@ impl AppCycleView {
                             cx.notify();
                         }
                     }))
-                    .child("+ 新增条目"),
+                    .child(pick_for(loc, "+ 新增条目", "+ Add Entry")),
             );
 
         div()

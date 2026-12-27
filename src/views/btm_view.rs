@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::ui::{app_icon, badge, card};
 use crate::views::btm_actions::btm_fallback_icon;
 use crate::views::roadmap_state::{BtmFilter, PendingRoadmapConfirm};
@@ -20,6 +21,7 @@ impl AppCycleView {
         in_group: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let host_info = self.find_btm_host_app(e);
         let host_app_id = host_info.as_ref().map(|(id, _)| *id);
@@ -106,15 +108,27 @@ impl AppCycleView {
                                             .child(e.name.clone()),
                                     )
                                     .child(if e.is_zombie {
-                                        badge("BTM 僵尸项（文件已失）", p.danger_soft, p.danger)
+                                        badge(
+                                            i18n::btm_status_badge(loc, true, false),
+                                            p.danger_soft,
+                                            p.danger,
+                                        )
                                     } else if e.is_enabled {
-                                        badge("已允许后台", p.success_soft, p.success)
+                                        badge(
+                                            i18n::btm_status_badge(loc, false, true),
+                                            p.success_soft,
+                                            p.success,
+                                        )
                                     } else {
-                                        badge("未启用", p.surface_elevated, p.text_muted)
+                                        badge(
+                                            i18n::btm_status_badge(loc, false, false),
+                                            p.surface_elevated,
+                                            p.text_muted,
+                                        )
                                     })
                                     .when(can_manage_launchd, |d| {
                                         d.child(badge(
-                                            "launchd 可直管",
+                                            pick_for(loc, "launchd 可直管", "launchd Managed"),
                                             p.accent_soft,
                                             p.accent_text,
                                         ))
@@ -153,7 +167,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.focus_app_in_list(aid, true, cx);
                                     }))
-                                    .child("应用"),
+                                    .child(i18n::btn_app(loc)),
                             )
                         })
                     })
@@ -213,7 +227,11 @@ impl AppCycleView {
                                         );
                                     }
                                 }))
-                                .child(if cur_on { "禁用" } else { "启用" }),
+                                .child(if cur_on {
+                                    pick_for(loc, "禁用", "Disable")
+                                } else {
+                                    pick_for(loc, "启用", "Enable")
+                                }),
                         )
                         .child(
                             div()
@@ -239,7 +257,7 @@ impl AppCycleView {
                                         cx.notify();
                                     }
                                 }))
-                                .child("移除配置"),
+                                .child(pick_for(loc, "移除配置", "Remove")),
                         )
                     })
                     .when(!can_manage_launchd, |d| {
@@ -261,7 +279,7 @@ impl AppCycleView {
                                         this.set_toast(err, cx);
                                     }
                                 }))
-                                .child("系统设置切换 ↗"),
+                                .child(pick_for(loc, "系统设置切换 ↗", "System Settings ↗")),
                         )
                     }),
             );
@@ -278,6 +296,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_btm_tab_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let admin_banner = self.render_ext_admin_banner(cx);
         let unlocked = admin_session_remaining_secs().is_some();
@@ -303,13 +322,17 @@ impl AppCycleView {
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child("读取 macOS BTM 后台许可数据库"),
+                                .child(pick_for(
+                                    loc,
+                                    "读取 macOS BTM 后台许可数据库",
+                                    "Read macOS BTM Background Database",
+                                )),
                         )
                         .child(
                             div()
                                 .text_size(px(12.0))
                                 .text_color(p.text_muted)
-                                .child("BTM 数据库由 macOS 系统保护。通过 AppCycle 的 5 分钟会话级临时管理员授权读取后，5 分钟内反复刷新 BTM、管理 launchd 自启动项、清理残留插件均免重复输密码。"),
+                                .child(i18n::btm_guide_desc(loc)),
                         )
                         .child(
                             div()
@@ -330,11 +353,7 @@ impl AppCycleView {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.refresh_btm_entries(cx);
                                         }))
-                                        .child(if unlocked {
-                                            "读取 BTM 数据库（免密码）"
-                                        } else {
-                                            "解锁 5 分钟会话并读取 BTM"
-                                        }),
+                                        .child(i18n::btm_guide_btn_scan(loc, unlocked)),
                                 )
                                 .child(
                                     div()
@@ -355,7 +374,11 @@ impl AppCycleView {
                                                 this.set_toast(e, cx);
                                             }
                                         }))
-                                        .child("打开系统登录项设置 ↗"),
+                                        .child(pick_for(
+                                            loc,
+                                            "打开系统登录项设置 ↗",
+                                            "Open Login Items Settings ↗",
+                                        )),
                                 ),
                         ),
                 );
@@ -399,11 +422,7 @@ impl AppCycleView {
                     e.host_app.as_deref().unwrap_or(""),
                     e.url_path,
                     e.linked_launchd.as_deref().unwrap_or(""),
-                    if e.is_enabled {
-                        "已允许后台"
-                    } else {
-                        "未启用"
-                    }
+                    i18n::btm_search_status_tokens(e.is_enabled),
                 )
                 .to_lowercase();
                 query_tokens.iter().all(|t| hay.contains(t.as_str()))
@@ -413,20 +432,24 @@ impl AppCycleView {
 
         let grouped = self.roadmap.btm_grouped;
         let filters = [
-            (BtmFilter::All, format!("全部 ({})", all.len()), false),
+            (
+                BtmFilter::All,
+                i18n::btm_filter_label(loc, 0, all.len()),
+                false,
+            ),
             (
                 BtmFilter::Allowed,
-                format!("已允许后台 ({})", allowed_count),
+                i18n::btm_filter_label(loc, 1, allowed_count),
                 false,
             ),
             (
                 BtmFilter::Disabled,
-                format!("未启用 ({})", disabled_count),
+                i18n::btm_filter_label(loc, 2, disabled_count),
                 false,
             ),
             (
                 BtmFilter::Zombies,
-                format!("僵尸残留 ({})", zombie_count),
+                i18n::btm_filter_label(loc, 3, zombie_count),
                 zombie_count > 0,
             ),
         ];
@@ -438,15 +461,12 @@ impl AppCycleView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
-                        if self.roadmap.btm_loading {
-                            "正在通过 5 分钟会话通道解析 sfltool dumpbtm…"
-                        } else if has_query {
-                            "未找到匹配当前搜索关键词的 BTM 后台项。"
-                        } else {
-                            "当前筛选条件下无 BTM 后台许可记录。"
-                        },
-                    ))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(p.text_muted)
+                            .child(i18n::btm_empty(loc, self.roadmap.btm_loading, has_query)),
+                    )
                     .into_any_element(),
             ]
         } else if grouped {
@@ -526,20 +546,20 @@ impl AppCycleView {
                                                 .child(g.title),
                                         )
                                         .child(badge(
-                                            format!("{} 项", count),
+                                            i18n::item_count_badge(loc, count),
                                             p.surface,
                                             p.text_muted,
                                         ))
                                         .when(g.allowed_count > 0, |d| {
                                             d.child(badge(
-                                                format!("{} 项已允许", g.allowed_count),
+                                                i18n::btm_group_allowed_badge(loc, g.allowed_count),
                                                 p.success_soft,
                                                 p.success,
                                             ))
                                         })
                                         .when(g.zombie_count > 0, |d| {
                                             d.child(badge(
-                                                format!("{} 项僵尸", g.zombie_count),
+                                                i18n::btm_group_zombie_badge(loc, g.zombie_count),
                                                 p.danger_soft,
                                                 p.danger,
                                             ))
@@ -563,7 +583,7 @@ impl AppCycleView {
                                                 cx.stop_propagation();
                                                 this.focus_app_in_list(aid, true, cx);
                                             }))
-                                            .child("定位宿主应用"),
+                                            .child(i18n::btn_locate_host_app(loc)),
                                     )
                                 }),
                         )
@@ -660,11 +680,7 @@ impl AppCycleView {
                                         this.roadmap.btm_grouped = !this.roadmap.btm_grouped;
                                         cx.notify();
                                     }))
-                                    .child(if grouped {
-                                        "按宿主分组"
-                                    } else {
-                                        "平铺列表"
-                                    }),
+                                    .child(i18n::group_toggle_label(loc, grouped)),
                             )
                             .child(
                                 div()
@@ -685,7 +701,7 @@ impl AppCycleView {
                                             cx.notify();
                                         }
                                     }))
-                                    .child("重置 BTM"),
+                                    .child(pick_for(loc, "重置 BTM", "Reset BTM")),
                             )
                             .child(
                                 div()
@@ -705,7 +721,7 @@ impl AppCycleView {
                                             this.set_toast(e, cx);
                                         }
                                     }))
-                                    .child("系统设置"),
+                                    .child(i18n::btn_system_settings(loc)),
                             )
                             .child(
                                 div()
@@ -723,9 +739,9 @@ impl AppCycleView {
                                         this.refresh_btm_entries(cx);
                                     }))
                                     .child(if self.roadmap.btm_loading {
-                                        "解析中…"
+                                        pick_for(loc, "解析中…", "Parsing…")
                                     } else {
-                                        "刷新 BTM"
+                                        pick_for(loc, "刷新 BTM", "Refresh BTM")
                                     }),
                             ),
                     ),

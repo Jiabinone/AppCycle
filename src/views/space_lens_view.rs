@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{cleanup as i18n, current_locale};
 use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
@@ -60,26 +61,19 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| match res {
                 Ok(()) => {
+                    let loc = current_locale();
+                    let size_str = format_size(size_bytes);
                     view.reclaimed_total_bytes =
                         view.reclaimed_total_bytes.saturating_add(size_bytes);
                     view.volume_space = appcycle_core::fs_utils::root_volume_space();
                     view.push_history(
                         HistoryKind::Clean,
-                        "空间透视清理".into(),
+                        i18n::space_history_title(loc).into(),
                         target_path.clone(),
-                        Some(format!("-{}", format_size(size_bytes))),
+                        Some(format!("-{}", size_str)),
                     );
                     view.set_toast(
-                        format!(
-                            "已{} {}（释放 {}）",
-                            if use_trash {
-                                "移入废纸篓"
-                            } else {
-                                "永久删除"
-                            },
-                            target_path,
-                            format_size(size_bytes)
-                        ),
+                        i18n::space_toast_deleted(loc, use_trash, &target_path, &size_str),
                         cx,
                     );
                     if !cur_root.is_empty() {
@@ -93,6 +87,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_space_lens_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let st = &self.roadmap.space;
         let presets = preset_space_roots();
@@ -226,7 +221,7 @@ impl AppCycleView {
                                         };
                                         this.trigger_space_scan(r, cx);
                                     }))
-                                    .child(if st.loading { "分析中…" } else { "重新分析" }),
+                                    .child(i18n::space_btn_refresh(loc, st.loading)),
                             ),
                     )
                     .child(
@@ -268,10 +263,10 @@ impl AppCycleView {
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.accent_text)
-                                    .child(format!(
-                                        "当前目录总计：{}（{} 项）",
-                                        format_size(snap.total_bytes),
-                                        snap.entries.len()
+                                    .child(i18n::space_total_summary(
+                                        loc,
+                                        &format_size(snap.total_bytes),
+                                        snap.entries.len(),
                                     ))
                             })),
                     )
@@ -295,7 +290,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(p.text_muted)
-                                        .child("正在并行计算目录真实物理空间占比…"),
+                                        .child(i18n::space_loading(loc)),
                                 )
                                 .into_any_element(),
                         ]
@@ -373,7 +368,7 @@ impl AppCycleView {
                                                     )
                                                     .children(e.protected.then(|| {
                                                         badge(
-                                                            "系统保护",
+                                                            i18n::space_badge_protected(loc),
                                                             p.surface_elevated,
                                                             p.text_subtle,
                                                         )
@@ -433,11 +428,10 @@ impl AppCycleView {
                                                                     cx.notify();
                                                                 },
                                                             ))
-                                                            .child(if self.settings.use_trash {
-                                                                "移入废纸篓"
-                                                            } else {
-                                                                "永久删除"
-                                                            })
+                                                            .child(i18n::space_btn_delete(
+                                                                loc,
+                                                                self.settings.use_trash,
+                                                            ))
                                                     })),
                                             ),
                                     )
@@ -453,7 +447,7 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(13.0))
                                         .text_color(p.text_muted)
-                                        .child("点击上方任意目录胶囊开始空间透视分析，点击色块或文件夹可逐层下钻。"),
+                                        .child(i18n::space_empty_hint(loc)),
                                 )
                                 .into_any_element(),
                         ]

@@ -280,7 +280,7 @@ pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
         let protected = is_protected_path(&bundle) || source == AppSource::System;
         let is_running = running.contains(&path_str);
         let (last_opened_days, last_opened_label) = if is_running {
-            (0, "今天".to_string())
+            (0, crate::i18n::pick("今天", "Today").to_string())
         } else {
             age_from_path(&bundle)
         };
@@ -301,7 +301,7 @@ pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
             sparkle_feed,
             source,
             arch: Arch::Arm64,
-            signed_by: "正在校验详情…".into(),
+            signed_by: crate::i18n::pick("正在校验详情…", "Verifying details…").into(),
             path: path_str,
             binary_size_bytes: 0,
             last_opened_days,
@@ -415,7 +415,7 @@ where
                         let protected = is_protected_path(bundle) || source == AppSource::System;
                         let is_running = running.contains(&path_str);
                         let (last_opened_days, last_opened_label) = if is_running {
-                            (0, "今天".to_string())
+                            (0, crate::i18n::pick("今天", "Today").to_string())
                         } else {
                             age_from_path(bundle)
                         };
@@ -429,10 +429,17 @@ where
                         };
 
                         let signed_by = match source {
-                            AppSource::System => "Apple Inc. (系统保护)".into(),
-                            AppSource::AppStore => "Mac App Store 签名".into(),
+                            AppSource::System => {
+                                crate::i18n::pick("Apple Inc. (系统保护)", "Apple Inc. (System)")
+                                    .into()
+                            }
+                            AppSource::AppStore => {
+                                crate::i18n::pick("Mac App Store 签名", "Mac App Store").into()
+                            }
                             AppSource::Homebrew => "Homebrew Cask".into(),
-                            AppSource::Manual => "本地安装应用".into(),
+                            AppSource::Manual => {
+                                crate::i18n::pick("本地安装应用", "Local App").into()
+                            }
                         };
 
                         Some(AppEntry {

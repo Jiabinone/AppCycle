@@ -47,19 +47,41 @@ pub fn is_login_autostart_enabled() -> bool {
 
 /// 开启或关闭「登录 macOS 时自动启动」。
 pub fn set_login_autostart(enable: bool) -> Result<(), String> {
-    let path = login_agent_plist_path().ok_or_else(|| "无法定位用户主目录".to_string())?;
+    let path = login_agent_plist_path().ok_or_else(|| {
+        crate::i18n::pick("无法定位用户主目录", "Unable to locate user home directory").to_string()
+    })?;
     if enable {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("创建 LaunchAgents 目录失败: {}", e))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "{}: {}",
+                    crate::i18n::pick(
+                        "创建 LaunchAgents 目录失败",
+                        "Failed to create LaunchAgents directory"
+                    ),
+                    e
+                )
+            })?;
         }
         let exe = target_executable_path();
         let xml = build_login_agent_plist(&exe);
         if xml.is_empty() {
-            return Err("序列化登录自启动 plist 失败".into());
+            return Err(crate::i18n::pick(
+                "序列化登录自启动 plist 失败",
+                "Failed to serialize login item plist",
+            )
+            .into());
         }
-        crate::fs_utils::write_file_atomic_nofollow(&path, xml.as_bytes(), 0o644)
-            .map_err(|e| format!("写入登录自启动 plist 失败: {}", e))?;
+        crate::fs_utils::write_file_atomic_nofollow(&path, xml.as_bytes(), 0o644).map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick(
+                    "写入登录自启动 plist 失败",
+                    "Failed to write login item plist"
+                ),
+                e
+            )
+        })?;
         let _ = Command::new("/bin/launchctl")
             .args(["load", "-w"])
             .arg(&path)
@@ -71,7 +93,16 @@ pub fn set_login_autostart(enable: bool) -> Result<(), String> {
                 .args(["unload", "-w"])
                 .arg(&path)
                 .output();
-            std::fs::remove_file(&path).map_err(|e| format!("移除登录自启动 plist 失败: {}", e))?;
+            std::fs::remove_file(&path).map_err(|e| {
+                format!(
+                    "{}: {}",
+                    crate::i18n::pick(
+                        "移除登录自启动 plist 失败",
+                        "Failed to remove login item plist"
+                    ),
+                    e
+                )
+            })?;
         }
         Ok(())
     }

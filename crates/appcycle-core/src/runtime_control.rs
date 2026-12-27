@@ -126,17 +126,29 @@ pub fn registered_frozen_count() -> usize {
 /// 冻结指定应用家族的所有当前用户进程（先预登记防并发退出遗漏，再发 `SIGSTOP`；失败自动回滚）。
 pub fn freeze_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
     if family.is_protected {
-        return Err(format!("{} 受系统保护，禁止冻结", family.display_name));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("{} 受系统保护，禁止冻结", family.display_name),
+            crate::i18n::Locale::En => format!(
+                "{} is system-protected and cannot be frozen",
+                family.display_name
+            ),
+        });
     }
     if family
         .members
         .iter()
         .any(|m| is_input_method_process(&m.exe_path))
     {
-        return Err(format!(
-            "{} 属于输入法引擎，冻结会导致全局键盘输入阻塞，请改用「退出」或「重启释放」",
-            family.display_name
-        ));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!(
+                "{} 属于输入法引擎，冻结会导致全局键盘输入阻塞，请改用「退出」或「重启释放」",
+                family.display_name
+            ),
+            crate::i18n::Locale::En => format!(
+                "{} is an input method engine; freezing it would block keyboard input globally. Use Quit or Restart instead",
+                family.display_name
+            ),
+        });
     }
     let my_uid = current_uid();
     let mut count = 0usize;
@@ -172,7 +184,13 @@ pub fn freeze_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
     if count > 0 {
         Ok(count)
     } else {
-        Err(first_err.unwrap_or_else(|| "没有可冻结的活跃进程".into()))
+        Err(first_err.unwrap_or_else(|| {
+            crate::i18n::pick(
+                "没有可冻结的活跃进程",
+                "No active processes available to freeze",
+            )
+            .into()
+        }))
     }
 }
 
@@ -198,7 +216,9 @@ pub fn thaw_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
     if count > 0 {
         Ok(count)
     } else {
-        Err(first_err.unwrap_or_else(|| "没有需要恢复的已冻结进程".into()))
+        Err(first_err.unwrap_or_else(|| {
+            crate::i18n::pick("没有需要恢复的已冻结进程", "No frozen processes to resume").into()
+        }))
     }
 }
 
@@ -229,7 +249,13 @@ pub fn thaw_all_frozen_processes() -> usize {
 /// - 若为纯命令行进程家族：向当前用户进程成员发送 `SIGTERM`。
 pub fn quit_family_graceful(family: &AppFamilyUsage) -> Result<(), String> {
     if family.is_protected {
-        return Err(format!("{} 受系统保护，禁止退出", family.display_name));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("{} 受系统保护，禁止退出", family.display_name),
+            crate::i18n::Locale::En => format!(
+                "{} is system-protected and cannot be quit",
+                family.display_name
+            ),
+        });
     }
     if family.frozen_count > 0 {
         let _ = thaw_app_family(family);
@@ -242,35 +268,69 @@ pub fn quit_family_graceful(family: &AppFamilyUsage) -> Result<(), String> {
             .find(|m| m.pid == family.lead_pid)
             .or_else(|| family.members.first())
         else {
-            return Err("应用家族中无可退出的活跃主进程".into());
+            return Err(crate::i18n::pick(
+                "应用家族中无可退出的活跃主进程",
+                "No active lead process in app family to quit",
+            )
+            .into());
         };
         if lead.pid <= 1 || lead.start_tvsec == 0 {
-            return Err("目标应用主进程缺少有效启动身份标识，已安全中止退出请求".into());
+            return Err(crate::i18n::pick(
+                "目标应用主进程缺少有效启动身份标识，已安全中止退出请求",
+                "Target app lead process lacks a valid start identity; quit request aborted safely",
+            )
+            .into());
         }
         let Some((live_uid, live_start, live_exe, live_name)) =
             query_pid_live_identity_full(lead.pid)
         else {
-            return Err("无法核实目标应用主进程实时身份（可能已退出或权限受限）".into());
+            return Err(crate::i18n::pick(
+                "无法核实目标应用主进程实时身份（可能已退出或权限受限）",
+                "Unable to verify live identity of target app lead process (may have exited or lacks permission)",
+            )
+            .into());
         };
         if live_uid != current_uid() {
-            return Err(format!(
-                "已拦截：{} (PID {}) 属于其他系统用户",
-                live_name, lead.pid
-            ));
+            return Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("已拦截：{} (PID {}) 属于其他系统用户", live_name, lead.pid)
+                }
+                crate::i18n::Locale::En => format!(
+                    "Blocked: {} (PID {}) belongs to another system user",
+                    live_name, lead.pid
+                ),
+            });
         }
         if live_start == 0 || live_start != lead.start_tvsec {
-            return Err(format!(
-                "目标应用主进程已退出且 PID {} 已被新进程 ({}) 复用，已安全中止",
-                lead.pid, live_name
-            ));
+            return Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => format!(
+                    "目标应用主进程已退出且 PID {} 已被新进程 ({}) 复用，已安全中止",
+                    lead.pid, live_name
+                ),
+                crate::i18n::Locale::En => format!(
+                    "Target app lead process exited and PID {} was reused by a new process ({}); aborted safely",
+                    lead.pid, live_name
+                ),
+            });
         }
         if is_critical_protected_process(lead.pid, &live_exe, &live_name) {
-            return Err(format!("已拦截：{} 属于系统核心受保护进程", live_name));
+            return Err(match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("已拦截：{} 属于系统核心受保护进程", live_name)
+                }
+                crate::i18n::Locale::En => {
+                    format!("Blocked: {} is a core protected system process", live_name)
+                }
+            });
         }
         let norm_live_exe = normalize_cryptex_app_path(&live_exe);
         let expected_prefix = format!("{}/", clean_app_path.trim_end_matches('/'));
         if norm_live_exe.is_empty() || !norm_live_exe.starts_with(&expected_prefix) {
-            return Err("目标应用主进程可执行路径与预期应用包不一致，已安全中止".into());
+            return Err(crate::i18n::pick(
+                "目标应用主进程可执行路径与预期应用包不一致，已安全中止",
+                "Target app lead executable path does not match expected app bundle; aborted safely",
+            )
+            .into());
         }
         let is_gui_main_bin = norm_live_exe
             .strip_prefix(clean_app_path.trim_end_matches('/'))
@@ -302,14 +362,24 @@ pub fn quit_family_graceful(family: &AppFamilyUsage) -> Result<(), String> {
     if ok > 0 {
         Ok(())
     } else {
-        Err(last_err.unwrap_or_else(|| "未能发送退出信号".into()))
+        Err(last_err.unwrap_or_else(|| {
+            crate::i18n::pick("未能发送退出信号", "Failed to send quit signal").into()
+        }))
     }
 }
 
 /// 强制终止应用家族的所有当前用户进程（发送 `SIGKILL`，并清理冻结注册表）。
 pub fn force_kill_family(family: &AppFamilyUsage) -> Result<usize, String> {
     if family.is_protected {
-        return Err(format!("{} 受系统保护，禁止强制终止", family.display_name));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!("{} 受系统保护，禁止强制终止", family.display_name)
+            }
+            crate::i18n::Locale::En => format!(
+                "{} is system-protected and cannot be force-killed",
+                family.display_name
+            ),
+        });
     }
     let my_uid = current_uid();
     let mut killed = 0usize;
@@ -337,7 +407,13 @@ pub fn force_kill_family(family: &AppFamilyUsage) -> Result<usize, String> {
     if killed > 0 {
         Ok(killed)
     } else {
-        Err(first_err.unwrap_or_else(|| "没有可强制终止的进程".into()))
+        Err(first_err.unwrap_or_else(|| {
+            crate::i18n::pick(
+                "没有可强制终止的进程",
+                "No processes available to force quit",
+            )
+            .into()
+        }))
     }
 }
 

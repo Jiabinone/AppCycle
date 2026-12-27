@@ -163,6 +163,7 @@ pub struct AppCycleView {
 impl AppCycleView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut settings = AppSettings::load();
+        crate::i18n::sync_locale(settings.language);
         settings.launch_at_login = is_login_autostart_enabled();
         let initial_theme = if settings.dark_mode {
             ThemeMode::Dark
@@ -172,7 +173,7 @@ impl AppCycleView {
         let auto_scan = settings.auto_scan_on_launch;
         let cached = load_snapshot_cache();
         let has_cache = cached.is_some();
-        let (init_apps, init_updates, init_cleanup, init_startup) = match cached {
+        let (mut init_apps, mut init_updates, mut init_cleanup, mut init_startup) = match cached {
             Some(snap) => (
                 snap.apps,
                 snap.updates,
@@ -181,6 +182,14 @@ impl AppCycleView {
             ),
             None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
+        appcycle_core::i18n_refresh::relocalize_app_state(
+            &mut init_apps,
+            &mut init_cleanup,
+            &mut init_startup,
+            &mut init_updates,
+            &mut [],
+            crate::i18n::current_locale(),
+        );
         let init_fda = appcycle_core::fs_utils::check_full_disk_access();
         let init_mas = ["/opt/homebrew/bin/mas", "/usr/local/bin/mas"]
             .into_iter()
@@ -401,11 +410,48 @@ impl AppCycleView {
 
     pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
         if let Err(err) = self.settings.save() {
-            self.set_toast(format!("保存设置失败：{}", err), cx);
+            let loc = crate::i18n::current_locale();
+            self.set_toast(
+                crate::i18n::shell::toast_save_settings_failed(loc, &err),
+                cx,
+            );
         } else {
             self.sync_tray_status(cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn apply_language_change(&mut self, cx: &mut Context<Self>) {
+        let loc = crate::i18n::sync_locale(self.settings.language);
+        appcycle_core::i18n_refresh::relocalize_app_state(
+            &mut self.apps,
+            &mut self.cleanup_items,
+            &mut self.startup_items,
+            &mut self.updates,
+            &mut self.roadmap.purge.items,
+            loc,
+        );
+        self.cleanup_collapsed_groups.clear();
+        self.scan_progress_label.clear();
+        self.update_check_label.clear();
+        self.roadmap.default_apps.clear();
+        self.roadmap.extensions.clear();
+        self.roadmap.security_profiles.clear();
+        self.roadmap.btm_entries.clear();
+        self.roadmap.btm_scanned_once = false;
+        if self.nav == NavSection::Settings
+            && self.roadmap.settings_tab == crate::views::roadmap_state::SettingsSubTab::DefaultApps
+        {
+            self.refresh_default_apps(cx);
+        }
+        crate::refresh_app_menus(cx);
+        if let Some(pop) = cx
+            .try_global::<crate::GlobalTrayState>()
+            .and_then(|s| s.popover_window.borrow().as_ref().cloned())
+        {
+            let _ = pop.update(cx, |_, _, cx| cx.notify());
+        }
+        self.save_settings(cx);
     }
 
     pub(crate) fn p(&self) -> Palette {
@@ -513,6 +559,7 @@ impl Render for AppCycleView {
         {
             self.focus_handle.focus(window, cx);
         }
+        let loc = crate::i18n::current_locale();
         let p = self.p();
         let main_content: AnyElement = match self.nav {
             NavSection::Apps => self.render_apps_page(cx).into_any_element(),
@@ -536,7 +583,8 @@ impl Render for AppCycleView {
                         .iter()
                         .find(|p| p.extension().and_then(|e| e.to_str()) == Some("app"))
                     else {
-                        this.set_toast("请拖入 .app 应用包以定位并管理其残留", cx);
+                        let loc = crate::i18n::current_locale();
+                        this.set_toast(crate::i18n::shell::drop_not_app_toast(loc), cx);
                         return;
                     };
                     let target_lower = first_app.to_string_lossy().to_lowercase();
@@ -547,21 +595,20 @@ impl Render for AppCycleView {
                     {
                         let found_id = found.id;
                         let found_name = found.name.clone();
+                        let loc = crate::i18n::current_locale();
                         this.focus_app_in_list(found_id, true, cx);
                         this.set_toast(
-                            format!("已定位 {}，可直接清理缓存、重置或卸载", found_name),
+                            crate::i18n::shell::drop_found_app_toast(loc, &found_name),
                             cx,
                         );
                     } else {
+                        let loc = crate::i18n::current_locale();
                         let name = first_app
                             .file_stem()
                             .and_then(|s| s.to_str())
-                            .unwrap_or("应用")
+                            .unwrap_or_else(|| crate::i18n::shell::drop_fallback_app_name(loc))
                             .to_string();
-                        this.set_toast(
-                            format!("未在扫描列表中找到 {}，请先点击重新扫描", name),
-                            cx,
-                        );
+                        this.set_toast(crate::i18n::shell::drop_missing_app_toast(loc, &name), cx);
                     }
                 },
             ))
@@ -601,12 +648,14 @@ impl Render for AppCycleView {
                                 .items_center()
                                 .justify_between()
                                 .gap(px(12.0))
-                                .child(div().text_size(px(12.0)).text_color(p.text).child(format!(
-                                    "SmartDelete：检测到已移除 {}，发现 {} 项残留（{}）",
-                                    app_name,
-                                    res_count,
-                                    format_size(res_bytes)
-                                )))
+                                .child(div().text_size(px(12.0)).text_color(p.text).child(
+                                    crate::i18n::shell::smart_delete_banner(
+                                        loc,
+                                        &app_name,
+                                        res_count,
+                                        &format_size(res_bytes),
+                                    ),
+                                ))
                                 .child(
                                     div()
                                         .flex()
@@ -631,9 +680,11 @@ impl Render for AppCycleView {
                                                     this.clean_pending_removal(cx);
                                                 }))
                                                 .child(if self.settings.use_trash {
-                                                    "一键清理"
+                                                    crate::i18n::shell::smart_delete_clean_trash(
+                                                        loc,
+                                                    )
                                                 } else {
-                                                    "永久清理"
+                                                    crate::i18n::shell::smart_delete_clean_perm(loc)
                                                 }),
                                         )
                                         .child(
@@ -646,7 +697,9 @@ impl Render for AppCycleView {
                                                     this.pending_removal = None;
                                                     cx.notify();
                                                 }))
-                                                .child("忽略"),
+                                                .child(crate::i18n::shell::smart_delete_ignore(
+                                                    loc,
+                                                )),
                                         ),
                                 ),
                         )

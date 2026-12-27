@@ -10,11 +10,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::RuntimeSubTab;
 use crate::ui::{badge, card, progress_bar, section_header};
 
 impl AppCycleView {
     pub(crate) fn render_runtime_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let snap = &self.runtime.snapshot;
         let mem = snap.memory;
@@ -29,6 +31,8 @@ impl AppCycleView {
                 div()
                     .id("runtime-refresh-btn")
                     .cursor_pointer()
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
                     .h(px(28.0))
                     .px(px(11.0))
                     .rounded(px(8.0))
@@ -57,9 +61,9 @@ impl AppCycleView {
                         this.refresh_runtime_now(need_ports, cx);
                     }))
                     .child(if self.runtime.sampling {
-                        "采样中…"
+                        pick_for(loc, "采样中…", "Sampling…")
                     } else {
-                        "↻ 立即采样"
+                        pick_for(loc, "↻ 立即采样", "↻ Sample")
                     }),
             )
             .into_any_element();
@@ -78,8 +82,13 @@ impl AppCycleView {
             .flex_col()
             .gap(px(12.0))
             .child(section_header(
-                "运行监控",
-                "按应用家族聚合真实物理内存足迹，治理孤儿后台暗桩、临时冻结大户与释放开发端口".into(),
+                pick_for(loc, "运行监控", "Runtime"),
+                pick_for(
+                    loc,
+                    "按应用家族聚合真实物理内存足迹，治理孤儿后台暗桩、临时冻结大户与释放开发端口",
+                    "Group physical memory by app family, manage orphan daemons, freeze heavy apps, and release dev ports",
+                )
+                .into(),
                 Some(actions),
                 p,
             ))
@@ -98,10 +107,10 @@ impl AppCycleView {
                         .justify_between()
                         .gap(px(10.0))
                         .child(
-                            div().text_size(px(12.0)).text_color(p.text).child(format!(
-                                "{} 未响应优雅退出请求，可能已无响应或存在未保存对话框，是否强制终止整个进程家族？",
-                                nm
-                            )),
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(p.text)
+                                .child(i18n_rt::unresponsive_banner(loc, &nm)),
                         )
                         .child(
                             div()
@@ -122,7 +131,7 @@ impl AppCycleView {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.action_force_kill_family(fkey.clone(), cx);
                                         }))
-                                        .child("强制终止"),
+                                        .child(pick_for(loc, "强制终止", "Force Quit")),
                                 )
                                 .child(
                                     div()
@@ -134,7 +143,7 @@ impl AppCycleView {
                                             this.runtime.pending_unresponsive = None;
                                             cx.notify();
                                         }))
-                                        .child("忽略"),
+                                        .child(pick_for(loc, "忽略", "Dismiss")),
                                 ),
                         ),
                 )
@@ -152,6 +161,7 @@ impl AppCycleView {
         mem: appcycle_core::proc_ffi::SystemMemorySnapshot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let snap = &self.runtime.snapshot;
         let (p_bg, p_fg, bar_c) = match mem.pressure {
@@ -179,9 +189,13 @@ impl AppCycleView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
-                                    .child("统一内存压力"),
+                                    .child(pick_for(loc, "统一内存压力", "Memory Pressure")),
                             )
-                            .child(badge(mem.pressure.label(), p_bg, p_fg)),
+                            .child(badge(
+                                i18n_rt::memory_pressure_label(loc, mem.pressure),
+                                p_bg,
+                                p_fg,
+                            )),
                     )
                     .child(
                         div()
@@ -202,11 +216,11 @@ impl AppCycleView {
                     .text_color(p.text_subtle)
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(format!(
-                        "App {} · 联动 {} · 压缩 {}",
-                        format_size(mem.app_bytes),
-                        format_size(mem.wired_bytes),
-                        format_size(mem.compressed_bytes)
+                    .child(i18n_rt::card_mem_breakdown(
+                        loc,
+                        &format_size(mem.app_bytes),
+                        &format_size(mem.wired_bytes),
+                        &format_size(mem.compressed_bytes),
                     )),
             );
 
@@ -231,7 +245,7 @@ impl AppCycleView {
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child("交换内存 (Swap)"),
+                            .child(pick_for(loc, "交换内存 (Swap)", "Swap Used")),
                     )
                     .child(
                         div()
@@ -239,7 +253,7 @@ impl AppCycleView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(if mem.swap_used_bytes == 0 {
-                                "0 B · 零交换".into()
+                                pick_for(loc, "0 B · 零交换", "0 B · No Swap").into()
                             } else {
                                 format!(
                                     "{} / {}",
@@ -256,19 +270,14 @@ impl AppCycleView {
                     .text_color(p.text_subtle)
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(format!(
-                        "缓存文件 {} · 退出高脏页家族可真回收内存",
-                        format_size(mem.cached_files_bytes)
+                    .child(i18n_rt::card_swap_detail(
+                        loc,
+                        &format_size(mem.cached_files_bytes),
                     )),
             );
 
         let reg_frozen = appcycle_core::runtime::registered_frozen_count();
         let frozen_cnt = snap.frozen_family_count.max(usize::from(reg_frozen > 0));
-        let ports_summary = if self.runtime.ports_scanned {
-            format!("监听端口 {} 个", snap.ports.len())
-        } else {
-            "端口按需扫描".to_string()
-        };
         let card_topo = card(p)
             .p(px(12.0))
             .flex()
@@ -284,17 +293,17 @@ impl AppCycleView {
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child("活跃负载拓扑"),
+                            .child(pick_for(loc, "活跃负载拓扑", "Active Workload")),
                     )
                     .child(
                         div()
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(format!(
-                                "{} 款家族 · {} 进程",
+                            .child(i18n_rt::card_topo_counts(
+                                loc,
                                 snap.families.len(),
-                                snap.total_processes
+                                snap.total_processes,
                             )),
                     ),
             )
@@ -304,16 +313,14 @@ impl AppCycleView {
                     .items_center()
                     .justify_between()
                     .gap(px(6.0))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child(format!(
-                                "孤儿/暗桩 {} 项 · {}",
-                                snap.orphans.len(),
-                                ports_summary
-                            )),
-                    )
+                    .child(div().text_size(px(11.0)).text_color(p.text_subtle).child(
+                        i18n_rt::card_topo_sub(
+                            loc,
+                            snap.orphans.len(),
+                            self.runtime.ports_scanned,
+                            snap.ports.len(),
+                        ),
+                    ))
                     .when(frozen_cnt > 0, |d| {
                         d.child(
                             div()
@@ -331,7 +338,7 @@ impl AppCycleView {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.action_thaw_all_families(cx);
                                 }))
-                                .child(format!("恢复全部冻结 ({})", frozen_cnt)),
+                                .child(i18n_rt::btn_thaw_all(loc, frozen_cnt)),
                         )
                     }),
             );
@@ -347,25 +354,26 @@ impl AppCycleView {
     }
 
     fn render_runtime_sub_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let snap = &self.runtime.snapshot;
         let cur = self.runtime.tab;
         let tabs = [
             (
                 RuntimeSubTab::Families,
-                format!("应用家族 ({})", snap.families.len()),
+                i18n_rt::tab_families(loc, snap.families.len()),
             ),
             (
                 RuntimeSubTab::Orphans,
-                format!("孤儿与后台暗桩 ({})", snap.orphans.len()),
+                i18n_rt::tab_orphans(loc, snap.orphans.len()),
             ),
             (
                 RuntimeSubTab::Ports,
-                if !self.runtime.ports_scanned && cur != RuntimeSubTab::Ports {
-                    "本地端口雷达".into()
-                } else {
-                    format!("本地端口雷达 ({})", snap.ports.len())
-                },
+                i18n_rt::tab_ports(
+                    loc,
+                    self.runtime.ports_scanned || cur == RuntimeSubTab::Ports,
+                    snap.ports.len(),
+                ),
             ),
         ];
 
@@ -423,9 +431,9 @@ impl AppCycleView {
                             cx.notify();
                         }))
                         .child(if self.runtime.sort_by_cpu {
-                            "排序：CPU 占用 ↓"
+                            pick_for(loc, "排序：CPU 占用 ↓", "Sort: CPU ↓")
                         } else {
-                            "排序：物理内存 ↓"
+                            pick_for(loc, "排序：物理内存 ↓", "Sort: Memory ↓")
                         }),
                 )
             })
@@ -433,6 +441,7 @@ impl AppCycleView {
     }
 
     fn render_runtime_families_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = current_locale();
         let p = self.p();
         let q = self
             .runtime
@@ -493,7 +502,11 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(12.0))
                                 .text_color(p.text_subtle)
-                                .child("没有匹配的应用进程家族"),
+                                .child(pick_for(
+                                    loc,
+                                    "没有匹配的应用进程家族",
+                                    "No matching app process families",
+                                )),
                         )
                     })
                     .children(

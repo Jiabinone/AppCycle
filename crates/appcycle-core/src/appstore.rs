@@ -68,17 +68,30 @@ pub fn is_valid_mas_app_id(id: &str) -> bool {
 /// 通过 Homebrew 一键安装 `mas` CLI 工具（支持 Touch ID / 内置授权框）。
 pub fn install_mas_via_homebrew() -> Result<String, String> {
     if crate::settings::offline_checks() {
-        return Err("当前已开启离线模式，无法联网安装 mas".into());
+        return Err(crate::i18n::pick(
+            "当前已开启离线模式，无法联网安装 mas",
+            "Offline mode is enabled; cannot install mas over the network",
+        )
+        .into());
     }
     if find_mas().is_some() {
-        return Ok("本机已安装 mas".into());
+        return Ok(crate::i18n::pick("本机已安装 mas", "mas is already installed").into());
     }
     let Some(brew) = crate::homebrew::find_brew() else {
-        return Err("未检测到 Homebrew，请先安装 Homebrew 后再安装 mas".into());
+        return Err(crate::i18n::pick(
+            "未检测到 Homebrew，请先安装 Homebrew 后再安装 mas",
+            "Homebrew not detected; install Homebrew first before installing mas",
+        )
+        .into());
     };
     let exec_install = |use_askpass: bool| {
         let askpass = use_askpass
-            .then(|| crate::brew_askpass::prepare_brew_askpass("安装 mas"))
+            .then(|| {
+                crate::brew_askpass::prepare_brew_askpass(crate::i18n::pick(
+                    "安装 mas",
+                    "Install mas",
+                ))
+            })
             .flatten();
         let mut cmd = Command::new(brew);
         cmd.args(["install", "--formula", "--", "mas"])
@@ -89,25 +102,53 @@ pub fn install_mas_via_homebrew() -> Result<String, String> {
         cmd.output()
     };
     let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
-    let mut out =
-        exec_install(!touch_id).map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+    let mut out = exec_install(!touch_id).map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick(
+                "调用 brew install mas 失败",
+                "Failed to run brew install mas"
+            ),
+            e
+        )
+    })?;
     if !out.status.success() && touch_id {
         let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
         if se.contains("terminal is required") || se.contains("password is required") {
-            out = exec_install(true).map_err(|e| format!("调用 brew install mas 失败: {}", e))?;
+            out = exec_install(true).map_err(|e| {
+                format!(
+                    "{}: {}",
+                    crate::i18n::pick(
+                        "调用 brew install mas 失败",
+                        "Failed to run brew install mas"
+                    ),
+                    e
+                )
+            })?;
         }
     }
     if out.status.success() && find_mas().is_some() {
-        Ok("已成功安装 mas，已启用原生 Mac App Store 更新引擎".into())
+        Ok(crate::i18n::pick(
+            "已成功安装 mas，已启用原生 Mac App Store 更新引擎",
+            "Installed mas; native Mac App Store update engine enabled",
+        )
+        .into())
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
             return Err(auth_err.to_string());
         }
         Err(if stderr.is_empty() {
-            "brew install mas 未成功完成".into()
+            crate::i18n::pick(
+                "brew install mas 未成功完成",
+                "brew install mas did not complete successfully",
+            )
+            .into()
         } else {
-            format!("安装 mas 失败：{}", stderr)
+            match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => format!("安装 mas 失败：{}", stderr),
+                crate::i18n::Locale::En => format!("Failed to install mas: {}", stderr),
+            }
         })
     }
 }
@@ -117,15 +158,18 @@ pub fn install_mas_via_homebrew() -> Result<String, String> {
 /// 当遇到 `root:wheel` 商店应用提示权限不足时，直接返回错误并由前端无缝接力唤起系统官方 App Store 完成更新。
 pub fn upgrade_mas_app(adam_id: &str) -> Result<String, String> {
     if !is_valid_mas_app_id(adam_id) {
-        return Err(format!("无效的 App Store 应用 ID：{}", adam_id));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("无效的 App Store 应用 ID：{}", adam_id),
+            crate::i18n::Locale::En => format!("Invalid App Store app ID: {}", adam_id),
+        });
     }
     let Some(mas) = find_mas() else {
-        return Err("未检测到 mas CLI".into());
+        return Err(crate::i18n::pick("未检测到 mas CLI", "mas CLI not detected").into());
     };
     let Some((ok, combined)) =
         run_mas_with_timeout(mas, &["upgrade", "--", adam_id], Duration::from_secs(180))
     else {
-        return Err("mas upgrade 执行超时".into());
+        return Err(crate::i18n::pick("mas upgrade 执行超时", "mas upgrade timed out").into());
     };
     let lower = combined.to_ascii_lowercase();
     if !ok
@@ -138,10 +182,18 @@ pub fn upgrade_mas_app(adam_id: &str) -> Result<String, String> {
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty() && !l.starts_with("Warning:"))
-            .unwrap_or("需要系统 App Store 授权");
+            .unwrap_or_else(|| {
+                crate::i18n::pick(
+                    "需要系统 App Store 授权",
+                    "System App Store authorization required",
+                )
+            });
         return Err(first_err.to_string());
     }
-    Ok(format!("已通过 mas 完成升级 (#{})", adam_id))
+    Ok(match crate::i18n::current_locale() {
+        crate::i18n::Locale::ZhHans => format!("已通过 mas 完成升级 (#{})", adam_id),
+        crate::i18n::Locale::En => format!("Upgraded via mas (#{})", adam_id),
+    })
 }
 
 /// 带超时保护运行 `mas` 子命令，自动注入 `MAS_NO_AUTO_INDEX=1` 避免触发后台 Spotlight 重建阻塞。
@@ -356,7 +408,11 @@ where
     }
     let outdated = parse_mas_outdated_output(&stdout);
     if outdated.is_empty() {
-        on_progress(1, 1, "mas 已完成校验");
+        on_progress(
+            1,
+            1,
+            crate::i18n::pick("mas 已完成校验", "mas check complete"),
+        );
         return Some(Vec::new());
     }
 
@@ -413,7 +469,14 @@ where
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
-                notes: format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id),
+                notes: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => {
+                        format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id)
+                    }
+                    crate::i18n::Locale::En => {
+                        format!("Source: Native Mac App Store engine (mas #{})", adam_id)
+                    }
+                },
             });
         } else {
             updates.push(UpdateItem {
@@ -432,7 +495,14 @@ where
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
-                notes: format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id),
+                notes: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => {
+                        format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id)
+                    }
+                    crate::i18n::Locale::En => {
+                        format!("Source: Native Mac App Store engine (mas #{})", adam_id)
+                    }
+                },
             });
         }
     }
@@ -525,8 +595,17 @@ where
                         && is_newer_than_app(&latest, &t.version, t.build_version.as_deref())
                     {
                         let note_text = notes
-                            .map(|n| format!("App Store 新版本：{}", n))
-                            .unwrap_or_else(|| "来源：Apple iTunes 公开目录检测".into());
+                            .map(|n| match crate::i18n::current_locale() {
+                                crate::i18n::Locale::ZhHans => format!("App Store 新版本：{}", n),
+                                crate::i18n::Locale::En => format!("App Store update: {}", n),
+                            })
+                            .unwrap_or_else(|| {
+                                crate::i18n::pick(
+                                    "来源：Apple iTunes 公开目录检测",
+                                    "Source: Apple iTunes public catalog",
+                                )
+                                .into()
+                            });
                         let from_disp = display_installed_version(
                             &t.version,
                             t.build_version.as_deref(),

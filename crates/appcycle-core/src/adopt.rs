@@ -36,13 +36,25 @@ pub struct AdoptCandidate {
 impl AdoptCandidate {
     pub fn strategy_summary(&self) -> &'static str {
         if self.is_same_version {
-            "版本一致：优先无损接管（--adopt），保留现有应用与全部数据"
+            crate::i18n::pick(
+                "版本一致：优先无损接管（--adopt），保留现有应用与全部数据",
+                "Same version: lossless adoption (--adopt) first, keeping app and all data",
+            )
         } else if self.is_upgrade {
-            "远端有更新：下载新版覆盖本体并接入 Homebrew（保留全部用户数据）"
+            crate::i18n::pick(
+                "远端有更新：下载新版覆盖本体并接入 Homebrew（保留全部用户数据）",
+                "Update available: download new version, replace bundle, and adopt into Homebrew (keeps all user data)",
+            )
         } else if self.is_downgrade {
-            "注意：Cask 收录版本低于本机当前版本，强行接管会导致应用降级"
+            crate::i18n::pick(
+                "注意：Cask 收录版本低于本机当前版本，强行接管会导致应用降级",
+                "Warning: Cask version is older than installed version; adopting will downgrade the app",
+            )
         } else {
-            "下载 Cask 产物并接入 Homebrew 统一管理（保留全部用户数据）"
+            crate::i18n::pick(
+                "下载 Cask 产物并接入 Homebrew 统一管理（保留全部用户数据）",
+                "Download Cask bundle and adopt into Homebrew management (keeps all user data)",
+            )
         }
     }
 }
@@ -340,7 +352,13 @@ where
     F: FnMut(f32, &str) + Send,
 {
     let askpass = use_askpass
-        .then(|| crate::brew_askpass::prepare_brew_askpass(&format!("接管 {}", token)))
+        .then(|| {
+            let reason = match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => format!("接管 {}", token),
+                crate::i18n::Locale::En => format!("Adopt {}", token),
+            };
+            crate::brew_askpass::prepare_brew_askpass(&reason)
+        })
         .flatten();
     let mut cmd = Command::new(brew);
     cmd.args(["install", "--cask", flag, "--", token])
@@ -351,15 +369,24 @@ where
         .stderr(Stdio::piped());
     crate::brew_askpass::apply_brew_sudo_askpass(&mut cmd, askpass.as_ref());
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("启动 brew install 失败: {}", e))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("启动 brew install 失败", "Failed to start brew install"),
+            e
+        )
+    })?;
 
     let last_line = Arc::new(Mutex::new(String::new()));
     let sudo_info = Arc::new(Mutex::new((false, None::<&'static str>)));
     let prog_state = Arc::new(Mutex::new((
         base_ratio,
-        format!("正在执行 brew install --cask {} {}…", flag, token),
+        match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => {
+                format!("正在执行 brew install --cask {} {}…", flag, token)
+            }
+            crate::i18n::Locale::En => format!("Running brew install --cask {} {}…", flag, token),
+        },
     )));
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -405,7 +432,11 @@ where
                         if let Ok(mut st) = state.lock() {
                             if let Some(pct) = parse_brew_percent(&line) {
                                 st.0 = (0.20 + 0.55 * pct).clamp(st.0, 0.78);
-                                st.1 = format!("下载中 {}%", (pct * 100.0).round() as u32);
+                                st.1 = format!(
+                                    "{} {}%",
+                                    crate::i18n::pick("下载中", "Downloading"),
+                                    (pct * 100.0).round() as u32
+                                );
                             } else if line.contains("Downloading") || line.contains("Fetching") {
                                 st.0 = st.0.max(0.20);
                                 st.1 = line.chars().take(48).collect();
@@ -414,10 +445,18 @@ where
                                 || line.contains("Adopting")
                             {
                                 st.0 = st.0.max(0.82);
-                                st.1 = "正在接管并写入 Caskroom…".into();
+                                st.1 = crate::i18n::pick(
+                                    "正在接管并写入 Caskroom…",
+                                    "Adopting and registering in Caskroom…",
+                                )
+                                .into();
                             } else if line.contains("was successfully installed") {
                                 st.0 = 0.98;
-                                st.1 = "Homebrew 接管完成".into();
+                                st.1 = crate::i18n::pick(
+                                    "Homebrew 接管完成",
+                                    "Homebrew adoption complete",
+                                )
+                                .into();
                             }
                         }
                     } else {
@@ -448,14 +487,20 @@ where
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) => std::thread::sleep(Duration::from_millis(120)),
-            Err(e) => return Err(format!("等待 brew 结束失败: {}", e)),
+            Err(e) => {
+                return Err(format!(
+                    "{}: {}",
+                    crate::i18n::pick("等待 brew 结束失败", "Failed waiting for brew to exit"),
+                    e
+                ));
+            }
         }
     };
     let _ = t1.join();
     let _ = t2.join();
 
     if status.success() {
-        on_progress(1.0, "接管完成");
+        on_progress(1.0, crate::i18n::pick("接管完成", "Adoption complete"));
         Ok(Ok(()))
     } else {
         let (needs_fallback, auth_err) = sudo_info.lock().map(|g| *g).unwrap_or((false, None));
@@ -464,7 +509,12 @@ where
         }
         let tail = last_line.lock().ok().map(|s| s.clone()).unwrap_or_default();
         let err_msg = if tail.is_empty() {
-            format!("brew install --cask {} {} 执行失败", flag, token)
+            match crate::i18n::current_locale() {
+                crate::i18n::Locale::ZhHans => {
+                    format!("brew install --cask {} {} 执行失败", flag, token)
+                }
+                crate::i18n::Locale::En => format!("brew install --cask {} {} failed", flag, token),
+            }
         } else {
             tail
         };
@@ -493,7 +543,13 @@ where
     )? {
         Ok(()) => Ok(()),
         Err((needs_fallback, _)) if touch_id && needs_fallback => {
-            on_progress(0.78, "切换至密码授权继续接管…");
+            on_progress(
+                0.78,
+                crate::i18n::pick(
+                    "切换至密码授权继续接管…",
+                    "Switching to password authorization to continue adoption…",
+                ),
+            );
             match run_brew_cask_install_stream_once(
                 brew,
                 token,
@@ -525,41 +581,83 @@ pub fn adopt_app_to_homebrew_with_progress<F>(
 where
     F: FnMut(f32, &str) + Send,
 {
-    let brew = find_brew().ok_or_else(|| "未检测到本机 Homebrew，请先安装 brew".to_string())?;
+    let brew = find_brew().ok_or_else(|| {
+        crate::i18n::pick(
+            "未检测到本机 Homebrew，请先安装 brew",
+            "Homebrew not detected; please install brew first",
+        )
+        .to_string()
+    })?;
     if !is_valid_cask_token(token) {
-        return Err(format!("非法的 Cask token：{}", token));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("非法的 Cask token：{}", token),
+            crate::i18n::Locale::En => format!("Invalid Cask token: {}", token),
+        });
     }
     if top_level_applications_bundle_name(app_path).is_none() {
-        return Err("仅支持接管位于 /Applications 根目录下的应用".into());
+        return Err(crate::i18n::pick(
+            "仅支持接管位于 /Applications 根目录下的应用",
+            "Only apps directly inside /Applications can be adopted",
+        )
+        .into());
     }
     let path_obj = Path::new(app_path);
     if is_protected_path(path_obj) {
-        return Err("受系统保护的应用不可接管".into());
+        return Err(crate::i18n::pick(
+            "受系统保护的应用不可接管",
+            "System-protected apps cannot be adopted",
+        )
+        .into());
     }
     let meta =
-        std::fs::symlink_metadata(path_obj).map_err(|e| format!("无法读取目标应用：{}", e))?;
+        std::fs::symlink_metadata(path_obj).map_err(|e| match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("无法读取目标应用：{}", e),
+            crate::i18n::Locale::En => format!("Unable to inspect target app: {}", e),
+        })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("目标应用路径不是标准 .app 目录（或为软链接），已中止接管".into());
+        return Err(crate::i18n::pick(
+            "目标应用路径不是标准 .app 目录（或为软链接），已中止接管",
+            "Target path is not a standard .app directory (or is a symlink); adoption aborted",
+        )
+        .into());
     }
 
     if running {
-        on_progress(0.06, &format!("正在退出运行中的 {}…", app_name));
+        let msg = match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("正在退出运行中的 {}…", app_name),
+            crate::i18n::Locale::En => format!("Quitting running {}…", app_name),
+        };
+        on_progress(0.06, &msg);
         let _ = quit_app(bundle_id, app_name);
         std::thread::sleep(Duration::from_millis(450));
     }
 
     let used_adopt = if try_adopt_first {
-        on_progress(0.10, &format!("尝试无损接管 {} (--adopt)…", token));
+        let msg = match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("尝试无损接管 {} (--adopt)…", token),
+            crate::i18n::Locale::En => format!("Trying lossless adoption for {} (--adopt)…", token),
+        };
+        on_progress(0.10, &msg);
         match run_brew_cask_install_stream(brew, token, "--adopt", 0.12, &mut on_progress) {
             Ok(()) => true,
             Err(_) => {
-                on_progress(0.15, "本地包内容存在差异，切换为覆盖接管 (--force)…");
+                on_progress(
+                    0.15,
+                    crate::i18n::pick(
+                        "本地包内容存在差异，切换为覆盖接管 (--force)…",
+                        "Local bundle differs; falling back to force adoption (--force)…",
+                    ),
+                );
                 run_brew_cask_install_stream(brew, token, "--force", 0.18, &mut on_progress)?;
                 false
             }
         }
     } else {
-        on_progress(0.10, &format!("正在通过 Homebrew 接管 {}…", token));
+        let msg = match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("正在通过 Homebrew 接管 {}…", token),
+            crate::i18n::Locale::En => format!("Adopting {} via Homebrew…", token),
+        };
+        on_progress(0.10, &msg);
         run_brew_cask_install_stream(brew, token, "--force", 0.12, &mut on_progress)?;
         false
     };

@@ -205,7 +205,13 @@ pub fn clear_icon_cache() -> Result<usize, String> {
     };
     let mut removed = 0usize;
     for entry in std::fs::read_dir(&dir)
-        .map_err(|e| format!("读取缓存目录失败: {}", e))?
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("读取缓存目录失败", "Failed to read cache directory"),
+                e
+            )
+        })?
         .flatten()
     {
         let p = entry.path();

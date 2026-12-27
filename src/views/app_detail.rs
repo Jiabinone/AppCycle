@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{apps as t, current_locale};
 use crate::ui::{app_icon, badge, card, checkbox, divider_h};
 use crate::views::meta_tile;
 
@@ -18,6 +19,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let (data_bytes, cache_bytes) = (app.data_size_bytes(), app.cache_size_bytes());
         let binary_ratio = app.binary_size_bytes as f32 / app.total_size_bytes().max(1) as f32;
         let selected_res_bytes = app.selected_residual_bytes();
@@ -79,13 +81,14 @@ impl AppCycleView {
                                                     )
                                                     .when(app.running, |d| {
                                                         d.child(badge(
-                                                            "运行中",
+                                                            t::filter_running(loc),
                                                             p.success_soft,
                                                             p.success,
                                                         ))
                                                     })
                                                     .when(
-                                                        self.settings.is_app_ignored(&app.bundle_id)
+                                                        self.settings
+                                                            .is_app_ignored(&app.bundle_id)
                                                             || app
                                                                 .new_version
                                                                 .as_deref()
@@ -108,16 +111,19 @@ impl AppCycleView {
                                                                                 .unignore_key(&bid);
                                                                             this.save_settings(cx);
                                                                             this.set_toast(
-                                                                                format!(
-                                                                                    "已恢复 {} 的更新提醒",
-                                                                                    nm
+                                                                                t::unignore_toast(
+                                                                                    current_locale(
+                                                                                    ),
+                                                                                    &nm,
                                                                                 ),
                                                                                 cx,
                                                                             );
                                                                         },
                                                                     ))
                                                                     .child(badge(
-                                                                        "已忽略更新 · 点此恢复",
+                                                                        t::ignored_update_badge(
+                                                                            loc,
+                                                                        ),
                                                                         p.track,
                                                                         p.text_muted,
                                                                     )),
@@ -126,7 +132,7 @@ impl AppCycleView {
                                                     )
                                                     .when(app.protected, |d| {
                                                         d.child(badge(
-                                                            "系统保护",
+                                                            t::system_protected_badge(loc),
                                                             p.warning_soft,
                                                             p.warning,
                                                         ))
@@ -136,16 +142,10 @@ impl AppCycleView {
                                                 div()
                                                     .text_size(px(12.0))
                                                     .text_color(p.text_muted)
-                                                    .child(format!(
-                                                        "版本 {}{}",
-                                                        app.version,
-                                                        app.new_version
-                                                            .as_ref()
-                                                            .map(|v| format!(
-                                                                "  →  有新版本 {}",
-                                                                v
-                                                            ))
-                                                            .unwrap_or_default()
+                                                    .child(t::version_line(
+                                                        loc,
+                                                        &app.version,
+                                                        app.new_version.as_deref(),
                                                     )),
                                             )
                                             .child(
@@ -160,7 +160,10 @@ impl AppCycleView {
                                                         move |this, _, _, cx| {
                                                             match copy_to_clipboard(&bid) {
                                                                 Ok(()) => this.set_toast(
-                                                                    format!("已复制 Bundle ID：{}", bid),
+                                                                    t::copied_bundle_id_toast(
+                                                                        current_locale(),
+                                                                        &bid,
+                                                                    ),
                                                                     cx,
                                                                 ),
                                                                 Err(e) => this.set_toast(e, cx),
@@ -185,10 +188,9 @@ impl AppCycleView {
                                             .child(format_size(app.total_size_bytes())),
                                     )
                                     .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_subtle)
-                                            .child(format!("最近活动：{}", app.last_opened_label)),
+                                        div().text_size(px(11.0)).text_color(p.text_subtle).child(
+                                            t::last_active_label(loc, &app.last_opened_label),
+                                        ),
                                     ),
                             ),
                     )
@@ -197,28 +199,32 @@ impl AppCycleView {
                             .grid()
                             .grid_cols(2)
                             .gap(px(8.0))
-                            .child(meta_tile("安装来源", app.source_label().to_string(), p))
                             .child(meta_tile(
-                                "芯片架构",
+                                t::meta_install_source(loc),
+                                app.source_label().to_string(),
+                                p,
+                            ))
+                            .child(meta_tile(
+                                t::meta_arch(loc),
                                 if app.arch == Arch::Universal && !app.is_web_app() {
-                                    "Universal（含双架构，可评估瘦身）".into()
+                                    t::meta_arch_universal_hint(loc).into()
                                 } else {
                                     app.arch_label().to_string()
                                 },
                                 p,
                             ))
                             .child(meta_tile(
-                                "更新通道",
+                                t::meta_update_channel(loc),
                                 if app.is_web_app() {
-                                    "随网站实时更新".into()
+                                    t::meta_channel_webapp(loc).into()
                                 } else if app.sparkle_feed.is_some() {
-                                    "Sparkle 自动更新源已检测".into()
+                                    t::meta_channel_sparkle(loc).into()
                                 } else {
                                     app.signed_by.clone()
                                 },
                                 p,
                             ))
-                            .child(meta_tile("安装位置", app.path.clone(), p)),
+                            .child(meta_tile(t::meta_install_path(loc), app.path.clone(), p)),
                     )
                     .when_some(self.render_app_runtime_strip(app, cx), |d, strip| {
                         d.child(strip)
@@ -246,7 +252,7 @@ impl AppCycleView {
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .child("空间构成"),
+                                            .child(t::space_breakdown_title(loc)),
                                     )
                                     .child(
                                         div()
@@ -255,14 +261,11 @@ impl AppCycleView {
                                             .gap(px(12.0))
                                             .text_size(px(11.0))
                                             .text_color(p.text_muted)
-                                            .child(format!(
-                                                "本体 {}",
-                                                format_size(app.binary_size_bytes)
+                                            .child(t::space_binary(
+                                                loc,
+                                                &format_size(app.binary_size_bytes),
                                             ))
-                                            .child(format!(
-                                                "关联数据 {}",
-                                                format_size(data_bytes)
-                                            )),
+                                            .child(t::space_data(loc, &format_size(data_bytes))),
                                     ),
                             )
                             .child(
@@ -310,64 +313,51 @@ impl AppCycleView {
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .child(format!(
-                                                "同系列应用（{} 款关联）",
-                                                siblings.len()
-                                            )),
+                                            .child(t::sibling_apps_title(loc, siblings.len())),
                                     )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .gap(px(8.0))
-                                            .children(siblings.into_iter().map(|sib| {
-                                                let sib_id = sib.id;
-                                                let role = sib.companion_role();
-                                                div()
-                                                    .id(("sibling-app", sib_id))
-                                                    .cursor_pointer()
-                                                    .px(px(10.0))
-                                                    .py(px(6.0))
-                                                    .rounded(px(8.0))
-                                                    .bg(p.surface)
-                                                    .border_1()
-                                                    .border_color(p.border)
-                                                    .hover(|s| s.border_color(p.accent))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.focus_app_in_list(sib_id, false, cx);
-                                                    }))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(8.0))
-                                                    .child(app_icon(
-                                                        sib.icon_png_path.clone(),
-                                                        sib.icon_text.clone(),
-                                                        sib.icon_color,
-                                                        20.0,
-                                                    ))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(12.0))
-                                                            .text_color(p.text)
-                                                            .child(sib.name.clone()),
-                                                    )
-                                                    .when_some(role, |dd, r| {
-                                                        dd.child(badge(
-                                                            r,
-                                                            p.accent_soft,
-                                                            p.accent_text,
-                                                        ))
-                                                    })
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.0))
-                                                            .text_color(p.text_subtle)
-                                                            .child(format_size(
-                                                                sib.total_size_bytes(),
-                                                            )),
-                                                    )
-                                            })),
-                                    ),
+                                    .child(div().flex().flex_wrap().gap(px(8.0)).children(
+                                        siblings.into_iter().map(|sib| {
+                                            let sib_id = sib.id;
+                                            let role = sib.companion_role();
+                                            div()
+                                                .id(("sibling-app", sib_id))
+                                                .cursor_pointer()
+                                                .px(px(10.0))
+                                                .py(px(6.0))
+                                                .rounded(px(8.0))
+                                                .bg(p.surface)
+                                                .border_1()
+                                                .border_color(p.border)
+                                                .hover(|s| s.border_color(p.accent))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.focus_app_in_list(sib_id, false, cx);
+                                                }))
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(8.0))
+                                                .child(app_icon(
+                                                    sib.icon_png_path.clone(),
+                                                    sib.icon_text.clone(),
+                                                    sib.icon_color,
+                                                    20.0,
+                                                ))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.0))
+                                                        .text_color(p.text)
+                                                        .child(sib.name.clone()),
+                                                )
+                                                .when_some(role, |dd, r| {
+                                                    dd.child(badge(r, p.accent_soft, p.accent_text))
+                                                })
+                                                .child(
+                                                    div()
+                                                        .text_size(px(11.0))
+                                                        .text_color(p.text_subtle)
+                                                        .child(format_size(sib.total_size_bytes())),
+                                                )
+                                        }),
+                                    )),
                             )
                         },
                     )
@@ -386,20 +376,16 @@ impl AppCycleView {
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.text)
-                                            .child(format!(
-                                                "关联文件与缓存 ({})",
-                                                app.residuals.len()
-                                            )),
+                                            .child(t::residuals_title(loc, app.residuals.len())),
                                     )
                                     .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_subtle)
-                                            .child(format!(
-                                                "已勾选 {} 项 · {}",
+                                        div().text_size(px(11.0)).text_color(p.text_subtle).child(
+                                            t::residuals_selected(
+                                                loc,
                                                 selected_res_count,
-                                                format_size(selected_res_bytes)
-                                            )),
+                                                &format_size(selected_res_bytes),
+                                            ),
+                                        ),
                                     ),
                             )
                             .when(app.residuals.is_empty(), |d| {
@@ -412,7 +398,7 @@ impl AppCycleView {
                                         .border_color(p.border)
                                         .text_size(px(12.0))
                                         .text_color(p.text_subtle)
-                                        .child("未检测到关联残留文件"),
+                                        .child(t::residuals_empty(loc)),
                                 )
                             })
                             .children(app.residuals.iter().map(|res| {
@@ -476,8 +462,10 @@ impl AppCycleView {
                                                                     p.warning_soft
                                                                 } else if res.is_cache {
                                                                     p.success_soft
-                                                                } else if res.category == "Preferences"
-                                                                    || res.category == "LaunchAgents"
+                                                                } else if res.category
+                                                                    == "Preferences"
+                                                                    || res.category
+                                                                        == "LaunchAgents"
                                                                 {
                                                                     p.accent_soft
                                                                 } else {
@@ -487,8 +475,10 @@ impl AppCycleView {
                                                                     p.warning
                                                                 } else if res.is_cache {
                                                                     p.success
-                                                                } else if res.category == "Preferences"
-                                                                    || res.category == "LaunchAgents"
+                                                                } else if res.category
+                                                                    == "Preferences"
+                                                                    || res.category
+                                                                        == "LaunchAgents"
                                                                 {
                                                                     p.accent_text
                                                                 } else {
@@ -507,9 +497,9 @@ impl AppCycleView {
                                                             div()
                                                                 .text_size(px(10.0))
                                                                 .text_color(p.warning)
-                                                                .child(format!(
-                                                                    "同时被 {} 使用 · 默认不勾选以防误删",
-                                                                    res.shared_with.join("、")
+                                                                .child(t::residual_shared_hint(
+                                                                    loc,
+                                                                    &res.shared_with,
                                                                 )),
                                                         )
                                                     }),
@@ -530,30 +520,46 @@ impl AppCycleView {
             .child(divider_h(p))
             .child(
                 div()
-                    .flex_shrink_0().px(px(16.0)).py(px(10.0)).bg(p.surface_elevated)
-                    .flex().flex_col().gap(px(8.0))
-                    .when_some(self.render_detail_adopt_progress(app_id), |d, bar| d.child(bar))
+                    .flex_shrink_0()
+                    .px(px(16.0))
+                    .py(px(10.0))
+                    .bg(p.surface_elevated)
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .when_some(self.render_detail_adopt_progress(app_id), |d, bar| {
+                        d.child(bar)
+                    })
                     .child(
                         div()
-                            .flex().flex_wrap().items_center().gap(px(6.0))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
                             .child(
                                 div()
-                                    .id("btn-reveal").flex_shrink_0().cursor_pointer()
-                                    .px(px(10.0)).py(px(4.0)).rounded(px(6.0))
-                                    .bg(p.surface).border_1().border_color(p.border)
+                                    .id("btn-reveal")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(4.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
                                     .hover(|s| s.bg(p.surface_hover).text_color(p.text))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         match reveal_in_finder(&app_path) {
                                             Ok(()) => this.set_toast(
-                                                format!("已在 Finder 中打开：{}", app_path),
+                                                t::reveal_finder_toast(current_locale(), &app_path),
                                                 cx,
                                             ),
                                             Err(e) => this.set_toast(e, cx),
                                         }
                                     }))
-                                    .child("在 Finder 显示"),
+                                    .child(t::btn_reveal_finder(loc)),
                             )
                             .child(
                                 div()
@@ -580,7 +586,7 @@ impl AppCycleView {
                                             );
                                         }
                                     }))
-                                    .child("签名体检"),
+                                    .child(t::btn_verify_sign(loc)),
                             )
                             .when_some(self.render_detail_adopt_button(app_id, cx), |d, btn| {
                                 d.child(btn)
@@ -588,33 +594,34 @@ impl AppCycleView {
                             .when(
                                 app.arch == Arch::Universal && !app.protected && !app.is_web_app(),
                                 |d| {
-                                let slim_path = app.path.clone();
-                                let slim_name = app.name.clone();
-                                d.child(
-                                    div()
-                                        .id("btn-slim-universal")
-                                        .flex_shrink_0()
-                                        .cursor_pointer()
-                                        .px(px(10.0))
-                                        .py(px(4.0))
-                                        .rounded(px(6.0))
-                                        .bg(p.surface)
-                                        .border_1()
-                                        .border_color(p.accent)
-                                        .text_size(px(11.0))
-                                        .text_color(p.accent_text)
-                                        .hover(|s| s.bg(p.accent_soft))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.run_universal_slim(
-                                                app_id,
-                                                slim_path.clone(),
-                                                slim_name.clone(),
-                                                cx,
-                                            );
-                                        }))
-                                        .child("瘦身 (会重签)"),
-                                )
-                            })
+                                    let slim_path = app.path.clone();
+                                    let slim_name = app.name.clone();
+                                    d.child(
+                                        div()
+                                            .id("btn-slim-universal")
+                                            .flex_shrink_0()
+                                            .cursor_pointer()
+                                            .px(px(10.0))
+                                            .py(px(4.0))
+                                            .rounded(px(6.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.accent)
+                                            .text_size(px(11.0))
+                                            .text_color(p.accent_text)
+                                            .hover(|s| s.bg(p.accent_soft))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.run_universal_slim(
+                                                    app_id,
+                                                    slim_path.clone(),
+                                                    slim_name.clone(),
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(t::btn_slim_universal(loc)),
+                                    )
+                                },
+                            )
                             .when(!app.protected && !app.residuals.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -634,7 +641,7 @@ impl AppCycleView {
                                             this.reset_confirm_app_id = Some(app_id);
                                             cx.notify();
                                         }))
-                                        .child("重置配置"),
+                                        .child(t::btn_reset_app(loc)),
                                 )
                             })
                             .when(
@@ -645,33 +652,34 @@ impl AppCycleView {
                                         &app.name,
                                     ),
                                 |d| {
-                                let bid = app.bundle_id.clone();
-                                let nm = app.name.clone();
-                                d.child(
-                                    div()
-                                        .id("btn-quit-app")
-                                        .flex_shrink_0()
-                                        .cursor_pointer()
-                                        .px(px(10.0))
-                                        .py(px(4.0))
-                                        .rounded(px(6.0))
-                                        .bg(p.surface)
-                                        .border_1()
-                                        .border_color(p.warning)
-                                        .text_size(px(11.0))
-                                        .text_color(p.warning)
-                                        .hover(|s| s.bg(p.warning_soft))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.action_quit_app_entry(
-                                                app_id,
-                                                bid.clone(),
-                                                nm.clone(),
-                                                cx,
-                                            );
-                                        }))
-                                        .child("退出应用"),
-                                )
-                            }),
+                                    let bid = app.bundle_id.clone();
+                                    let nm = app.name.clone();
+                                    d.child(
+                                        div()
+                                            .id("btn-quit-app")
+                                            .flex_shrink_0()
+                                            .cursor_pointer()
+                                            .px(px(10.0))
+                                            .py(px(4.0))
+                                            .rounded(px(6.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.warning)
+                                            .text_size(px(11.0))
+                                            .text_color(p.warning)
+                                            .hover(|s| s.bg(p.warning_soft))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.action_quit_app_entry(
+                                                    app_id,
+                                                    bid.clone(),
+                                                    nm.clone(),
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(t::btn_quit_app(loc)),
+                                    )
+                                },
+                            ),
                     )
                     .child(
                         div()
@@ -704,11 +712,11 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.clean_app_cache(app_id, cx);
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        format!("仅清缓存 ({})", format_size(cache_bytes))
-                                    } else {
-                                        format!("永久清缓存 ({})", format_size(cache_bytes))
-                                    }),
+                                    .child(t::btn_clean_cache(
+                                        loc,
+                                        self.settings.use_trash,
+                                        &format_size(cache_bytes),
+                                    )),
                             )
                             .child(if app.protected {
                                 div()
@@ -719,7 +727,7 @@ impl AppCycleView {
                                     .bg(p.track)
                                     .text_size(px(12.0))
                                     .text_color(p.text_subtle)
-                                    .child("受系统保护，不可卸载")
+                                    .child(t::protected_no_uninstall(loc))
                                     .into_any_element()
                             } else {
                                 div()
@@ -745,13 +753,11 @@ impl AppCycleView {
                                             cx,
                                         );
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        "移入废纸篓卸载"
-                                    } else if self.settings.confirm_before_uninstall {
-                                        "永久删除卸载"
-                                    } else {
-                                        "直接永久卸载"
-                                    })
+                                    .child(t::btn_uninstall(
+                                        loc,
+                                        self.settings.use_trash,
+                                        self.settings.confirm_before_uninstall,
+                                    ))
                                     .into_any_element()
                             }),
                     ),

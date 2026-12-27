@@ -9,6 +9,7 @@ use gpui::{
 };
 
 use crate::app_view::NavSection;
+use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::RuntimeSubTab;
 use crate::theme::Palette;
 use crate::ui::{badge, progress_bar};
@@ -30,6 +31,7 @@ impl TrayPopoverView {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let loc = current_locale();
         let (pill_bg, pill_fg) = match mem.pressure {
             MemoryPressure::Normal => (p.success_soft, p.success),
             MemoryPressure::Warning => (p.warning_soft, p.warning),
@@ -47,19 +49,19 @@ impl TrayPopoverView {
                 format_size(mem.total_bytes)
             )
         } else {
-            "采集中…".into()
+            pick_for(loc, "采集中…", "Sampling…").into()
         };
         let swap_summary = if mem.swap_used_bytes > 0 {
-            format!(
-                "压缩 {} · Swap {}",
-                format_size(mem.compressed_bytes),
-                format_size(mem.swap_used_bytes)
+            i18n_rt::tray_swap_summary(
+                loc,
+                &format_size(mem.compressed_bytes),
+                &format_size(mem.swap_used_bytes),
             )
         } else {
-            format!(
-                "App {} · 压缩 {}",
-                format_size(mem.app_bytes),
-                format_size(mem.compressed_bytes)
+            i18n_rt::tray_app_summary(
+                loc,
+                &format_size(mem.app_bytes),
+                &format_size(mem.compressed_bytes),
             )
         };
 
@@ -92,10 +94,10 @@ impl TrayPopoverView {
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child("统一内存"),
+                                    .child(pick_for(loc, "统一内存", "Memory")),
                             )
                             .child(badge(
-                                format!("压力{}", mem.pressure.label()),
+                                i18n_rt::tray_pressure_badge(loc, mem.pressure),
                                 pill_bg,
                                 pill_fg,
                             )),
@@ -141,7 +143,7 @@ impl TrayPopoverView {
                                     }
                                 });
                             }))
-                            .child("运行监控 →"),
+                            .child(pick_for(loc, "运行监控 →", "Runtime →")),
                     ),
             )
             .when(!top_consumers.is_empty(), |d| {
@@ -226,7 +228,7 @@ impl TrayPopoverView {
                                                         });
                                                     }
                                                 })
-                                                .child("退出"),
+                                                .child(pick_for(loc, "退出", "Quit")),
                                         ),
                                 )
                         })),

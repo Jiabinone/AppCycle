@@ -461,7 +461,11 @@ where
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: true,
-            notes: "检测到 Electron Updater 远端新版本".into(),
+            notes: crate::i18n::pick(
+                "检测到 Electron Updater 远端新版本",
+                "New Electron Updater release available",
+            )
+            .into(),
         });
     }
 

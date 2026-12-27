@@ -255,7 +255,11 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: Some(dl),
-                notes: "来源：网易 MuMu 官方更新源 (mumu.nie.netease.com)".into(),
+                notes: crate::i18n::pick(
+                    "来源：网易 MuMu 官方更新源 (mumu.nie.netease.com)",
+                    "Source: NetEase MuMu official feed (mumu.nie.netease.com)",
+                )
+                .into(),
             })
         }
         VendorAdapter::AdsPowerGlobal => {
@@ -288,7 +292,11 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: Some(dl),
-                notes: "来源：AdsPower 官方下载源 (version-v2.adspower.net)".into(),
+                notes: crate::i18n::pick(
+                    "来源：AdsPower 官方下载源 (version-v2.adspower.net)",
+                    "Source: AdsPower official download feed (version-v2.adspower.net)",
+                )
+                .into(),
             })
         }
         VendorAdapter::V2rayN => {
@@ -322,7 +330,11 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: dl,
-                notes: "来源：GitHub 官方 Release (2dust/v2rayN)".into(),
+                notes: crate::i18n::pick(
+                    "来源：GitHub 官方 Release (2dust/v2rayN)",
+                    "Source: Official GitHub Release (2dust/v2rayN)",
+                )
+                .into(),
             })
         }
         VendorAdapter::JetBrains(code) => {
@@ -369,7 +381,12 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: dl,
-                notes: format!("来源：JetBrains 官方发布源 ({})", code),
+                notes: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => format!("来源：JetBrains 官方发布源 ({})", code),
+                    crate::i18n::Locale::En => {
+                        format!("Source: JetBrains official release feed ({})", code)
+                    }
+                },
             })
         }
     }

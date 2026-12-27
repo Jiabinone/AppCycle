@@ -7,6 +7,7 @@ use gpui::{
 use std::collections::HashMap;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{apps as t, current_locale};
 use crate::ui::{app_icon, badge};
 
 impl AppCycleView {
@@ -16,6 +17,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let p = self.p();
+        let loc = current_locale();
         let target_scroll_id = self.pending_scroll_app_id.take();
         if !self.group_by_suite {
             if let Some(tid) = target_scroll_id
@@ -158,13 +160,13 @@ impl AppCycleView {
                                             .items_center()
                                             .gap(px(5.0))
                                             .child(badge(
-                                                format!("套件 · {} 款", count),
+                                                t::suite_badge(loc, count),
                                                 p.track,
                                                 p.text_muted,
                                             ))
                                             .when(any_update, |d| {
                                                 d.child(badge(
-                                                    "可更新",
+                                                    t::updatable_badge(loc),
                                                     p.accent_soft,
                                                     p.accent_text,
                                                 ))
@@ -190,7 +192,7 @@ impl AppCycleView {
                                 div()
                                     .text_size(px(10.0))
                                     .text_color(p.text_subtle)
-                                    .child("去重占用"),
+                                    .child(t::dedup_size_label(loc)),
                             ),
                     ),
             );
@@ -225,6 +227,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let selected = self.selected_app_id == Some(app.id);
         let app_id = app.id;
         let role = app.companion_role();
@@ -340,14 +343,16 @@ impl AppCycleView {
                                         app.new_version.as_deref().is_some_and(|nv| {
                                             !self.settings.is_update_ignored(&app.bundle_id, nv)
                                         }),
-                                        |d| d.child(badge("可更新", p.accent_soft, p.accent_text)),
+                                        |d| {
+                                            d.child(badge(
+                                                t::updatable_badge(loc),
+                                                p.accent_soft,
+                                                p.accent_text,
+                                            ))
+                                        },
                                     )
                                     .when_some(self.adopt.active.get(&app.id), |d, (ratio, _)| {
-                                        let txt = if *ratio > 0.0 {
-                                            format!("接管 {}%", (*ratio * 100.0).round() as u32)
-                                        } else {
-                                            "排队接管".into()
-                                        };
+                                        let txt = t::adopt_progress_badge(loc, *ratio);
                                         d.child(badge(txt, p.accent_soft, p.accent_text))
                                     }),
                             ),
@@ -361,20 +366,20 @@ impl AppCycleView {
                         (
                             format_size(mem_bytes),
                             p.accent_text,
-                            format!("磁盘 {}", format_size(app.total_size_bytes())),
+                            t::disk_size_sub(loc, &format_size(app.total_size_bytes())),
                         )
                     } else {
                         (
-                            "未运行".to_string(),
+                            t::not_running_label(loc).to_string(),
                             p.text_subtle,
-                            format!("磁盘 {}", format_size(app.total_size_bytes())),
+                            t::disk_size_sub(loc, &format_size(app.total_size_bytes())),
                         )
                     }
                 } else if mem_bytes > 0 {
                     (
                         format_size(app.total_size_bytes()),
                         p.text,
-                        format!("内存 {}", format_size(mem_bytes)),
+                        t::mem_size_sub(loc, &format_size(mem_bytes)),
                     )
                 } else {
                     (

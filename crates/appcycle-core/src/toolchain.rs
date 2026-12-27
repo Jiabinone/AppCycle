@@ -179,7 +179,7 @@ pub fn parse_npm_outdated_json(raw: &str) -> Vec<(String, String, String)> {
         let current = info
             .get("current")
             .and_then(|v| v.as_str())
-            .unwrap_or("已安装");
+            .unwrap_or_else(|| crate::i18n::pick("已安装", "Installed"));
         let latest = info
             .get("latest")
             .and_then(|v| v.as_str())
@@ -395,7 +395,11 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
-            notes: "来源：Rustup 官方工具链通道".into(),
+            notes: crate::i18n::pick(
+                "来源：Rustup 官方工具链通道",
+                "Source: Official Rustup toolchain channel",
+            )
+            .into(),
         });
         next_id += 1;
     }
@@ -413,22 +417,15 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
             continue;
         }
         let note = match tool.registry {
-            RegistryKind::Npm => {
-                format!("来源：{} 全局包 (npmjs.org)", tool.ecosystem_label)
-            }
-            RegistryKind::CratesIo => "来源：Cargo 全局工具 (crates.io)".into(),
-            RegistryKind::PyPi => {
-                format!(
-                    "来源：Python {} 隔离环境 CLI (pypi.org)",
-                    tool.ecosystem_label
-                )
-            }
-            RegistryKind::GoProxy => {
-                format!("来源：Go 全局二进制 ({})", tool.lookup_key)
-            }
-            RegistryKind::GitHubRelease => {
-                format!("来源：GitHub CLI 扩展 ({})", tool.lookup_key)
-            }
+            RegistryKind::Npm => crate::i18n_ops::toolchain_npm_notes(&tool.ecosystem_label),
+            RegistryKind::CratesIo => crate::i18n::pick(
+                "来源：Cargo 全局工具 (crates.io)",
+                "Source: Cargo global tool (crates.io)",
+            )
+            .into(),
+            RegistryKind::PyPi => crate::i18n_ops::toolchain_pypi_notes(&tool.ecosystem_label),
+            RegistryKind::GoProxy => crate::i18n_ops::toolchain_go_notes(&tool.lookup_key),
+            RegistryKind::GitHubRelease => crate::i18n_ops::toolchain_gh_notes(&tool.lookup_key),
         };
         items.push(UpdateItem {
             id: next_id,
@@ -457,17 +454,18 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
 /// 升级单个开发工具链更新项（自动补齐 GUI 缺失的 `PATH`，所有输出写入 Console 抽屉）。
 pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
     let Some((manager, rest)) = package_spec.split_once(':') else {
-        return Err(format!("无效的工具链包标识：{}", package_spec));
+        return Err(crate::i18n_verify::tc_err("spec", package_spec));
     };
 
     let (bin, args, extra_path_dir, label): (PathBuf, Vec<String>, Option<PathBuf>, String) =
         match manager {
             "rustup" => {
                 if !is_valid_rustup_channel(rest) {
-                    return Err(format!("非法的 rustup 工具链名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("rustup", rest));
                 }
                 (
-                    find_tool("rustup").ok_or_else(|| "未找到 rustup".to_string())?,
+                    find_tool("rustup")
+                        .ok_or_else(|| crate::i18n_err::toolchain_not_found("rustup"))?,
                     vec!["update".into(), "--".into(), rest.into()],
                     None,
                     format!("{} (Rustup)", rest),
@@ -475,9 +473,10 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "npm" => {
                 if !is_valid_npm_pkg(rest) {
-                    return Err(format!("非法的 npm 注册表包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("npm", rest));
                 }
-                let npm = find_tool("npm").ok_or_else(|| "未找到 npm".to_string())?;
+                let npm =
+                    find_tool("npm").ok_or_else(|| crate::i18n_err::toolchain_not_found("npm"))?;
                 let pdir = npm.parent().map(Path::to_path_buf);
                 (
                     npm,
@@ -493,16 +492,21 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "nvm" => {
                 let Some((node_ver, pkg)) = rest.split_once(':') else {
-                    return Err(format!("无效的 NVM 包标识：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("nvm_spec", rest));
                 };
                 if !is_valid_nvm_node_ver(node_ver) || !is_valid_npm_pkg(pkg) {
-                    return Err(format!("非法的 NVM 版本或包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("nvm", rest));
                 }
-                let home = home_dir().ok_or_else(|| "无法解析用户主目录".to_string())?;
+                let home = home_dir().ok_or_else(|| {
+                    crate::i18n_err::v_msg(
+                        "无法解析用户主目录",
+                        "Unable to resolve user home directory",
+                    )
+                })?;
                 let nvm_bin = home.join(".nvm/versions/node").join(node_ver).join("bin");
                 let npm = nvm_bin.join("npm");
                 if !npm.is_file() {
-                    return Err(format!("未找到 NVM {} 下的 npm", node_ver));
+                    return Err(crate::i18n_err::toolchain_nvm_npm_missing(node_ver));
                 }
                 (
                     npm,
@@ -518,10 +522,11 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "pnpm" => {
                 if !is_valid_npm_pkg(rest) {
-                    return Err(format!("非法的 pnpm 注册表包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("pnpm", rest));
                 }
                 (
-                    find_tool("pnpm").ok_or_else(|| "未找到 pnpm".to_string())?,
+                    find_tool("pnpm")
+                        .ok_or_else(|| crate::i18n_err::toolchain_not_found("pnpm"))?,
                     vec![
                         "add".into(),
                         "-g".into(),
@@ -534,10 +539,10 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "bun" => {
                 if !is_valid_npm_pkg(rest) {
-                    return Err(format!("非法的 bun 注册表包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("bun", rest));
                 }
                 (
-                    find_tool("bun").ok_or_else(|| "未找到 bun".to_string())?,
+                    find_tool("bun").ok_or_else(|| crate::i18n_err::toolchain_not_found("bun"))?,
                     vec![
                         "add".into(),
                         "-g".into(),
@@ -550,7 +555,7 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "cargo" => {
                 if !is_valid_cargo_crate(rest) {
-                    return Err(format!("非法的 Cargo crate 名称：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("cargo", rest));
                 }
                 if let Some(binstall) = find_tool("cargo-install-update") {
                     (
@@ -561,7 +566,8 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
                     )
                 } else {
                     (
-                        find_tool("cargo").ok_or_else(|| "未找到 cargo".to_string())?,
+                        find_tool("cargo")
+                            .ok_or_else(|| crate::i18n_err::toolchain_not_found("cargo"))?,
                         vec![
                             "install".into(),
                             "--locked".into(),
@@ -575,10 +581,10 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "uv" => {
                 if !is_valid_pypi_pkg(rest) {
-                    return Err(format!("非法的 PyPI 包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("pypi", rest));
                 }
                 (
-                    find_tool("uv").ok_or_else(|| "未找到 uv".to_string())?,
+                    find_tool("uv").ok_or_else(|| crate::i18n_err::toolchain_not_found("uv"))?,
                     vec!["tool".into(), "upgrade".into(), "--".into(), rest.into()],
                     None,
                     format!("{} (uv)", rest),
@@ -586,10 +592,11 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "pipx" => {
                 if !is_valid_pypi_pkg(rest) {
-                    return Err(format!("非法的 PyPI 包名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("pypi", rest));
                 }
                 (
-                    find_tool("pipx").ok_or_else(|| "未找到 pipx".to_string())?,
+                    find_tool("pipx")
+                        .ok_or_else(|| crate::i18n_err::toolchain_not_found("pipx"))?,
                     vec!["upgrade".into(), "--".into(), rest.into()],
                     None,
                     format!("{} (pipx)", rest),
@@ -597,10 +604,10 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             }
             "go" => {
                 if !is_valid_go_pkg_path(rest) {
-                    return Err(format!("非法的 Go 包路径：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("go", rest));
                 }
                 (
-                    find_tool("go").ok_or_else(|| "未找到 go".to_string())?,
+                    find_tool("go").ok_or_else(|| crate::i18n_err::toolchain_not_found("go"))?,
                     vec!["install".into(), "--".into(), format!("{}@latest", rest)],
                     None,
                     format!("{} (Go)", rest),
@@ -615,10 +622,10 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
                 if !ok_ext {
-                    return Err(format!("非法的 gh 扩展名：{}", rest));
+                    return Err(crate::i18n_verify::tc_err("gh", rest));
                 }
                 (
-                    find_tool("gh").ok_or_else(|| "未找到 gh".to_string())?,
+                    find_tool("gh").ok_or_else(|| crate::i18n_err::toolchain_not_found("gh"))?,
                     vec![
                         "extension".into(),
                         "upgrade".into(),
@@ -629,11 +636,14 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
                     format!("{} (gh)", rest),
                 )
             }
-            _ => return Err(format!("不支持的工具链管理器：{}", manager)),
+            _ => {
+                return Err(crate::i18n_verify::tc_err("unsupported", manager));
+            }
         };
 
+    let tag = crate::i18n::pick("工具链", "Toolchain");
     append_console_log(
-        "工具链",
+        tag,
         &format!("$ {} {}", bin.display(), args.join(" ")),
         false,
     );
@@ -642,23 +652,23 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
         .env("PATH", enriched_dev_path(extra_path_dir.as_deref()))
         .env("NO_COLOR", "1")
         .output()
-        .map_err(|e| format!("执行 {} 升级失败：{}", manager, e))?;
-    append_console_block("工具链", &String::from_utf8_lossy(&out.stdout), false);
+        .map_err(|e| crate::i18n_err::toolchain_exec_upgrade_failed(manager, e))?;
+    append_console_block(tag, &String::from_utf8_lossy(&out.stdout), false);
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     if !stderr.trim().is_empty() {
-        append_console_block("工具链", &stderr, !out.status.success());
+        append_console_block(tag, &stderr, !out.status.success());
     }
     if out.status.success() {
-        Ok(format!("已升级 {}", label))
+        Ok(crate::i18n_ops::toolchain_upgraded(&label))
     } else {
         let msg = stderr
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .unwrap_or("升级失败")
+            .unwrap_or_else(|| crate::i18n::pick("升级失败", "Upgrade failed"))
             .trim()
             .to_string();
-        Err(format!("升级 {} 失败：{}", label, msg))
+        Err(crate::i18n_err::toolchain_upgrade_failed(&label, &msg))
     }
 }
 

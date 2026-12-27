@@ -5,6 +5,8 @@ use std::process::Command;
 use plist::Value;
 
 use crate::fs_utils::{expand_home, home_dir, shorten_home};
+use crate::i18n::{current_locale, pick_for};
+use crate::i18n_core;
 use crate::models::{StartupItem, StartupScope};
 use crate::trash::remove_item;
 
@@ -20,14 +22,31 @@ pub fn is_valid_launchd_label(label: &str) -> bool {
 
 fn ensure_root_owned_daemons_dir() -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
+    let loc = current_locale();
     let dir = Path::new("/Library/LaunchDaemons");
-    let meta = std::fs::symlink_metadata(dir)
-        .map_err(|e| format!("无法检查 /Library/LaunchDaemons: {}", e))?;
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+        i18n_core::fmt1(
+            loc,
+            "无法检查 /Library/LaunchDaemons: ",
+            "Cannot inspect /Library/LaunchDaemons: ",
+            e,
+        )
+    })?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err("/Library/LaunchDaemons 不是合法的实体目录".into());
+        return Err(pick_for(
+            loc,
+            "/Library/LaunchDaemons 不是合法的实体目录",
+            "/Library/LaunchDaemons is not a valid real directory",
+        )
+        .into());
     }
     if meta.uid() != 0 || (meta.mode() & 0o022) != 0 {
-        return Err("/Library/LaunchDaemons 目录权限异常（非 root 或可被其他用户写入）".into());
+        return Err(pick_for(
+            loc,
+            "/Library/LaunchDaemons 目录权限异常（非 root 或可被其他用户写入）",
+            "/Library/LaunchDaemons has unsafe permissions (not root-owned or writable by others)",
+        )
+        .into());
     }
     Ok(())
 }
@@ -93,21 +112,45 @@ pub fn is_allowed_startup_plist(path: &Path) -> bool {
 
 /// 严格校验目标 plist 是非符号链接的常规文件，且其规范化真实路径仍位于白名单目录内。
 fn ensure_regular_startup_plist(path: &Path) -> Result<(), String> {
-    let meta = std::fs::symlink_metadata(path)
-        .map_err(|_| format!("配置文件不存在：{}", path.display()))?;
+    let loc = current_locale();
+    let meta = std::fs::symlink_metadata(path).map_err(|_| {
+        i18n_core::fmt1(
+            loc,
+            "配置文件不存在：",
+            "Configuration file not found: ",
+            path.display(),
+        )
+    })?;
     if meta.file_type().is_symlink() {
-        return Err(format!("拒绝操作符号链接自启动文件：{}", path.display()));
+        return Err(i18n_core::fmt1(
+            loc,
+            "拒绝操作符号链接自启动文件：",
+            "Refused to modify symlink startup file: ",
+            path.display(),
+        ));
     }
     if !meta.file_type().is_file() {
-        return Err(format!("配置文件不是常规文件：{}", path.display()));
+        return Err(i18n_core::fmt1(
+            loc,
+            "配置文件不是常规文件：",
+            "Configuration path is not a regular file: ",
+            path.display(),
+        ));
     }
-    let canon = path
-        .canonicalize()
-        .map_err(|e| format!("无法解析配置文件真实路径: {}", e))?;
+    let canon = path.canonicalize().map_err(|e| {
+        i18n_core::fmt1(
+            loc,
+            "无法解析配置文件真实路径: ",
+            "Failed to resolve real path of config file: ",
+            e,
+        )
+    })?;
     if !is_allowed_startup_plist(&canon) {
-        return Err(format!(
-            "配置文件真实路径超出白名单目录：{}",
-            canon.display()
+        return Err(i18n_core::fmt1(
+            loc,
+            "配置文件真实路径超出白名单目录：",
+            "Resolved config path is outside allowed directories: ",
+            canon.display(),
         ));
     }
     Ok(())
@@ -351,7 +394,7 @@ pub fn infer_startup_publisher(label: &str, program_path: Option<&str>) -> Strin
             }
         }
     }
-    "未知发布者".into()
+    pick_for(current_locale(), "未知发布者", "Unknown Publisher").into()
 }
 
 /// 校验自启动项指向的可执行文件是否已失效：
@@ -369,23 +412,49 @@ pub fn binary_is_missing(program: &str) -> bool {
 
 /// 移除自启动配置文件（先尝试 `launchctl unload`，再移入废纸篓或永久删除）。
 pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Result<(), String> {
+    let loc = current_locale();
     if label.to_lowercase().starts_with("com.apple.") {
-        return Err("系统核心服务受白名单保护，禁止移除".into());
+        return Err(pick_for(
+            loc,
+            "系统核心服务受白名单保护，禁止移除",
+            "Core system services are protected and cannot be removed",
+        )
+        .into());
     }
     let path = expand_home(path_str);
     if !is_allowed_startup_plist(&path) {
-        return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
+        return Err(i18n_core::fmt1(
+            loc,
+            "不允许操作非白名单自启动路径：",
+            "Startup path is not in the allowlist: ",
+            path.display(),
+        ));
     }
     ensure_regular_startup_plist(&path)?;
     let Some(effective_label) = read_plist_real_label(&path) else {
-        return Err("无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）".into());
+        return Err(pick_for(
+            loc,
+            "无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）",
+            "Cannot parse real Label from plist; operation rejected (fail-closed)",
+        )
+        .into());
     };
     if effective_label.to_lowercase().starts_with("com.apple.") {
-        return Err("目标 plist 属于 Apple 系统核心服务，禁止移除".into());
+        return Err(pick_for(
+            loc,
+            "目标 plist 属于 Apple 系统核心服务，禁止移除",
+            "Target plist belongs to an Apple system service and cannot be removed",
+        )
+        .into());
     }
     if path.to_string_lossy().starts_with("/Library/") {
         if !is_valid_launchd_label(&effective_label) {
-            return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
+            return Err(pick_for(
+                loc,
+                "非法的 LaunchDaemon Label，拒绝提权操作",
+                "Invalid LaunchDaemon label; privileged operation rejected",
+            )
+            .into());
         }
         ensure_root_owned_daemons_dir()?;
         crate::admin_session::session_remove_system_daemons(&[(path, effective_label)])?;
@@ -407,35 +476,61 @@ pub fn remove_startup_items_batch(
     items: &[(String, String)],
     use_trash: bool,
 ) -> Result<(usize, Vec<String>), String> {
+    let loc = current_locale();
     let mut user_targets: Vec<PathBuf> = Vec::new();
     let mut sys_targets: Vec<(PathBuf, String)> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
     for (path_str, label) in items {
         if label.to_lowercase().starts_with("com.apple.") {
-            errors.push(format!("{}：受系统保护，已跳过", label));
+            errors.push(i18n_core::batch_skip_line(
+                label,
+                "受系统保护，已跳过",
+                "protected system service, skipped",
+                loc,
+            ));
             continue;
         }
         let path = expand_home(path_str);
         if !is_allowed_startup_plist(&path) {
-            errors.push(format!("{}：非白名单路径，已跳过", path_str));
+            errors.push(i18n_core::batch_skip_line(
+                path_str,
+                "非白名单路径，已跳过",
+                "path not in allowlist, skipped",
+                loc,
+            ));
             continue;
         }
         if let Err(e) = ensure_regular_startup_plist(&path) {
-            errors.push(format!("{}：{}", label, e));
+            errors.push(format!("{}: {}", label, e));
             continue;
         }
         let Some(effective_label) = read_plist_real_label(&path) else {
-            errors.push(format!("{}：无法解析真实 Label，已拒绝", label));
+            errors.push(i18n_core::batch_skip_line(
+                label,
+                "无法解析真实 Label，已拒绝",
+                "unable to parse real Label, rejected",
+                loc,
+            ));
             continue;
         };
         if effective_label.to_lowercase().starts_with("com.apple.") {
-            errors.push(format!("{}：Apple 系统服务，已跳过", effective_label));
+            errors.push(i18n_core::batch_skip_line(
+                &effective_label,
+                "Apple 系统服务，已跳过",
+                "Apple system service, skipped",
+                loc,
+            ));
             continue;
         }
         if path.to_string_lossy().starts_with("/Library/") {
             if !is_valid_launchd_label(&effective_label) {
-                errors.push(format!("{}：非法 Label，已跳过", effective_label));
+                errors.push(i18n_core::batch_skip_line(
+                    &effective_label,
+                    "非法 Label，已跳过",
+                    "invalid Label, skipped",
+                    loc,
+                ));
                 continue;
             }
             sys_targets.push((path, effective_label));
@@ -454,7 +549,7 @@ pub fn remove_startup_items_batch(
             .output();
         match remove_item(&path.to_string_lossy(), use_trash) {
             Ok(()) => removed += 1,
-            Err(e) => errors.push(format!("{}：{}", path.display(), e)),
+            Err(e) => errors.push(format!("{}: {}", path.display(), e)),
         }
     }
 
@@ -469,23 +564,49 @@ pub fn remove_startup_items_batch(
 
 /// 真实启用/禁用用户级 LaunchAgent（通过 `launchctl` + plist `Disabled` 字段）。
 pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<(), String> {
+    let loc = current_locale();
     if label.to_lowercase().starts_with("com.apple.") {
-        return Err("系统核心服务受白名单保护，禁止操作".into());
+        return Err(pick_for(
+            loc,
+            "系统核心服务受白名单保护，禁止操作",
+            "Core system services are protected and cannot be modified",
+        )
+        .into());
     }
     let path = expand_home(path_str);
     if !is_allowed_startup_plist(&path) {
-        return Err(format!("不允许操作非白名单自启动路径：{}", path.display()));
+        return Err(i18n_core::fmt1(
+            loc,
+            "不允许操作非白名单自启动路径：",
+            "Startup path is not in the allowlist: ",
+            path.display(),
+        ));
     }
     ensure_regular_startup_plist(&path)?;
     let Some(effective_label) = read_plist_real_label(&path) else {
-        return Err("无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）".into());
+        return Err(pick_for(
+            loc,
+            "无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）",
+            "Cannot parse real Label from plist; operation rejected (fail-closed)",
+        )
+        .into());
     };
     if effective_label.to_lowercase().starts_with("com.apple.") {
-        return Err("目标 plist 属于 Apple 系统核心服务，禁止操作".into());
+        return Err(pick_for(
+            loc,
+            "目标 plist 属于 Apple 系统核心服务，禁止操作",
+            "Target plist belongs to an Apple system service and cannot be modified",
+        )
+        .into());
     }
     if path.to_string_lossy().starts_with("/Library/") {
         if !is_valid_launchd_label(&effective_label) {
-            return Err("非法的 LaunchDaemon Label，拒绝提权操作".into());
+            return Err(pick_for(
+                loc,
+                "非法的 LaunchDaemon Label，拒绝提权操作",
+                "Invalid LaunchDaemon label; privileged operation rejected",
+            )
+            .into());
         }
         ensure_root_owned_daemons_dir()?;
         return crate::admin_session::session_toggle_system_daemon(&path, &effective_label, enable);
@@ -500,10 +621,11 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
         }
     }
     let mut xml_buf = Vec::new();
-    val.to_writer_xml(&mut xml_buf)
-        .map_err(|e| format!("序列化 plist 失败: {}", e))?;
+    val.to_writer_xml(&mut xml_buf).map_err(|e| {
+        i18n_core::fmt1(loc, "序列化 plist 失败: ", "Failed to serialize plist: ", e)
+    })?;
     crate::fs_utils::write_file_atomic_nofollow(&path, &xml_buf, 0o644)
-        .map_err(|e| format!("写入 plist 失败: {}", e))?;
+        .map_err(|e| i18n_core::fmt1(loc, "写入 plist 失败: ", "Failed to write plist: ", e))?;
 
     // 同步更新 gui/<uid> 覆盖表（现代 macOS 优先参考 launchctl print-disabled 覆盖表）
     if let Some(uid) = current_uid_string() {
@@ -520,7 +642,14 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
         .args([action, "-w"])
         .arg(&path)
         .output()
-        .map_err(|e| format!("调用 launchctl 失败: {}", e))?;
+        .map_err(|e| {
+            i18n_core::fmt1(
+                loc,
+                "调用 launchctl 失败: ",
+                "Failed to invoke launchctl: ",
+                e,
+            )
+        })?;
     if out.status.success() {
         Ok(())
     } else {
@@ -529,7 +658,12 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
         if stderr.is_empty() {
             Ok(())
         } else {
-            Err(format!("plist 已更新，launchctl 返回：{}", stderr))
+            Err(i18n_core::fmt1(
+                loc,
+                "plist 已更新，launchctl 返回：",
+                "plist updated, launchctl returned: ",
+                stderr,
+            ))
         }
     }
 }
@@ -579,9 +713,13 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
                         .to_string()
                 });
             let protected = label.starts_with("com.apple.");
+            let loc = current_locale();
             let (program_path, description) =
                 if let Some(prog) = dict.get("Program").and_then(Value::as_string) {
-                    (Some(prog.to_string()), format!("启动程序：{}", prog))
+                    (
+                        Some(prog.to_string()),
+                        i18n_core::fmt1(loc, "启动程序：", "Program: ", prog),
+                    )
                 } else if let Some(arr) = dict.get("ProgramArguments").and_then(Value::as_array) {
                     let first = arr.first().and_then(Value::as_string).unwrap_or("");
                     let p_opt = if first.is_empty() {
@@ -589,9 +727,15 @@ pub fn scan_startup_items() -> Vec<StartupItem> {
                     } else {
                         Some(first.to_string())
                     };
-                    (p_opt, format!("启动命令：{}", first))
+                    (
+                        p_opt,
+                        i18n_core::fmt1(loc, "启动命令：", "Command: ", first),
+                    )
                 } else {
-                    (None, "后台 Launchd 任务配置".into())
+                    (
+                        None,
+                        pick_for(loc, "后台 Launchd 任务配置", "Background launchd task").into(),
+                    )
                 };
             let publisher = infer_startup_publisher(&label, program_path.as_deref());
             let missing_binary = program_path

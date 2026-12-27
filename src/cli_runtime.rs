@@ -9,6 +9,7 @@ use appcycle_core::runtime::{PortKillOutcome, sample_runtime_once, terminate_sin
 use appcycle_core::{AppSettings, format_size, scan_fast, serialize_pretty_json};
 
 use crate::cli::{cli_println, has_flag, parse_u32_flag, print_json, validate_flags};
+use crate::i18n::{cli as i18n_cli, current_locale};
 
 fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Duration) -> bool {
     let step = Duration::from_millis(50);
@@ -35,7 +36,7 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
     }
     let limit = match parse_u32_flag(rest, "--limit", 25) {
         Ok(0) => {
-            eprintln!("选项 --limit 必须大于 0");
+            eprintln!("{}", i18n_cli::err_limit_must_be_positive(current_locale()));
             return ExitCode::FAILURE;
         }
         Ok(n) => n as usize,
@@ -73,30 +74,34 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
         return print_json(serialize_pretty_json(&snap));
     }
 
+    let loc = current_locale();
     let mem = snap.memory;
     cli_println!(
-        "统一内存压力：{} · 已用 {} / {}（App {} · 联动 {} · 压缩 {}）· Swap {} / {}",
-        mem.pressure.label(),
-        format_size(mem.used_bytes),
-        format_size(mem.total_bytes),
-        format_size(mem.app_bytes),
-        format_size(mem.wired_bytes),
-        format_size(mem.compressed_bytes),
-        format_size(mem.swap_used_bytes),
-        format_size(mem.swap_total_bytes),
+        "{}",
+        i18n_cli::ps_memory_summary(
+            mem.pressure.label(),
+            &format_size(mem.used_bytes),
+            &format_size(mem.total_bytes),
+            &format_size(mem.app_bytes),
+            &format_size(mem.wired_bytes),
+            &format_size(mem.compressed_bytes),
+            &format_size(mem.swap_used_bytes),
+            &format_size(mem.swap_total_bytes),
+            loc,
+        )
     );
 
     if only_orphans {
         if snap.orphans.is_empty() {
-            cli_println!("当前未检测到孤儿残余进程或第三方后台常驻暗桩。");
+            cli_println!("{}", i18n_cli::ps_no_orphans(loc));
             return ExitCode::SUCCESS;
         }
-        cli_println!("检测到 {} 项孤儿与后台暗桩进程：", snap.orphans.len());
+        cli_println!("{}", i18n_cli::ps_orphans_header(snap.orphans.len(), loc));
         for o in snap.orphans.iter().take(limit) {
             let startup_tag = o
                 .matched_startup_label
                 .as_deref()
-                .map(|l| format!(" [自启动: {}]", sanitize_terminal_text(l)))
+                .map(|l| i18n_cli::ps_startup_tag(&sanitize_terminal_text(l), loc))
                 .unwrap_or_default();
             cli_println!(
                 "  - PID {:<6} {:>9}  CPU {:>5.1}%  [{}] {}{} ({})",
@@ -113,21 +118,24 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
     }
 
     cli_println!(
-        "活跃应用家族 Top {}（共 {} 款家族 / {} 个进程）：",
-        limit.min(snap.families.len()),
-        snap.families.len(),
-        snap.total_processes
+        "{}",
+        i18n_cli::ps_families_header(
+            limit.min(snap.families.len()),
+            snap.families.len(),
+            snap.total_processes,
+            loc
+        )
     );
     for f in snap.families.iter().take(limit) {
         let mut tags = Vec::new();
         if f.process_count > 1 {
-            tags.push(format!("{}进程", f.process_count));
+            tags.push(i18n_cli::ps_tag_procs(f.process_count, loc));
         }
         if f.has_rosetta {
-            tags.push("Intel转译".into());
+            tags.push(i18n_cli::ps_tag_rosetta(loc).into());
         }
         if f.is_frozen() {
-            tags.push("已冻结".into());
+            tags.push(i18n_cli::ps_tag_frozen(loc).into());
         }
         let suffix = if tags.is_empty() {
             String::new()
@@ -156,8 +164,9 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
         .filter(|a| !a.starts_with('-'))
         .map(String::as_str)
         .collect();
+    let loc = current_locale();
     if positional.len() > 1 {
-        eprintln!("ports 子命令最多接受一个端口号参数（例如：appcycle ports 3000）");
+        eprintln!("{}", i18n_cli::err_ports_too_many_args(loc));
         return ExitCode::FAILURE;
     }
     let target_port: Option<u16> = match positional.first() {
@@ -167,8 +176,8 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
                 Ok(p) if p > 0 => Some(p),
                 _ => {
                     eprintln!(
-                        "无效端口号 \"{}\"（有效范围 1..=65535）",
-                        sanitize_terminal_text(raw)
+                        "{}",
+                        i18n_cli::err_invalid_port(&sanitize_terminal_text(raw), loc)
                     );
                     return ExitCode::FAILURE;
                 }
@@ -180,9 +189,7 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
     let force = has_flag(rest, "--force");
     let do_kill = has_flag(rest, "--kill") || force;
     if do_kill && target_port.is_none() {
-        eprintln!(
-            "安全拦截：使用 --kill 或 --force 释放端口时必须显式指定端口号（例如：appcycle ports 3000 --kill）"
-        );
+        eprintln!("{}", i18n_cli::err_ports_kill_needs_port(loc));
         return ExitCode::FAILURE;
     }
 
@@ -202,7 +209,7 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
                 let empty: Vec<PortKillOutcome> = Vec::new();
                 return print_json(serialize_pretty_json(&empty));
             }
-            cli_println!("端口 :{} 当前无监听进程。", port);
+            cli_println!("{}", i18n_cli::ports_no_listener(port, loc));
             return ExitCode::SUCCESS;
         }
         let mut outcomes = Vec::new();
@@ -227,11 +234,7 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
                             pid: pt.pid,
                             process_name: pt.process_name,
                             released: true,
-                            message: if force {
-                                "已发送 SIGKILL 并确认进程退出".into()
-                            } else {
-                                "已发送 SIGTERM 并确认进程退出".into()
-                            },
+                            message: i18n_cli::ports_kill_exited(force, loc),
                         });
                     } else {
                         any_err = true;
@@ -240,7 +243,7 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
                             pid: pt.pid,
                             process_name: pt.process_name,
                             released: false,
-                            message: "信号已送达但进程尚未退出（可追加 --force 强制释放）".into(),
+                            message: i18n_cli::ports_kill_still_running(loc),
                         });
                     }
                 }
@@ -263,19 +266,25 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
         for o in &outcomes {
             if o.released {
                 cli_println!(
-                    "已释放端口 :{} · {} (PID {}) — {}",
-                    o.port,
-                    sanitize_terminal_text(&o.process_name),
-                    o.pid,
-                    sanitize_terminal_text(&o.message)
+                    "{}",
+                    i18n_cli::ports_released_line(
+                        o.port,
+                        &sanitize_terminal_text(&o.process_name),
+                        o.pid,
+                        &sanitize_terminal_text(&o.message),
+                        loc
+                    )
                 );
             } else {
                 eprintln!(
-                    "释放端口 :{} 未完成 · {} (PID {})：{}",
-                    o.port,
-                    sanitize_terminal_text(&o.process_name),
-                    o.pid,
-                    sanitize_terminal_text(&o.message)
+                    "{}",
+                    i18n_cli::ports_release_failed_line(
+                        o.port,
+                        &sanitize_terminal_text(&o.process_name),
+                        o.pid,
+                        &sanitize_terminal_text(&o.message),
+                        loc
+                    )
                 );
             }
         }
@@ -291,13 +300,13 @@ pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
     }
     if matched.is_empty() {
         if let Some(p) = target_port {
-            cli_println!("端口 :{} 当前空闲。", p);
+            cli_println!("{}", i18n_cli::ports_idle(p, loc));
         } else {
-            cli_println!("当前未检测到用户态本地监听端口。");
+            cli_println!("{}", i18n_cli::ports_none_detected(loc));
         }
         return ExitCode::SUCCESS;
     }
-    cli_println!("检测到 {} 个本地监听端口：", matched.len());
+    cli_println!("{}", i18n_cli::ports_found_header(matched.len(), loc));
     for pt in matched {
         let loc = pt.project_cwd.as_deref().unwrap_or(pt.exe_path.as_str());
         cli_println!(

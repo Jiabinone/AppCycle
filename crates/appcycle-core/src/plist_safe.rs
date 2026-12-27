@@ -24,7 +24,10 @@ impl<'a> NodeBudget<'a> {
     fn tick<E: de::Error>(self, payload_bytes: usize) -> Result<(), E> {
         let next_nodes = self.nodes.get().saturating_add(1);
         if next_nodes > MAX_PLIST_NODES {
-            return Err(E::custom("plist 节点展开数超出安全上限"));
+            return Err(E::custom(crate::i18n::pick(
+                "plist 节点展开数超出安全上限",
+                "plist node expansion count exceeds safety limit",
+            )));
         }
         let next_bytes = self
             .decoded_bytes
@@ -32,7 +35,10 @@ impl<'a> NodeBudget<'a> {
             .saturating_add(16)
             .saturating_add(payload_bytes);
         if next_bytes > MAX_PLIST_DECODED_BYTES {
-            return Err(E::custom("plist 累计解码字节数超出安全上限"));
+            return Err(E::custom(crate::i18n::pick(
+                "plist 累计解码字节数超出安全上限",
+                "plist total decoded byte size exceeds safety limit",
+            )));
         }
         self.nodes.set(next_nodes);
         self.decoded_bytes.set(next_bytes);
@@ -42,7 +48,10 @@ impl<'a> NodeBudget<'a> {
     fn add_bytes<E: de::Error>(self, len: usize) -> Result<(), E> {
         let next_bytes = self.decoded_bytes.get().saturating_add(len);
         if next_bytes > MAX_PLIST_DECODED_BYTES {
-            return Err(E::custom("plist 字符串/二进制累计解码体积超出安全上限"));
+            return Err(E::custom(crate::i18n::pick(
+                "plist 字符串/二进制累计解码体积超出安全上限",
+                "plist decoded string/binary size exceeds safety limit",
+            )));
         }
         self.decoded_bytes.set(next_bytes);
         Ok(())
@@ -121,14 +130,26 @@ fn verify_plist_node_budget(bytes: &[u8]) -> Result<(), String> {
     }
     plist::from_bytes::<RootProbe>(bytes)
         .map(|_| ())
-        .map_err(|e| format!("plist 安全预检未通过: {}", e))
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("plist 安全预检未通过", "plist safety pre-check failed"),
+                e
+            )
+        })
 }
 
 /// 以 `O_NOFOLLOW | O_NONBLOCK` 安全读取不可信 `.plist` 文件，限制物理体积与节点展开总数。
 pub fn read_plist_value_safe(path: &Path) -> Result<plist::Value, String> {
     let bytes = read_regular_file_bounded(path, MAX_PLIST_BYTES)?;
     verify_plist_node_budget(&bytes)?;
-    plist::Value::from_reader(Cursor::new(&bytes)).map_err(|e| format!("解析 plist 失败: {}", e))
+    plist::Value::from_reader(Cursor::new(&bytes)).map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("解析 plist 失败", "Failed to parse plist"),
+            e
+        )
+    })
 }
 
 /// 安全读取 `.plist` 并转换为顶层 `Dictionary`。
@@ -147,34 +168,70 @@ fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Str
     #[cfg(not(target_os = "macos"))]
     const SAFE_OPEN_FLAGS: i32 = 0;
 
-    let lmeta =
-        std::fs::symlink_metadata(path).map_err(|e| format!("无法读取文件元数据: {}", e))?;
+    let lmeta = std::fs::symlink_metadata(path).map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("无法读取文件元数据", "Failed to read file metadata"),
+            e
+        )
+    })?;
     if lmeta.file_type().is_symlink() || !lmeta.is_file() {
-        return Err("拒绝读取符号链接或非常规文件（FIFO/设备节点）".into());
+        return Err(crate::i18n::pick(
+            "拒绝读取符号链接或非常规文件（FIFO/设备节点）",
+            "Refusing to read symbolic link or non-regular file (FIFO/device node)",
+        )
+        .into());
     }
     if lmeta.len() > max_bytes {
-        return Err(format!("文件体积 {} 超出安全上限", lmeta.len()));
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("文件体积 {} 超出安全上限", lmeta.len()),
+            crate::i18n::Locale::En => format!("File size {} exceeds safety limit", lmeta.len()),
+        });
     }
 
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(SAFE_OPEN_FLAGS)
         .open(path)
-        .map_err(|e| format!("安全打开文件失败: {}", e))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| format!("读取句柄元数据失败: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("安全打开文件失败", "Failed to safely open file"),
+                e
+            )
+        })?;
+    let fmeta = file.metadata().map_err(|e| {
+        format!(
+            "{}: {}",
+            crate::i18n::pick("读取句柄元数据失败", "Failed to read file handle metadata"),
+            e
+        )
+    })?;
     if !fmeta.is_file() || fmeta.len() > max_bytes {
-        return Err("打开后复核发现非常规文件或体积超限".into());
+        return Err(crate::i18n::pick(
+            "打开后复核发现非常规文件或体积超限",
+            "Post-open verification found non-regular file or oversized content",
+        )
+        .into());
     }
 
     let cap = (fmeta.len() as usize).min(max_bytes as usize);
     let mut buf = Vec::with_capacity(cap);
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut buf)
-        .map_err(|e| format!("读取文件内容失败: {}", e))?;
+        .map_err(|e| {
+            format!(
+                "{}: {}",
+                crate::i18n::pick("读取文件内容失败", "Failed to read file content"),
+                e
+            )
+        })?;
     if (buf.len() as u64) > max_bytes {
-        return Err("文件实际读取字节数超出安全上限".into());
+        return Err(crate::i18n::pick(
+            "文件实际读取字节数超出安全上限",
+            "Actual bytes read exceed safety limit",
+        )
+        .into());
     }
     Ok(buf)
 }
@@ -183,7 +240,11 @@ fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Str
 fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > max_bytes {
-        return Err("非常规文件或体积超限".into());
+        return Err(crate::i18n::pick(
+            "非常规文件或体积超限",
+            "Non-regular file or size limit exceeded",
+        )
+        .into());
     }
     std::fs::read(path).map_err(|e| e.to_string())
 }

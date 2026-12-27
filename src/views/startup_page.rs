@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, StartupFilter};
+use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::ui::{app_icon, badge, card, checkbox, section_header, toggle_switch};
 use crate::views::roadmap_state::StartupSubTab;
 
@@ -27,6 +28,7 @@ fn find_linked_app<'a>(item: &StartupItem, apps: &'a [AppEntry]) -> Option<&'a A
 
 impl AppCycleView {
     pub(crate) fn render_startup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         if self.roadmap.startup_tab != StartupSubTab::Launchd {
             let body: gpui::AnyElement = match self.roadmap.startup_tab {
@@ -45,9 +47,8 @@ impl AppCycleView {
                 .flex_col()
                 .gap(px(12.0))
                 .child(section_header(
-                    "自启动与后台驻留项",
-                    "统一管理 launchd 自启动、macOS BTM 后台许可、Homebrew 服务与系统/浏览器扩展"
-                        .into(),
+                    i18n::page_title(loc),
+                    i18n::page_subtitle_alt(loc).into(),
                     None,
                     p,
                 ))
@@ -157,12 +158,12 @@ impl AppCycleView {
                     let _ = this.update(cx, |view, cx| {
                         let count = items.len();
                         view.startup_items = items;
-                        view.set_toast(format!("已刷新 {} 项自启动配置", count), cx);
+                        view.set_toast(i18n::toast_refreshed_startup(current_locale(), count), cx);
                     });
                 })
                 .detach();
             }))
-            .child("刷新状态")
+            .child(pick_for(loc, "刷新状态", "Refresh"))
             .into_any_element();
 
         div()
@@ -173,17 +174,13 @@ impl AppCycleView {
             .flex_col()
             .gap(px(12.0))
             .child(section_header(
-                "自启动与后台驻留项",
-                format!(
-                    "共 {} 项配置 · {} 项启用 · {} 项运行中{}",
+                i18n::page_title(loc),
+                i18n::page_subtitle_launchd(
+                    loc,
                     total_count,
                     enabled_count,
                     running_count,
-                    if missing_count > 0 {
-                        format!(" · {} 项目标已失效", missing_count)
-                    } else {
-                        String::new()
-                    }
+                    missing_count,
                 ),
                 Some(refresh_btn),
                 p,
@@ -198,44 +195,44 @@ impl AppCycleView {
                     .child(filter_pill(
                         "sf-all",
                         StartupFilter::All,
-                        format!("全部 {}", total_count),
+                        i18n::startup_filter_label(loc, 0, total_count),
                         false,
                     ))
                     .child(filter_pill(
                         "sf-enabled",
                         StartupFilter::Enabled,
-                        format!("已启用 {}", enabled_count),
+                        i18n::startup_filter_label(loc, 1, enabled_count),
                         false,
                     ))
                     .child(filter_pill(
                         "sf-disabled",
                         StartupFilter::Disabled,
-                        format!("已禁用 {}", disabled_count),
+                        i18n::startup_filter_label(loc, 2, disabled_count),
                         false,
                     ))
                     .child(filter_pill(
                         "sf-running",
                         StartupFilter::Running,
-                        format!("运行中 {}", running_count),
+                        i18n::startup_filter_label(loc, 3, running_count),
                         false,
                     ))
                     .child(filter_pill(
                         "sf-agent",
                         StartupFilter::UserAgent,
-                        format!("用户 Agent {}", agent_count),
+                        i18n::startup_filter_label(loc, 4, agent_count),
                         false,
                     ))
                     .child(filter_pill(
                         "sf-daemon",
                         StartupFilter::SystemDaemon,
-                        format!("系统 Daemon {}", daemon_count),
+                        i18n::startup_filter_label(loc, 5, daemon_count),
                         false,
                     ))
                     .when(missing_count > 0, |d| {
                         d.child(filter_pill(
                             "sf-missing",
                             StartupFilter::Missing,
-                            format!("异常失效 {}", missing_count),
+                            i18n::startup_filter_label(loc, 6, missing_count),
                             true,
                         ))
                     }),
@@ -258,11 +255,7 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(13.0))
                                 .text_color(p.text_subtle)
-                                .child(if self.startup_items.is_empty() {
-                                    "未发现第三方 LaunchAgents 或 LaunchDaemons 配置"
-                                } else {
-                                    "当前筛选条件下没有匹配的自启动项"
-                                }),
+                                .child(i18n::startup_empty(loc, self.startup_items.is_empty())),
                         )
                     })
                     .children(filtered.into_iter().map(|item| {
@@ -376,21 +369,29 @@ impl AppCycleView {
                                                     ))
                                                     .when(missing, |d| {
                                                         d.child(badge(
-                                                            "目标已失效",
+                                                            pick_for(
+                                                                loc,
+                                                                "目标已失效",
+                                                                "Missing Binary",
+                                                            ),
                                                             p.danger_soft,
                                                             p.danger,
                                                         ))
                                                     })
                                                     .when_some(running_pid, |d, pid| {
                                                         d.child(badge(
-                                                            format!("运行中 · PID {}", pid),
+                                                            i18n::badge_running_pid(loc, pid),
                                                             p.success_soft,
                                                             p.success,
                                                         ))
                                                     })
                                                     .when(protected, |d| {
                                                         d.child(badge(
-                                                            "白名单锁定",
+                                                            pick_for(
+                                                                loc,
+                                                                "白名单锁定",
+                                                                "Protected",
+                                                            ),
                                                             p.track,
                                                             p.text_subtle,
                                                         ))
@@ -445,7 +446,7 @@ impl AppCycleView {
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.focus_app_in_list(aid, true, cx);
                                                 }))
-                                                .child("应用"),
+                                                .child(i18n::btn_app(loc)),
                                         )
                                     })
                                     .child(
@@ -501,7 +502,7 @@ impl AppCycleView {
                                                         Some(item_for_delete.clone());
                                                     cx.notify();
                                                 }))
-                                                .child("移除"),
+                                                .child(i18n::btn_remove(loc)),
                                         )
                                     })
                                     .child(
@@ -512,7 +513,11 @@ impl AppCycleView {
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 if protected {
                                                     this.set_toast(
-                                                        "系统核心服务已受白名单保护",
+                                                        pick_for(
+                                                            current_locale(),
+                                                            "系统核心服务已受白名单保护",
+                                                            "Protected system service cannot be modified",
+                                                        ),
                                                         cx,
                                                     );
                                                     return;
@@ -550,22 +555,26 @@ impl AppCycleView {
                                                             {
                                                                 slot.enabled = target_enable;
                                                             }
-                                                            let act = if target_enable {
-                                                                "启用"
-                                                            } else {
-                                                                "禁用"
-                                                            };
+                                                            let cur_loc = current_locale();
                                                             view.push_history(
                                                                 HistoryKind::Config,
-                                                                format!(
-                                                                    "{}自启动项 {}",
-                                                                    act, label
+                                                                i18n::startup_toggle_history_title(
+                                                                    cur_loc,
+                                                                    target_enable,
+                                                                    &label,
                                                                 ),
-                                                                format!("已更新 {}", path_ui),
+                                                                i18n::startup_toggle_history_detail(
+                                                                    cur_loc,
+                                                                    &path_ui,
+                                                                ),
                                                                 None,
                                                             );
                                                             view.set_toast(
-                                                                format!("已{} {}", act, label),
+                                                                i18n::startup_toggle_toast(
+                                                                    cur_loc,
+                                                                    target_enable,
+                                                                    &label,
+                                                                ),
                                                                 cx,
                                                             );
                                                         }
@@ -589,6 +598,7 @@ impl AppCycleView {
         item: &StartupItem,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let target_id = item.id;
         let target_path = item.path.clone();
@@ -633,20 +643,11 @@ impl AppCycleView {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(format!("移除自启动项「{}」？", display_name)),
+                            .child(i18n::startup_delete_title(loc, &display_name)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(p.text_muted)
-                            .child(if is_system {
-                                "将请求管理员授权，先执行 launchctl unload，再删除系统级 plist 配置文件。"
-                            } else if self.settings.use_trash {
-                                "将先执行 launchctl unload 停止服务，再将该 plist 移入废纸篓，需要时可从废纸篓还原。"
-                            } else {
-                                "当前已关闭「默认移入废纸篓」：将先停止服务，再永久删除该 plist，无法从废纸篓恢复。"
-                            }),
-                    )
+                    .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
+                        i18n::startup_delete_desc(loc, is_system, self.settings.use_trash),
+                    ))
                     .child(
                         div()
                             .p(px(10.0))
@@ -679,7 +680,7 @@ impl AppCycleView {
                                         this.startup_delete_confirm = None;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(i18n::btn_cancel(loc)),
                             )
                             .child(
                                 div()
@@ -714,19 +715,22 @@ impl AppCycleView {
                                                     view.roadmap
                                                         .startup_selected_ids
                                                         .remove(&target_id);
-                                                    let mode = if is_system || !use_trash {
-                                                        "已永久删除"
-                                                    } else {
-                                                        "已移入废纸篓"
-                                                    };
+                                                    let cur_loc = current_locale();
+                                                    let permanent = is_system || !use_trash;
                                                     view.push_history(
                                                         HistoryKind::Clean,
-                                                        format!("移除自启动项 {}", disp),
-                                                        format!("{} · {}", mode, p_hist),
+                                                        i18n::startup_delete_history_title(
+                                                            cur_loc, &disp,
+                                                        ),
+                                                        i18n::startup_delete_history_detail(
+                                                            cur_loc, permanent, &p_hist,
+                                                        ),
                                                         None,
                                                     );
                                                     view.set_toast(
-                                                        format!("{} {}", mode, disp),
+                                                        i18n::startup_delete_toast(
+                                                            cur_loc, permanent, &disp,
+                                                        ),
                                                         cx,
                                                     );
                                                 }
@@ -735,13 +739,11 @@ impl AppCycleView {
                                         })
                                         .detach();
                                     }))
-                                    .child(if is_system {
-                                        "授权并移除"
-                                    } else if self.settings.use_trash {
-                                        "移入废纸篓"
-                                    } else {
-                                        "永久删除"
-                                    }),
+                                    .child(i18n::startup_delete_btn(
+                                        loc,
+                                        is_system,
+                                        self.settings.use_trash,
+                                    )),
                             ),
                     ),
             )

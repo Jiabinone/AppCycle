@@ -6,12 +6,14 @@ use appcycle_core::{CleanupItem, HistoryKind, format_size};
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{apps as t, current_locale};
 
 impl AppCycleView {
     pub(crate) fn clean_app_cache(&mut self, app_id: usize, cx: &mut Context<Self>) {
         let Some(app) = self.apps.iter_mut().find(|a| a.id == app_id) else {
             return;
         };
+        let loc = current_locale();
         let app_name = app.name.clone();
         let cache_targets: Vec<(usize, String, u64)> = app
             .residuals
@@ -20,7 +22,7 @@ impl AppCycleView {
             .map(|r| (r.id, r.path.clone(), r.size_bytes))
             .collect();
         if cache_targets.is_empty() {
-            self.set_toast(format!("{} 暂无可清理缓存", app_name), cx);
+            self.set_toast(t::cache_empty_toast(loc, &app_name), cx);
             return;
         }
         let use_trash = self.settings.use_trash;
@@ -39,33 +41,24 @@ impl AppCycleView {
         if freed > 0 {
             self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(freed);
             self.volume_space = appcycle_core::fs_utils::root_volume_space();
+            let freed_str = format_size(freed);
             self.push_history(
                 HistoryKind::Clean,
-                format!("清理 {} 缓存", app_name),
-                if use_trash {
-                    format!("已将 {} 个缓存目录移入废纸篓", removed_ids.len())
-                } else {
-                    format!("已永久删除 {} 个缓存目录", removed_ids.len())
-                },
-                Some(format!("-{}", format_size(freed))),
+                t::cache_clean_history_title(loc, &app_name),
+                t::cache_clean_history_detail(loc, use_trash, removed_ids.len()),
+                Some(format!("-{}", freed_str)),
             );
             self.set_toast(
-                if use_trash {
-                    format!("已将 {} 的 {} 缓存移入废纸篓", app_name, format_size(freed))
-                } else {
-                    format!("已永久删除 {} 的 {} 缓存", app_name, format_size(freed))
-                },
+                t::cache_clean_toast(loc, use_trash, &app_name, &freed_str),
                 cx,
             );
         } else {
-            self.set_toast(
-                format!("未能清理 {} 缓存（可能被进程占用或无权限）", app_name),
-                cx,
-            );
+            self.set_toast(t::cache_clean_failed_toast(loc, &app_name), cx);
         }
     }
 
     pub(crate) fn run_cleanup(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
         let selected: Vec<CleanupItem> = self
             .cleanup_items
             .iter()
@@ -73,7 +66,7 @@ impl AppCycleView {
             .cloned()
             .collect();
         if selected.is_empty() {
-            self.set_toast("请先勾选要清理的项目", cx);
+            self.set_toast(t::cleanup_none_selected_toast(loc), cx);
             return;
         }
         let running_apps: Vec<(String, String)> = self
@@ -118,55 +111,30 @@ impl AppCycleView {
         if freed > 0 {
             self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(freed);
             self.volume_space = appcycle_core::fs_utils::root_volume_space();
-            let action_label = if self.settings.use_trash {
-                "已移入废纸篓"
-            } else {
-                "已永久删除"
-            };
+            let freed_str = format_size(freed);
             self.push_history(
                 HistoryKind::Clean,
-                format!("深度清理 {} 项文件", removed_ids.len()),
-                if self.settings.use_trash {
-                    "已移入废纸篓 · 可随时还原".into()
-                } else {
-                    "已直接永久删除 · 不可还原".into()
-                },
-                Some(format!("-{}", format_size(freed))),
+                t::cleanup_history_title(loc, removed_ids.len()),
+                t::cleanup_history_detail(loc, self.settings.use_trash),
+                Some(format!("-{}", freed_str)),
             );
-            let mut msg = format!("{}，预计释放 {}", action_label, format_size(freed));
-            if skipped_running > 0 {
-                msg.push_str(&format!("（已保护跳过 {} 项运行中应用）", skipped_running));
-            }
-            if skipped_failed > 0 {
-                msg.push_str(&format!(
-                    "（跳过 {} 项正在使用或无权限项目）",
-                    skipped_failed
-                ));
-            }
-            if messaging_warn > 0 {
-                msg.push_str(&format!(
-                    "（含 {} 项通讯缓存，建议重启对应应用）",
-                    messaging_warn
-                ));
-            }
+            let msg = t::cleanup_result_toast(
+                loc,
+                self.settings.use_trash,
+                &freed_str,
+                skipped_running,
+                skipped_failed,
+                messaging_warn,
+            );
             self.set_toast(msg, cx);
         } else if skipped_running > 0 {
-            self.set_toast(
-                format!(
-                    "已保护跳过 {} 项正在运行的应用缓存，请先退出对应应用",
-                    skipped_running
-                ),
-                cx,
-            );
+            self.set_toast(t::cleanup_skipped_running_toast(loc, skipped_running), cx);
         } else if skipped_unsafe > 0 {
-            self.set_toast(
-                format!("已拦截 {} 项超出安全白名单的路径", skipped_unsafe),
-                cx,
-            );
+            self.set_toast(t::cleanup_skipped_unsafe_toast(loc, skipped_unsafe), cx);
         } else if let Some(err) = first_err {
-            self.set_toast(format!("清理失败：{}", err), cx);
+            self.set_toast(t::cleanup_failed_err_toast(loc, &err), cx);
         } else {
-            self.set_toast("清理失败：请检查权限或文件是否被占用", cx);
+            self.set_toast(t::cleanup_failed_generic_toast(loc), cx);
         }
     }
 
@@ -175,6 +143,7 @@ impl AppCycleView {
         let Some(removed) = self.pending_removal.take() else {
             return;
         };
+        let loc = current_locale();
         let use_trash = self.settings.use_trash;
         let (mut freed, mut cleaned) = (0u64, 0usize);
         for r in removed.residuals {
@@ -184,24 +153,15 @@ impl AppCycleView {
             }
         }
         self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(freed);
-        let mode = if use_trash {
-            "移入废纸篓"
-        } else {
-            "永久删除"
-        };
+        let freed_str = format_size(freed);
         self.push_history(
             HistoryKind::Clean,
-            format!("SmartDelete 清理 {} 残留", removed.app_name),
-            format!("{} · {} 项", mode, cleaned),
-            Some(format!("-{}", format_size(freed))),
+            t::smart_delete_history_title(loc, &removed.app_name),
+            t::smart_delete_history_detail(loc, use_trash, cleaned),
+            Some(format!("-{}", freed_str)),
         );
         self.set_toast(
-            format!(
-                "已{} {} 残留 {}",
-                mode,
-                removed.app_name,
-                format_size(freed)
-            ),
+            t::smart_delete_toast(loc, use_trash, &removed.app_name, &freed_str),
             cx,
         );
     }

@@ -152,7 +152,7 @@ pub(crate) fn load_or_fetch_cached_json_array(url: &str, filename: &str) -> Opti
 /// 并发强制刷新 Homebrew Cask 与 Formula 本地缓存，返回 `(cask_count, formula_count)`。
 pub fn refresh_brew_catalog_caches() -> Result<(usize, usize), String> {
     if crate::settings::offline_checks() {
-        return Err("离线模式已开启".into());
+        return Err(crate::i18n::pick("离线模式已开启", "Offline mode is enabled").into());
     }
     let cask_handle = std::thread::spawn(|| {
         load_or_fetch_cached_json_array_with_refresh(CASK_API_URL, "brew_casks.json", true)
@@ -167,12 +167,16 @@ pub fn refresh_brew_catalog_caches() -> Result<(usize, usize), String> {
     let formula_count = formula_raw
         .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())
         .map(|v| v.len());
-    let cask_count = cask_handle
-        .join()
-        .map_err(|_| "刷新 Cask 缓存线程异常".to_string())?;
+    let cask_count = cask_handle.join().map_err(|_| {
+        crate::i18n::pick("刷新 Cask 缓存线程异常", "Cask cache refresh thread failed").to_string()
+    })?;
     match (cask_count, formula_count) {
         (Some(c), Some(f)) => Ok((c, f)),
-        _ => Err("刷新 Homebrew 目录缓存失败，请检查网络连接".into()),
+        _ => Err(crate::i18n::pick(
+            "刷新 Homebrew 目录缓存失败，请检查网络连接",
+            "Failed to refresh Homebrew catalog cache; check your network connection",
+        )
+        .into()),
     }
 }
 
@@ -570,7 +574,7 @@ pub(crate) fn match_online_cask_updates_from_json(
                 expected_sha256: meta.sha256.clone(),
                 expected_ed_signature: None,
                 require_integrity_check: false,
-                notes: format!("来源：Homebrew Cask API ({})", meta.token),
+                notes: crate::i18n_ops::brew_cask_api_notes(&meta.token),
             });
             next_id += 1;
         }
@@ -723,12 +727,17 @@ pub fn search_casks(
 /// 若未安装 Homebrew 且存在直链 URL，则在默认浏览器中打开下载链接。
 pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<String, String> {
     if !is_valid_cask_token(token) {
-        return Err(format!("非法的 Cask 标识符：{}", token));
+        return Err(crate::i18n_err::err_cn_colon(
+            "非法的 Cask 标识符",
+            "Invalid Cask token",
+            token,
+        ));
     }
     if let Some(brew) = crate::homebrew::find_brew() {
+        let prompt = format!("{} {}", crate::i18n::pick("安装", "Install"), token);
         let run_install = |use_askpass: bool| {
             let askpass = use_askpass
-                .then(|| crate::brew_askpass::prepare_brew_askpass(&format!("安装 {}", token)))
+                .then(|| crate::brew_askpass::prepare_brew_askpass(&prompt))
                 .flatten();
             let mut cmd = Command::new(brew);
             cmd.args(["install", "--cask", "--", token])
@@ -737,23 +746,30 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
             cmd.output()
         };
         let touch_id = crate::brew_askpass::is_sudo_touch_id_enabled();
-        let mut out =
-            run_install(!touch_id).map_err(|e| format!("无法调用 brew install: {}", e))?;
+        let mut out = run_install(!touch_id).map_err(|e| {
+            crate::i18n_err::err_colon("无法调用 brew install", "Unable to invoke brew install", e)
+        })?;
         if !out.status.success() && touch_id {
             let se = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
             if se.contains("terminal is required") || se.contains("password is required") {
-                out = run_install(true).map_err(|e| format!("无法调用 brew install: {}", e))?;
+                out = run_install(true).map_err(|e| {
+                    crate::i18n_err::err_colon(
+                        "无法调用 brew install",
+                        "Unable to invoke brew install",
+                        e,
+                    )
+                })?;
             }
         }
         if out.status.success() {
-            return Ok(format!("已通过 Homebrew 安装 {}", token));
+            return Ok(crate::i18n_ops::brew_installed_via_homebrew(token));
         }
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         if let Some(auth_err) = crate::brew_askpass::classify_sudo_auth_failure(&stderr) {
             return Err(auth_err.to_string());
         }
         return Err(if stderr.is_empty() {
-            format!("brew install --cask {} 失败", token)
+            crate::i18n_err::brew_install_cask_failed(token)
         } else {
             stderr
         });
@@ -761,11 +777,12 @@ pub fn install_cask_app(token: &str, download_url: Option<&str>) -> Result<Strin
 
     if let Some(url) = download_url {
         crate::update_verify::open_https_url(url)?;
-        return Ok(format!(
-            "未检测到 Homebrew，已在浏览器打开 {} 下载地址",
-            token
-        ));
+        return Ok(crate::i18n_ops::brew_opened_download_url(token));
     }
 
-    Err("未检测到 Homebrew，且该条目没有可用直链地址".into())
+    Err(crate::i18n::pick(
+        "未检测到 Homebrew，且该条目没有可用直链地址",
+        "Homebrew not detected and no direct download URL is available",
+    )
+    .into())
 }

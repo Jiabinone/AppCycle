@@ -10,6 +10,7 @@ use appcycle_core::{AppEntry, AppSource, HistoryKind};
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{brew as i18n, current_locale, pick_for};
 
 #[derive(Default)]
 pub(crate) struct AdoptUiState {
@@ -98,7 +99,14 @@ impl AppCycleView {
     pub(crate) fn request_cancel_batch_adopt(&mut self, cx: &mut Context<Self>) {
         if self.adopt.batch_progress.is_some() && !self.adopt.batch_cancel_requested {
             self.adopt.batch_cancel_requested = true;
-            self.set_toast("将在当前应用接管完成后安全停止剩余队列", cx);
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "将在当前应用接管完成后安全停止剩余队列",
+                    "Will stop remaining queue after the current app finishes",
+                ),
+                cx,
+            );
         }
     }
 
@@ -112,16 +120,13 @@ impl AppCycleView {
         let Some(app) = self.apps.iter().find(|a| a.id == app_id).cloned() else {
             return;
         };
+        let loc = current_locale();
+        let prep_msg = i18n::progress_prepare_adopt(loc, &cand.token);
         self.adopt.modal_app_id = None;
-        self.adopt
-            .active
-            .insert(app_id, (0.05, format!("准备接管 {}…", cand.token)));
-        self.set_toast(
-            format!("正在将 {} 接管到 Homebrew ({})…", app.name, cand.token),
-            cx,
-        );
+        self.adopt.active.insert(app_id, (0.05, prep_msg.clone()));
+        self.set_toast(i18n::toast_adopting_single(loc, &app.name, &cand.token), cx);
 
-        let shared = Arc::new(Mutex::new((0.05f32, format!("准备接管 {}…", cand.token))));
+        let shared = Arc::new(Mutex::new((0.05f32, prep_msg)));
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let s_poll = shared.clone();
         let d_poll = done.clone();
@@ -183,28 +188,26 @@ impl AppCycleView {
             done.store(true, std::sync::atomic::Ordering::Relaxed);
 
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.adopt.active.remove(&app_id);
                 match res {
                     Ok(outcome) => {
                         view.apply_adopt_success(app_id, &outcome, cx);
                         let mode = if outcome.used_adopt {
-                            "无损接管 (--adopt)"
+                            pick_for(loc, "无损接管 (--adopt)", "Lossless (--adopt)")
                         } else {
-                            "覆盖接管 (--force)"
+                            pick_for(loc, "覆盖接管 (--force)", "Overwrite (--force)")
                         };
                         view.push_history(
                             HistoryKind::Config,
-                            format!("接管 {} 至 Homebrew", app.name),
+                            i18n::history_adopt_single(loc, &app.name),
                             format!("Cask: {} · {}", cand.token, mode),
                             None,
                         );
-                        view.set_toast(
-                            format!("{} 已成功接入 Homebrew ({})！", app.name, cand.token),
-                            cx,
-                        );
+                        view.set_toast(i18n::toast_adopt_success(loc, &app.name, &cand.token), cx);
                     }
                     Err(err) => {
-                        view.set_toast(format!("接管 {} 失败：{}", app.name, err), cx);
+                        view.set_toast(i18n::toast_adopt_failed(loc, &app.name, &err), cx);
                     }
                 }
             });
@@ -235,8 +238,16 @@ impl AppCycleView {
         self.adopt.batch_modal_open = false;
         self.adopt.batch_cancel_requested = false;
 
+        let loc = current_locale();
         if queue.is_empty() {
-            self.set_toast("请至少勾选 1 款要接管的应用", cx);
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "请至少勾选 1 款要接管的应用",
+                    "Please select at least 1 app to adopt",
+                ),
+                cx,
+            );
             return;
         }
 
@@ -244,9 +255,9 @@ impl AppCycleView {
         let queued_ids: Vec<usize> = queue.iter().map(|(a, _)| a.id).collect();
         for (idx, (app, cand)) in queue.iter().enumerate() {
             let msg = if idx == 0 {
-                format!("准备接管 {}…", cand.token)
+                i18n::progress_prepare_adopt(loc, &cand.token)
             } else {
-                format!("排队中（第 {}/{} 项）…", idx + 1, total)
+                i18n::progress_queued(loc, idx + 1, total)
             };
             self.adopt
                 .active
@@ -257,9 +268,9 @@ impl AppCycleView {
             1,
             total,
             0.02,
-            format!("正在接管 {} (1/{})…", first_name, total),
+            i18n::progress_batch_adopting(loc, &first_name, 1, total, None),
         ));
-        self.set_toast(format!("开始批量接管 {} 款应用至 Homebrew…", total), cx);
+        self.set_toast(i18n::toast_batch_adopt_start(loc, total), cx);
 
         cx.spawn(async move |this, cx| {
             let mut ok_names: Vec<String> = Vec::new();
@@ -275,7 +286,10 @@ impl AppCycleView {
                     break;
                 }
                 let app_id = app.id;
-                let shared = Arc::new(Mutex::new((0.05f32, format!("准备接管 {}…", cand.token))));
+                let shared = Arc::new(Mutex::new((
+                    0.05f32,
+                    i18n::progress_prepare_adopt(current_locale(), &cand.token),
+                )));
                 let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 let s_poll = shared.clone();
@@ -305,12 +319,12 @@ impl AppCycleView {
                                         idx + 1,
                                         total,
                                         overall,
-                                        format!(
-                                            "正在接管 {} ({}/{}) · {}",
-                                            nm_poll,
+                                        i18n::progress_batch_adopting(
+                                            current_locale(),
+                                            &nm_poll,
                                             idx + 1,
                                             total,
-                                            m
+                                            Some(&m),
                                         ),
                                     ));
                                     cx.notify();
@@ -369,6 +383,7 @@ impl AppCycleView {
             }
 
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 for id in queued_ids {
                     view.adopt.active.remove(&id);
                 }
@@ -378,49 +393,24 @@ impl AppCycleView {
                 let ok_cnt = ok_names.len();
                 let fail_cnt = fail_list.len();
                 if ok_cnt > 0 {
-                    let mut detail = if fail_cnt == 0 {
-                        format!("已接管：{}", ok_names.join("、"))
-                    } else {
-                        let fnames: Vec<&str> = fail_list.iter().map(|(n, _)| n.as_str()).collect();
-                        format!(
-                            "成功 {} 款（{}）· 失败 {} 款（{}）",
-                            ok_cnt,
-                            ok_names.join("、"),
-                            fail_cnt,
-                            fnames.join("、")
-                        )
-                    };
-                    if cancelled_cnt > 0 {
-                        detail.push_str(&format!(" · 已手动跳过剩余 {} 款", cancelled_cnt));
-                    }
+                    let fnames: Vec<&str> = fail_list.iter().map(|(n, _)| n.as_str()).collect();
+                    let detail =
+                        i18n::history_batch_adopt_detail(loc, &ok_names, &fnames, cancelled_cnt);
                     view.push_history(
                         HistoryKind::Config,
-                        format!("批量接管至 Homebrew ({}/{})", ok_cnt, total),
+                        i18n::history_batch_adopt_title(loc, ok_cnt, total),
                         detail,
                         None,
                     );
                 }
-                let toast = if cancelled_cnt > 0 {
-                    format!(
-                        "已停止剩余 {} 款接管（已完成 {} 款{}）",
-                        cancelled_cnt,
-                        ok_cnt,
-                        if fail_cnt > 0 {
-                            format!("，失败 {} 款", fail_cnt)
-                        } else {
-                            String::new()
-                        }
-                    )
-                } else if fail_cnt == 0 {
-                    format!("批量接管完成：全部 {} 款应用已纳入 Homebrew", ok_cnt)
-                } else if ok_cnt > 0 {
-                    format!(
-                        "批量接管完成：成功 {} 款，失败 {} 款（{}：{}）",
-                        ok_cnt, fail_cnt, fail_list[0].0, fail_list[0].1
-                    )
-                } else {
-                    format!("批量接管失败（{}）：{}", fail_list[0].0, fail_list[0].1)
-                };
+                let first_fail = fail_list.first().map(|(n, e)| (n.as_str(), e.as_str()));
+                let toast = i18n::toast_batch_adopt_result(
+                    loc,
+                    ok_cnt,
+                    fail_cnt,
+                    cancelled_cnt,
+                    first_fail,
+                );
                 view.set_toast(toast, cx);
                 view.sync_tray_status(cx);
             });

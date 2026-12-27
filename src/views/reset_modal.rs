@@ -9,6 +9,7 @@ use gpui::{
 use std::path::PathBuf;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, modals as tm};
 
 impl AppCycleView {
     pub(crate) fn render_web_app_url_banner(
@@ -17,6 +18,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let url_click = url.clone();
         div()
             .id("btn-open-webapp-url")
@@ -33,7 +35,9 @@ impl AppCycleView {
             .gap(px(8.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 match appcycle_core::update_verify::open_https_url(&url_click) {
-                    Ok(()) => this.set_toast(format!("已在浏览器打开：{}", url_click), cx),
+                    Ok(()) => {
+                        this.set_toast(tm::webapp_opened_toast(current_locale(), &url_click), cx)
+                    }
                     Err(e) => this.set_toast(e, cx),
                 }
             }))
@@ -44,7 +48,7 @@ impl AppCycleView {
                     .text_size(px(11.0))
                     .text_color(p.accent_text)
                     .overflow_hidden()
-                    .child(format!("绑定网址：{}", url)),
+                    .child(tm::webapp_bound_url(loc, &url)),
             )
             .child(
                 div()
@@ -52,7 +56,7 @@ impl AppCycleView {
                     .text_size(px(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.accent_text)
-                    .child("打开 ↗"),
+                    .child(tm::webapp_open_btn(loc)),
             )
     }
 
@@ -62,7 +66,10 @@ impl AppCycleView {
         name_clone: String,
         cx: &mut Context<Self>,
     ) {
-        self.set_toast(format!("正在体检 {} 的签名与公证…", name_clone), cx);
+        self.set_toast(
+            tm::sign_audit_running_toast(current_locale(), &name_clone),
+            cx,
+        );
         let p_buf = PathBuf::from(&path_clone);
         cx.spawn(async move |this, cx| {
             let report = cx
@@ -70,7 +77,10 @@ impl AppCycleView {
                 .spawn(async move { audit_app_signature(&p_buf) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                view.set_toast(format!("{}：{}", name_clone, report), cx);
+                view.set_toast(
+                    tm::sign_audit_result_toast(current_locale(), &name_clone, &report),
+                    cx,
+                );
             });
         })
         .detach();
@@ -83,20 +93,18 @@ impl AppCycleView {
         slim_name: String,
         cx: &mut Context<Self>,
     ) {
+        let loc = current_locale();
         if self.confirm_modal.is_some() || self.sudo_modal.is_some() {
-            self.set_toast("请先完成当前弹出的确认或授权窗口", cx);
+            self.set_toast(tm::finish_active_modal_toast(loc), cx);
             return;
         }
         self.clear_all_search_focus();
         self.confirm_modal = Some(crate::views::snapshot_prompt::NativeConfirmModal {
             req_id: 0,
-            title: format!("确认瘦身「{}」？", slim_name),
-            badge_label: "架构瘦身风险",
-            detail: format!(
-                "瘦身「{}」将剥离 Universal 包中的 Intel (x86_64) 分片，并使用本地 Ad-hoc 签名重签。\n\n注意：重签会丢失原厂 Developer ID 签名、Apple 公证与部分专有 Entitlements，可能导致少数强校验应用无法启动或 iCloud/钥匙串权限失效（重签失败会自动原子回滚）。",
-                slim_name
-            ),
-            confirm_label: "仍要瘦身".into(),
+            title: tm::slim_confirm_title(loc, &slim_name),
+            badge_label: tm::slim_confirm_badge(loc),
+            detail: tm::slim_confirm_detail(loc, &slim_name),
+            confirm_label: tm::slim_confirm_btn(loc),
             danger: true,
             action: crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
                 app_id,
@@ -115,36 +123,33 @@ impl AppCycleView {
         slim_name: String,
         cx: &mut Context<Self>,
     ) {
-        self.set_toast(format!("正在瘦身 {}（剥离 x86_64 分片）…", slim_name), cx);
+        self.set_toast(tm::slim_running_toast(current_locale(), &slim_name), cx);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
                 .spawn(async move { slim_universal_app(&slim_path) })
                 .await;
-            let _ = this.update(cx, |view, cx| match res {
-                Ok(freed) => {
-                    if let Some(a) = view.apps.iter_mut().find(|a| a.id == app_id) {
-                        a.arch = Arch::Arm64;
-                        a.binary_size_bytes = a.binary_size_bytes.saturating_sub(freed);
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(freed) => {
+                        if let Some(a) = view.apps.iter_mut().find(|a| a.id == app_id) {
+                            a.arch = Arch::Arm64;
+                            a.binary_size_bytes = a.binary_size_bytes.saturating_sub(freed);
+                        }
+                        view.reclaimed_total_bytes += freed;
+                        let freed_str = format_size(freed);
+                        view.push_history(
+                            HistoryKind::Clean,
+                            tm::slim_history_title(loc, &slim_name),
+                            tm::slim_history_detail(loc),
+                            Some(format!("-{}", freed_str)),
+                        );
+                        view.set_toast(tm::slim_done_toast(loc, &slim_name, &freed_str), cx);
                     }
-                    view.reclaimed_total_bytes += freed;
-                    view.push_history(
-                        HistoryKind::Clean,
-                        format!("瘦身 {}", slim_name),
-                        "剥离 Universal 中的 x86_64 分片（已重签 Ad-hoc）".into(),
-                        Some(format!("-{}", format_size(freed))),
-                    );
-                    view.set_toast(
-                        format!(
-                            "{} 瘦身完成，释放 {}（已重签 Ad-hoc）",
-                            slim_name,
-                            format_size(freed)
-                        ),
-                        cx,
-                    );
-                }
-                Err(err) => {
-                    view.set_toast(format!("瘦身失败：{}", err), cx);
+                    Err(err) => {
+                        view.set_toast(tm::slim_failed_toast(loc, &err), cx);
+                    }
                 }
             });
         })
@@ -184,25 +189,16 @@ impl AppCycleView {
         }
         self.apps[idx].residuals = kept;
         self.reclaimed_total_bytes += freed;
-        let mode_label = if use_trash {
-            "已移入废纸篓"
-        } else {
-            "已永久删除"
-        };
+        let loc = current_locale();
+        let freed_str = format_size(freed);
         self.push_history(
             HistoryKind::Clean,
-            format!("重置应用 {}", app_name),
-            format!("保留本体 · {} {} 项关联配置与缓存", mode_label, removed),
-            Some(format!("-{}", format_size(freed))),
+            tm::reset_history_title(loc, &app_name),
+            tm::reset_history_detail(loc, use_trash, removed),
+            Some(format!("-{}", freed_str)),
         );
         self.set_toast(
-            format!(
-                "已重置 {}（保留本体），{} {} 项（{}）",
-                app_name,
-                mode_label,
-                removed,
-                format_size(freed)
-            ),
+            tm::reset_done_toast(loc, use_trash, &app_name, removed, &freed_str),
             cx,
         );
     }
@@ -213,6 +209,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let app_id = app.id;
         let non_shared: Vec<_> = app
             .residuals
@@ -258,24 +255,17 @@ impl AppCycleView {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(format!("重置「{}」为初始状态？", app.name)),
+                            .child(tm::reset_modal_title(loc, &app.name)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(p.text_muted)
-                            .child(format!(
-                                "将保留 {} 本体，{}{} 项非共享配置与缓存（预计释放 {}）。共享数据目录会自动跳过以防影响其他应用。",
-                                app.name,
-                                if self.settings.use_trash {
-                                    "移入废纸篓 "
-                                } else {
-                                    "永久删除 "
-                                },
-                                non_shared.len(),
-                                format_size(non_shared_bytes)
-                            )),
-                    )
+                    .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
+                        tm::reset_modal_desc(
+                            loc,
+                            self.settings.use_trash,
+                            &app.name,
+                            non_shared.len(),
+                            &format_size(non_shared_bytes),
+                        ),
+                    ))
                     .child(
                         div()
                             .p(px(9.0))
@@ -297,11 +287,7 @@ impl AppCycleView {
                             } else {
                                 p.danger
                             })
-                            .child(if self.settings.use_trash {
-                                "所有配置与缓存将移入废纸篓，需要时可随时还原。"
-                            } else {
-                                "当前已关闭废纸篓保护：重置将直接永久删除配置与缓存，无法还原！"
-                            }),
+                            .child(tm::reset_modal_notice(loc, self.settings.use_trash)),
                     )
                     .child(
                         div()
@@ -324,7 +310,7 @@ impl AppCycleView {
                                         this.reset_confirm_app_id = None;
                                         cx.notify();
                                     }))
-                                    .child("取消"),
+                                    .child(tm::btn_cancel(loc)),
                             )
                             .child(
                                 div()
@@ -344,11 +330,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.confirm_reset_app(app_id, cx);
                                     }))
-                                    .child(if self.settings.use_trash {
-                                        "确认重置"
-                                    } else {
-                                        "确认永久重置"
-                                    }),
+                                    .child(tm::reset_confirm_btn(loc, self.settings.use_trash)),
                             ),
                     ),
             )

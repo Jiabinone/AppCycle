@@ -20,6 +20,12 @@ mod extensions_clean;
 pub mod fs_utils;
 pub mod history;
 pub mod homebrew;
+pub mod i18n;
+pub(crate) mod i18n_core;
+pub(crate) mod i18n_err;
+pub(crate) mod i18n_ops;
+pub mod i18n_refresh;
+pub(crate) mod i18n_verify;
 pub mod icon;
 pub mod migration;
 pub mod models;
@@ -55,11 +61,19 @@ pub mod update_verify;
 pub mod vendor_feeds;
 pub mod watcher;
 
+pub use i18n::{AppLanguage, Locale};
 pub use models::*;
 pub use settings::AppSettings;
 
 pub fn serialize_pretty_json<T: serde::Serialize>(val: &T) -> Result<String, String> {
-    serde_json::to_string_pretty(val).map_err(|e| format!("JSON 序列化失败：{}", e))
+    serde_json::to_string_pretty(val).map_err(|e| {
+        i18n_core::fmt1(
+            i18n::current_locale(),
+            "JSON 序列化失败：",
+            "JSON serialization failed: ",
+            e,
+        )
+    })
 }
 
 use appstore::check_app_store_updates_with_progress;
@@ -103,10 +117,18 @@ where
         },
     );
     let app_count = apps.len();
-    on_progress(app_count, app_count, "扫描开发缓存与安装包…");
+    on_progress(
+        app_count,
+        app_count,
+        i18n::pick("扫描开发缓存与安装包…", "Scanning caches and installers…"),
+    );
     let mut cleanup_items =
         scan_cleanup_items(settings.scan_dev_caches, settings.scan_download_installers);
-    on_progress(app_count, app_count, "扫描孤儿残留文件…");
+    on_progress(
+        app_count,
+        app_count,
+        i18n::pick("扫描孤儿残留文件…", "Scanning orphan residuals…"),
+    );
     let orphan_base = cleanup_items.len() + 100;
     let orphans = scan_orphan_residuals(&apps, orphan_base);
     cleanup_items.extend(orphans);
@@ -150,7 +172,13 @@ where
         }
     };
 
-    notify(0.83, "并发检测 Homebrew / Sparkle / Electron / Cask API…");
+    notify(
+        0.83,
+        i18n::pick(
+            "并发检测 Homebrew / Sparkle / Electron / Cask API…",
+            "Checking Homebrew / Sparkle / Electron / Cask API…",
+        ),
+    );
 
     // 更新检测仅需元数据，先剥离庞大的 residuals 列表，避免无谓堆克隆
     for app in &mut apps {
@@ -205,7 +233,10 @@ where
                 1,
                 |cur, total, name| {
                     let r = 0.94 + 0.02 * (cur as f32 / total.max(1) as f32);
-                    notify(r, &format!("官方源 {}/{} · {}", cur, total, name));
+                    notify(
+                        r,
+                        &i18n_core::progress_vendor_feed(cur, total, name, i18n::current_locale()),
+                    );
                 },
             )
         });
@@ -234,7 +265,10 @@ where
         )
     });
 
-    notify(0.98, "汇总去重更新结果…");
+    notify(
+        0.98,
+        i18n::pick("汇总去重更新结果…", "Deduplicating update results…"),
+    );
 
     // 按优先级去重合并：本地 Homebrew > Sparkle > Electron > App Store > 厂商官方公开源 > Cask API > 开发工具链
     // 对非 Homebrew 托管的同一应用，若后续源发现严格更高版本（例如官方源 2.0.2 > Cask 1.10.10），自动升级为更高版本条目。
@@ -345,6 +379,8 @@ mod tests;
 mod tests_admin_session;
 #[cfg(test)]
 mod tests_adopt;
+#[cfg(test)]
+mod tests_i18n;
 #[cfg(test)]
 mod tests_isolated;
 #[cfg(test)]

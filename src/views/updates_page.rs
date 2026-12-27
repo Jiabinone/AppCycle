@@ -6,11 +6,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar, section_header};
 
 impl AppCycleView {
     pub(crate) fn render_updates_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
+        let loc = current_locale();
         let sources = [
             UpdateSource::All,
             UpdateSource::Homebrew,
@@ -72,11 +74,7 @@ impl AppCycleView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.trigger_manual_update_check(cx);
             }))
-            .child(if is_checking_now {
-                "↻ 检测更新中…"
-            } else {
-                "↻ 检查更新"
-            });
+            .child(i18n::btn_check_updates(loc, is_checking_now));
 
         let update_all_btn = div()
             .id("btn-update-all")
@@ -99,21 +97,16 @@ impl AppCycleView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start_batch_homebrew_upgrade(cx);
             }))
-            .child(
-                if let Some((cur, total, _, _)) = &self.batch_upgrade_progress {
-                    format!("批量升级中 ({}/{})…", cur, total)
-                } else if self.upgrading_all {
-                    "批量升级中…".to_string()
-                } else if brew_count > 0 {
-                    format!("升级全部 Homebrew ({})", brew_count)
-                } else if self.settings.offline_mode {
-                    "离线模式".to_string()
-                } else if visible_all.is_empty() {
-                    "已是最新".to_string()
-                } else {
-                    "仅支持 Homebrew 批量升级".to_string()
-                },
-            );
+            .child(i18n::btn_update_all_label(
+                loc,
+                self.batch_upgrade_progress
+                    .as_ref()
+                    .map(|(cur, total, _, _)| (*cur, *total)),
+                self.upgrading_all,
+                brew_count,
+                self.settings.offline_mode,
+                visible_all.is_empty(),
+            ));
 
         let header_actions = div()
             .flex()
@@ -122,41 +115,20 @@ impl AppCycleView {
             .child(check_btn)
             .child(update_all_btn);
 
-        let upd_subtitle = if self.settings.offline_mode {
-            "联网检测已暂停".into()
-        } else if self.checking_updates {
-            format!("正在检测可用更新 · {}", self.update_check_label)
-        } else if self.scanning {
-            format!("正在扫描本机与远端更新 · {}", self.scan_progress_label)
-        } else if visible_all.is_empty() {
-            if ignored_total > 0 {
-                format!("无待更新项（已忽略 {} 条更新规则）", ignored_total)
-            } else {
-                "所有已检测的软件均已是最新版本".into()
-            }
-        } else {
-            let mut parts = Vec::new();
-            if brew_count > 0 {
-                parts.push(format!("Homebrew {}", brew_count));
-            }
-            if appstore_count > 0 {
-                parts.push(format!("App Store {}", appstore_count));
-            }
-            if sparkle_count > 0 {
-                parts.push(format!("Sparkle {}", sparkle_count));
-            }
-            if toolchain_count > 0 {
-                parts.push(format!("开发工具链 {}", toolchain_count));
-            }
-            if ignored_total > 0 {
-                parts.push(format!("已忽略 {}", ignored_total));
-            }
-            format!(
-                "共检测到 {} 项可更新（{}）",
-                visible_all.len(),
-                parts.join(" · ")
-            )
-        };
+        let upd_subtitle = i18n::updates_subtitle(
+            loc,
+            self.settings.offline_mode,
+            self.checking_updates,
+            &self.update_check_label,
+            self.scanning,
+            &self.scan_progress_label,
+            visible_all.len(),
+            brew_count,
+            appstore_count,
+            sparkle_count,
+            toolchain_count,
+            ignored_total,
+        );
 
         div()
             .flex_1()
@@ -166,7 +138,7 @@ impl AppCycleView {
             .flex_col()
             .gap(px(14.0))
             .child(section_header(
-                "软件更新",
+                i18n::page_title(loc),
                 upd_subtitle,
                 Some(header_actions.into_any_element()),
                 p,
@@ -224,7 +196,7 @@ impl AppCycleView {
                                 this.show_ignored_updates = !this.show_ignored_updates;
                                 cx.notify();
                             }))
-                            .child(format!("已忽略 ({})", ignored_total)),
+                            .child(i18n::tab_ignored(loc, ignored_total)),
                     ),
             )
             .when_some(
@@ -268,29 +240,15 @@ impl AppCycleView {
                                 .justify_center()
                                 .text_size(px(13.0))
                                 .text_color(p.text_subtle)
-                                .child(match self.update_source_filter {
-                                    _ if self.settings.offline_mode => "暂无缓存更新",
-                                    _ if is_checking_now => "正在并发检测 Homebrew、Sparkle、App Store、官方源与多语言开发工具链，请稍候…",
-                                    UpdateSource::All => "当前所有检测源均无待更新软件",
-                                    UpdateSource::Homebrew => "没有待更新的 Homebrew 软件",
-                                    UpdateSource::AppStore => {
-                                        if self.mas_installed {
-                                            "本机所有 App Store 软件均已是最新版本（已启用 mas 原生引擎）"
-                                        } else {
-                                            "当前未检测到独立 Mac App Store 软件更新"
-                                        }
-                                    }
-                                    UpdateSource::Sparkle => "没有待更新的 Sparkle / 直链应用",
-                                    UpdateSource::Toolchain => {
-                                        if !self.settings.check_toolchain_updates {
-                                            "请点击上方「一键开启并立即检测」启用多语言开发工具链检测"
-                                        } else if self.toolchain_inventory.total_packages > 0 {
-                                            "本机已纳管的全部全局开发工具链均已是最新版本"
-                                        } else {
-                                            "未在本机检测到已安装的全局开发工具"
-                                        }
-                                    }
-                                }),
+                                .child(i18n::updates_empty_state(
+                                    loc,
+                                    self.settings.offline_mode,
+                                    is_checking_now,
+                                    self.update_source_filter,
+                                    self.mas_installed,
+                                    self.settings.check_toolchain_updates,
+                                    self.toolchain_inventory.total_packages,
+                                )),
                         )
                     })
                     .children(items.into_iter().map(|item| {
@@ -398,20 +356,21 @@ impl AppCycleView {
                                                 .text_color(p.text_muted)
                                                 .hover(|s| s.bg(p.surface_hover))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let loc = current_locale();
                                                     this.settings.skip_version(&sk, &sv);
                                                     this.save_settings(cx);
                                                     this.push_history(
                                                         HistoryKind::Config,
-                                                        format!("跳过 {} 版本 {}", sn, sv),
-                                                        "后续发布更高版本时将重新提醒".into(),
+                                                        i18n::history_skip_title(loc, &sn, &sv),
+                                                        i18n::history_skip_detail(loc).into(),
                                                         None,
                                                     );
                                                     this.set_toast(
-                                                        format!("已跳过 {} v{}", sn, sv),
+                                                        i18n::toast_skipped_version(loc, &sn, &sv),
                                                         cx,
                                                     );
                                                 }))
-                                                .child("跳过此版"),
+                                                .child(i18n::btn_skip_version(loc)),
                                         )
                                         .child(
                                             div()
@@ -429,20 +388,21 @@ impl AppCycleView {
                                                     s.bg(p.warning_soft).text_color(p.warning)
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let loc = current_locale();
                                                     this.settings.ignore_app(&ik);
                                                     this.save_settings(cx);
                                                     this.push_history(
                                                         HistoryKind::Config,
-                                                        format!("忽略 {} 更新", iname),
-                                                        "可在「软件更新 → 已忽略」随时恢复".into(),
+                                                        i18n::history_ignore_title(loc, &iname),
+                                                        i18n::history_ignore_detail(loc).into(),
                                                         None,
                                                     );
                                                     this.set_toast(
-                                                        format!("已永久忽略 {} 更新", iname),
+                                                        i18n::toast_ignored_app(loc, &iname),
                                                         cx,
                                                     );
                                                 }))
-                                                .child("忽略"),
+                                                .child(i18n::btn_ignore(loc)),
                                         )
                                     })
                                     .when(is_sparkle && dl_url_browser.is_some(), |d| {
@@ -462,12 +422,13 @@ impl AppCycleView {
                                                 .text_color(p.text_muted)
                                                 .hover(|s| s.bg(p.surface_hover))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let loc = current_locale();
                                                     match appcycle_core::update_verify::open_https_url(&url_open) {
-                                                        Ok(()) => this.set_toast(format!("已在浏览器打开 {} 下载链接", nm_open), cx),
+                                                        Ok(()) => this.set_toast(i18n::toast_opened_browser(loc, &nm_open), cx),
                                                         Err(e) => this.set_toast(e, cx),
                                                     }
                                                 }))
-                                                .child("浏览器下载"),
+                                                .child(i18n::btn_browser_download(loc)),
                                         )
                                     })
                                     .when(
@@ -497,15 +458,16 @@ impl AppCycleView {
                                                     .text_color(p.text_muted)
                                                     .hover(|s| s.bg(p.surface_hover))
                                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                                        let loc = current_locale();
                                                         match appcycle_core::update_verify::open_store_url(&store_open) {
                                                             Ok(()) => {
                                                                 this.watch_pkg_update_completion(ukey_open.clone(), nm_open.clone(), cx);
-                                                                this.set_toast(format!("已打开 App Store 更新 {}", nm_open), cx);
+                                                                this.set_toast(i18n::toast_opened_store(loc, &nm_open), cx);
                                                             }
                                                             Err(e) => this.set_toast(e, cx),
                                                         }
                                                     }))
-                                                    .child("打开商店"),
+                                                    .child(i18n::btn_open_store(loc)),
                                             )
                                         },
                                     )
@@ -541,23 +503,16 @@ impl AppCycleView {
                                                     cx,
                                                 );
                                             }))
-                                            .child(if is_row_updating {
-                                                "更新中…"
-                                            } else if is_appstore {
-                                                if self.mas_installed
+                                            .child(i18n::btn_row_update(
+                                                loc,
+                                                is_row_updating,
+                                                is_appstore,
+                                                self.mas_installed
                                                     && appcycle_core::appstore::is_valid_mas_app_id(
                                                         item.package_name.as_deref().unwrap_or(""),
-                                                    )
-                                                {
-                                                    "一键升级"
-                                                } else {
-                                                    "前往商店"
-                                                }
-                                            } else if is_sparkle {
-                                                "一键更新"
-                                            } else {
-                                                "立即升级"
-                                            }),
+                                                    ),
+                                                is_sparkle,
+                                            )),
                                     ),
                             ),
                             )

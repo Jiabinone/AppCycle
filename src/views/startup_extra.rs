@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::StartupSubTab;
 
@@ -16,6 +17,7 @@ impl AppCycleView {
         &self,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let loc = current_locale();
         let p = self.p();
         let tab = |id: &'static str, target: StartupSubTab, label: &'static str| {
             let active = self.roadmap.startup_tab == target;
@@ -65,11 +67,23 @@ impl AppCycleView {
             .child(tab(
                 "st-tab-launchd",
                 StartupSubTab::Launchd,
-                "launchd 自启动",
+                pick_for(loc, "launchd 自启动", "launchd"),
             ))
-            .child(tab("st-tab-btm", StartupSubTab::Btm, "BTM 后台许可"))
-            .child(tab("st-tab-brew", StartupSubTab::BrewServices, "Brew 服务"))
-            .child(tab("st-tab-ext", StartupSubTab::Extensions, "扩展与插件"))
+            .child(tab(
+                "st-tab-btm",
+                StartupSubTab::Btm,
+                pick_for(loc, "BTM 后台许可", "BTM Background"),
+            ))
+            .child(tab(
+                "st-tab-brew",
+                StartupSubTab::BrewServices,
+                pick_for(loc, "Brew 服务", "Brew Services"),
+            ))
+            .child(tab(
+                "st-tab-ext",
+                StartupSubTab::Extensions,
+                pick_for(loc, "扩展与插件", "Extensions"),
+            ))
     }
 
     pub(crate) fn refresh_btm_entries(&mut self, cx: &mut Context<Self>) {
@@ -124,6 +138,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_brew_services_tab_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
         let p = self.p();
         let services = self
             .roadmap
@@ -155,10 +170,14 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(format!(
-                                        "Homebrew 后台服务联动 ({} 项)",
-                                        services.len()
-                                    )),
+                                    .child(match loc {
+                                        Locale::ZhHans => {
+                                            format!("Homebrew 后台服务联动 ({} 项)", services.len())
+                                        }
+                                        Locale::En => {
+                                            format!("Homebrew Services ({})", services.len())
+                                        }
+                                    }),
                             )
                             .children(self.roadmap.brew_hub.busy_msg.clone().map(|m| {
                                 div().text_size(px(11.0)).text_color(p.accent_text).child(m)
@@ -180,9 +199,9 @@ impl AppCycleView {
                                 this.refresh_brew_hub(cx);
                             }))
                             .child(if self.roadmap.brew_hub.loading {
-                                "加载中…"
+                                pick_for(loc, "加载中…", "Loading…")
                             } else {
-                                "刷新服务"
+                                pick_for(loc, "刷新服务", "Refresh")
                             }),
                     ),
             )
@@ -202,7 +221,11 @@ impl AppCycleView {
                                     div()
                                         .text_size(px(12.0))
                                         .text_color(p.text_muted)
-                                        .child("当前未检测到由 `brew services` 管理的后台服务。"),
+                                        .child(pick_for(
+                                            loc,
+                                            "当前未检测到由 `brew services` 管理的后台服务。",
+                                            "No background services managed by `brew services` were found.",
+                                        )),
                                 )
                                 .into_any_element(),
                         ]
@@ -231,7 +254,11 @@ impl AppCycleView {
                                             .items_center()
                                             .gap(px(8.0))
                                             .child(if running {
-                                                badge("运行中", p.success_soft, p.success)
+                                                badge(
+                                                    pick_for(loc, "运行中", "Running"),
+                                                    p.success_soft,
+                                                    p.success,
+                                                )
                                             } else {
                                                 badge(&svc.status, p.surface_elevated, p.text_muted)
                                             })
@@ -283,9 +310,9 @@ impl AppCycleView {
                                                         );
                                                     }))
                                                     .child(if running {
-                                                        "停止"
+                                                        pick_for(loc, "停止", "Stop")
                                                     } else {
-                                                        "启动"
+                                                        pick_for(loc, "启动", "Start")
                                                     }),
                                             )
                                             .child(
@@ -305,7 +332,7 @@ impl AppCycleView {
                                                             cx,
                                                         );
                                                     }))
-                                                    .child("重启"),
+                                                    .child(pick_for(loc, "重启", "Restart")),
                                             ),
                                     )
                                     .into_any_element()

@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::i18n_core;
 use crate::models::AppEntry;
 use crate::security_profile::is_valid_bundle_id;
 
@@ -25,8 +27,6 @@ pub struct DefaultAppSlot {
 
 struct SlotDef {
     id: &'static str,
-    category: &'static str,
-    label: &'static str,
     spec: &'static str,
     is_url_scheme: bool,
 }
@@ -34,71 +34,51 @@ struct SlotDef {
 const DEFAULT_SLOTS: &[SlotDef] = &[
     SlotDef {
         id: "https",
-        category: "网络与通讯",
-        label: "默认浏览器 (HTTPS)",
         spec: "https",
         is_url_scheme: true,
     },
     SlotDef {
         id: "mailto",
-        category: "网络与通讯",
-        label: "默认邮件客户端 (mailto)",
         spec: "mailto",
         is_url_scheme: true,
     },
     SlotDef {
         id: "markdown",
-        category: "代码与文档",
-        label: "Markdown 文档 (.md)",
         spec: "net.daringfireball.markdown",
         is_url_scheme: false,
     },
     SlotDef {
         id: "json",
-        category: "代码与文档",
-        label: "JSON 配置文件 (.json)",
         spec: "public.json",
         is_url_scheme: false,
     },
     SlotDef {
         id: "plaintext",
-        category: "代码与文档",
-        label: "纯文本文件 (.txt)",
         spec: "public.plain-text",
         is_url_scheme: false,
     },
     SlotDef {
         id: "source",
-        category: "代码与文档",
-        label: "通用源码文件",
         spec: "public.source-code",
         is_url_scheme: false,
     },
     SlotDef {
         id: "pdf",
-        category: "媒体与归档",
-        label: "PDF 文档 (.pdf)",
         spec: "com.adobe.pdf",
         is_url_scheme: false,
     },
     SlotDef {
         id: "png",
-        category: "媒体与归档",
-        label: "PNG 图片 (.png)",
         spec: "public.png",
         is_url_scheme: false,
     },
     SlotDef {
         id: "mp4",
-        category: "媒体与归档",
-        label: "MP4 视频 (.mp4)",
         spec: "public.mpeg-4",
         is_url_scheme: false,
     },
     SlotDef {
         id: "zip",
-        category: "媒体与归档",
-        label: "ZIP 压缩包 (.zip)",
         spec: "public.zip-archive",
         is_url_scheme: false,
     },
@@ -270,7 +250,11 @@ mod macos_ls {
                     CFRelease(cf_bid);
                 }
             }
-            return Err("创建 CoreFoundation 字符串失败".into());
+            return Err(crate::i18n::pick(
+                "创建 CoreFoundation 字符串失败",
+                "Failed to create CoreFoundation string",
+            )
+            .into());
         }
         // SAFETY: 两个 CFStringRef 均有效，调用后立即释放。
         let status = unsafe {
@@ -286,32 +270,34 @@ mod macos_ls {
         if status == 0 {
             Ok(())
         } else {
-            Err(format!("LaunchServices 返回错误码 {}", status))
+            Err(crate::i18n_core::fmt1(
+                crate::i18n::current_locale(),
+                "LaunchServices 返回错误码 ",
+                "LaunchServices returned error code ",
+                status,
+            ))
         }
     }
 }
 
-fn friendly_bundle_name(bundle_id: &str, app_map: &HashMap<String, String>) -> String {
-    if let Some(name) = app_map.get(&bundle_id.to_lowercase()) {
+fn friendly_bundle_name(bundle_id: &str, app_map: &HashMap<String, String>, loc: Locale) -> String {
+    let low = bundle_id.to_lowercase();
+    if let Some(name) = app_map.get(&low) {
         return name.clone();
     }
-    match bundle_id.to_lowercase().as_str() {
-        "com.apple.safari" => "Safari".into(),
-        "com.apple.mail" => "邮件 (Mail)".into(),
-        "com.apple.preview" => "预览 (Preview)".into(),
-        "com.apple.textedit" => "文本编辑 (TextEdit)".into(),
-        "com.apple.quicktimeplayerx" => "QuickTime Player".into(),
-        "com.apple.archiveutility" => "归档实用工具".into(),
-        _ => bundle_id
-            .rsplit('.')
-            .next()
-            .unwrap_or(bundle_id)
-            .to_string(),
+    if let Some(name) = i18n_core::friendly_apple_bundle_name(&low, loc) {
+        return name.into();
     }
+    bundle_id
+        .rsplit('.')
+        .next()
+        .unwrap_or(bundle_id)
+        .to_string()
 }
 
 /// 读取常见文件类型与 URL Scheme 的当前默认打开应用与候选应用列表。
 pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
+    let loc = current_locale();
     let mut app_map = HashMap::new();
     for app in apps {
         if !app.bundle_id.is_empty() {
@@ -332,13 +318,13 @@ pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
 
             let current_app_name = current
                 .as_deref()
-                .map(|b| friendly_bundle_name(b, &app_map))
-                .unwrap_or_else(|| "系统默认".into());
+                .map(|b| friendly_bundle_name(b, &app_map, loc))
+                .unwrap_or_else(|| pick_for(loc, "系统默认", "System Default").into());
 
             let mut candidates: Vec<DefaultAppCandidate> = raw_handlers
                 .into_iter()
                 .map(|bid| DefaultAppCandidate {
-                    display_name: friendly_bundle_name(&bid, &app_map),
+                    display_name: friendly_bundle_name(&bid, &app_map, loc),
                     bundle_id: bid,
                 })
                 .collect();
@@ -356,8 +342,8 @@ pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
 
             DefaultAppSlot {
                 id: def.id.to_string(),
-                category: def.category.to_string(),
-                label: def.label.to_string(),
+                category: i18n_core::default_slot_category(def.id, loc).to_string(),
+                label: i18n_core::default_slot_label(def.id, loc).to_string(),
                 spec: def.spec.to_string(),
                 is_url_scheme: def.is_url_scheme,
                 current_bundle_id: current,
@@ -374,14 +360,20 @@ pub fn set_default_app_for_slot(
     is_url_scheme: bool,
     bundle_id: &str,
 ) -> Result<(), String> {
+    let loc = current_locale();
     if !is_valid_bundle_id(bundle_id) {
-        return Err(format!("无效的 Bundle ID：{}", bundle_id));
+        return Err(i18n_core::err_invalid_bundle_id(bundle_id, loc));
     }
     let allowed = DEFAULT_SLOTS
         .iter()
         .any(|d| d.spec == spec && d.is_url_scheme == is_url_scheme);
     if !allowed {
-        return Err(format!("不支持的文件类型或协议：{}", spec));
+        return Err(i18n_core::fmt1(
+            loc,
+            "不支持的文件类型或协议：",
+            "Unsupported file type or URL scheme: ",
+            spec,
+        ));
     }
     #[cfg(target_os = "macos")]
     {
@@ -390,10 +382,7 @@ pub fn set_default_app_for_slot(
             .iter()
             .any(|cand| cand.eq_ignore_ascii_case(bundle_id))
         {
-            return Err(format!(
-                "目标应用 {} 不在系统已注册的 {} 处理程序列表中",
-                bundle_id, spec
-            ));
+            return Err(i18n_core::err_handler_not_registered(bundle_id, spec, loc));
         }
         if is_url_scheme && spec == "https" {
             macos_ls::set_default_handler("http", true, bundle_id)?;
@@ -403,6 +392,6 @@ pub fn set_default_app_for_slot(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (spec, is_url_scheme, bundle_id);
-        Err("仅支持 macOS".into())
+        Err(pick_for(loc, "仅支持 macOS", "Supported on macOS only").into())
     }
 }

@@ -72,7 +72,10 @@ pub(crate) fn notify_gui_askpass_cancel(req_id: u64) {
 pub fn classify_sudo_auth_failure(stderr: &str) -> Option<&'static str> {
     let low = stderr.to_ascii_lowercase();
     if low.contains("incorrect password") || low.contains("sorry, try again") {
-        return Some("管理员密码验证未通过，请重试");
+        return Some(crate::i18n::pick(
+            "管理员密码验证未通过，请重试",
+            "Administrator password verification failed; please try again",
+        ));
     }
     if low.contains("a password is required")
         || low.contains("no password was provided")
@@ -80,7 +83,10 @@ pub fn classify_sudo_auth_failure(stderr: &str) -> Option<&'static str> {
         || low.contains("user canceled")
         || low.contains("(-128)")
     {
-        return Some("已取消管理员授权");
+        return Some(crate::i18n::pick(
+            "已取消管理员授权",
+            "Administrator authorization canceled",
+        ));
     }
     None
 }
@@ -278,7 +284,7 @@ pub(crate) fn run_sudo_privileged_command(
         let askpass = if use_askpass {
             Some(
                 prepare_brew_askpass(action_label)
-                    .ok_or_else(|| "无法初始化本地管理员授权通道".to_string())?,
+                    .ok_or_else(crate::i18n_verify::askpass_no_channel)?,
             )
         } else {
             None
@@ -296,7 +302,7 @@ pub(crate) fn run_sudo_privileged_command(
             .args(argv)
             .stdin(std::process::Stdio::null())
             .output()
-            .map_err(|e| format!("无法调用 /usr/bin/sudo：{}", e))
+            .map_err(crate::i18n_verify::askpass_sudo_err)
     };
 
     let touch_id_active = is_sudo_touch_id_enabled();
@@ -313,57 +319,56 @@ pub(crate) fn run_sudo_privileged_command(
 /// 一键开启或关闭 macOS 官方 `/private/etc/pam.d/sudo_local` Touch ID 指纹授权（原子写入 `0444 root:wheel`，强制独立确认）。
 pub fn set_sudo_touch_id_enabled(enable: bool) -> Result<String, String> {
     if !Path::new("/usr/lib/pam/pam_tid.so.2").exists() {
-        return Err("当前 macOS 系统未找到 pam_tid.so.2，不支持 sudo Touch ID".into());
+        return Err(crate::i18n_err::askpass_no_pam_tid().into());
     }
     let pam_dir = Path::new(PAM_DIR_PATH);
-    let dir_meta = std::fs::symlink_metadata(pam_dir)
-        .map_err(|e| format!("无法访问 /private/etc/pam.d：{}", e))?;
+    let dir_meta = std::fs::symlink_metadata(pam_dir).map_err(|e| {
+        crate::i18n_err::err_cn_colon(
+            "无法访问 /private/etc/pam.d",
+            "Unable to access /private/etc/pam.d",
+            e,
+        )
+    })?;
     if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
-        return Err("/private/etc/pam.d 路径异常（非标准目录），已安全中止".into());
+        return Err(crate::i18n_err::askpass_pam_dir_bad().into());
     }
     let target = Path::new(SUDO_LOCAL_PATH);
     let existing = match std::fs::symlink_metadata(target) {
         Ok(m) => {
             if m.file_type().is_symlink() || !m.is_file() || m.len() > 65_536 {
-                return Err(
-                    "/private/etc/pam.d/sudo_local 状态异常（软链或体积超限），已安全中止".into(),
-                );
+                return Err(crate::i18n_err::askpass_sudo_local_bad().into());
             }
-            Some(read_pam_file_nofollow(target).map_err(|e| {
-                format!(
-                    "读取现有 /private/etc/pam.d/sudo_local 失败，已中止以防覆盖自定义规则：{}",
-                    e
-                )
-            })?)
+            Some(
+                read_pam_file_nofollow(target)
+                    .map_err(crate::i18n_err::askpass_read_existing_failed)?,
+            )
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             read_pam_file_nofollow(Path::new(SUDO_LOCAL_TEMPLATE_PATH)).ok()
         }
-        Err(e) => return Err(format!("读取 /private/etc/pam.d/sudo_local 失败：{}", e)),
+        Err(e) => {
+            return Err(crate::i18n_err::err_cn_colon(
+                "读取 /private/etc/pam.d/sudo_local 失败",
+                "Failed to read /private/etc/pam.d/sudo_local",
+                e,
+            ));
+        }
     };
 
     if existing
         .as_deref()
         .is_some_and(|s| parse_sudo_local_touch_id(s) == enable)
     {
-        return Ok(if enable {
-            "sudo Touch ID 指纹授权已处于开启状态".into()
-        } else {
-            "sudo Touch ID 指纹授权已处于关闭状态".into()
-        });
+        return Ok(crate::i18n_err::askpass_already_state(enable).into());
     }
 
     let updated = build_updated_sudo_local(existing.as_deref(), enable);
     if parse_sudo_local_touch_id(&updated) != enable || updated.contains('\0') {
-        return Err("生成的 sudo_local 校验未通过，已安全中止写入".into());
+        return Err(crate::i18n_err::askpass_validation_failed().into());
     }
     let script_b64 = encode_base64(PERL_WRITE_SUDO_LOCAL.as_bytes());
     let payload_b64 = encode_base64(updated.as_bytes());
-    let action_desc = if enable {
-        "开启 macOS sudo Touch ID 指纹授权"
-    } else {
-        "关闭 macOS sudo Touch ID 指纹授权"
-    };
+    let action_desc = crate::i18n_err::askpass_action_desc(enable);
 
     let out = run_sudo_privileged_command(
         action_desc,
@@ -388,20 +393,24 @@ pub fn set_sudo_touch_id_enabled(enable: bool) -> Result<String, String> {
         }
         let low = stderr.to_ascii_lowercase();
         if low.contains("operation not permitted") {
-            return Err("macOS 隐私保护拦截了写入 /private/etc/pam.d/sudo_local，请在「系统设置 → 隐私与安全性」中允许 AppCycle 管理系统文件或完全磁盘访问权限".into());
+            return Err(crate::i18n_err::askpass_tcc_blocked().into());
         }
         return Err(if stderr.is_empty() {
-            "更新 /private/etc/pam.d/sudo_local 失败".into()
+            crate::i18n::pick(
+                "更新 /private/etc/pam.d/sudo_local 失败",
+                "Failed to update /private/etc/pam.d/sudo_local",
+            )
+            .into()
         } else {
-            format!("更新 sudo Touch ID 配置失败：{}", stderr)
+            crate::i18n_err::err_cn_colon(
+                "更新 sudo Touch ID 配置失败",
+                "Failed to update sudo Touch ID configuration",
+                stderr,
+            )
         });
     }
 
-    Ok(if enable {
-        "已开启 sudo Touch ID 指纹授权（Homebrew 升级与终端 sudo 均已生效）".into()
-    } else {
-        "已关闭 sudo Touch ID 指纹授权".into()
-    })
+    Ok(crate::i18n_err::askpass_done(enable).into())
 }
 
 fn constant_time_str_eq(a: &str, b: &str) -> bool {
@@ -447,7 +456,13 @@ fn write_executable_0700(path: &Path, content: &str) -> Result<(), String> {
             f.write_all(content.as_bytes())?;
             f.sync_all()
         })
-        .map_err(|e| format!("写入 askpass 脚本失败：{}", e))
+        .map_err(|e| {
+            crate::i18n_err::err_cn_colon(
+                "写入 askpass 脚本失败",
+                "Failed to write askpass script",
+                e,
+            )
+        })
 }
 
 pub(crate) fn prepare_brew_askpass(action_label: &str) -> Option<BrewAskpassGuard> {
@@ -650,19 +665,20 @@ fn prepare_fallback_osascript_askpass(action_label: &str) -> Option<BrewAskpassG
         .take(80)
         .collect();
     let prompt_label = if safe_action.trim().is_empty() {
-        "执行管理员特权操作".to_string()
+        crate::i18n::pick("执行管理员特权操作", "perform an administrator task").to_string()
     } else {
         safe_action
     };
+    let dialog_line = crate::i18n_ops::askpass_applescript_dialog(&prompt_label, icon_clause);
     let script = format!(
         "#!/bin/sh\n\
 unset DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH ENV BASH_ENV\n\
 PATH=/usr/bin:/bin\n\
 export PATH\n\
 exec /usr/bin/osascript \\\n\
-  -e 'display dialog \"AppCycle 请求系统管理员权限以「{}」，请输入登录密码：\" default answer \"\" with title \"AppCycle · 管理员权限授权\" {} with hidden answer buttons {{\"取消\", \"授权\"}} default button \"授权\"' \\\n\
+  -e '{}' \\\n\
   -e 'text returned of result' 2>/dev/null\n",
-        prompt_label, icon_clause
+        dialog_line
     );
     if write_executable_0700(&script_path, &script).is_err() {
         let _ = std::fs::remove_dir_all(&dir);

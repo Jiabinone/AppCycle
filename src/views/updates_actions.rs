@@ -9,6 +9,7 @@ use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
+use crate::i18n::{current_locale, updates as i18n};
 
 impl AppCycleView {
     pub(crate) fn start_update_scheduler(&mut self, cx: &mut Context<Self>) {
@@ -113,7 +114,7 @@ impl AppCycleView {
             return;
         }
         if self.settings.offline_mode {
-            self.set_toast("当前处于离线模式，请关闭离线模式后再安装 mas", cx);
+            self.set_toast(i18n::toast_offline_mas(current_locale()), cx);
             return;
         }
         if !self.is_brew_installed() {
@@ -121,7 +122,7 @@ impl AppCycleView {
             return;
         }
         self.installing_mas = true;
-        self.set_toast("正在通过 Homebrew 安装 mas CLI…", cx);
+        self.set_toast(i18n::toast_installing_mas(current_locale()), cx);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -132,14 +133,15 @@ impl AppCycleView {
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.installing_mas = false;
                 view.mas_installed = res.1;
                 match res.0 {
                     Ok(msg) => {
                         view.push_history(
                             HistoryKind::Update,
-                            "安装 mas (Mac App Store CLI)".into(),
-                            "来源：Homebrew Formula · 已启用原生 App Store 更新检测".into(),
+                            i18n::history_install_mas_title(loc).into(),
+                            i18n::history_install_mas_detail(loc).into(),
                             None,
                         );
                         view.set_toast(msg, cx);
@@ -156,13 +158,11 @@ impl AppCycleView {
 
     /// 复制 `brew install mas` 命令到系统剪贴板并给出指引。
     pub(crate) fn copy_mas_install_cmd(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
         if appcycle_core::process::copy_to_clipboard("brew install mas").is_ok() {
-            self.set_toast(
-                "已复制 `brew install mas`，在终端执行完成后点击「重新检测」即可启用",
-                cx,
-            );
+            self.set_toast(i18n::toast_mas_cmd_copied(loc), cx);
         } else {
-            self.set_toast("复制失败，请在终端手动运行：brew install mas", cx);
+            self.set_toast(i18n::toast_mas_cmd_copy_failed(loc), cx);
         }
     }
 
@@ -174,15 +174,13 @@ impl AppCycleView {
                 .spawn(async move { appcycle_core::appstore::find_mas().is_some() })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.mas_installed = ok;
                 if ok {
-                    view.set_toast("已检测到 mas CLI，正在刷新 App Store 更新…", cx);
+                    view.set_toast(i18n::toast_mas_detected(loc), cx);
                     view.trigger_manual_update_check(cx);
                 } else {
-                    view.set_toast(
-                        "尚未检测到 mas（期望位于 /opt/homebrew/bin/mas 或 /usr/local/bin/mas）",
-                        cx,
-                    );
+                    view.set_toast(i18n::toast_mas_not_found(loc), cx);
                 }
             });
         })
@@ -228,8 +226,10 @@ impl AppCycleView {
                 let nm = name_copy;
                 let to_ver_expected = item.to_version.clone();
                 let ukey_done = ukey.clone();
-                self.active_updates
-                    .insert(ukey, (0.25, "正在调用 mas 升级 App Store 应用…".into()));
+                self.active_updates.insert(
+                    ukey,
+                    (0.25, i18n::progress_mas_upgrading(current_locale()).into()),
+                );
                 cx.notify();
 
                 cx.spawn(async move |this, cx| {
@@ -246,6 +246,7 @@ impl AppCycleView {
                         })
                         .await;
                     let _ = this.update(cx, |view, cx| {
+                        let loc = current_locale();
                         view.active_updates.remove(&ukey_done);
                         let (mas_res, disk_info) = res;
                         let disk_reached = disk_info.as_ref().is_some_and(|(v, bv)| {
@@ -254,6 +255,15 @@ impl AppCycleView {
                                 v,
                                 bv.as_deref(),
                             )
+                        });
+                        let is_auth_cancelled = mas_res.as_ref().err().is_some_and(|err_msg| {
+                            let lower = err_msg.to_ascii_lowercase();
+                            err_msg.contains("已取消管理员授权")
+                                || err_msg.contains("密码验证未通过")
+                                || lower.contains("cancelled")
+                                || lower.contains("canceled")
+                                || lower.contains("authentication failed")
+                                || lower.contains("password verification failed")
                         });
                         if mas_res.is_ok() && (disk_reached || item_app_id.is_none()) {
                             view.updates.retain(|u| u.stable_key() != ukey_done);
@@ -274,18 +284,17 @@ impl AppCycleView {
                             });
                             view.push_history(
                                 HistoryKind::Update,
-                                format!("升级 {} → {}", nm, to_ver_expected),
-                                "来源：Mac App Store (mas)".into(),
+                                i18n::history_upgrade_ver(loc, &nm, &to_ver_expected),
+                                i18n::history_source_mas(loc).into(),
                                 None,
                             );
                             view.set_toast(
-                                format!("{} 已通过 mas 升级至 {}！", nm, to_ver_expected),
+                                i18n::toast_mas_upgraded(loc, &nm, &to_ver_expected),
                                 cx,
                             );
                             view.sync_tray_status(cx);
                         } else if let Err(ref err_msg) = mas_res
-                            && (err_msg.contains("已取消管理员授权")
-                                || err_msg.contains("密码验证未通过"))
+                            && is_auth_cancelled
                         {
                             view.set_toast(err_msg.clone(), cx);
                         } else {
@@ -296,13 +305,7 @@ impl AppCycleView {
                                 return;
                             }
                             view.watch_pkg_update_completion(ukey_done, nm.clone(), cx);
-                            view.set_toast(
-                                format!(
-                                    "系统要求在 App Store 确认授权，已打开 {} 更新页，完成后列表将自动刷新",
-                                    nm
-                                ),
-                                cx,
-                            );
+                            view.set_toast(i18n::toast_mas_fallback_store(loc, &nm), cx);
                         }
                     });
                 })
@@ -315,10 +318,7 @@ impl AppCycleView {
             }
             self.watch_pkg_update_completion(ukey, name_copy.clone(), cx);
             self.set_toast(
-                format!(
-                    "已打开 Mac App Store 更新 {}，完成后列表将自动刷新",
-                    name_copy
-                ),
+                i18n::toast_store_opened_watch(current_locale(), &name_copy),
                 cx,
             );
             return;
@@ -327,17 +327,17 @@ impl AppCycleView {
             let (Some(url), Some(app_path), Some(bid)) =
                 (dl_url, target_app_path, target_bundle_id)
             else {
-                self.set_toast("该应用未提供直链安装包，请直接在应用内检查更新", cx);
+                self.set_toast(i18n::toast_no_direct_installer(current_locale()), cx);
                 return;
             };
             let nm = name_copy;
             let ukey_poll = ukey.clone();
             let ukey_done = ukey.clone();
-            self.active_updates
-                .insert(ukey, (0.02, "准备下载更新…".into()));
+            let prep_msg = i18n::progress_prepare_download(current_locale());
+            self.active_updates.insert(ukey, (0.02, prep_msg.into()));
             cx.notify();
 
-            let shared = Arc::new(Mutex::new((0.02f32, "准备下载更新…".to_string())));
+            let shared = Arc::new(Mutex::new((0.02f32, prep_msg.to_string())));
             let s_poll = shared.clone();
             cx.spawn(async move |this, cx| {
                 loop {
@@ -393,6 +393,7 @@ impl AppCycleView {
             cx.spawn(async move |this, cx| {
                 let res = task.await;
                 let _ = this.update(cx, |view, cx| {
+                    let loc = current_locale();
                     view.active_updates.remove(&ukey_done);
                     match res {
                         Ok(UpdateOutcome::Updated { new_version }) => {
@@ -421,11 +422,11 @@ impl AppCycleView {
                             });
                             view.push_history(
                                 HistoryKind::Update,
-                                format!("自动更新 {} → {}", nm, new_version),
-                                "来源：直链更新（已校验开发者签名与公证）".into(),
+                                i18n::history_auto_update_title(loc, &nm, &new_version),
+                                i18n::history_source_direct(loc).into(),
                                 None,
                             );
-                            view.set_toast(format!("{} 已自动更新至 {}！", nm, new_version), cx);
+                            view.set_toast(i18n::toast_auto_updated(loc, &nm, &new_version), cx);
                             view.sync_tray_status(cx);
                         }
                         Ok(UpdateOutcome::OpenedExternally { message }) => {
@@ -433,7 +434,7 @@ impl AppCycleView {
                             view.set_toast(message, cx);
                         }
                         Err(err) => {
-                            view.set_toast(format!("自动更新失败：{}", err), cx);
+                            view.set_toast(i18n::toast_auto_update_failed(loc, &err), cx);
                         }
                     }
                 });
@@ -444,12 +445,12 @@ impl AppCycleView {
 
         let ukey_poll = ukey.clone();
         let ukey_done = ukey.clone();
-        self.active_updates
-            .insert(ukey, (0.05, "准备执行 brew upgrade…".into()));
+        let prep_brew = i18n::progress_prepare_brew_upgrade(current_locale());
+        self.active_updates.insert(ukey, (0.05, prep_brew.into()));
         let pkg_label = name_copy;
         cx.notify();
 
-        let shared = Arc::new(Mutex::new((0.05f32, "准备执行 brew upgrade…".to_string())));
+        let shared = Arc::new(Mutex::new((0.05f32, prep_brew.to_string())));
         let s_poll = shared.clone();
         cx.spawn(async move |this, cx| {
             loop {
@@ -488,6 +489,7 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             let res = task.await;
             let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
                 view.active_updates.remove(&ukey_done);
                 match res {
                     Ok(msg) => {
@@ -514,15 +516,15 @@ impl AppCycleView {
                         });
                         view.push_history(
                             HistoryKind::Update,
-                            format!("升级 {}", pkg_label),
-                            "来源：Homebrew".into(),
+                            i18n::history_upgrade_pkg(loc, &pkg_label),
+                            i18n::history_source_homebrew(loc).into(),
                             None,
                         );
                         view.set_toast(msg, cx);
                         view.sync_tray_status(cx);
                     }
                     Err(err) => {
-                        view.set_toast(format!("升级失败：{}", err), cx);
+                        view.set_toast(i18n::toast_upgrade_failed(loc, &err), cx);
                     }
                 }
             });
