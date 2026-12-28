@@ -1,7 +1,7 @@
 {
   "name": "appcycle-website",
   "private": true,
-  "version": "0.1.14",
+  "version": "0.1.15",
   "type": "module",
   "scripts": {
     "sync-assets": "mkdir -p public/screenshots && cp ../assets/icon.svg public/icon.svg && cp ../assets/icon_dark.svg public/icon-dark.svg && cp ../docs/screenshots/*.jpg public/screenshots/",
