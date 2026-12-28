@@ -6,14 +6,12 @@ use appcycle_core::discover::{
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
-use crate::search_ime::ActiveTextSlot;
-use crate::search_input::clamp_char_boundary;
 use crate::ui::badge;
 use crate::views::custom_source_form::CustomSourceForm;
 
@@ -36,16 +34,18 @@ impl AppCycleView {
 
     pub(crate) fn handle_custom_source_modal_key(
         &mut self,
-        key: &str,
-        cmd: bool,
+        event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        let cmd = mods.platform && !mods.control && !mods.alt;
         let has_form = self
             .custom_source_modal
             .as_ref()
             .is_some_and(|m| m.form.is_some());
-        if has_form && cmd {
+        if has_form && cmd && matches!(key.to_ascii_lowercase().as_str(), "v" | "c" | "x" | "a") {
             let handled = match key.to_ascii_lowercase().as_str() {
                 "v" => self.paste_into_active_input(window, cx),
                 "c" => self.copy_active_input(cx),
@@ -58,7 +58,9 @@ impl AppCycleView {
             }
             return;
         }
-        let sel_all = self.is_slot_selected_all(ActiveTextSlot::CustomForm);
+        if has_form && self.handle_active_text_edit_key(event, window, cx) {
+            return;
+        }
         let Some(modal) = self.custom_source_modal.as_mut() else {
             return;
         };
@@ -68,51 +70,13 @@ impl AppCycleView {
             }
             match key {
                 "escape" => {
-                    self.selected_all_slot = None;
+                    self.text_selection_anchor = None;
                     modal.form = None;
                     cx.notify();
                 }
                 "tab" => {
-                    self.selected_all_slot = None;
+                    self.text_selection_anchor = None;
                     form.set_active_field(form.active_field.next());
-                    cx.notify();
-                }
-                "left" | "home" if sel_all => {
-                    form.cursor = 0;
-                    self.selected_all_slot = None;
-                    cx.notify();
-                }
-                "right" | "end" if sel_all => {
-                    form.cursor = form.active_text().len();
-                    self.selected_all_slot = None;
-                    cx.notify();
-                }
-                "backspace" if sel_all || form.cursor > 0 => {
-                    if sel_all {
-                        form.active_text_mut().clear();
-                        form.cursor = 0;
-                        self.selected_all_slot = None;
-                    } else {
-                        let cur = form.cursor;
-                        let text = form.active_text_mut();
-                        let cur_c = clamp_char_boundary(text, cur);
-                        let prev = text[..cur_c]
-                            .chars()
-                            .last()
-                            .map(|c| c.len_utf8())
-                            .unwrap_or(0);
-                        let start = cur_c - prev;
-                        text.replace_range(start..cur_c, "");
-                        form.cursor = start;
-                    }
-                    window.notify_text_input_changed(&self.focus_handle);
-                    cx.notify();
-                }
-                "delete" if sel_all => {
-                    form.active_text_mut().clear();
-                    form.cursor = 0;
-                    self.selected_all_slot = None;
-                    window.notify_text_input_changed(&self.focus_handle);
                     cx.notify();
                 }
                 _ => {}

@@ -7,60 +7,21 @@ use gpui::{
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::search_input::clamp_char_boundary;
+use crate::text_edit::{TextSelection, apply_paste_to_buffer};
+use crate::views::custom_source_form::CustomSourceField;
 use crate::views::roadmap_state::{DiscoverSubTab, InlineSearchKind};
 use crate::{CopyText, CutText, PasteText, SelectAllText};
 
 const MAX_SUDO_PASSWORD_BYTES: usize = 256;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ActiveTextSlot {
     SudoPassword,
-    CustomForm,
+    CustomForm(CustomSourceField),
     CommandPalette,
     Inline(InlineSearchKind),
     DiscoverCatalog,
     AppsSearch,
-}
-
-pub(crate) fn sanitize_paste_text(raw: &str, is_password: bool) -> String {
-    if is_password {
-        raw.chars().filter(|c| !matches!(c, '\r' | '\n')).collect()
-    } else {
-        raw.replace(['\r', '\n'], " ")
-    }
-}
-
-pub(crate) fn apply_paste_to_buffer(
-    buf: &mut String,
-    cursor: &mut usize,
-    marked_range: &mut Option<Range<usize>>,
-    selected_range: Range<usize>,
-    raw: &str,
-    is_password: bool,
-    max_bytes: Option<usize>,
-) -> bool {
-    let mut cleaned = sanitize_paste_text(raw, is_password);
-    if cleaned.is_empty() {
-        return false;
-    }
-    let range = marked_range.take().unwrap_or(selected_range);
-    let start = clamp_char_boundary(buf, range.start);
-    let end = clamp_char_boundary(buf, range.end).max(start);
-    let removed_len = end.saturating_sub(start);
-    if let Some(limit) = max_bytes
-        && buf.len().saturating_sub(removed_len) + cleaned.len() > limit
-    {
-        if is_password {
-            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
-        }
-        return false;
-    }
-    buf.replace_range(start..end, &cleaned);
-    *cursor = start + cleaned.len();
-    if is_password {
-        appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
-    }
-    true
 }
 
 pub(crate) fn utf16_offset_to_utf8(s: &str, utf16_off: usize) -> usize {
@@ -99,12 +60,13 @@ impl AppCycleView {
             Some(ActiveTextSlot::SudoPassword)
         } else if self.confirm_modal.is_some() {
             None
-        } else if self
+        } else if let Some(field) = self
             .custom_source_modal
             .as_ref()
-            .is_some_and(|m| m.form.is_some())
+            .and_then(|m| m.form.as_ref())
+            .map(|f| f.active_field)
         {
-            Some(ActiveTextSlot::CustomForm)
+            Some(ActiveTextSlot::CustomForm(field))
         } else if self.command_palette_open {
             Some(ActiveTextSlot::CommandPalette)
         } else if let Some(kind) = self.active_inline_search_kind() {
@@ -134,7 +96,7 @@ impl AppCycleView {
                     )
                 }
             }
-            Some(ActiveTextSlot::CustomForm) => {
+            Some(ActiveTextSlot::CustomForm(_)) => {
                 if let Some(f) = self
                     .custom_source_modal
                     .as_ref()
@@ -171,7 +133,7 @@ impl AppCycleView {
         }
     }
 
-    fn active_query(&self) -> &str {
+    pub(crate) fn active_query(&self) -> &str {
         self.active_input_ref().0
     }
 
@@ -179,33 +141,122 @@ impl AppCycleView {
         self.active_input_ref().1
     }
 
-    fn active_marked_range(&self) -> Option<&Range<usize>> {
+    pub(crate) fn active_marked_range(&self) -> Option<&Range<usize>> {
         self.active_input_ref().2
     }
 
-    pub(crate) fn is_slot_selected_all(&self, slot: ActiveTextSlot) -> bool {
-        self.selected_all_slot == Some(slot)
-            && self.active_text_slot() == Some(slot)
-            && !self.active_query().is_empty()
+    pub(crate) fn clear_text_selection(&mut self) {
+        self.text_selection_anchor = None;
     }
 
-    pub(crate) fn clear_text_selection(&mut self) {
-        self.selected_all_slot = None;
+    pub(crate) fn selection_for_slot(&self, slot: ActiveTextSlot) -> TextSelection {
+        let (q, cur) = match slot {
+            ActiveTextSlot::SudoPassword => self
+                .sudo_modal
+                .as_ref()
+                .map(|m| (m.password.as_str(), m.cursor))
+                .unwrap_or(("", 0)),
+            ActiveTextSlot::CustomForm(field) => self
+                .custom_source_modal
+                .as_ref()
+                .and_then(|m| m.form.as_ref())
+                .map(|f| {
+                    let s = match field {
+                        CustomSourceField::Name => f.name.as_str(),
+                        CustomSourceField::Desc => f.desc.as_str(),
+                        CustomSourceField::Version => f.version.as_str(),
+                        CustomSourceField::Url => f.url.as_str(),
+                        CustomSourceField::Cask => f.cask.as_str(),
+                    };
+                    let c = if f.active_field == field {
+                        f.cursor
+                    } else {
+                        s.len()
+                    };
+                    (s, c)
+                })
+                .unwrap_or(("", 0)),
+            ActiveTextSlot::CommandPalette => (self.command_query.as_str(), self.command_cursor),
+            ActiveTextSlot::Inline(kind) => {
+                let f = self.inline_search_field(kind);
+                (f.query.as_str(), f.cursor)
+            }
+            ActiveTextSlot::DiscoverCatalog => (self.discover_query.as_str(), self.discover_cursor),
+            ActiveTextSlot::AppsSearch => (self.search_query.as_str(), self.search_cursor),
+        };
+        let head = clamp_char_boundary(q, cur);
+        let anchor = match self.text_selection_anchor {
+            Some((s, a)) if s == slot => clamp_char_boundary(q, a),
+            _ => head,
+        };
+        TextSelection { anchor, head }
+    }
+
+    pub(crate) fn set_active_selection(&mut self, slot: ActiveTextSlot, mut sel: TextSelection) {
+        let (q, cur, marked, _) = self.active_input_mut();
+        sel.clamp(q);
+        *cur = sel.head;
+        *marked = None;
+        self.text_selection_anchor = if sel.is_empty() {
+            None
+        } else {
+            Some((slot, sel.anchor))
+        };
+    }
+
+    pub(crate) fn activate_text_slot(
+        &mut self,
+        slot: ActiveTextSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match slot {
+            ActiveTextSlot::SudoPassword | ActiveTextSlot::CommandPalette => {}
+            ActiveTextSlot::CustomForm(field) => {
+                if let Some(f) = self
+                    .custom_source_modal
+                    .as_mut()
+                    .and_then(|m| m.form.as_mut())
+                    && f.active_field != field
+                {
+                    f.set_active_field(field);
+                    self.clear_text_selection();
+                }
+            }
+            ActiveTextSlot::Inline(kind) => {
+                if self.active_inline_search_kind() != Some(kind) {
+                    self.clear_all_search_focus();
+                    self.inline_search_field_mut(kind).focused = true;
+                }
+            }
+            ActiveTextSlot::DiscoverCatalog => {
+                if !self.discover_focused {
+                    self.clear_all_search_focus();
+                    self.discover_focused = true;
+                }
+            }
+            ActiveTextSlot::AppsSearch => {
+                if !self.search_focused {
+                    self.clear_all_search_focus();
+                    self.search_focused = true;
+                }
+            }
+        }
+        self.focus_handle.focus(window, cx);
     }
 
     fn active_selected_utf8_range(&self) -> Range<usize> {
-        if let Some(slot) = self.active_text_slot()
-            && self.is_slot_selected_all(slot)
-        {
-            let (q, _, _) = self.active_input_ref();
-            return 0..q.len();
+        if let Some(slot) = self.active_text_slot() {
+            return self.selection_for_slot(slot).range();
         }
         let (q, cur, _) = self.active_input_ref();
         let c = clamp_char_boundary(q, cur);
         c..c
     }
 
-    fn active_input_mut(&mut self) -> (&mut String, &mut usize, &mut Option<Range<usize>>, u8) {
+    pub(crate) fn active_input_mut(
+        &mut self,
+    ) -> (&mut String, &mut usize, &mut Option<Range<usize>>, u8) {
         match self.active_text_slot() {
             Some(ActiveTextSlot::SudoPassword) => {
                 if let Some(m) = self.sudo_modal.as_mut() {
@@ -219,7 +270,7 @@ impl AppCycleView {
                     )
                 }
             }
-            Some(ActiveTextSlot::CustomForm) => {
+            Some(ActiveTextSlot::CustomForm(_)) => {
                 if let Some(f) = self
                     .custom_source_modal
                     .as_mut()
@@ -352,7 +403,7 @@ impl EntityInputHandler for AppCycleView {
         } else if kind == 1 {
             self.command_selected = 0;
         }
-        self.selected_all_slot = None;
+        self.text_selection_anchor = None;
         cx.notify();
     }
 
@@ -396,7 +447,7 @@ impl EntityInputHandler for AppCycleView {
         } else if kind == 1 {
             self.command_selected = 0;
         }
-        self.selected_all_slot = None;
+        self.text_selection_anchor = None;
         cx.notify();
     }
 
@@ -407,13 +458,21 @@ impl EntityInputHandler for AppCycleView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        // 让 macOS 输入法候选词框精确贴合在当前输入框正下方
+        // 让 macOS 输入法候选词框精确贴合在当前活动光标正下方
+        if let Some(slot) = self.active_text_slot()
+            && let Some(snap) = self.text_layouts.borrow().get(&slot)
+        {
+            return Some(snap.caret_bounds(self.active_query(), self.active_cursor()));
+        }
         Some(Bounds::new(
             Point::new(
-                element_bounds.origin.x + px(28.0),
-                element_bounds.origin.y + px(8.0),
+                element_bounds.origin.x + px(4.0),
+                element_bounds.origin.y + px(4.0),
             ),
-            gpui::size(px(1.5), element_bounds.size.height - px(16.0)),
+            gpui::size(
+                px(1.5),
+                (element_bounds.size.height - px(8.0)).max(px(12.0)),
+            ),
         ))
     }
 
@@ -481,7 +540,7 @@ impl AppCycleView {
         if slot == ActiveTextSlot::CommandPalette {
             self.command_selected = 0;
         }
-        self.selected_all_slot = None;
+        self.text_selection_anchor = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
         true
@@ -494,7 +553,13 @@ impl AppCycleView {
         if slot == ActiveTextSlot::SudoPassword {
             return false;
         }
-        let text = self.active_query().to_string();
+        let sel = self.selection_for_slot(slot);
+        let q = self.active_query();
+        let text = if !sel.is_empty() {
+            q[sel.range()].to_string()
+        } else {
+            q.to_string()
+        };
         if text.is_empty() {
             return false;
         }
@@ -509,19 +574,25 @@ impl AppCycleView {
         if slot == ActiveTextSlot::SudoPassword {
             return false;
         }
-        let text = self.active_query().to_string();
+        let sel = self.selection_for_slot(slot);
+        let range = if !sel.is_empty() {
+            sel.range()
+        } else {
+            0..self.active_query().len()
+        };
+        let text = self.active_query()[range.clone()].to_string();
         if text.is_empty() {
             return false;
         }
         Self::write_clipboard_text(&text, cx);
         let (q, cur, marked, _) = self.active_input_mut();
-        q.clear();
-        *cur = 0;
+        q.replace_range(range.clone(), "");
+        *cur = range.start;
         *marked = None;
         if slot == ActiveTextSlot::CommandPalette {
             self.command_selected = 0;
         }
-        self.selected_all_slot = None;
+        self.text_selection_anchor = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
         true
@@ -531,13 +602,17 @@ impl AppCycleView {
         let Some(slot) = self.active_text_slot() else {
             return false;
         };
-        let (q, cur, marked, _) = self.active_input_mut();
-        if q.is_empty() {
+        let len = self.active_query().len();
+        if len == 0 {
             return false;
         }
-        *cur = q.len();
-        *marked = None;
-        self.selected_all_slot = Some(slot);
+        self.set_active_selection(
+            slot,
+            TextSelection {
+                anchor: 0,
+                head: len,
+            },
+        );
         cx.notify();
         true
     }
@@ -628,89 +703,5 @@ mod tests {
         let s = "abc";
         assert_eq!(utf16_range_to_utf8(s, 1..99), 1..3);
         assert_eq!(utf16_range_to_utf8(s, 5..10), 3..3);
-    }
-
-    #[test]
-    fn test_paste_sanitizes_newlines_and_preserves_utf8() {
-        let mut buf = "hello".to_string();
-        let mut cur = buf.len();
-        let mut marked = None;
-        let sel = cur..cur;
-        assert!(apply_paste_to_buffer(
-            &mut buf,
-            &mut cur,
-            &mut marked,
-            sel,
-            " 微信\nApp\r🚀",
-            false,
-            None
-        ));
-        assert_eq!(buf, "hello 微信 App 🚀");
-        assert_eq!(cur, buf.len());
-        assert!(marked.is_none());
-    }
-
-    #[test]
-    fn test_paste_replaces_marked_or_selected_range() {
-        let mut buf = "旧词abc".to_string();
-        let mut cur = 6;
-        let mut marked = Some(0..6);
-        assert!(apply_paste_to_buffer(
-            &mut buf,
-            &mut cur,
-            &mut marked,
-            6..6,
-            "新词",
-            false,
-            None
-        ));
-        assert_eq!(buf, "新词abc");
-        assert_eq!(cur, "新词".len());
-        assert!(marked.is_none());
-
-        // 全选替换
-        let all = 0..buf.len();
-        assert!(apply_paste_to_buffer(
-            &mut buf,
-            &mut cur,
-            &mut marked,
-            all,
-            "Chrome",
-            false,
-            None
-        ));
-        assert_eq!(buf, "Chrome");
-        assert_eq!(cur, 6);
-    }
-
-    #[test]
-    fn test_password_paste_strips_newlines_and_enforces_limit() {
-        let mut buf = "ab".to_string();
-        let mut cur = 2;
-        let mut marked = None;
-        assert!(apply_paste_to_buffer(
-            &mut buf,
-            &mut cur,
-            &mut marked,
-            2..2,
-            " p@ss\r\nword",
-            true,
-            Some(MAX_SUDO_PASSWORD_BYTES)
-        ));
-        assert_eq!(buf, "ab p@ssword");
-        assert_eq!(cur, buf.len());
-
-        let too_long = "x".repeat(MAX_SUDO_PASSWORD_BYTES);
-        let sel = cur..cur;
-        assert!(!apply_paste_to_buffer(
-            &mut buf,
-            &mut cur,
-            &mut marked,
-            sel,
-            &too_long,
-            true,
-            Some(MAX_SUDO_PASSWORD_BYTES)
-        ));
-        assert_eq!(buf, "ab p@ssword");
     }
 }

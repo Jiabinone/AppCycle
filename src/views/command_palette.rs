@@ -1,14 +1,14 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, canvas, div, px,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{Locale, current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::{RuntimeSubTab, SingleKillFollowUp, SingleProcTarget};
 use crate::search_ime::ActiveTextSlot;
-use crate::search_input::clamp_char_boundary;
+use crate::text_input_ui::TextSurfaceConfig;
 use crate::theme::ThemeMode;
 use crate::ui::app_icon;
 use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab, SettingsSubTab, StartupSubTab};
@@ -373,102 +373,37 @@ impl AppCycleView {
                         cx.stop_propagation();
                     })
                     .child({
-                        let ime_entity = cx.entity().clone();
-                        let ime_focus = self.focus_handle.clone();
-                        let text_content: AnyElement = if self.command_query.is_empty() {
-                            div()
-                                .flex()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .w(px(1.5))
-                                        .h(px(16.0))
-                                        .mr(px(2.0))
-                                        .bg(p.accent)
-                                        .flex_shrink_0(),
+                        let palette_surface = self.render_text_surface(
+                            TextSurfaceConfig {
+                                id: "cmd-palette-surface".into(),
+                                slot: ActiveTextSlot::CommandPalette,
+                                text: self.command_query.clone(),
+                                placeholder: pick_for(
+                                    loc,
+                                    "输入动作、应用名或 :端口号（如 :3000）…",
+                                    "Type a command, app name, or :port (e.g. :3000)…",
                                 )
-                                .child(div().text_size(px(14.0)).text_color(p.text_subtle).child(
-                                    pick_for(
-                                        loc,
-                                        "输入动作、应用名或 :端口号（如 :3000）…",
-                                        "Type a command, app name, or :port (e.g. :3000)…",
-                                    ),
-                                ))
-                                .into_any_element()
-                        } else if self.is_slot_selected_all(ActiveTextSlot::CommandPalette) {
-                            div()
-                                .flex()
-                                .items_center()
-                                .px(px(2.0))
-                                .rounded(px(3.0))
-                                .bg(p.accent_soft)
-                                .text_size(px(14.0))
-                                .text_color(p.text)
-                                .child(self.command_query.clone())
-                                .into_any_element()
-                        } else if let Some(marked) = self.command_marked_range.clone() {
-                            let s = &self.command_query;
-                            let start = clamp_char_boundary(s, marked.start);
-                            let end = clamp_char_boundary(s, marked.end).max(start);
-                            let before = s[..start].to_string();
-                            let comp = s[start..end].to_string();
-                            let after = s[end..].to_string();
-                            div()
-                                .flex()
-                                .items_center()
-                                .text_size(px(14.0))
-                                .text_color(p.text)
-                                .when(!before.is_empty(), |d| d.child(before))
-                                .child(
-                                    div()
-                                        .border_b_1()
-                                        .border_color(p.accent)
-                                        .text_color(p.text)
-                                        .child(comp),
-                                )
-                                .when(!after.is_empty(), |d| d.child(after))
-                                .into_any_element()
-                        } else {
-                            let s = &self.command_query;
-                            let cur = clamp_char_boundary(s, self.command_cursor);
-                            let before = s[..cur].to_string();
-                            let after = s[cur..].to_string();
-                            div()
-                                .flex()
-                                .items_center()
-                                .text_size(px(14.0))
-                                .text_color(p.text)
-                                .when(!before.is_empty(), |d| d.child(before))
-                                .child(div().w(px(1.5)).h(px(16.0)).bg(p.accent).flex_shrink_0())
-                                .when(!after.is_empty(), |d| d.child(after))
-                                .into_any_element()
-                        };
+                                .to_string(),
+                                font_size: 14.0,
+                                focused: true,
+                                masked: false,
+                                selection: self.selection_for_slot(ActiveTextSlot::CommandPalette),
+                                marked_range: self.command_marked_range.clone(),
+                            },
+                            cx,
+                        );
 
                         div()
                             .relative()
+                            .h(px(46.0))
                             .px(px(16.0))
-                            .py(px(12.0))
                             .border_b_1()
                             .border_color(p.border)
                             .flex()
                             .items_center()
                             .justify_between()
                             .gap(px(10.0))
-                            .child(
-                                canvas(
-                                    |_, _, _| {},
-                                    move |bounds, _, window, cx| {
-                                        window.handle_input(
-                                            &ime_focus,
-                                            ElementInputHandler::new(bounds, ime_entity),
-                                            cx,
-                                        );
-                                    },
-                                )
-                                .absolute()
-                                .inset_0(),
-                            )
-                            .child(div().flex_1().min_w(px(0.0)).child(text_content))
+                            .child(palette_surface)
                             .child(keycap("Esc", p))
                     })
                     .child(

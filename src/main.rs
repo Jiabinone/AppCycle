@@ -8,6 +8,8 @@ mod notify;
 mod runtime_actions;
 mod search_ime;
 mod search_input;
+mod text_edit;
+mod text_input_ui;
 mod theme;
 mod tray;
 mod ui;

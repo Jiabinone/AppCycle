@@ -10,14 +10,14 @@ use appcycle_core::discover_hot::{
 use appcycle_core::{HistoryKind, icon_color_for_name, icon_fallback_text};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, canvas, div, px, rgb,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, updates as i18n};
 use crate::search_ime::ActiveTextSlot;
-use crate::search_input::clamp_char_boundary;
+use crate::text_input_ui::TextSurfaceConfig;
 use crate::ui::{app_icon_badge, badge, card, section_header};
 use crate::views::roadmap_state::DiscoverSubTab;
 
@@ -91,80 +91,20 @@ impl AppCycleView {
                 .child(self.render_brew_hub_view(cx))
                 .into_any_element();
         }
-        let ime_entity = cx.entity().clone();
-        let ime_focus = self.focus_handle.clone();
-
-        let text_content: AnyElement = if self.discover_query.is_empty() {
-            div()
-                .flex()
-                .items_center()
-                .when(self.discover_focused, |d| {
-                    d.child(
-                        div()
-                            .w(px(1.5))
-                            .h(px(15.0))
-                            .mr(px(2.0))
-                            .bg(p.accent)
-                            .flex_shrink_0(),
-                    )
-                })
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(p.text_subtle)
-                        .child(i18n::discover_search_placeholder(loc)),
-                )
-                .into_any_element()
-        } else if self.is_slot_selected_all(ActiveTextSlot::DiscoverCatalog) {
-            div()
-                .flex()
-                .items_center()
-                .px(px(2.0))
-                .rounded(px(3.0))
-                .bg(p.accent_soft)
-                .text_size(px(12.0))
-                .text_color(p.text)
-                .child(self.discover_query.clone())
-                .into_any_element()
-        } else if let Some(marked) = self.discover_marked_range.clone() {
-            let s = &self.discover_query;
-            let start = clamp_char_boundary(s, marked.start);
-            let end = clamp_char_boundary(s, marked.end).max(start);
-            let before = s[..start].to_string();
-            let comp = s[start..end].to_string();
-            let after = s[end..].to_string();
-            div()
-                .flex()
-                .items_center()
-                .text_size(px(12.0))
-                .text_color(p.text)
-                .when(!before.is_empty(), |d| d.child(before))
-                .child(
-                    div()
-                        .border_b_1()
-                        .border_color(p.accent)
-                        .text_color(p.text)
-                        .child(comp),
-                )
-                .when(!after.is_empty(), |d| d.child(after))
-                .into_any_element()
-        } else {
-            let s = &self.discover_query;
-            let cur = clamp_char_boundary(s, self.discover_cursor);
-            let before = s[..cur].to_string();
-            let after = s[cur..].to_string();
-            div()
-                .flex()
-                .items_center()
-                .text_size(px(12.0))
-                .text_color(p.text)
-                .when(!before.is_empty(), |d| d.child(before))
-                .when(self.discover_focused, |d| {
-                    d.child(div().w(px(1.5)).h(px(15.0)).bg(p.accent).flex_shrink_0())
-                })
-                .when(!after.is_empty(), |d| d.child(after))
-                .into_any_element()
-        };
+        let discover_surface = self.render_text_surface(
+            TextSurfaceConfig {
+                id: "discover-search-surface".into(),
+                slot: ActiveTextSlot::DiscoverCatalog,
+                text: self.discover_query.clone(),
+                placeholder: i18n::discover_search_placeholder(loc).to_string(),
+                font_size: 12.0,
+                focused: self.discover_focused,
+                masked: false,
+                selection: self.selection_for_slot(ActiveTextSlot::DiscoverCatalog),
+                marked_range: self.discover_marked_range.clone(),
+            },
+            cx,
+        );
 
         let sources = [
             DiscoverSource::All,
@@ -360,35 +300,7 @@ impl AppCycleView {
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.discover_focused = true;
-                        this.search_focused = false;
-                        this.discover_cursor = this.discover_query.len();
-                        this.clear_text_selection();
-                        this.focus_handle.focus(window, cx);
-                        cx.notify();
-                    }))
-                    .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, _, window, cx| {
-                                window.handle_input(
-                                    &ime_focus,
-                                    ElementInputHandler::new(bounds, ime_entity),
-                                    cx,
-                                );
-                            },
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .child(text_content),
-                    )
+                    .child(discover_surface)
                     .when(!self.discover_query.is_empty(), |d| {
                         d.child(
                             div()

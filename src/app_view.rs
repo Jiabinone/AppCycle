@@ -1,6 +1,7 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use appcycle_core::autostart::is_login_autostart_enabled;
@@ -102,7 +103,14 @@ pub struct AppCycleView {
     pub(crate) search_focused: bool,
     pub(crate) search_cursor: usize,
     pub(crate) search_marked_range: Option<Range<usize>>,
-    pub(crate) selected_all_slot: Option<crate::search_ime::ActiveTextSlot>,
+    pub(crate) text_selection_anchor: Option<(crate::search_ime::ActiveTextSlot, usize)>,
+    pub(crate) dragging_text_slot: Option<crate::search_ime::ActiveTextSlot>,
+    pub(crate) text_layouts: Rc<
+        RefCell<
+            HashMap<crate::search_ime::ActiveTextSlot, crate::text_input_ui::TextLayoutSnapshot>,
+        >,
+    >,
+    pub(crate) text_scroll_x: Rc<RefCell<HashMap<crate::search_ime::ActiveTextSlot, gpui::Pixels>>>,
     pub(crate) group_by_suite: bool,
     pub(crate) expanded_suites: HashSet<String>,
     pub(crate) modal_related_selected: HashSet<usize>,
@@ -226,7 +234,10 @@ impl AppCycleView {
             search_focused: false,
             search_cursor: 0,
             search_marked_range: None,
-            selected_all_slot: None,
+            text_selection_anchor: None,
+            dragging_text_slot: None,
+            text_layouts: Rc::new(RefCell::new(HashMap::new())),
+            text_scroll_x: Rc::new(RefCell::new(HashMap::new())),
             group_by_suite: true,
             expanded_suites: HashSet::new(),
             modal_related_selected: HashSet::new(),
@@ -339,7 +350,7 @@ impl AppCycleView {
             self.search_query.clear();
             self.search_cursor = 0;
             self.search_marked_range = None;
-            self.selected_all_slot = None;
+            self.text_selection_anchor = None;
             self.app_filter = AppFilter::All;
         }
         if let Some(app) = self.apps.iter().find(|a| a.id == app_id) {
@@ -584,6 +595,15 @@ impl Render for AppCycleView {
             .on_action(cx.listener(Self::on_cut_action))
             .on_action(cx.listener(Self::on_select_all_action))
             .on_key_down(cx.listener(Self::handle_key_down))
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                this.handle_text_surface_mouse_move(ev, cx);
+            }))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.dragging_text_slot = None;
+                }),
+            )
             .on_drop::<gpui::ExternalPaths>(cx.listener(
                 |this, paths: &gpui::ExternalPaths, _, cx| {
                     let Some(first_app) = paths

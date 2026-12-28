@@ -11,15 +11,14 @@ use appcycle_core::brew_askpass::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, canvas, div, img, px,
-    rgb,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement, StatefulInteractiveElement, Styled, Window, div, img, px, rgb,
 };
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{current_locale, modals as tm};
 use crate::search_ime::ActiveTextSlot;
-use crate::search_input::clamp_char_boundary;
+use crate::text_input_ui::TextSurfaceConfig;
 use crate::ui::badge;
 
 const MAX_SUDO_PASSWORD_BYTES: usize = 256;
@@ -207,35 +206,21 @@ impl AppCycleView {
 
     pub(crate) fn handle_sudo_modal_key(
         &mut self,
-        key: &str,
-        cmd: bool,
+        event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if cmd {
-            match key.to_ascii_lowercase().as_str() {
-                "v" => {
-                    if self.paste_into_active_input(window, cx) {
-                        cx.stop_propagation();
-                    }
-                }
-                "a" => {
-                    if self.select_all_active_input(cx) {
-                        cx.stop_propagation();
-                    }
-                }
-                "backspace" => {
-                    if let Some(modal) = self.sudo_modal.as_mut() {
-                        zeroize_secret(&mut modal.password);
-                        modal.cursor = 0;
-                        modal.marked_range = None;
-                        self.clear_text_selection();
-                        window.notify_text_input_changed(&self.focus_handle);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                }
-                _ => {}
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        let cmd = mods.platform && !mods.control && !mods.alt;
+        if cmd && matches!(key.to_ascii_lowercase().as_str(), "v" | "a") {
+            let handled = match key.to_ascii_lowercase().as_str() {
+                "v" => self.paste_into_active_input(window, cx),
+                "a" => self.select_all_active_input(cx),
+                _ => false,
+            };
+            if handled {
+                cx.stop_propagation();
             }
             return;
         }
@@ -247,98 +232,17 @@ impl AppCycleView {
         {
             return;
         }
+        if self.handle_active_text_edit_key(event, window, cx) {
+            return;
+        }
         if key == "escape" {
             self.clear_text_selection();
             self.cancel_sudo_modal(cx);
             return;
         }
-        if matches!(key, "enter" | "return") {
+        if !cmd && matches!(key, "enter" | "return") {
             self.clear_text_selection();
             self.submit_sudo_modal(cx);
-            return;
-        }
-        let sel_all = self.is_slot_selected_all(ActiveTextSlot::SudoPassword);
-        let Some(modal) = self.sudo_modal.as_mut() else {
-            return;
-        };
-        match key {
-            "backspace" if sel_all || modal.cursor > 0 => {
-                if sel_all {
-                    zeroize_secret(&mut modal.password);
-                    modal.cursor = 0;
-                    self.selected_all_slot = None;
-                } else {
-                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                    let prev = modal.password[..cur]
-                        .chars()
-                        .last()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(0);
-                    let start = cur.saturating_sub(prev);
-                    modal.password.replace_range(start..cur, "");
-                    modal.cursor = start;
-                }
-                window.notify_text_input_changed(&self.focus_handle);
-                cx.notify();
-            }
-            "delete" if sel_all || modal.cursor < modal.password.len() => {
-                if sel_all {
-                    zeroize_secret(&mut modal.password);
-                    modal.cursor = 0;
-                    self.selected_all_slot = None;
-                } else {
-                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                    let next = modal.password[cur..]
-                        .chars()
-                        .next()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(0);
-                    modal.password.replace_range(cur..cur + next, "");
-                }
-                window.notify_text_input_changed(&self.focus_handle);
-                cx.notify();
-            }
-            "left" if sel_all || modal.cursor > 0 => {
-                if sel_all {
-                    modal.cursor = 0;
-                    self.selected_all_slot = None;
-                } else {
-                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                    let prev = modal.password[..cur]
-                        .chars()
-                        .last()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(0);
-                    modal.cursor = cur.saturating_sub(prev);
-                }
-                cx.notify();
-            }
-            "right" if sel_all || modal.cursor < modal.password.len() => {
-                if sel_all {
-                    modal.cursor = modal.password.len();
-                    self.selected_all_slot = None;
-                } else {
-                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                    let next = modal.password[cur..]
-                        .chars()
-                        .next()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(0);
-                    modal.cursor = cur + next;
-                }
-                cx.notify();
-            }
-            "home" => {
-                modal.cursor = 0;
-                self.selected_all_slot = None;
-                cx.notify();
-            }
-            "end" => {
-                modal.cursor = modal.password.len();
-                self.selected_all_slot = None;
-                cx.notify();
-            }
-            _ => {}
         }
     }
 
@@ -432,19 +336,20 @@ impl AppCycleView {
         let attempt = modal.attempt;
         let action_label = modal.action_label.clone();
         let icon_path = self.resolve_sudo_target_icon(&action_label);
-
-        let cur = clamp_char_boundary(&modal.password, modal.cursor);
-        let (left_disp, right_disp) = if reveal {
-            (
-                modal.password[..cur].to_string(),
-                modal.password[cur..].to_string(),
-            )
-        } else {
-            (
-                "•".repeat(modal.password[..cur].chars().count()),
-                "•".repeat(modal.password[cur..].chars().count()),
-            )
-        };
+        let password_surface = self.render_text_surface(
+            TextSurfaceConfig {
+                id: "sudo-password-surface".into(),
+                slot: ActiveTextSlot::SudoPassword,
+                text: modal.password.clone(),
+                placeholder: tm::sudo_password_placeholder(loc).to_string(),
+                font_size: if reveal || !has_pw { 13.0 } else { 15.0 },
+                focused: true,
+                masked: !reveal,
+                selection: self.selection_for_slot(ActiveTextSlot::SudoPassword),
+                marked_range: modal.marked_range.clone(),
+            },
+            cx,
+        );
 
         let header = div()
             .flex()
@@ -504,8 +409,6 @@ impl AppCycleView {
                     })),
             );
 
-        let ime_entity = cx.entity().clone();
-        let ime_focus = self.focus_handle.clone();
         let input_box = div()
             .id("sudo-password-input-box")
             .relative()
@@ -519,67 +422,7 @@ impl AppCycleView {
             .items_center()
             .justify_between()
             .gap(px(8.0))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.focus_handle.focus(window, cx);
-            }))
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| {
-                        window.handle_input(
-                            &ime_focus,
-                            ElementInputHandler::new(bounds, ime_entity),
-                            cx,
-                        );
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
-            .child(if !has_pw {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(1.0))
-                    .child(div().w(px(1.5)).h(px(16.0)).bg(p.accent))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(p.text_subtle)
-                            .child(tm::sudo_password_placeholder(loc)),
-                    )
-                    .into_any_element()
-            } else if self.is_slot_selected_all(ActiveTextSlot::SudoPassword) {
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .px(px(2.0))
-                            .rounded(px(3.0))
-                            .bg(p.accent_soft)
-                            .text_size(px(if reveal { 13.0 } else { 15.0 }))
-                            .text_color(p.text)
-                            .child(format!("{left_disp}{right_disp}")),
-                    )
-                    .into_any_element()
-            } else {
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .text_size(px(if reveal { 13.0 } else { 15.0 }))
-                    .text_color(p.text)
-                    .child(left_disp)
-                    .child(div().w(px(1.5)).h(px(16.0)).bg(p.accent))
-                    .child(right_disp)
-                    .into_any_element()
-            })
+            .child(password_surface)
             .child(
                 div()
                     .id("sudo-toggle-reveal-btn")

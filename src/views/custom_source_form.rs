@@ -1,18 +1,18 @@
 use std::ops::Range;
 
 use appcycle_core::discover::{CustomSourceEntry, upsert_custom_source_entry};
-use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement, Styled, canvas, div, px, rgb,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
+use crate::text_input_ui::TextSurfaceConfig;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CustomSourceField {
     Name,
     Desc,
@@ -142,76 +142,25 @@ impl AppCycleView {
                     .enumerate()
                     .map(|(i, (field, label, ph, val))| {
                         let active = form.active_field == field;
-                        let ime_entity = cx.entity().clone();
-                        let ime_focus = self.focus_handle.clone();
-                        let inner: AnyElement = if val.is_empty() {
-                            div()
-                                .flex()
-                                .items_center()
-                                .when(active, |d| {
-                                    d.child(
-                                        div()
-                                            .w(px(1.5))
-                                            .h(px(14.0))
-                                            .mr(px(2.0))
-                                            .bg(p.accent)
-                                            .flex_shrink_0(),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(p.text_subtle)
-                                        .child(ph),
-                                )
-                                .into_any_element()
-                        } else if active && self.is_slot_selected_all(ActiveTextSlot::CustomForm) {
-                            div()
-                                .flex()
-                                .items_center()
-                                .px(px(2.0))
-                                .rounded(px(3.0))
-                                .bg(p.accent_soft)
-                                .text_size(px(12.0))
-                                .text_color(p.text)
-                                .child(val)
-                                .into_any_element()
-                        } else if active && let Some(marked) = form.marked_range.clone() {
-                            let s = clamp_char_boundary(&val, marked.start);
-                            let e = clamp_char_boundary(&val, marked.end).max(s);
-                            div()
-                                .flex()
-                                .items_center()
-                                .text_size(px(12.0))
-                                .text_color(p.text)
-                                .when(s > 0, |d| d.child(val[..s].to_string()))
-                                .child(
-                                    div()
-                                        .border_b_1()
-                                        .border_color(p.accent)
-                                        .child(val[s..e].to_string()),
-                                )
-                                .when(e < val.len(), |d| d.child(val[e..].to_string()))
-                                .into_any_element()
-                        } else if active {
-                            let c = clamp_char_boundary(&val, form.cursor);
-                            div()
-                                .flex()
-                                .items_center()
-                                .text_size(px(12.0))
-                                .text_color(p.text)
-                                .when(c > 0, |d| d.child(val[..c].to_string()))
-                                .child(div().w(px(1.5)).h(px(14.0)).bg(p.accent).flex_shrink_0())
-                                .when(c < val.len(), |d| d.child(val[c..].to_string()))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(p.text)
-                                .overflow_hidden()
-                                .child(val)
-                                .into_any_element()
-                        };
+                        let slot = ActiveTextSlot::CustomForm(field);
+                        let field_surface = self.render_text_surface(
+                            TextSurfaceConfig {
+                                id: format!("cs-field-surface-{i}").into(),
+                                slot,
+                                text: val,
+                                placeholder: ph.to_string(),
+                                font_size: 12.0,
+                                focused: active,
+                                masked: false,
+                                selection: self.selection_for_slot(slot),
+                                marked_range: if active {
+                                    form.marked_range.clone()
+                                } else {
+                                    None
+                                },
+                            },
+                            cx,
+                        );
 
                         div()
                             .flex()
@@ -275,37 +224,7 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .overflow_hidden()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if let Some(f) = this
-                                            .custom_source_modal
-                                            .as_mut()
-                                            .and_then(|m| m.form.as_mut())
-                                        {
-                                            f.set_active_field(field);
-                                            this.clear_text_selection();
-                                            this.focus_handle.focus(window, cx);
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .when(active, |d| {
-                                        d.child(
-                                            canvas(
-                                                |_, _, _| {},
-                                                move |bounds, _, window, cx| {
-                                                    window.handle_input(
-                                                        &ime_focus,
-                                                        ElementInputHandler::new(
-                                                            bounds, ime_entity,
-                                                        ),
-                                                        cx,
-                                                    );
-                                                },
-                                            )
-                                            .absolute()
-                                            .inset_0(),
-                                        )
-                                    })
-                                    .child(inner),
+                                    .child(field_surface),
                             )
                     }),
             )
