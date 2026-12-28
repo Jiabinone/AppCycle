@@ -3,16 +3,16 @@ use appcycle_core::discover::{
     export_custom_sources_to_file, import_custom_sources_from_file, load_custom_source_entries,
     pick_export_json_path, pick_import_json_path,
 };
-use appcycle_core::process::read_from_clipboard;
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, div, px, rgb,
+    StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::ui::badge;
 use crate::views::custom_source_form::CustomSourceForm;
@@ -38,8 +38,27 @@ impl AppCycleView {
         &mut self,
         key: &str,
         cmd: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let has_form = self
+            .custom_source_modal
+            .as_ref()
+            .is_some_and(|m| m.form.is_some());
+        if has_form && cmd {
+            let handled = match key.to_ascii_lowercase().as_str() {
+                "v" => self.paste_into_active_input(window, cx),
+                "c" => self.copy_active_input(cx),
+                "x" => self.cut_active_input(window, cx),
+                "a" => self.select_all_active_input(cx),
+                _ => false,
+            };
+            if handled {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let sel_all = self.is_slot_selected_all(ActiveTextSlot::CustomForm);
         let Some(modal) = self.custom_source_modal.as_mut() else {
             return;
         };
@@ -49,37 +68,52 @@ impl AppCycleView {
             }
             match key {
                 "escape" => {
+                    self.selected_all_slot = None;
                     modal.form = None;
                     cx.notify();
                 }
                 "tab" => {
+                    self.selected_all_slot = None;
                     form.set_active_field(form.active_field.next());
                     cx.notify();
                 }
-                "backspace" if form.cursor > 0 => {
-                    let cur = form.cursor;
-                    let text = form.active_text_mut();
-                    let cur_c = clamp_char_boundary(text, cur);
-                    let prev = text[..cur_c]
-                        .chars()
-                        .last()
-                        .map(|c| c.len_utf8())
-                        .unwrap_or(0);
-                    let start = cur_c - prev;
-                    text.replace_range(start..cur_c, "");
-                    form.cursor = start;
+                "left" | "home" if sel_all => {
+                    form.cursor = 0;
+                    self.selected_all_slot = None;
                     cx.notify();
                 }
-                "v" if cmd => {
-                    if let Some(clip) = read_from_clipboard() {
-                        let cleaned = clip.replace(['\r', '\n'], " ");
+                "right" | "end" if sel_all => {
+                    form.cursor = form.active_text().len();
+                    self.selected_all_slot = None;
+                    cx.notify();
+                }
+                "backspace" if sel_all || form.cursor > 0 => {
+                    if sel_all {
+                        form.active_text_mut().clear();
+                        form.cursor = 0;
+                        self.selected_all_slot = None;
+                    } else {
                         let cur = form.cursor;
                         let text = form.active_text_mut();
                         let cur_c = clamp_char_boundary(text, cur);
-                        text.insert_str(cur_c, &cleaned);
-                        form.cursor = cur_c + cleaned.len();
-                        cx.notify();
+                        let prev = text[..cur_c]
+                            .chars()
+                            .last()
+                            .map(|c| c.len_utf8())
+                            .unwrap_or(0);
+                        let start = cur_c - prev;
+                        text.replace_range(start..cur_c, "");
+                        form.cursor = start;
                     }
+                    window.notify_text_input_changed(&self.focus_handle);
+                    cx.notify();
+                }
+                "delete" if sel_all => {
+                    form.active_text_mut().clear();
+                    form.cursor = 0;
+                    self.selected_all_slot = None;
+                    window.notify_text_input_changed(&self.focus_handle);
+                    cx.notify();
                 }
                 _ => {}
             }

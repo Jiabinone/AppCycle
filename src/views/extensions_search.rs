@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, pick, startup as i18n};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::views::roadmap_state::InlineSearchKind;
 
@@ -85,6 +86,17 @@ impl AppCycleView {
                 .text_size(px(11.0))
                 .text_color(p.text_subtle)
                 .child(placeholder)
+                .into_any_element()
+        } else if self.is_slot_selected_all(ActiveTextSlot::Inline(kind)) {
+            div()
+                .flex()
+                .items_center()
+                .px(px(2.0))
+                .rounded(px(3.0))
+                .bg(p.accent_soft)
+                .text_size(px(11.0))
+                .text_color(p.text)
+                .child(q.clone())
                 .into_any_element()
         } else if let Some(marked) = field.marked_range.clone() {
             let start = clamp_char_boundary(q, marked.start);

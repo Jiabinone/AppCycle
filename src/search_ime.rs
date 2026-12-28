@@ -1,19 +1,66 @@
 use std::ops::Range;
 
-use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px};
+use gpui::{
+    App, Bounds, ClipboardItem, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window,
+    px,
+};
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::search_input::clamp_char_boundary;
 use crate::views::roadmap_state::{DiscoverSubTab, InlineSearchKind};
+use crate::{CopyText, CutText, PasteText, SelectAllText};
+
+const MAX_SUDO_PASSWORD_BYTES: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ActiveTextSlot {
+pub(crate) enum ActiveTextSlot {
     SudoPassword,
     CustomForm,
     CommandPalette,
     Inline(InlineSearchKind),
     DiscoverCatalog,
     AppsSearch,
+}
+
+pub(crate) fn sanitize_paste_text(raw: &str, is_password: bool) -> String {
+    if is_password {
+        raw.chars().filter(|c| !matches!(c, '\r' | '\n')).collect()
+    } else {
+        raw.replace(['\r', '\n'], " ")
+    }
+}
+
+pub(crate) fn apply_paste_to_buffer(
+    buf: &mut String,
+    cursor: &mut usize,
+    marked_range: &mut Option<Range<usize>>,
+    selected_range: Range<usize>,
+    raw: &str,
+    is_password: bool,
+    max_bytes: Option<usize>,
+) -> bool {
+    let mut cleaned = sanitize_paste_text(raw, is_password);
+    if cleaned.is_empty() {
+        return false;
+    }
+    let range = marked_range.take().unwrap_or(selected_range);
+    let start = clamp_char_boundary(buf, range.start);
+    let end = clamp_char_boundary(buf, range.end).max(start);
+    let removed_len = end.saturating_sub(start);
+    if let Some(limit) = max_bytes
+        && buf.len().saturating_sub(removed_len) + cleaned.len() > limit
+    {
+        if is_password {
+            appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+        }
+        return false;
+    }
+    buf.replace_range(start..end, &cleaned);
+    *cursor = start + cleaned.len();
+    if is_password {
+        appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
+    }
+    true
 }
 
 pub(crate) fn utf16_offset_to_utf8(s: &str, utf16_off: usize) -> usize {
@@ -47,7 +94,7 @@ pub(crate) fn utf8_range_to_utf16(s: &str, range: Range<usize>) -> Range<usize> 
 
 impl AppCycleView {
     /// 全局唯一的输入槽路由真相源：`active_input_ref`、`active_input_mut` 与 `accepts_text_input` 共享此分发。
-    fn active_text_slot(&self) -> Option<ActiveTextSlot> {
+    pub(crate) fn active_text_slot(&self) -> Option<ActiveTextSlot> {
         if self.sudo_modal.is_some() {
             Some(ActiveTextSlot::SudoPassword)
         } else if self.confirm_modal.is_some() {
@@ -136,9 +183,22 @@ impl AppCycleView {
         self.active_input_ref().2
     }
 
+    pub(crate) fn is_slot_selected_all(&self, slot: ActiveTextSlot) -> bool {
+        self.selected_all_slot == Some(slot)
+            && self.active_text_slot() == Some(slot)
+            && !self.active_query().is_empty()
+    }
+
+    pub(crate) fn clear_text_selection(&mut self) {
+        self.selected_all_slot = None;
+    }
+
     fn active_selected_utf8_range(&self) -> Range<usize> {
-        if self.active_text_slot() == Some(ActiveTextSlot::AppsSearch) {
-            return self.search_selected_utf8_range();
+        if let Some(slot) = self.active_text_slot()
+            && self.is_slot_selected_all(slot)
+        {
+            let (q, _, _) = self.active_input_ref();
+            return 0..q.len();
         }
         let (q, cur, _) = self.active_input_ref();
         let c = clamp_char_boundary(q, cur);
@@ -291,9 +351,8 @@ impl EntityInputHandler for AppCycleView {
             appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
         } else if kind == 1 {
             self.command_selected = 0;
-        } else if kind == 0 {
-            self.search_selected_all = false;
         }
+        self.selected_all_slot = None;
         cx.notify();
     }
 
@@ -336,9 +395,8 @@ impl EntityInputHandler for AppCycleView {
             appcycle_core::brew_askpass::zeroize_secret(&mut cleaned);
         } else if kind == 1 {
             self.command_selected = 0;
-        } else if kind == 0 {
-            self.search_selected_all = false;
         }
+        self.selected_all_slot = None;
         cx.notify();
     }
 
@@ -384,6 +442,151 @@ impl EntityInputHandler for AppCycleView {
     }
 }
 
+impl AppCycleView {
+    /// 读取系统剪贴板文本：优先使用 GPUI 原生 `NSPasteboard`（UTF-8 无子进程），为空时兜底 `LC_CTYPE=UTF-8 pbpaste`。
+    pub(crate) fn read_clipboard_text(cx: &App) -> Option<String> {
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .filter(|s| !s.is_empty())
+            .or_else(|| appcycle_core::process::read_from_clipboard().filter(|s| !s.is_empty()))
+    }
+
+    pub(crate) fn write_clipboard_text(text: &str, cx: &mut App) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+    }
+
+    pub(crate) fn paste_into_active_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(slot) = self.active_text_slot() else {
+            return false;
+        };
+        let Some(mut clip) = Self::read_clipboard_text(cx) else {
+            return false;
+        };
+        let is_password = slot == ActiveTextSlot::SudoPassword;
+        let max_bytes = is_password.then_some(MAX_SUDO_PASSWORD_BYTES);
+        let selected = self.active_selected_utf8_range();
+        let (q, cur, marked, _) = self.active_input_mut();
+        let changed =
+            apply_paste_to_buffer(q, cur, marked, selected, &clip, is_password, max_bytes);
+        if is_password {
+            appcycle_core::brew_askpass::zeroize_secret(&mut clip);
+        }
+        if !changed {
+            return false;
+        }
+        if slot == ActiveTextSlot::CommandPalette {
+            self.command_selected = 0;
+        }
+        self.selected_all_slot = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn copy_active_input(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.active_text_slot() else {
+            return false;
+        };
+        if slot == ActiveTextSlot::SudoPassword {
+            return false;
+        }
+        let text = self.active_query().to_string();
+        if text.is_empty() {
+            return false;
+        }
+        Self::write_clipboard_text(&text, cx);
+        true
+    }
+
+    pub(crate) fn cut_active_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.active_text_slot() else {
+            return false;
+        };
+        if slot == ActiveTextSlot::SudoPassword {
+            return false;
+        }
+        let text = self.active_query().to_string();
+        if text.is_empty() {
+            return false;
+        }
+        Self::write_clipboard_text(&text, cx);
+        let (q, cur, marked, _) = self.active_input_mut();
+        q.clear();
+        *cur = 0;
+        *marked = None;
+        if slot == ActiveTextSlot::CommandPalette {
+            self.command_selected = 0;
+        }
+        self.selected_all_slot = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn select_all_active_input(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.active_text_slot() else {
+            return false;
+        };
+        let (q, cur, marked, _) = self.active_input_mut();
+        if q.is_empty() {
+            return false;
+        }
+        *cur = q.len();
+        *marked = None;
+        self.selected_all_slot = Some(slot);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn on_paste_action(
+        &mut self,
+        _: &PasteText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.paste_into_active_input(window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    pub(crate) fn on_copy_action(
+        &mut self,
+        _: &CopyText,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.copy_active_input(cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    pub(crate) fn on_cut_action(
+        &mut self,
+        _: &CutText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cut_active_input(window, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    pub(crate) fn on_select_all_action(
+        &mut self,
+        _: &SelectAllText,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.select_all_active_input(cx) {
+            cx.stop_propagation();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,5 +628,89 @@ mod tests {
         let s = "abc";
         assert_eq!(utf16_range_to_utf8(s, 1..99), 1..3);
         assert_eq!(utf16_range_to_utf8(s, 5..10), 3..3);
+    }
+
+    #[test]
+    fn test_paste_sanitizes_newlines_and_preserves_utf8() {
+        let mut buf = "hello".to_string();
+        let mut cur = buf.len();
+        let mut marked = None;
+        let sel = cur..cur;
+        assert!(apply_paste_to_buffer(
+            &mut buf,
+            &mut cur,
+            &mut marked,
+            sel,
+            " 微信\nApp\r🚀",
+            false,
+            None
+        ));
+        assert_eq!(buf, "hello 微信 App 🚀");
+        assert_eq!(cur, buf.len());
+        assert!(marked.is_none());
+    }
+
+    #[test]
+    fn test_paste_replaces_marked_or_selected_range() {
+        let mut buf = "旧词abc".to_string();
+        let mut cur = 6;
+        let mut marked = Some(0..6);
+        assert!(apply_paste_to_buffer(
+            &mut buf,
+            &mut cur,
+            &mut marked,
+            6..6,
+            "新词",
+            false,
+            None
+        ));
+        assert_eq!(buf, "新词abc");
+        assert_eq!(cur, "新词".len());
+        assert!(marked.is_none());
+
+        // 全选替换
+        let all = 0..buf.len();
+        assert!(apply_paste_to_buffer(
+            &mut buf,
+            &mut cur,
+            &mut marked,
+            all,
+            "Chrome",
+            false,
+            None
+        ));
+        assert_eq!(buf, "Chrome");
+        assert_eq!(cur, 6);
+    }
+
+    #[test]
+    fn test_password_paste_strips_newlines_and_enforces_limit() {
+        let mut buf = "ab".to_string();
+        let mut cur = 2;
+        let mut marked = None;
+        assert!(apply_paste_to_buffer(
+            &mut buf,
+            &mut cur,
+            &mut marked,
+            2..2,
+            " p@ss\r\nword",
+            true,
+            Some(MAX_SUDO_PASSWORD_BYTES)
+        ));
+        assert_eq!(buf, "ab p@ssword");
+        assert_eq!(cur, buf.len());
+
+        let too_long = "x".repeat(MAX_SUDO_PASSWORD_BYTES);
+        let sel = cur..cur;
+        assert!(!apply_paste_to_buffer(
+            &mut buf,
+            &mut cur,
+            &mut marked,
+            sel,
+            &too_long,
+            true,
+            Some(MAX_SUDO_PASSWORD_BYTES)
+        ));
+        assert_eq!(buf, "ab p@ssword");
     }
 }

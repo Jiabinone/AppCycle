@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::app_view::{AppCycleView, AppFilter, AppSort};
 use crate::i18n::{apps as t, current_locale};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::ui::{card, section_header};
 
@@ -70,7 +71,7 @@ impl AppCycleView {
                         .child(t::search_placeholder(loc)),
                 )
                 .into_any_element()
-        } else if self.search_selected_all && self.search_focused {
+        } else if self.is_slot_selected_all(ActiveTextSlot::AppsSearch) {
             div()
                 .flex()
                 .items_center()
@@ -143,7 +144,7 @@ impl AppCycleView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.search_focused = true;
                 this.search_cursor = this.search_query.len();
-                this.search_selected_all = false;
+                this.clear_text_selection();
                 this.focus_handle.focus(window, cx);
                 cx.notify();
             }))
@@ -190,7 +191,7 @@ impl AppCycleView {
                             this.search_query.clear();
                             this.search_cursor = 0;
                             this.search_marked_range = None;
-                            this.search_selected_all = false;
+                            this.clear_text_selection();
                             window.notify_text_input_changed(&this.focus_handle);
                             cx.notify();
                         }))
@@ -269,7 +270,7 @@ impl AppCycleView {
                             this.search_query.clear();
                             this.search_cursor = 0;
                             this.search_marked_range = None;
-                            this.search_selected_all = false;
+                            this.clear_text_selection();
                             this.app_filter = AppFilter::All;
                             window.notify_text_input_changed(&this.focus_handle);
                             cx.notify();

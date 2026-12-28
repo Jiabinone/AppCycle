@@ -16,6 +16,7 @@ use gpui::{
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, updates as i18n};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::ui::{app_icon_badge, badge, card, section_header};
 use crate::views::roadmap_state::DiscoverSubTab;
@@ -113,6 +114,17 @@ impl AppCycleView {
                         .text_color(p.text_subtle)
                         .child(i18n::discover_search_placeholder(loc)),
                 )
+                .into_any_element()
+        } else if self.is_slot_selected_all(ActiveTextSlot::DiscoverCatalog) {
+            div()
+                .flex()
+                .items_center()
+                .px(px(2.0))
+                .rounded(px(3.0))
+                .bg(p.accent_soft)
+                .text_size(px(12.0))
+                .text_color(p.text)
+                .child(self.discover_query.clone())
                 .into_any_element()
         } else if let Some(marked) = self.discover_marked_range.clone() {
             let s = &self.discover_query;
@@ -352,6 +364,7 @@ impl AppCycleView {
                         this.discover_focused = true;
                         this.search_focused = false;
                         this.discover_cursor = this.discover_query.len();
+                        this.clear_text_selection();
                         this.focus_handle.focus(window, cx);
                         cx.notify();
                     }))

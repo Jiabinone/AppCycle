@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 use appcycle_core::discover::{CustomSourceEntry, upsert_custom_source_entry};
-use appcycle_core::process::read_from_clipboard;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
@@ -10,6 +9,7 @@ use gpui::{
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +165,17 @@ impl AppCycleView {
                                         .child(ph),
                                 )
                                 .into_any_element()
+                        } else if active && self.is_slot_selected_all(ActiveTextSlot::CustomForm) {
+                            div()
+                                .flex()
+                                .items_center()
+                                .px(px(2.0))
+                                .rounded(px(3.0))
+                                .bg(p.accent_soft)
+                                .text_size(px(12.0))
+                                .text_color(p.text)
+                                .child(val)
+                                .into_any_element()
                         } else if active && let Some(marked) = form.marked_range.clone() {
                             let s = clamp_char_boundary(&val, marked.start);
                             let e = clamp_char_boundary(&val, marked.end).max(s);
@@ -224,8 +235,8 @@ impl AppCycleView {
                                             .cursor_pointer()
                                             .text_size(px(10.0))
                                             .text_color(p.accent_text)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if let Some(clip) = read_from_clipboard()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                if let Some(clip) = Self::read_clipboard_text(cx)
                                                     && let Some(f) = this
                                                         .custom_source_modal
                                                         .as_mut()
@@ -239,6 +250,11 @@ impl AppCycleView {
                                                     let c = clamp_char_boundary(t, cur);
                                                     t.insert_str(c, &cleaned);
                                                     f.cursor = c + cleaned.len();
+                                                    this.clear_text_selection();
+                                                    this.focus_handle.focus(window, cx);
+                                                    window.notify_text_input_changed(
+                                                        &this.focus_handle,
+                                                    );
                                                     cx.notify();
                                                 }
                                             }))
@@ -266,6 +282,7 @@ impl AppCycleView {
                                             .and_then(|m| m.form.as_mut())
                                         {
                                             f.set_active_field(field);
+                                            this.clear_text_selection();
                                             this.focus_handle.focus(window, cx);
                                             cx.notify();
                                         }

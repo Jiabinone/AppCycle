@@ -7,6 +7,7 @@ use gpui::{
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{Locale, current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::{RuntimeSubTab, SingleKillFollowUp, SingleProcTarget};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::theme::ThemeMode;
 use crate::ui::app_icon;
@@ -393,6 +394,17 @@ impl AppCycleView {
                                         "Type a command, app name, or :port (e.g. :3000)…",
                                     ),
                                 ))
+                                .into_any_element()
+                        } else if self.is_slot_selected_all(ActiveTextSlot::CommandPalette) {
+                            div()
+                                .flex()
+                                .items_center()
+                                .px(px(2.0))
+                                .rounded(px(3.0))
+                                .bg(p.accent_soft)
+                                .text_size(px(14.0))
+                                .text_color(p.text)
+                                .child(self.command_query.clone())
                                 .into_any_element()
                         } else if let Some(marked) = self.command_marked_range.clone() {
                             let s = &self.command_query;

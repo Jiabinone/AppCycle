@@ -24,7 +24,10 @@ use gpui::{
     WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
 };
 
-actions!(appcycle, [QuitApp]);
+actions!(
+    appcycle,
+    [QuitApp, PasteText, CopyText, CutText, SelectAllText]
+);
 use tray::{
     POPOVER_HEIGHT, POPOVER_WIDTH, POPOVER_WINDOW_TITLE, TrayAction, TrayController,
     compute_tray_popover_gpui_origin, hide_all_windows, hide_tray_popover_window,
@@ -332,7 +335,13 @@ pub(crate) fn open_or_focus_main_window(
 pub(crate) fn refresh_app_menus(cx: &mut App) {
     let loc = i18n::current_locale();
     cx.set_menus([
-        Menu::new("AppCycle").items([MenuItem::action(i18n::shell::menu_quit(loc), QuitApp)])
+        Menu::new("AppCycle").items([MenuItem::action(i18n::shell::menu_quit(loc), QuitApp)]),
+        Menu::new(i18n::shell::menu_edit(loc)).items([
+            MenuItem::action(i18n::shell::menu_cut(loc), CutText),
+            MenuItem::action(i18n::shell::menu_copy(loc), CopyText),
+            MenuItem::action(i18n::shell::menu_paste(loc), PasteText),
+            MenuItem::action(i18n::shell::menu_select_all(loc), SelectAllText),
+        ]),
     ]);
 }
 
@@ -367,7 +376,14 @@ fn main() -> ExitCode {
             cx.quit();
         });
         i18n::sync_locale(appcycle_core::AppSettings::load().language);
-        cx.bind_keys([KeyBinding::new("cmd-q", QuitApp, None)]);
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", QuitApp, None),
+            KeyBinding::new("cmd-v", PasteText, Some("TextInput")),
+            KeyBinding::new("cmd-shift-v", PasteText, Some("TextInput")),
+            KeyBinding::new("cmd-c", CopyText, Some("TextInput")),
+            KeyBinding::new("cmd-x", CutText, Some("TextInput")),
+            KeyBinding::new("cmd-a", SelectAllText, Some("TextInput")),
+        ]);
         refresh_app_menus(cx);
         notify::request_notification_permission();
 

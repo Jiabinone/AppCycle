@@ -102,7 +102,7 @@ pub struct AppCycleView {
     pub(crate) search_focused: bool,
     pub(crate) search_cursor: usize,
     pub(crate) search_marked_range: Option<Range<usize>>,
-    pub(crate) search_selected_all: bool,
+    pub(crate) selected_all_slot: Option<crate::search_ime::ActiveTextSlot>,
     pub(crate) group_by_suite: bool,
     pub(crate) expanded_suites: HashSet<String>,
     pub(crate) modal_related_selected: HashSet<usize>,
@@ -226,7 +226,7 @@ impl AppCycleView {
             search_focused: false,
             search_cursor: 0,
             search_marked_range: None,
-            search_selected_all: false,
+            selected_all_slot: None,
             group_by_suite: true,
             expanded_suites: HashSet::new(),
             modal_related_selected: HashSet::new(),
@@ -339,7 +339,7 @@ impl AppCycleView {
             self.search_query.clear();
             self.search_cursor = 0;
             self.search_marked_range = None;
-            self.search_selected_all = false;
+            self.selected_all_slot = None;
             self.app_filter = AppFilter::All;
         }
         if let Some(app) = self.apps.iter().find(|a| a.id == app_id) {
@@ -554,7 +554,8 @@ impl AppCycleView {
 
 impl Render for AppCycleView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if (self.sudo_modal.is_some() || self.confirm_modal.is_some())
+        let has_active_input = self.active_text_slot().is_some();
+        if (has_active_input || self.confirm_modal.is_some())
             && !self.focus_handle.is_focused(window)
         {
             self.focus_handle.focus(window, cx);
@@ -575,6 +576,13 @@ impl Render for AppCycleView {
         div()
             .id("root")
             .track_focus(&self.focus_handle)
+            .when(has_active_input && self.recording_shortcut.is_none(), |d| {
+                d.key_context("TextInput")
+            })
+            .on_action(cx.listener(Self::on_paste_action))
+            .on_action(cx.listener(Self::on_copy_action))
+            .on_action(cx.listener(Self::on_cut_action))
+            .on_action(cx.listener(Self::on_select_all_action))
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_drop::<gpui::ExternalPaths>(cx.listener(
                 |this, paths: &gpui::ExternalPaths, _, cx| {

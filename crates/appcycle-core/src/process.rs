@@ -328,6 +328,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
     use std::process::Stdio;
 
     let mut child = Command::new("/usr/bin/pbcopy")
+        .env("LC_CTYPE", "UTF-8")
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|e| {
@@ -362,7 +363,10 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 
 /// 从 macOS 剪贴板读取文本（pbpaste）；若包含非 UTF-8 数据则在丢弃前挥发性清零原始字节。
 pub fn read_from_clipboard() -> Option<String> {
-    let mut out = Command::new("/usr/bin/pbpaste").output().ok()?;
+    let mut out = Command::new("/usr/bin/pbpaste")
+        .env("LC_CTYPE", "UTF-8")
+        .output()
+        .ok()?;
     if !out.status.success() {
         crate::brew_askpass::zeroize_bytes(&mut out.stdout);
         return None;

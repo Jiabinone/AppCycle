@@ -6,6 +6,26 @@ pub fn menu_quit(loc: Locale) -> &'static str {
     pick_for(loc, "退出 AppCycle", "Quit AppCycle")
 }
 
+pub fn menu_edit(loc: Locale) -> &'static str {
+    pick_for(loc, "编辑", "Edit")
+}
+
+pub fn menu_cut(loc: Locale) -> &'static str {
+    pick_for(loc, "剪切", "Cut")
+}
+
+pub fn menu_copy(loc: Locale) -> &'static str {
+    pick_for(loc, "复制", "Copy")
+}
+
+pub fn menu_paste(loc: Locale) -> &'static str {
+    pick_for(loc, "粘贴", "Paste")
+}
+
+pub fn menu_select_all(loc: Locale) -> &'static str {
+    pick_for(loc, "全选", "Select All")
+}
+
 pub fn tray_open_app(loc: Locale) -> &'static str {
     pick_for(loc, "打开 AppCycle", "Open AppCycle")
 }

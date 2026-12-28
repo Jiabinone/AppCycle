@@ -9,7 +9,6 @@ use appcycle_core::brew_askpass::{
     AskpassPromptRequest, is_sudo_touch_id_enabled, register_gui_askpass_cancel_handler,
     register_gui_askpass_handler, set_sudo_touch_id_enabled, zeroize_secret,
 };
-use appcycle_core::process::read_from_clipboard;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, ElementInputHandler, FontWeight, InteractiveElement, IntoElement,
@@ -19,6 +18,7 @@ use gpui::{
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{current_locale, modals as tm};
+use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::ui::badge;
 
@@ -212,6 +212,33 @@ impl AppCycleView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cmd {
+            match key.to_ascii_lowercase().as_str() {
+                "v" => {
+                    if self.paste_into_active_input(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }
+                "a" => {
+                    if self.select_all_active_input(cx) {
+                        cx.stop_propagation();
+                    }
+                }
+                "backspace" => {
+                    if let Some(modal) = self.sudo_modal.as_mut() {
+                        zeroize_secret(&mut modal.password);
+                        modal.cursor = 0;
+                        modal.marked_range = None;
+                        self.clear_text_selection();
+                        window.notify_text_input_changed(&self.focus_handle);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         // 优先让位 IME 预编辑（如拼音/日文候选态下的回车或 Esc），避免误提交半截拼音或误关弹窗
         if self
             .sudo_modal
@@ -221,94 +248,94 @@ impl AppCycleView {
             return;
         }
         if key == "escape" {
+            self.clear_text_selection();
             self.cancel_sudo_modal(cx);
             return;
         }
-        if !cmd && matches!(key, "enter" | "return") {
+        if matches!(key, "enter" | "return") {
+            self.clear_text_selection();
             self.submit_sudo_modal(cx);
             return;
         }
+        let sel_all = self.is_slot_selected_all(ActiveTextSlot::SudoPassword);
         let Some(modal) = self.sudo_modal.as_mut() else {
             return;
         };
-        if cmd {
-            match key {
-                "v" => {
-                    if let Some(mut clip) = read_from_clipboard() {
-                        let mut cleaned: String =
-                            clip.chars().filter(|c| !matches!(c, '\r' | '\n')).collect();
-                        zeroize_secret(&mut clip);
-                        if modal.password.len() + cleaned.len() <= MAX_SUDO_PASSWORD_BYTES {
-                            let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                            modal.password.insert_str(cur, &cleaned);
-                            modal.cursor = cur + cleaned.len();
-                            window.notify_text_input_changed(&self.focus_handle);
-                            cx.notify();
-                        }
-                        zeroize_secret(&mut cleaned);
-                    }
-                }
-                "backspace" => {
+        match key {
+            "backspace" if sel_all || modal.cursor > 0 => {
+                if sel_all {
                     zeroize_secret(&mut modal.password);
                     modal.cursor = 0;
-                    window.notify_text_input_changed(&self.focus_handle);
-                    cx.notify();
+                    self.selected_all_slot = None;
+                } else {
+                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
+                    let prev = modal.password[..cur]
+                        .chars()
+                        .last()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
+                    let start = cur.saturating_sub(prev);
+                    modal.password.replace_range(start..cur, "");
+                    modal.cursor = start;
                 }
-                _ => {}
-            }
-            return;
-        }
-        match key {
-            "backspace" if modal.cursor > 0 => {
-                let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                let prev = modal.password[..cur]
-                    .chars()
-                    .last()
-                    .map(|c| c.len_utf8())
-                    .unwrap_or(0);
-                let start = cur.saturating_sub(prev);
-                modal.password.replace_range(start..cur, "");
-                modal.cursor = start;
                 window.notify_text_input_changed(&self.focus_handle);
                 cx.notify();
             }
-            "delete" if modal.cursor < modal.password.len() => {
-                let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                let next = modal.password[cur..]
-                    .chars()
-                    .next()
-                    .map(|c| c.len_utf8())
-                    .unwrap_or(0);
-                modal.password.replace_range(cur..cur + next, "");
+            "delete" if sel_all || modal.cursor < modal.password.len() => {
+                if sel_all {
+                    zeroize_secret(&mut modal.password);
+                    modal.cursor = 0;
+                    self.selected_all_slot = None;
+                } else {
+                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
+                    let next = modal.password[cur..]
+                        .chars()
+                        .next()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
+                    modal.password.replace_range(cur..cur + next, "");
+                }
                 window.notify_text_input_changed(&self.focus_handle);
                 cx.notify();
             }
-            "left" if modal.cursor > 0 => {
-                let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                let prev = modal.password[..cur]
-                    .chars()
-                    .last()
-                    .map(|c| c.len_utf8())
-                    .unwrap_or(0);
-                modal.cursor = cur.saturating_sub(prev);
+            "left" if sel_all || modal.cursor > 0 => {
+                if sel_all {
+                    modal.cursor = 0;
+                    self.selected_all_slot = None;
+                } else {
+                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
+                    let prev = modal.password[..cur]
+                        .chars()
+                        .last()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
+                    modal.cursor = cur.saturating_sub(prev);
+                }
                 cx.notify();
             }
-            "right" if modal.cursor < modal.password.len() => {
-                let cur = clamp_char_boundary(&modal.password, modal.cursor);
-                let next = modal.password[cur..]
-                    .chars()
-                    .next()
-                    .map(|c| c.len_utf8())
-                    .unwrap_or(0);
-                modal.cursor = cur + next;
+            "right" if sel_all || modal.cursor < modal.password.len() => {
+                if sel_all {
+                    modal.cursor = modal.password.len();
+                    self.selected_all_slot = None;
+                } else {
+                    let cur = clamp_char_boundary(&modal.password, modal.cursor);
+                    let next = modal.password[cur..]
+                        .chars()
+                        .next()
+                        .map(|c| c.len_utf8())
+                        .unwrap_or(0);
+                    modal.cursor = cur + next;
+                }
                 cx.notify();
             }
             "home" => {
                 modal.cursor = 0;
+                self.selected_all_slot = None;
                 cx.notify();
             }
             "end" => {
                 modal.cursor = modal.password.len();
+                self.selected_all_slot = None;
                 cx.notify();
             }
             _ => {}
@@ -520,6 +547,23 @@ impl AppCycleView {
                             .text_size(px(12.5))
                             .text_color(p.text_subtle)
                             .child(tm::sudo_password_placeholder(loc)),
+                    )
+                    .into_any_element()
+            } else if self.is_slot_selected_all(ActiveTextSlot::SudoPassword) {
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .px(px(2.0))
+                            .rounded(px(3.0))
+                            .bg(p.accent_soft)
+                            .text_size(px(if reveal { 13.0 } else { 15.0 }))
+                            .text_color(p.text)
+                            .child(format!("{left_disp}{right_disp}")),
                     )
                     .into_any_element()
             } else {
