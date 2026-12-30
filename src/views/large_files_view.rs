@@ -1,0 +1,606 @@
+use std::collections::HashSet;
+
+use appcycle_core::large_files::{
+    LargeFileItem, LargeFileKind, default_large_file_roots, remove_large_files, scan_large_files,
+};
+use appcycle_core::trash::reveal_in_finder;
+use appcycle_core::{HistoryKind, format_size};
+use gpui::{
+    Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, Stateful,
+    StatefulInteractiveElement, Styled, div, px, rgb, rgba,
+};
+
+use crate::app_view::AppCycleView;
+use crate::i18n::{Locale, current_locale, large_files as i18n};
+use crate::theme::Palette;
+use crate::ui::{badge, card, checkbox};
+use crate::views::roadmap_state::PendingRoadmapConfirm;
+
+const ALL_KINDS: &[LargeFileKind] = &[
+    LargeFileKind::Video,
+    LargeFileKind::Archive,
+    LargeFileKind::DiskImage,
+    LargeFileKind::Audio,
+    LargeFileKind::Document,
+    LargeFileKind::Other,
+];
+const THRESHOLDS: &[(u64, &str)] = &[
+    (50, "50 MB"),
+    (100, "100 MB"),
+    (500, "500 MB"),
+    (1024, "1 GB"),
+];
+
+fn muted_label(text: &'static str, p: Palette) -> Div {
+    div()
+        .text_size(px(11.0))
+        .text_color(p.text_subtle)
+        .child(text)
+}
+
+fn kind_colors(kind: LargeFileKind, p: Palette) -> (Rgba, Rgba) {
+    match kind {
+        LargeFileKind::Video => (p.accent_soft, p.accent_text),
+        LargeFileKind::Archive => (p.warning_soft, p.warning),
+        LargeFileKind::DiskImage => (p.danger_soft, p.danger),
+        LargeFileKind::Audio => (p.success_soft, p.success),
+        LargeFileKind::Document => (rgba(0x8b5cf624), rgb(0x8b5cf6)),
+        LargeFileKind::Other => (p.track, p.text_muted),
+    }
+}
+
+fn filter_pill_shell(id: impl Into<gpui::ElementId>, active: bool, p: Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(9.0))
+        .py(px(4.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if active { p.accent } else { p.border })
+        .bg(if active { p.accent_soft } else { p.surface })
+        .text_size(px(11.0))
+        .font_weight(if active {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(if active { p.accent_text } else { p.text_muted })
+}
+
+fn secondary_btn_shell(id: &'static str, enabled: bool, p: Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(11.0))
+        .py(px(6.0))
+        .rounded(px(8.0))
+        .bg(p.surface_elevated)
+        .border_1()
+        .border_color(p.border_strong)
+        .text_size(px(12.0))
+        .text_color(if enabled { p.text } else { p.text_subtle })
+}
+
+impl AppCycleView {
+    fn effective_large_file_min_mb(&self) -> u64 {
+        let m = self.roadmap.large_files.min_mb;
+        if m == 0 { 100 } else { m }
+    }
+
+    pub(crate) fn trigger_large_files_scan(&mut self, cx: &mut Context<Self>) {
+        if self.roadmap.large_files.loading {
+            return;
+        }
+        let min_mb = self.effective_large_file_min_mb();
+        self.roadmap.large_files.min_mb = min_mb;
+        self.roadmap.large_files.loading = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let report = cx
+                .background_executor()
+                .spawn(async move { scan_large_files(min_mb, 200) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let valid: HashSet<&str> =
+                    report.items.iter().map(|i| i.abs_path.as_str()).collect();
+                view.roadmap
+                    .large_files
+                    .selected_paths
+                    .retain(|path| valid.contains(path.as_str()));
+                if let Some(kind) = view.roadmap.large_files.kind_filter
+                    && !report.items.iter().any(|i| i.kind == kind)
+                {
+                    view.roadmap.large_files.kind_filter = None;
+                }
+                view.roadmap.large_files.report = Some(report);
+                view.roadmap.large_files.loading = false;
+                view.roadmap.large_files.scanned_once = true;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn execute_large_files_remove(&mut self, cx: &mut Context<Self>) {
+        if self.roadmap.large_files.removing {
+            return;
+        }
+        let paths: Vec<String> = self
+            .roadmap
+            .large_files
+            .report
+            .as_ref()
+            .map(|r| {
+                let kind_filter = self.roadmap.large_files.kind_filter;
+                r.items
+                    .iter()
+                    .filter(|i| {
+                        kind_filter.is_none_or(|k| i.kind == k)
+                            && self
+                                .roadmap
+                                .large_files
+                                .selected_paths
+                                .contains(&i.abs_path)
+                    })
+                    .map(|i| i.abs_path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if paths.is_empty() {
+            self.set_toast(i18n::toast_select_first(current_locale()), cx);
+            return;
+        }
+
+        let use_trash = self.settings.use_trash;
+        self.roadmap.large_files.removing = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let (result, vol) = cx
+                .background_executor()
+                .spawn(async move {
+                    let roots = default_large_file_roots();
+                    let res = remove_large_files(&paths, &roots, use_trash);
+                    let vol = if res.removed > 0 {
+                        appcycle_core::fs_utils::root_volume_space()
+                    } else {
+                        None
+                    };
+                    (res, vol)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                let size_str = format_size(result.reclaimed_bytes);
+                view.roadmap.large_files.removing = false;
+                view.roadmap.large_files.selected_paths.clear();
+                if result.removed > 0 {
+                    view.reclaimed_total_bytes = view
+                        .reclaimed_total_bytes
+                        .saturating_add(result.reclaimed_bytes);
+                    if vol.is_some() {
+                        view.volume_space = vol;
+                    }
+                    view.push_history(
+                        HistoryKind::Clean,
+                        i18n::history_title(loc, result.removed),
+                        i18n::history_detail(loc, use_trash, &size_str),
+                        Some(format!("-{size_str}")),
+                    );
+                }
+                let toast = if result.errors.is_empty() {
+                    i18n::toast_removed(loc, result.removed, &size_str)
+                } else {
+                    let first = result.errors.first().map(String::as_str).unwrap_or("");
+                    i18n::toast_partial(loc, result.removed, &size_str, result.errors.len(), first)
+                };
+                view.set_toast(toast, cx);
+                view.trigger_large_files_scan(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn render_large_file_row(
+        &self,
+        item: LargeFileItem,
+        is_selected: bool,
+        loc: Locale,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let toggle_path = item.abs_path.clone();
+        let reveal_path = item.abs_path.clone();
+        let (badge_bg, badge_fg) = kind_colors(item.kind, p);
+        let (age_bg, age_fg) = if item.age_days >= 180 {
+            (p.warning_soft, p.warning)
+        } else {
+            (p.surface, p.text_subtle)
+        };
+
+        let info_col = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text)
+                    .truncate()
+                    .child(item.name),
+            )
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.text_subtle)
+                    .truncate()
+                    .child(item.path),
+            );
+
+        let finder_btn = div()
+            .id(("lf-finder", item.id))
+            .cursor_pointer()
+            .px(px(7.0))
+            .py(px(3.0))
+            .rounded(px(5.0))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border)
+            .text_size(px(10.0))
+            .text_color(p.text_muted)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                match reveal_in_finder(&reveal_path) {
+                    Ok(()) => this.set_toast(i18n::toast_revealed_in_finder(current_locale()), cx),
+                    Err(e) => this.set_toast(e, cx),
+                }
+            }))
+            .child(i18n::btn_finder(loc));
+
+        div()
+            .id(("lf-item", item.id))
+            .cursor_pointer()
+            .px(px(10.0))
+            .py(px(8.0))
+            .rounded(px(8.0))
+            .bg(if is_selected {
+                p.surface_selected
+            } else {
+                p.surface_elevated
+            })
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let set = &mut this.roadmap.large_files.selected_paths;
+                if !set.remove(&toggle_path) {
+                    set.insert(toggle_path.clone());
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(checkbox(is_selected, p))
+                    .child(badge(item.kind.label_for(loc), badge_bg, badge_fg))
+                    .child(info_col),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(badge(item.age_label, age_bg, age_fg))
+                    .child(
+                        div()
+                            .w(px(74.0))
+                            .text_right()
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(format_size(item.size_bytes)),
+                    )
+                    .child(finder_btn),
+            )
+    }
+
+    pub(crate) fn render_large_files_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
+        let p = self.p();
+        let st = &self.roadmap.large_files;
+        let min_mb = self.effective_large_file_min_mb();
+
+        let all_items = st
+            .report
+            .as_ref()
+            .map(|r| r.items.as_slice())
+            .unwrap_or(&[]);
+        let total_bytes = st.report.as_ref().map(|r| r.total_bytes).unwrap_or(0);
+        let truncated = st.report.as_ref().map(|r| r.truncated).unwrap_or(false);
+
+        let mut visible: Vec<LargeFileItem> = all_items
+            .iter()
+            .filter(|i| st.kind_filter.is_none_or(|k| i.kind == k))
+            .cloned()
+            .collect();
+        visible.sort_by(|a, b| {
+            if st.sort_by_age {
+                b.age_days
+                    .cmp(&a.age_days)
+                    .then_with(|| b.size_bytes.cmp(&a.size_bytes))
+            } else {
+                b.size_bytes
+                    .cmp(&a.size_bytes)
+                    .then_with(|| b.age_days.cmp(&a.age_days))
+            }
+            .then_with(|| a.abs_path.cmp(&b.abs_path))
+        });
+
+        let (selected_count, selected_bytes) = visible.iter().fold((0usize, 0u64), |acc, i| {
+            if st.selected_paths.contains(&i.abs_path) {
+                (acc.0 + 1, acc.1.saturating_add(i.size_bytes))
+            } else {
+                acc
+            }
+        });
+
+        let visible_paths: Vec<String> = visible.iter().map(|i| i.abs_path.clone()).collect();
+        let all_visible_selected = !visible_paths.is_empty()
+            && visible_paths.iter().all(|x| st.selected_paths.contains(x));
+
+        let kind_counts: Vec<(LargeFileKind, usize)> = ALL_KINDS
+            .iter()
+            .copied()
+            .filter_map(|kind| {
+                let cnt = all_items.iter().filter(|i| i.kind == kind).count();
+                (cnt > 0).then_some((kind, cnt))
+            })
+            .collect();
+
+        let vis_toggle_paths = visible_paths.clone();
+        let remove_disabled = selected_count == 0 || st.removing;
+        let remove_bg = if remove_disabled {
+            p.track
+        } else if self.settings.use_trash {
+            p.accent
+        } else {
+            p.danger
+        };
+        let remove_btn = div()
+            .id("btn-lf-remove")
+            .cursor_pointer()
+            .px(px(12.0))
+            .py(px(6.0))
+            .rounded(px(8.0))
+            .bg(remove_bg)
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if remove_disabled {
+                p.text_subtle
+            } else {
+                rgb(0xffffff)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if selected_count == 0 || this.roadmap.large_files.removing {
+                    this.set_toast(i18n::toast_select_first(current_locale()), cx);
+                    return;
+                }
+                this.roadmap.pending_confirm = Some(PendingRoadmapConfirm::LargeFilesRemove {
+                    count: selected_count,
+                    total_bytes: selected_bytes,
+                });
+                cx.notify();
+            }))
+            .child(i18n::btn_remove(
+                loc,
+                st.removing,
+                selected_count,
+                &format_size(selected_bytes),
+            ));
+
+        let select_btn = secondary_btn_shell("btn-lf-select-visible", !visible_paths.is_empty(), p)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if vis_toggle_paths.is_empty() {
+                    return;
+                }
+                let set = &mut this.roadmap.large_files.selected_paths;
+                if all_visible_selected {
+                    for path in &vis_toggle_paths {
+                        set.remove(path);
+                    }
+                } else {
+                    for path in &vis_toggle_paths {
+                        set.insert(path.clone());
+                    }
+                }
+                cx.notify();
+            }))
+            .child(i18n::btn_select_visible(loc, all_visible_selected));
+
+        let rescan_btn = secondary_btn_shell("btn-lf-rescan", true, p)
+            .on_click(cx.listener(|this, _, _, cx| this.trigger_large_files_scan(cx)))
+            .child(i18n::btn_rescan(loc, st.loading));
+
+        let threshold_row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(muted_label(i18n::threshold_label(loc), p))
+            .children(THRESHOLDS.iter().map(|&(mb, label)| {
+                filter_pill_shell(("lf-min-mb", mb as usize), min_mb == mb, p)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.roadmap.large_files.min_mb = mb;
+                        this.roadmap.large_files.selected_paths.clear();
+                        this.trigger_large_files_scan(cx);
+                    }))
+                    .child(label)
+            }));
+
+        let sort_row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(muted_label(i18n::sort_label(loc), p))
+            .child(
+                filter_pill_shell("lf-sort-size", !st.sort_by_age, p)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.roadmap.large_files.sort_by_age = false;
+                        cx.notify();
+                    }))
+                    .child(i18n::sort_by_size(loc)),
+            )
+            .child(
+                filter_pill_shell("lf-sort-age", st.sort_by_age, p)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.roadmap.large_files.sort_by_age = true;
+                        cx.notify();
+                    }))
+                    .child(i18n::sort_by_age(loc)),
+            );
+
+        let control_card = card(p)
+            .p(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(i18n::header_title(
+                                        loc,
+                                        all_items.len(),
+                                        &format_size(total_bytes),
+                                        st.loading,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .child(i18n::header_hint(loc, truncated)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(rescan_btn)
+                            .child(select_btn)
+                            .child(remove_btn),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(threshold_row)
+                    .child(sort_row),
+            );
+
+        let filter_bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                filter_pill_shell(("lf-kind", 0usize), st.kind_filter.is_none(), p)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.roadmap.large_files.kind_filter = None;
+                        cx.notify();
+                    }))
+                    .child(i18n::filter_all(loc, all_items.len())),
+            )
+            .children(
+                kind_counts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, (kind, cnt))| {
+                        filter_pill_shell(("lf-kind", idx + 1), st.kind_filter == Some(kind), p)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.roadmap.large_files.kind_filter = Some(kind);
+                                cx.notify();
+                            }))
+                            .child(i18n::filter_kind(kind.label_for(loc), cnt))
+                    }),
+            );
+
+        let list_body = if st.loading || visible.is_empty() {
+            let msg = if st.loading {
+                i18n::loading_state(loc).to_string()
+            } else {
+                i18n::empty_state(loc, st.scanned_once, st.kind_filter.is_some(), min_mb)
+            };
+            card(p)
+                .p(px(28.0))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(p.text_muted)
+                        .child(msg),
+                )
+                .into_any_element()
+        } else {
+            card(p)
+                .p(px(10.0))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .children(visible.into_iter().map(|item| {
+                    let is_selected = st.selected_paths.contains(&item.abs_path);
+                    self.render_large_file_row(item, is_selected, loc, p, cx)
+                }))
+                .into_any_element()
+        };
+
+        div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(control_card)
+            .child(filter_bar)
+            .child(
+                div()
+                    .id("lf-scroll")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(list_body),
+            )
+    }
+}

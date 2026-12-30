@@ -11,7 +11,9 @@ use crate::search_ime::ActiveTextSlot;
 use crate::text_input_ui::TextSurfaceConfig;
 use crate::theme::ThemeMode;
 use crate::ui::app_icon;
-use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab, SettingsSubTab, StartupSubTab};
+use crate::views::roadmap_state::{
+    CleanupSubTab, DiscoverSubTab, HistorySubTab, SettingsSubTab, StartupSubTab,
+};
 use crate::views::shortcuts_modal::keycap;
 
 #[derive(Clone)]
@@ -31,6 +33,10 @@ pub(crate) enum PaletteAction {
     OpenBrewHub,
     OpenPurge,
     OpenSpaceLens,
+    OpenLargeFiles,
+    OpenApfsSnapshots,
+    OpenStorageTrend,
+    OpenSecurityAudit,
     OpenExtensions,
     OpenDefaultApps,
     ToggleConsole,
@@ -74,12 +80,26 @@ fn global_command_actions() -> [PaletteAction; 20] {
     ]
 }
 
+fn evolution_command_actions() -> [PaletteAction; 4] {
+    [
+        PaletteAction::OpenLargeFiles,
+        PaletteAction::OpenApfsSnapshots,
+        PaletteAction::OpenStorageTrend,
+        PaletteAction::OpenSecurityAudit,
+    ]
+}
+
 /// 纯函数：按中英双语关键词检索内置全局命令，并依据 `loc` 渲染标题、副标题与分类标签。
 pub(crate) fn match_global_commands(loc: Locale, query: &str) -> Vec<PaletteItem> {
     let q = query.trim().to_lowercase();
     i18n_rt::GLOBAL_CMD_TEXTS
         .iter()
         .zip(global_command_actions())
+        .chain(
+            crate::i18n::storage_trend::EVOLUTION_CMD_TEXTS
+                .iter()
+                .zip(evolution_command_actions()),
+        )
         .filter(|(spec, _)| spec.matches_query(&q))
         .map(|(spec, action)| PaletteItem {
             title: spec.title(loc).to_string(),
@@ -282,6 +302,35 @@ impl AppCycleView {
                 if self.roadmap.space.snapshot.is_none() {
                     self.trigger_space_scan("~".into(), cx);
                 }
+                cx.notify();
+            }
+            PaletteAction::OpenLargeFiles => {
+                self.nav = NavSection::Cleanup;
+                self.roadmap.cleanup_tab = CleanupSubTab::LargeFiles;
+                if !self.roadmap.large_files.scanned_once {
+                    self.trigger_large_files_scan(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenApfsSnapshots => {
+                self.nav = NavSection::Cleanup;
+                self.roadmap.cleanup_tab = CleanupSubTab::ApfsSnapshots;
+                if !self.roadmap.apfs_snapshots.scanned_once {
+                    self.trigger_apfs_snapshots_scan(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenStorageTrend => {
+                self.nav = NavSection::History;
+                self.roadmap.history_tab = HistorySubTab::StorageTrend;
+                if !self.roadmap.storage_trend.loaded_once {
+                    self.trigger_load_storage_trend(cx);
+                }
+                cx.notify();
+            }
+            PaletteAction::OpenSecurityAudit => {
+                self.nav = NavSection::Settings;
+                self.roadmap.settings_tab = SettingsSubTab::SecurityAudit;
                 cx.notify();
             }
             PaletteAction::OpenExtensions => {
@@ -620,7 +669,10 @@ mod tests {
     #[test]
     fn english_global_commands_contain_no_cjk_characters() {
         let all_en = match_global_commands(Locale::En, "");
-        assert_eq!(all_en.len(), i18n_rt::GLOBAL_CMD_TEXTS.len());
+        assert_eq!(
+            all_en.len(),
+            i18n_rt::GLOBAL_CMD_TEXTS.len() + crate::i18n::storage_trend::EVOLUTION_CMD_TEXTS.len()
+        );
         for item in all_en {
             assert!(!has_cjk(&item.title), "CJK in EN title: {}", item.title);
             assert!(
@@ -629,6 +681,25 @@ mod tests {
                 item.subtitle
             );
             assert!(!has_cjk(item.tag), "CJK in EN tag: {}", item.tag);
+        }
+        for q in [
+            "大文件",
+            "large",
+            "apfs",
+            "快照",
+            "趋势",
+            "trend",
+            "审计",
+            "audit",
+        ] {
+            assert!(
+                !match_global_commands(Locale::ZhHans, q).is_empty(),
+                "evolution palette query `{q}` should match"
+            );
+            assert!(
+                !match_global_commands(Locale::En, q).is_empty(),
+                "evolution palette query `{q}` should match in EN"
+            );
         }
     }
 }

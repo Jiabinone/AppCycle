@@ -18,6 +18,14 @@ pub fn subtitle_default_apps(loc: Locale) -> &'static str {
     )
 }
 
+pub fn subtitle_security_audit(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "全机应用签名、Apple 公证、隐私权限声明与重复安装副本审计",
+        "Audit app signatures, Apple notarization, privacy entitlements, and duplicate installs",
+    )
+}
+
 pub fn subtitle_persisted_to(loc: Locale, path: &str) -> String {
     match loc {
         Locale::ZhHans => format!("配置自动持久化保存至 {}", path),
@@ -35,6 +43,10 @@ pub fn tab_general(loc: Locale) -> &'static str {
 
 pub fn tab_default_apps(loc: Locale) -> &'static str {
     pick_for(loc, "默认打开方式", "Default Apps")
+}
+
+pub fn tab_security_audit(loc: Locale) -> &'static str {
+    pick_for(loc, "安全与隐私审计", "Security Audit")
 }
 
 // --- 界面语言设置（语种自称固定不翻译，防误切迷路） ---

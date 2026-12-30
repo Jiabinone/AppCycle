@@ -64,8 +64,8 @@ export const zh: Dictionary = {
         id: 'cleanup',
         label: '深度清理',
         image: 'screenshots/cleanup.jpg',
-        alt: 'AppCycle 深度清理：多语言开发缓存、AI/Xcode 专项与空间透视',
-        caption: '26+ 开发缓存、Project Purge 静置产物回收与 GPUI 原生 Treemap 空间透视。',
+        alt: 'AppCycle 深度清理：多语言开发缓存、大文件雷达、APFS 快照与空间透视',
+        caption: '26+ 开发缓存、Project Purge、空间透视、大文件雷达与 APFS 本地快照治理。',
       },
       {
         id: 'startup',
@@ -159,42 +159,42 @@ export const zh: Dictionary = {
       {
         id: 'cleanup',
         label: '空间透视',
-        title: '开发缓存、静置产物与原生 Treemap 一网打尽',
+        title: '开发缓存、大文件雷达、APFS 快照与原生 Treemap 一网打尽',
         description:
-          '覆盖 26+ 语言开发缓存与运行中应用保护，内置 Project Purge 回收静置 target / node_modules 与多线程 Space Lens 空间透视。',
+          '覆盖 26+ 语言开发缓存、Project Purge 静置产物、大文件与陈旧文件雷达、APFS 本地时间机器快照瘦身以及多线程 Space Lens 空间透视。',
         image: 'screenshots/cleanup.jpg',
-        alt: '深度清理、Project Purge 与 Space Lens 空间透视',
+        alt: '深度清理、大文件雷达、APFS 本地快照与 Space Lens 空间透视',
         bullets: [
-          'Ollama / HuggingFace / Xcode / Docker 高价值专项默认不勾选并强制二次确认',
-          '按真实物理块（st_blocks * 512）统计并安全回收静置构建目录',
-          '硬保护 .ssh / Keychains / Mail 等高敏目录，监听 Finder 废纸篓卸载残留',
+          '大文件雷达按真实物理块（st_blocks * 512）扫描，自动避开照片图库等 macOS 套件防误删',
+          '直连 tmutil 安全瘦身隐藏在「系统数据」中的 APFS 本地快照，绝不触碰外部备份盘',
+          'Ollama / Xcode / Docker 高价值专项默认不勾选并强制二次确认，硬保护 .ssh 与 Keychains',
         ],
       },
       {
         id: 'history',
-        label: '审计记录',
-        title: '自动过滤扫描噪音，每次变更清晰可查',
+        label: '审计与趋势',
+        title: '过滤扫描噪音的变更时间线 + 磁盘空间增长趋势对比',
         description:
-          '忠实记录升级、缓存清理、项目产物回收、彻底卸载与进程强退的每一步操作与释放字节数，数据 100% 留存本地。',
+          '忠实记录升级、清理、卸载与强退操作，同时自动留存精简历史存储基线，一键定位近期体积极速膨胀的应用与新增/移除变更。',
         image: 'screenshots/history.jpg',
-        alt: '操作记录：升级、清理与卸载审计时间线',
+        alt: '操作记录与磁盘空间增长趋势对比',
         bullets: [
-          '自动屏蔽高频只读扫描，只保留有效写操作时间线',
-          '本地持久化于 ~/Library/Application Support/com.appcycle.desktop/',
-          '随时复盘历史空间回收量与卸载变更明细',
+          '自动记录最多 30 条 0o600 加密权限本地存储基线，按应用本体与数据双维对比增量',
+          '点击膨胀应用直跳详情页清缓存或核查残留，支持按任意历史基线回溯变化',
+          '自动屏蔽高频只读扫描，全部记录 100% 留存 ~/Library/Application Support/com.appcycle.desktop/',
         ],
       },
       {
         id: 'settings',
-        label: '换机迁移',
-        title: '默认打开方式切换与新机一键差量复原',
+        label: '审计与迁移',
+        title: '全机安全隐私审计、默认打开方式与新机一键差量复原',
         description:
-          '通过 CoreServices 原生切换浏览器、邮件与代码文件默认应用；一键导出 Brewfile 与完整 JSON 清单，新机导入自动比对缺失项。',
+          '并发审计全机应用签名、Apple 公证、敏感隐私权限分布与重复安装副本；通过 CoreServices 切换默认应用，一键导出/导入换机 Brewfile。',
         image: 'screenshots/settings.jpg',
-        alt: '设置中心：安全策略、默认打开方式与换机迁移',
+        alt: '设置中心：安全策略、全机安全隐私审计、默认打开方式与换机迁移',
         bullets: [
-          '导出包含 Tap、brew leaves、Cask 与 App Store 注释的规范清单',
-          '新机导入自动识别已安装项，第三方 Tap 默认不自动勾选更安全',
+          '全机安全与隐私审计台：有界并发核验公证、非沙盒、系统扩展与重复 .app 副本，支持按权限标签筛选',
+          '导出包含 Tap、brew leaves、Cask 与 App Store 注释的规范清单，新机差量安装更安全',
           '内置离线模式，开启后彻底切断全部后台联网查新',
         ],
       },
@@ -218,7 +218,8 @@ export const zh: Dictionary = {
       { name: 'Docker / OrbStack', tag: '镜像卷治理' },
       { name: 'launchd & BTM', tag: '后台驻留' },
       { name: 'Safari / Chrome / Arc', tag: 'WebApp & 扩展' },
-      { name: 'APFS CoW', tag: '零占用回滚' },
+      { name: 'APFS CoW & Snapshots', tag: '回滚 / 瘦身' },
+      { name: 'Codesign & TCC Audit', tag: '全机安全审计' },
     ],
     wildcard: '拖入任意 .app 即可定位分析',
   },
@@ -228,15 +229,15 @@ export const zh: Dictionary = {
     cards: [
       {
         id: 'size',
-        title: '7.0 MB 极简体积硬门禁',
-        description: 'scripts/bundle.sh 设有 <= 7.5 MB 硬门禁，超限即中止打包，永远拒绝臃肿运行时。',
-        metric: '7.0 / 7.5 MB',
+        title: '7.5 MB 极简体积硬门禁',
+        description: 'scripts/bundle.sh 设有 <= 8.0 MB 硬门禁，超限即中止打包，永远拒绝臃肿运行时。',
+        metric: '7.5 / 8.0 MB',
       },
       {
         id: 'guards',
         title: '生产代码 0 unwrap / panic!',
-        description: 'verify_guards.sh 强制校验单 .rs 文件 <= 800 行、版本一致、clippy -D warnings 与 191 项单元测试。',
-        metric: '191 Tests',
+        description: 'verify_guards.sh 强制校验单 .rs 文件 <= 800 行、版本一致、clippy -D warnings 与 254 项单元测试。',
+        metric: '254 Tests',
       },
       {
         id: 'plist',
@@ -266,15 +267,15 @@ export const zh: Dictionary = {
   },
   cliSection: {
     heading: '同一二进制，开箱即用的无头 CLI',
-    subheading: '零 GUI 弹窗、免疫 BrokenPipe 与终端转义注入，全部 12 条子命令支持 --json 管道接入脚本。',
+    subheading: '零 GUI 弹窗、免疫 BrokenPipe 与终端转义注入，全部 16 条子命令支持 --json 管道接入脚本。',
     symlinkLabel: '创建软链加入 PATH（亦可在设置页一键复制）',
     copyLabel: '复制',
     copiedLabel: '已复制',
     categories: [
-      { id: 'all', label: '全部 (12)' },
+      { id: 'all', label: '全部 (16)' },
       { id: 'runtime', label: '内存与端口' },
-      { id: 'inspect', label: '扫描与全景' },
-      { id: 'clean', label: '清理与回滚' },
+      { id: 'inspect', label: '扫描与审计' },
+      { id: 'clean', label: '清理与快照' },
       { id: 'migrate', label: '接管与换机' },
     ],
     commands: [
@@ -389,6 +390,41 @@ export const zh: Dictionary = {
           'https -> Safari.app | .md -> Obsidian.app | .rs -> Zed.app',
         ],
       },
+      {
+        command: 'appcycle large-files --min-mb 100 --limit 10 --json',
+        category: 'clean',
+        description: '按物理分配块扫描个人目录超大与陈旧文件，自动跳过照片图库等 macOS 套件',
+        sampleOutput: [
+          '大文件雷达 (>= 100 MB): 共发现 10 个文件，物理总占用 1.84 GB',
+          '  - 399.0 MB  [压缩包]  ~/Downloads/archive.zip  (2 年前)',
+        ],
+      },
+      {
+        command: 'appcycle snapshots --json',
+        category: 'clean',
+        description: '直读根卷 APFS 本地时间机器快照及剩余可用空间，定位「系统数据」占用',
+        sampleOutput: [
+          'APFS 本地快照 (2 个 · 根卷可用 58.4 GB)',
+          '  - 2026-12-30 14:15:22  [Time Machine]  com.apple.TimeMachine.2026-12-30-141522.local',
+        ],
+      },
+      {
+        command: 'appcycle trend --record && appcycle trend --json',
+        category: 'inspect',
+        description: '记录当前磁盘与软件存储基线，或对比历史基线输出各应用本体/数据增长量',
+        sampleOutput: [
+          '空间趋势对比（基线 2026-12-23 09:00 UTC · 间隔 7 天）',
+          '  可用空间变化: -4.20 GB | 托管应用变化: +2.85 GB | 可清理缓存变化: +1.10 GB',
+        ],
+      },
+      {
+        command: 'appcycle audit --duplicates-only --json',
+        category: 'inspect',
+        description: '全机并发审计应用签名、Apple 公证、敏感隐私权限与重复安装副本',
+        sampleOutput: [
+          '安全与隐私审计完成：共审计 98 款应用（已公证 82 · 未签名/Ad-hoc 14 · 系统扩展 7 · 重复副本 0 组）',
+        ],
+      },
     ],
   },
   comparisonSection: {
@@ -425,7 +461,7 @@ export const zh: Dictionary = {
       },
       {
         capability: '无头自动化支持',
-        appcycle: '同一二进制内置 12 条 --json CLI 子命令',
+        appcycle: '同一二进制内置 16 条 --json CLI 子命令',
         alternatives: '仅提供 GUI 或缺乏结构化输出',
       },
     ],
@@ -450,7 +486,7 @@ export const zh: Dictionary = {
       },
       source: {
         label: '源码自编译',
-        desc: '执行全量守卫、cargo-deny 依赖审计、Clippy、191 项单元测试并编译安装至 /Applications/AppCycle.app。',
+        desc: '执行全量守卫、cargo-deny 依赖审计、Clippy、254 项单元测试并编译安装至 /Applications/AppCycle.app。',
         note: '需安装 Xcode Metal Toolchain（缺少 metal 时运行 xcodebuild -downloadComponent MetalToolchain）。',
       },
     },

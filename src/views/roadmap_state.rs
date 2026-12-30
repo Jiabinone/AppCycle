@@ -3,14 +3,18 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use appcycle_core::apfs_snapshots::ApfsSnapshotsReport;
 use appcycle_core::brew_manage::BrewInventory;
 use appcycle_core::default_apps::DefaultAppSlot;
 use appcycle_core::extensions::{ExtensionItem, ExtensionKind};
+use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
 use appcycle_core::project_purge::PurgeArtifact;
 use appcycle_core::rollback::RollbackSnapshot;
+use appcycle_core::security_audit::{SecurityAuditFilter, SecurityAuditReport};
 use appcycle_core::security_profile::{AppSecurityProfile, BtmEntry};
 use appcycle_core::space_lens::SpaceSnapshot;
+use appcycle_core::storage_trend::StorageBaseline;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum CleanupSubTab {
@@ -18,6 +22,15 @@ pub(crate) enum CleanupSubTab {
     System,
     ProjectPurge,
     SpaceLens,
+    LargeFiles,
+    ApfsSnapshots,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum HistorySubTab {
+    #[default]
+    Activity,
+    StorageTrend,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -41,6 +54,7 @@ pub(crate) enum SettingsSubTab {
     #[default]
     General,
     DefaultApps,
+    SecurityAudit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -142,6 +156,45 @@ pub(crate) struct SpaceLensUiState {
     pub(crate) error: Option<String>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LargeFilesUiState {
+    pub(crate) loading: bool,
+    pub(crate) removing: bool,
+    pub(crate) scanned_once: bool,
+    pub(crate) min_mb: u64,
+    pub(crate) kind_filter: Option<LargeFileKind>,
+    pub(crate) sort_by_age: bool,
+    pub(crate) report: Option<LargeFilesReport>,
+    pub(crate) selected_paths: HashSet<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ApfsSnapshotsUiState {
+    pub(crate) loading: bool,
+    pub(crate) busy: bool,
+    pub(crate) scanned_once: bool,
+    pub(crate) report: Option<ApfsSnapshotsReport>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct StorageTrendUiState {
+    pub(crate) loading: bool,
+    pub(crate) recording: bool,
+    pub(crate) loaded_once: bool,
+    pub(crate) baselines: Vec<StorageBaseline>,
+    pub(crate) selected_baseline_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SecurityAuditUiState {
+    pub(crate) loading: bool,
+    pub(crate) scanned_once: bool,
+    pub(crate) include_system: bool,
+    pub(crate) filter: SecurityAuditFilter,
+    pub(crate) selected_capability: Option<String>,
+    pub(crate) report: Option<SecurityAuditReport>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum PendingRoadmapConfirm {
     PurgeClean {
@@ -151,6 +204,20 @@ pub(crate) enum PendingRoadmapConfirm {
     SpaceDelete {
         path: String,
         size_bytes: u64,
+    },
+    LargeFilesRemove {
+        count: usize,
+        total_bytes: u64,
+    },
+    ApfsThin {
+        gb: u64,
+    },
+    ApfsDelete {
+        date_token: String,
+        display_time: String,
+    },
+    ClearStorageBaselines {
+        count: usize,
     },
     BrewUninstall {
         name: String,
@@ -185,6 +252,7 @@ pub(crate) enum PendingRoadmapConfirm {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RoadmapUiState {
     pub(crate) cleanup_tab: CleanupSubTab,
+    pub(crate) history_tab: HistorySubTab,
     pub(crate) startup_tab: StartupSubTab,
     pub(crate) discover_tab: DiscoverSubTab,
     pub(crate) settings_tab: SettingsSubTab,
@@ -198,6 +266,10 @@ pub(crate) struct RoadmapUiState {
 
     pub(crate) purge: PurgeUiState,
     pub(crate) space: SpaceLensUiState,
+    pub(crate) large_files: LargeFilesUiState,
+    pub(crate) apfs_snapshots: ApfsSnapshotsUiState,
+    pub(crate) storage_trend: StorageTrendUiState,
+    pub(crate) security_audit: SecurityAuditUiState,
 
     pub(crate) security_profiles: HashMap<String, AppSecurityProfile>,
     pub(crate) security_loading: HashSet<String>,
@@ -233,9 +305,27 @@ impl RoadmapUiState {
                 min_inactive_days: 14,
                 ..Default::default()
             },
+            large_files: LargeFilesUiState {
+                min_mb: 100,
+                ..Default::default()
+            },
             btm_grouped: true,
             extensions_grouped: true,
             ..Default::default()
         }
+    }
+
+    pub(crate) fn on_language_change(&mut self, loc: appcycle_core::Locale) {
+        self.security_audit.report = None;
+        self.security_audit.scanned_once = false;
+        self.security_audit.selected_capability = None;
+        if let Some(lf) = &mut self.large_files.report {
+            for item in &mut lf.items {
+                item.age_label =
+                    appcycle_core::i18n_refresh::relocalize_age_label(&item.age_label, loc);
+            }
+        }
+        self.apfs_snapshots.report = None;
+        self.apfs_snapshots.scanned_once = false;
     }
 }

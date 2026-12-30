@@ -75,6 +75,14 @@ impl AppCycleView {
                         && this.roadmap.space.snapshot.is_none()
                     {
                         this.trigger_space_scan("~".into(), cx);
+                    } else if target == CleanupSubTab::LargeFiles
+                        && !this.roadmap.large_files.scanned_once
+                    {
+                        this.trigger_large_files_scan(cx);
+                    } else if target == CleanupSubTab::ApfsSnapshots
+                        && !this.roadmap.apfs_snapshots.scanned_once
+                    {
+                        this.trigger_apfs_snapshots_scan(cx);
                     }
                     cx.notify();
                 }))
@@ -82,6 +90,7 @@ impl AppCycleView {
         };
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.0))
             .child(tab(
@@ -98,6 +107,16 @@ impl AppCycleView {
                 "clean-tab-space",
                 CleanupSubTab::SpaceLens,
                 i18n::subtab_space_lens(loc),
+            ))
+            .child(tab(
+                "clean-tab-large",
+                CleanupSubTab::LargeFiles,
+                i18n::subtab_large_files(loc),
+            ))
+            .child(tab(
+                "clean-tab-apfs",
+                CleanupSubTab::ApfsSnapshots,
+                i18n::subtab_apfs_snapshots(loc),
             ))
     }
 

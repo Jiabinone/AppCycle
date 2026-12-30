@@ -40,6 +40,14 @@ pub fn subtab_space_lens(loc: Locale) -> &'static str {
     pick_for(loc, "空间透视 (Space Lens)", "Space Lens")
 }
 
+pub fn subtab_large_files(loc: Locale) -> &'static str {
+    pick_for(loc, "大文件雷达", "Large Files")
+}
+
+pub fn subtab_apfs_snapshots(loc: Locale) -> &'static str {
+    pick_for(loc, "APFS 快照", "APFS Snapshots")
+}
+
 pub fn filter_all(loc: Locale, count: usize) -> String {
     match loc {
         Locale::ZhHans => format!("全部 ({count})"),

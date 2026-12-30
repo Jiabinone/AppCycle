@@ -530,7 +530,7 @@ pub struct GlobalCmdText {
     pub keywords: &'static str,
 }
 
-const fn cmd(
+pub const fn cmd(
     zh_title: &'static str,
     en_title: &'static str,
     zh_sub: &'static str,

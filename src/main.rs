@@ -2,6 +2,7 @@ mod app_actions;
 mod app_actions_clean;
 mod app_view;
 mod cli;
+mod cli_evolution;
 mod cli_runtime;
 mod i18n;
 mod notify;

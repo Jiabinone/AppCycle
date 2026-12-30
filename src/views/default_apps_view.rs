@@ -57,6 +57,11 @@ impl AppCycleView {
                 SettingsSubTab::DefaultApps,
                 crate::i18n::settings::tab_default_apps(loc),
             ))
+            .child(tab(
+                "set-tab-audit",
+                SettingsSubTab::SecurityAudit,
+                crate::i18n::settings::tab_security_audit(loc),
+            ))
     }
 
     pub(crate) fn render_cli_companion_row(&self, cx: &mut Context<Self>) -> AnyElement {

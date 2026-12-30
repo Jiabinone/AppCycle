@@ -36,6 +36,12 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      查看统一内存压力、应用家族真实内存排行或孤儿后台进程
   appcycle ports [PORT] [--kill] [--force] [--json]
                                      零 lsof 查看本机监听端口或指定端口一键释放
+  appcycle large-files [--min-mb N] [--limit N] [--json]
+                                     扫描个人目录超大与陈旧文件（默认 >= 100 MB）
+  appcycle snapshots [--json]        列出根卷 APFS 本地时间机器快照
+  appcycle trend [--record] [--json] 对比历史磁盘空间增长趋势或记录当前基线
+  appcycle audit [--duplicates-only] [--include-system] [--json]
+                                     审计全机应用签名、公证、隐私权限与重复安装副本
   appcycle --version                 输出版本号",
             version
         ),
@@ -62,6 +68,12 @@ Usage:
                                      Inspect unified memory pressure, top app families, or orphan processes
   appcycle ports [PORT] [--kill] [--force] [--json]
                                      List local listening ports (no lsof) or terminate a port's process
+  appcycle large-files [--min-mb N] [--limit N] [--json]
+                                     Scan personal folders for oversized files (default >= 100 MB)
+  appcycle snapshots [--json]        List local Time Machine APFS snapshots on /
+  appcycle trend [--record] [--json] Compare storage growth against baseline or record a baseline
+  appcycle audit [--duplicates-only] [--include-system] [--json]
+                                     Audit app signatures, notarization, entitlements, and duplicate installs
   appcycle --version                 Print version",
             version
         ),

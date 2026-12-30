@@ -9,11 +9,83 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card, section_header};
+use crate::views::roadmap_state::HistorySubTab;
 
 impl AppCycleView {
+    pub(crate) fn render_history_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
+        let p = self.p();
+        let tab = |id: &'static str, target: HistorySubTab, label: &'static str| {
+            let active = self.roadmap.history_tab == target;
+            div()
+                .id(id)
+                .cursor_pointer()
+                .px(px(12.0))
+                .py(px(6.0))
+                .rounded(px(8.0))
+                .bg(if active { p.accent_soft } else { p.surface })
+                .border_1()
+                .border_color(if active { p.accent } else { p.border })
+                .text_size(px(12.0))
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active { p.accent_text } else { p.text_muted })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.roadmap.history_tab = target;
+                    if target == HistorySubTab::StorageTrend
+                        && !this.roadmap.storage_trend.loaded_once
+                    {
+                        this.trigger_load_storage_trend(cx);
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(tab(
+                "hist-sub-activity",
+                HistorySubTab::Activity,
+                pick_for(loc, "操作记录", "Activity"),
+            ))
+            .child(tab(
+                "hist-sub-trend",
+                HistorySubTab::StorageTrend,
+                pick_for(loc, "空间增长趋势", "Storage Trend"),
+            ))
+    }
+
     pub(crate) fn render_history_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = current_locale();
         let p = self.p();
+        if self.roadmap.history_tab == HistorySubTab::StorageTrend {
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(section_header(
+                    pick_for(loc, "操作记录与趋势", "Activity & Trends"),
+                    pick_for(
+                        loc,
+                        "对比历史磁盘基线，定位近期体积极速膨胀的应用与新增/移除变更",
+                        "Compare storage baselines over time to pinpoint ballooning apps and disk changes",
+                    )
+                    .into(),
+                    None,
+                    p,
+                ))
+                .child(self.render_history_sub_tabs(cx))
+                .child(self.render_storage_trend_view(cx))
+                .into_any_element();
+        }
 
         let update_cnt = self
             .history
@@ -141,6 +213,7 @@ impl AppCycleView {
                 clear_action,
                 p,
             ))
+            .child(self.render_history_sub_tabs(cx))
             .child(
                 div()
                     .flex()
@@ -334,5 +407,6 @@ impl AppCycleView {
                             })),
                     ),
             )
+            .into_any_element()
     }
 }

@@ -501,6 +501,23 @@ impl AppCycleView {
                                             } => {
                                                 this.trigger_space_delete(path, size_bytes, cx);
                                             }
+                                            PendingRoadmapConfirm::LargeFilesRemove { .. } => {
+                                                this.execute_large_files_remove(cx);
+                                            }
+                                            PendingRoadmapConfirm::ApfsThin { gb } => {
+                                                this.execute_apfs_thin(gb, cx);
+                                            }
+                                            PendingRoadmapConfirm::ApfsDelete {
+                                                date_token,
+                                                ..
+                                            } => {
+                                                this.execute_apfs_delete(date_token, cx);
+                                            }
+                                            PendingRoadmapConfirm::ClearStorageBaselines {
+                                                ..
+                                            } => {
+                                                this.execute_clear_storage_baselines(cx);
+                                            }
                                             PendingRoadmapConfirm::BrewUninstall {
                                                 name,
                                                 is_cask,

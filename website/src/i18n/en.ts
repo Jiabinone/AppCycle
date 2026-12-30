@@ -64,8 +64,8 @@ export const en: Dictionary = {
         id: 'cleanup',
         label: 'Deep Clean',
         image: 'screenshots/cleanup.jpg',
-        alt: 'AppCycle Deep Clean: dev caches, AI/Xcode specialty buckets, and Space Lens',
-        caption: '26+ dev caches, stale build-artifact Project Purge, and a native GPUI Treemap Space Lens.',
+        alt: 'AppCycle Deep Clean: dev caches, Large Files Radar, APFS snapshots, and Space Lens',
+        caption: '26+ dev caches, Project Purge, Space Lens, Large Files Radar, and APFS local snapshot thinning.',
       },
       {
         id: 'startup',
@@ -159,42 +159,42 @@ export const en: Dictionary = {
       {
         id: 'cleanup',
         label: 'Space Lens',
-        title: 'Dev caches, stale builds & native GPUI Treemap',
+        title: 'Dev caches, Large Files, APFS snapshots & GPUI Treemap',
         description:
-          'Covers 26+ language caches with running-app protection, Project Purge for stale target/node_modules, and multithreaded Space Lens drill-down.',
+          'Covers 26+ language caches, Project Purge for stale builds, Large & Old Files Radar, APFS local Time Machine snapshot thinning, and Space Lens.',
         image: 'screenshots/cleanup.jpg',
-        alt: 'Deep Clean, Project Purge, and Space Lens',
+        alt: 'Deep Clean, Large Files Radar, APFS snapshots, and Space Lens',
         bullets: [
-          'Ollama, HuggingFace, Xcode, and Docker buckets stay unchecked by default with double confirmation',
-          'Measures true physical block sizes (st_blocks * 512) for stale build directories',
-          'Hard-protects .ssh, Keychains, and Mail; watches Finder Trash for app leftovers',
+          'Large Files Radar reports physical blocks (st_blocks * 512) and skips Photos Library and macOS package bundles',
+          'Safely thins hidden APFS local Time Machine snapshots via tmutil without touching external backup drives',
+          'Ollama, Xcode, and Docker buckets stay unchecked by default; hard-protects .ssh and Keychains',
         ],
       },
       {
         id: 'history',
-        label: 'Audit Log',
-        title: 'Noise-filtered mutation & reclaimed space timeline',
+        label: 'Audit & Trends',
+        title: 'Noise-filtered activity log + storage growth trend tracker',
         description:
-          'Filters routine read-only scans automatically so every upgrade, cleanup, uninstall, and force-quit remains cleanly auditable on disk.',
+          'Records real upgrades, cleanups, uninstalls, and force-quits while capturing compact periodic storage baselines to pinpoint ballooning apps.',
         image: 'screenshots/history.jpg',
-        alt: 'Activity Log audit timeline',
+        alt: 'Activity Log and Storage Growth Trend Tracker',
         bullets: [
-          'Only real mutations and reclaimed byte counts enter the timeline',
+          'Retains up to 30 local 0o600 storage baselines and diffs per-app binary vs. data growth over time',
+          'Click any growing app to jump straight to its detail view for cache cleanup or residual inspection',
           '100% local persistence under ~/Library/Application Support/com.appcycle.desktop/',
-          'Effortless post-cleanup review and troubleshooting history',
         ],
       },
       {
         id: 'settings',
-        label: 'Migration',
-        title: 'Default app handlers & diff-aware Mac migration',
+        label: 'Audit & Migrate',
+        title: 'Full-machine security audit, default handlers & Mac migration',
         description:
-          'Switch default HTTPS, mail, and code file handlers via CoreServices, and export/import Brewfiles or full JSON manifests on a new Mac.',
+          'Audits codesign, Apple notarization, privacy entitlements, and duplicate installs concurrently; switches default handlers and exports Brewfiles.',
         image: 'screenshots/settings.jpg',
-        alt: 'Settings, default handlers, and Brewfile migration',
+        alt: 'Settings, Security & Privacy Audit, default handlers, and Brewfile migration',
         bullets: [
-          'Generates clean Brewfiles with Tap, brew leaves, Cask, and App Store annotations',
-          'Diffs existing packages on import and leaves third-party Taps unchecked by default',
+          'Security & Privacy Audit Console surfaces unsigned, unnotarized, non-sandboxed, and duplicate .app copies with clickable permission filters',
+          'Generates clean Brewfiles with Tap, brew leaves, Cask, and App Store annotations for diff-aware Mac setup',
           'Includes Offline Mode to disable all automatic background update checks',
         ],
       },
@@ -218,7 +218,8 @@ export const en: Dictionary = {
       { name: 'Docker / OrbStack', tag: 'Safe cleanup' },
       { name: 'launchd & BTM', tag: 'Background items' },
       { name: 'Safari / Chrome / Arc', tag: 'WebApps & Exts' },
-      { name: 'APFS CoW', tag: 'Instant rollback' },
+      { name: 'APFS CoW & Snapshots', tag: 'Rollback / Thin' },
+      { name: 'Codesign & TCC Audit', tag: 'Security audit' },
     ],
     wildcard: 'Drop any .app to inspect immediately',
   },
@@ -228,15 +229,15 @@ export const en: Dictionary = {
     cards: [
       {
         id: 'size',
-        title: '7.0 MB strict bundle gate',
-        description: 'scripts/bundle.sh aborts packaging if the app bundle ever exceeds 7.5 MB—zero runtime bloat.',
-        metric: '7.0 / 7.5 MB',
+        title: '7.5 MB strict bundle gate',
+        description: 'scripts/bundle.sh aborts packaging if the app bundle ever exceeds 8.0 MB—zero runtime bloat.',
+        metric: '7.5 / 8.0 MB',
       },
       {
         id: 'guards',
         title: '0 unwrap / panic! in prod',
-        description: 'verify_guards.sh enforces <= 800 lines per Rust file, version parity, clippy -D warnings, and 191 unit tests.',
-        metric: '191 Tests',
+        description: 'verify_guards.sh enforces <= 800 lines per Rust file, version parity, clippy -D warnings, and 254 unit tests.',
+        metric: '254 Tests',
       },
       {
         id: 'plist',
@@ -266,15 +267,15 @@ export const en: Dictionary = {
   },
   cliSection: {
     heading: 'One binary. Full headless CLI included.',
-    subheading: 'Zero GUI popups, BrokenPipe safe, escape-sequence sanitized, with --json output across all 12 subcommands.',
+    subheading: 'Zero GUI popups, BrokenPipe safe, escape-sequence sanitized, with --json output across all 16 subcommands.',
     symlinkLabel: 'Symlink into PATH (also one-click copyable in Settings)',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
     categories: [
-      { id: 'all', label: 'All (12)' },
+      { id: 'all', label: 'All (16)' },
       { id: 'runtime', label: 'Memory & Ports' },
-      { id: 'inspect', label: 'Inspect' },
-      { id: 'clean', label: 'Clean & Rollback' },
+      { id: 'inspect', label: 'Inspect & Audit' },
+      { id: 'clean', label: 'Clean & Snapshots' },
       { id: 'migrate', label: 'Adopt & Migrate' },
     ],
     commands: [
@@ -389,6 +390,41 @@ export const en: Dictionary = {
           'https -> Safari.app | .md -> Obsidian.app | .rs -> Zed.app',
         ],
       },
+      {
+        command: 'appcycle large-files --min-mb 100 --limit 10 --json',
+        category: 'clean',
+        description: 'Scan personal folders for oversized files using physical block sizes while skipping Photos Library bundles',
+        sampleOutput: [
+          'Large Files (>= 100 MB): 10 files found, 1.84 GB allocated total',
+          '  - 399.0 MB  [Archive]  ~/Downloads/archive.zip  (2 years ago)',
+        ],
+      },
+      {
+        command: 'appcycle snapshots --json',
+        category: 'clean',
+        description: 'List local APFS Time Machine snapshots on / and root volume available space',
+        sampleOutput: [
+          'APFS Local Snapshots (2 found · 58.4 GB available on /)',
+          '  - 2026-12-30 14:15:22  [Time Machine]  com.apple.TimeMachine.2026-12-30-141522.local',
+        ],
+      },
+      {
+        command: 'appcycle trend --record && appcycle trend --json',
+        category: 'inspect',
+        description: 'Capture a storage baseline or diff current app binary/data growth against history',
+        sampleOutput: [
+          'Storage Trend (baseline 2026-12-23 09:00 UTC · 7d)',
+          '  Free Space: -4.20 GB | Managed Apps: +2.85 GB | Cleanable: +1.10 GB',
+        ],
+      },
+      {
+        command: 'appcycle audit --duplicates-only --json',
+        category: 'inspect',
+        description: 'Audit app codesign, Apple notarization, privacy entitlements, and duplicate installs',
+        sampleOutput: [
+          'Security Audit complete: 98 apps audited (82 notarized · 14 unsigned/ad-hoc · 7 system ext · 0 duplicate groups)',
+        ],
+      },
     ],
   },
   comparisonSection: {
@@ -425,7 +461,7 @@ export const en: Dictionary = {
       },
       {
         capability: 'Headless automation',
-        appcycle: '12 built-in --json CLI subcommands in the same binary',
+        appcycle: '16 built-in --json CLI subcommands in the same binary',
         alternatives: 'GUI-only or unstructured shell output',
       },
     ],
@@ -450,7 +486,7 @@ export const en: Dictionary = {
       },
       source: {
         label: 'Build from Source',
-        desc: 'Run repository guards, cargo-deny, Clippy, and 191 unit tests before signing and installing to /Applications/AppCycle.app.',
+        desc: 'Run repository guards, cargo-deny, Clippy, and 254 unit tests before signing and installing to /Applications/AppCycle.app.',
         note: 'Requires Xcode Metal Toolchain (if metal is missing, run xcodebuild -downloadComponent MetalToolchain).',
       },
     },

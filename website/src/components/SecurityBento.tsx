@@ -61,8 +61,8 @@ export function SecurityBento({ t }: SecurityBentoProps) {
                       <div className="h-full w-[93%] rounded-full bg-[#08090a]" />
                     </div>
                     <div className="mt-2 flex justify-between font-mono text-[11px] text-[#08090a]/65">
-                      <span>AppCycle.app ~7.0 MB</span>
-                      <span>CI Gate &lt;= 7.5 MB</span>
+                      <span>AppCycle.app ~7.5 MB</span>
+                      <span>CI Gate &lt;= 8.0 MB</span>
                     </div>
                   </div>
                 )}

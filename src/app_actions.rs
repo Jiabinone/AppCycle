@@ -150,6 +150,37 @@ impl AppCycleView {
                     startup_items: view.startup_items.clone(),
                     fda_granted: view.fda_granted,
                 });
+                let trend_apps = view.apps.clone();
+                let trend_cleanup = view.cleanup_items.clone();
+                cx.spawn(async move |this, cx| {
+                    let recorded = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let ok = appcycle_core::storage_trend::record_baseline_if_due(
+                                &trend_apps,
+                                &trend_cleanup,
+                                appcycle_core::storage_trend::DEFAULT_AUTO_RECORD_INTERVAL_SECS,
+                            )
+                            .unwrap_or(false);
+                            ok.then(appcycle_core::storage_trend::load_baselines)
+                        })
+                        .await;
+                    if let Some(fresh) = recorded {
+                        let _ = this.update(cx, |view, cx| {
+                            view.roadmap.storage_trend.baselines = fresh;
+                            if view.roadmap.storage_trend.selected_baseline_id.is_none() {
+                                view.roadmap.storage_trend.selected_baseline_id = view
+                                    .roadmap
+                                    .storage_trend
+                                    .baselines
+                                    .first()
+                                    .map(|b| b.id.clone());
+                            }
+                            cx.notify();
+                        });
+                    }
+                })
+                .detach();
 
                 view.refresh_adopt_candidates(cx);
                 view.sync_tray_status(cx);

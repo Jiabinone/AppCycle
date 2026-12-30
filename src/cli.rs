@@ -592,6 +592,10 @@ pub fn try_run_cli() -> Option<ExitCode> {
         }
         "ps" => Some(crate::cli_runtime::run_cli_ps(rest, as_json)),
         "ports" => Some(crate::cli_runtime::run_cli_ports(rest, as_json)),
+        "large-files" => Some(crate::cli_evolution::run_cli_large_files(rest, as_json)),
+        "snapshots" => Some(crate::cli_evolution::run_cli_snapshots(rest, as_json)),
+        "trend" => Some(crate::cli_evolution::run_cli_trend(rest, as_json)),
+        "audit" => Some(crate::cli_evolution::run_cli_audit(rest, as_json)),
         _ => {
             eprintln!(
                 "{}",
@@ -670,6 +674,10 @@ mod tests {
             "appcycle defaults",
             "appcycle ps",
             "appcycle ports",
+            "appcycle large-files",
+            "appcycle snapshots",
+            "appcycle trend",
+            "appcycle audit",
         ] {
             assert!(zh.contains(cmd), "zh help missing {}", cmd);
             assert!(en.contains(cmd), "en help missing {}", cmd);

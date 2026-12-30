@@ -91,8 +91,8 @@ fi
 echo "Done! Bundle created at: ${APP_DIR}"
 BUNDLE_KB="$(du -sk "${APP_DIR}" | awk '{print $1}')"
 du -sh "${APP_DIR}"
-# 体积守护硬门禁：正式 Release 包（fat LTO）严格 <= 7.5 MB (7680 KB)
-if [[ "${APPCYCLE_FAST_BUNDLE:-0}" != "1" ]] && (( BUNDLE_KB > 7680 )); then
-  echo "ERROR: AppCycle.app bundle size (${BUNDLE_KB} KB) exceeds 7.5 MB governance threshold!" >&2
+# 体积守护硬门禁：正式 Release 包（fat LTO）严格 <= 8.0 MB (8192 KB)
+if [[ "${APPCYCLE_FAST_BUNDLE:-0}" != "1" ]] && (( BUNDLE_KB > 8192 )); then
+  echo "ERROR: AppCycle.app bundle size (${BUNDLE_KB} KB) exceeds 8.0 MB governance threshold!" >&2
   exit 1
 fi

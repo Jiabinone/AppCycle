@@ -1,0 +1,691 @@
+use std::collections::HashSet;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+use walkdir::{DirEntry, WalkDir};
+
+use crate::fs_utils::{allocated_file_bytes, expand_home, home_dir, shorten_home};
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::space_lens::is_space_protected_path;
+use crate::trash::move_to_trash;
+
+const MAX_SCAN_DEPTH: usize = 10;
+const MAX_VISITED_ENTRIES: usize = 120_000;
+
+const DEFAULT_ROOT_NAMES: &[&str] = &[
+    "Downloads",
+    "Desktop",
+    "Documents",
+    "Movies",
+    "Pictures",
+    "Music",
+];
+
+const SKIPPED_DIR_NAMES: &[&str] = &[
+    "library",
+    "node_modules",
+    "target",
+    "build",
+    "dist",
+    "__pycache__",
+    "venv",
+    "pods",
+    "deriveddata",
+];
+
+const BUNDLE_EXTENSIONS: &[&str] = &[
+    ".app",
+    ".framework",
+    ".xcarchive",
+    ".bundle",
+    ".kext",
+    ".dext",
+    ".plugin",
+    ".photoslibrary",
+    ".photolibrary",
+    ".musiclibrary",
+    ".tvlibrary",
+    ".imovielibrary",
+    ".fcpbundle",
+    ".logicx",
+    ".band",
+    ".vmwarevm",
+    ".pvm",
+    ".utm",
+    ".sparsebundle",
+    ".lrlibrary",
+    ".aplibrary",
+];
+
+fn is_inside_opaque_bundle(path: &Path) -> bool {
+    path.parent().is_some_and(|parent| {
+        parent.ancestors().any(|anc| {
+            anc.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| {
+                    let lower = name.to_ascii_lowercase();
+                    BUNDLE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+                })
+        })
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LargeFileKind {
+    Video,
+    Archive,
+    DiskImage,
+    Audio,
+    Document,
+    Other,
+}
+
+impl LargeFileKind {
+    pub fn label_for(self, loc: Locale) -> &'static str {
+        match self {
+            Self::Video => pick_for(loc, "视频", "Video"),
+            Self::Archive => pick_for(loc, "压缩包", "Archive"),
+            Self::DiskImage => pick_for(loc, "镜像与安装包", "Disk Image"),
+            Self::Audio => pick_for(loc, "音频", "Audio"),
+            Self::Document => pick_for(loc, "文档", "Document"),
+            Self::Other => pick_for(loc, "其他", "Other"),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.label_for(current_locale())
+    }
+
+    pub fn classify_extension(path: &Path) -> Self {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return Self::Other;
+        };
+        match ext.to_ascii_lowercase().as_str() {
+            "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" | "wmv" | "flv" | "ts" | "m2ts"
+            | "mpg" | "mpeg" | "3gp" | "ogv" => Self::Video,
+            "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "zst" | "lz4" | "cab"
+            | "jar" | "war" | "cbz" | "cbr" => Self::Archive,
+            "dmg" | "iso" | "img" | "pkg" | "sparseimage" | "sparsebundle" | "cdr" | "vmdk"
+            | "vdi" | "qcow2" | "vhd" | "vhdx" | "ova" | "ovf" | "toast" | "ipsw" => {
+                Self::DiskImage
+            }
+            "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aiff" | "aif" | "alac"
+            | "wma" | "mka" | "caf" | "mid" | "midi" => Self::Audio,
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "key" | "pages"
+            | "numbers" | "epub" | "mobi" | "rtf" | "odt" | "ods" | "odp" | "csv" | "txt"
+            | "md" => Self::Document,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LargeFileItem {
+    pub id: usize,
+    pub name: String,
+    pub path: String,
+    pub abs_path: String,
+    pub kind: LargeFileKind,
+    pub size_bytes: u64,
+    pub age_days: u32,
+    pub age_label: String,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LargeFilesReport {
+    pub roots: Vec<String>,
+    pub min_bytes: u64,
+    pub scanned_files: usize,
+    pub truncated: bool,
+    pub total_bytes: u64,
+    pub items: Vec<LargeFileItem>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LargeFileRemoveReport {
+    pub removed: usize,
+    pub reclaimed_bytes: u64,
+    pub errors: Vec<String>,
+}
+
+pub fn default_large_file_roots() -> Vec<PathBuf> {
+    let Some(home) = home_dir() else {
+        return Vec::new();
+    };
+    DEFAULT_ROOT_NAMES
+        .iter()
+        .map(|name| home.join(name))
+        .filter(|path| {
+            std::fs::symlink_metadata(path)
+                .map(|m| m.is_dir() && !m.file_type().is_symlink())
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+fn should_skip_dir_name(name: &str) -> bool {
+    if name.starts_with('.') {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if SKIPPED_DIR_NAMES.contains(&lower.as_str()) {
+        return true;
+    }
+    BUNDLE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+}
+
+fn should_enter_entry(entry: &DirEntry) -> bool {
+    if entry.depth() == 0 {
+        return true;
+    }
+    if entry.file_type().is_symlink() {
+        return false;
+    }
+    let path = entry.path();
+    if entry.file_type().is_dir() {
+        if let Some(name) = entry.file_name().to_str()
+            && should_skip_dir_name(name)
+        {
+            return false;
+        }
+        return !is_space_protected_path(path);
+    }
+    !is_space_protected_path(path)
+}
+
+fn age_from_metadata(meta: &std::fs::Metadata, loc: Locale) -> (u32, String) {
+    let Ok(modified) = meta.modified() else {
+        return (0, pick_for(loc, "未知", "Unknown").to_string());
+    };
+    let secs = SystemTime::now()
+        .duration_since(modified)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as u32;
+    let label = match (loc, days) {
+        (Locale::ZhHans, 0) => "今天".to_string(),
+        (Locale::ZhHans, 1) => "昨天".to_string(),
+        (Locale::ZhHans, 2..30) => format!("{days} 天前"),
+        (Locale::ZhHans, 30..365) => format!("{} 个月前", days / 30),
+        (Locale::ZhHans, _) => format!("{} 年前", days / 365),
+        (Locale::En, 0) => "Today".to_string(),
+        (Locale::En, 1) => "Yesterday".to_string(),
+        (Locale::En, 2..30) => format!("{days} days ago"),
+        (Locale::En, 30..365) => match days / 30 {
+            1 => "1 month ago".to_string(),
+            m => format!("{m} months ago"),
+        },
+        (Locale::En, _) => match days / 365 {
+            1 => "1 year ago".to_string(),
+            y => format!("{y} years ago"),
+        },
+    };
+    (days, label)
+}
+
+pub fn scan_large_files_in_roots(
+    roots: &[PathBuf],
+    min_bytes: u64,
+    limit: usize,
+) -> LargeFilesReport {
+    let loc = current_locale();
+    let effective_limit = limit.max(1);
+    let report_roots: Vec<String> = roots.iter().map(|r| shorten_home(r)).collect();
+
+    let mut visited = 0usize;
+    let mut scanned_files = 0usize;
+    let mut truncated = false;
+    let mut seen_paths = HashSet::<PathBuf>::new();
+    let mut items = Vec::<LargeFileItem>::new();
+
+    for root in roots {
+        if visited >= MAX_VISITED_ENTRIES {
+            truncated = true;
+            break;
+        }
+        let Ok(root_meta) = std::fs::symlink_metadata(root) else {
+            continue;
+        };
+        if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+            continue;
+        }
+
+        let walker = WalkDir::new(root)
+            .follow_links(false)
+            .max_depth(MAX_SCAN_DEPTH)
+            .into_iter()
+            .filter_entry(should_enter_entry);
+
+        for entry in walker.flatten() {
+            if visited >= MAX_VISITED_ENTRIES {
+                truncated = true;
+                break;
+            }
+            visited += 1;
+
+            if entry.depth() == 0 || entry.file_type().is_symlink() || !entry.file_type().is_file()
+            {
+                continue;
+            }
+
+            let path = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
+
+            scanned_files += 1;
+            let size_bytes = allocated_file_bytes(&meta);
+            let passes = if min_bytes == 0 {
+                size_bytes > 0
+            } else {
+                size_bytes >= min_bytes
+            };
+            if !passes {
+                continue;
+            }
+
+            let dedup_key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            if !seen_paths.insert(dedup_key) {
+                continue;
+            }
+
+            let (age_days, age_label) = age_from_metadata(&meta, loc);
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string());
+
+            items.push(LargeFileItem {
+                id: 0,
+                name,
+                path: shorten_home(path),
+                abs_path: path.to_string_lossy().to_string(),
+                kind: LargeFileKind::classify_extension(path),
+                size_bytes,
+                age_days,
+                age_label,
+                selected: false,
+            });
+        }
+    }
+
+    items.sort_by(|a, b| {
+        b.size_bytes
+            .cmp(&a.size_bytes)
+            .then_with(|| b.age_days.cmp(&a.age_days))
+            .then_with(|| a.abs_path.cmp(&b.abs_path))
+    });
+
+    if items.len() > effective_limit {
+        truncated = true;
+        items.truncate(effective_limit);
+    }
+
+    let mut total_bytes = 0u64;
+    for (idx, item) in items.iter_mut().enumerate() {
+        item.id = idx + 1;
+        total_bytes = total_bytes.saturating_add(item.size_bytes);
+    }
+
+    LargeFilesReport {
+        roots: report_roots,
+        min_bytes,
+        scanned_files,
+        truncated,
+        total_bytes,
+        items,
+    }
+}
+
+pub fn scan_large_files(min_mb: u64, limit: usize) -> LargeFilesReport {
+    scan_large_files_in_roots(
+        &default_large_file_roots(),
+        min_mb.saturating_mul(1024 * 1024),
+        limit,
+    )
+}
+
+fn remove_one_large_file(
+    raw: &str,
+    canon_roots: &[PathBuf],
+    use_trash: bool,
+    loc: Locale,
+) -> Result<u64, String> {
+    let path = expand_home(raw);
+    let display = shorten_home(&path);
+    let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
+
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(loc, "无法访问目标文件", "Cannot access target file")
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(err("拒绝删除符号链接", "Refusing to delete symbolic link"));
+    }
+    if meta.is_dir() || !meta.is_file() {
+        return Err(err(
+            "仅支持删除常规文件，拒绝删除目录",
+            "Only regular files can be deleted; refusing directory",
+        ));
+    }
+    if is_space_protected_path(&path) {
+        return Err(err(
+            "受保护路径，拒绝删除",
+            "Protected path; deletion denied",
+        ));
+    }
+    let canon = path.canonicalize().map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(
+                loc,
+                "无法解析目标规范路径",
+                "Cannot canonicalize target path"
+            )
+        )
+    })?;
+    let canon_meta = std::fs::symlink_metadata(&canon).map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(
+                loc,
+                "无法复核目标文件状态",
+                "Cannot verify target file state"
+            )
+        )
+    })?;
+    if canon_meta.file_type().is_symlink() || !canon_meta.is_file() {
+        return Err(err(
+            "目标已变更为非常规文件，已中止删除",
+            "Target is no longer a regular file; deletion aborted",
+        ));
+    }
+    #[cfg(unix)]
+    if (meta.dev(), meta.ino()) != (canon_meta.dev(), canon_meta.ino()) {
+        return Err(err(
+            "目标文件在校验期间发生变化，已中止删除",
+            "Target file changed during verification; deletion aborted",
+        ));
+    }
+    if is_space_protected_path(&canon) || is_inside_opaque_bundle(&canon) {
+        return Err(err(
+            "受保护路径或 macOS 图库/工程套件内部文件，拒绝删除",
+            "Protected path or inside a macOS library/package bundle; deletion denied",
+        ));
+    }
+    if !canon_roots.iter().any(|root| canon.starts_with(root)) {
+        return Err(err(
+            "目标超出允许的扫描根目录范围，拒绝删除",
+            "Target is outside allowed scan roots; deletion denied",
+        ));
+    }
+
+    let size_bytes = allocated_file_bytes(&canon_meta);
+    let target_str = canon.to_string_lossy().to_string();
+    let res = if use_trash {
+        move_to_trash(&target_str)
+    } else {
+        std::fs::remove_file(&canon).map_err(|e| {
+            format!(
+                "{}: {e}",
+                pick_for(loc, "永久删除文件失败", "Failed to permanently delete file")
+            )
+        })
+    };
+    res.map(|()| size_bytes)
+        .map_err(|e| format!("{display}: {e}"))
+}
+
+pub fn remove_large_files(
+    paths: &[String],
+    allowed_roots: &[PathBuf],
+    use_trash: bool,
+) -> LargeFileRemoveReport {
+    let loc = current_locale();
+    let mut report = LargeFileRemoveReport::default();
+    let canon_roots: Vec<PathBuf> = allowed_roots
+        .iter()
+        .filter(|r| {
+            std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        })
+        .filter_map(|r| r.canonicalize().ok())
+        .collect();
+
+    for raw in paths {
+        match remove_one_large_file(raw, &canon_roots, use_trash, loc) {
+            Ok(size_bytes) => {
+                report.removed += 1;
+                report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(size_bytes);
+            }
+            Err(msg) => report.errors.push(msg),
+        }
+    }
+
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    fn make_temp_dir(prefix: &str) -> PathBuf {
+        crate::update_verify::create_secure_temp_dir(prefix).expect("create temp dir")
+    }
+
+    fn write_sized_file(path: &Path, size: usize) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create parent dirs");
+        }
+        let data = vec![b'x'; size];
+        fs::write(path, data).expect("write test file");
+    }
+
+    #[test]
+    fn classify_extension_and_bilingual_labels() {
+        let cases = [
+            ("/tmp/movie.MP4", LargeFileKind::Video),
+            ("/tmp/clip.mkv", LargeFileKind::Video),
+            ("/tmp/backup.tar.gz", LargeFileKind::Archive),
+            ("/tmp/archive.ZIP", LargeFileKind::Archive),
+            ("/tmp/installer.dmg", LargeFileKind::DiskImage),
+            ("/tmp/os.ISO", LargeFileKind::DiskImage),
+            ("/tmp/track.flac", LargeFileKind::Audio),
+            ("/tmp/report.PDF", LargeFileKind::Document),
+            ("/tmp/no_ext", LargeFileKind::Other),
+            ("/tmp/blob.bin", LargeFileKind::Other),
+        ];
+        for (p, expected) in cases {
+            assert_eq!(LargeFileKind::classify_extension(Path::new(p)), expected);
+        }
+
+        for kind in [
+            LargeFileKind::Video,
+            LargeFileKind::Archive,
+            LargeFileKind::DiskImage,
+            LargeFileKind::Audio,
+            LargeFileKind::Document,
+            LargeFileKind::Other,
+        ] {
+            let zh = kind.label_for(Locale::ZhHans);
+            let en = kind.label_for(Locale::En);
+            assert!(!zh.is_empty() && !en.is_empty() && zh != en);
+        }
+    }
+
+    #[test]
+    fn scan_sorts_deduplicates_filters_and_truncates() {
+        let base = make_temp_dir("appcycle-lf-scan");
+        write_sized_file(&base.join("empty.txt"), 0);
+        write_sized_file(&base.join("small.txt"), 2048);
+        write_sized_file(&base.join("medium.zip"), 16_384);
+        write_sized_file(&base.join("large.mp4"), 40_960);
+        write_sized_file(&base.join("sub/huge.dmg"), 65_536);
+
+        // Pass the same root twice to verify deduplication.
+        let report = scan_large_files_in_roots(&[base.clone(), base.clone()], 8192, 2);
+        assert_eq!(report.items.len(), 2);
+        assert!(report.truncated);
+        assert_eq!(report.min_bytes, 8192);
+        assert_eq!(report.items[0].id, 1);
+        assert_eq!(report.items[1].id, 2);
+        assert_eq!(report.items[0].name, "huge.dmg");
+        assert_eq!(report.items[0].kind, LargeFileKind::DiskImage);
+        assert_eq!(report.items[1].name, "large.mp4");
+        assert_eq!(report.items[1].kind, LargeFileKind::Video);
+        assert!(report.items[0].size_bytes >= report.items[1].size_bytes);
+        assert_eq!(
+            report.total_bytes,
+            report.items[0].size_bytes + report.items[1].size_bytes
+        );
+        assert!(report.items.iter().all(|it| !it.selected));
+        assert!(report.items.iter().all(|it| !it.age_label.is_empty()));
+
+        // min_bytes == 0 should include all non-empty files and exclude 0-byte files.
+        let all_report = scan_large_files_in_roots(std::slice::from_ref(&base), 0, 20);
+        assert_eq!(all_report.items.len(), 4);
+        assert!(!all_report.truncated);
+        assert!(all_report.items.iter().all(|it| it.name != "empty.txt"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn scan_prunes_hidden_build_bundle_and_symlink_entries() {
+        let base = make_temp_dir("appcycle-lf-prune");
+        let outside = make_temp_dir("appcycle-lf-outside");
+
+        write_sized_file(&base.join("keep/real.mp4"), 24_576);
+        write_sized_file(&base.join(".Trash/trashed.mp4"), 32_768);
+        write_sized_file(&base.join(".git/objects/pack.bin"), 32_768);
+        write_sized_file(&base.join("Library/Caches/cache.bin"), 32_768);
+        write_sized_file(&base.join("node_modules/pkg/index.js"), 32_768);
+        write_sized_file(&base.join("target/debug/app"), 32_768);
+        write_sized_file(&base.join("build/out.bin"), 32_768);
+        write_sized_file(&base.join("dist/bundle.js"), 32_768);
+        write_sized_file(&base.join("__pycache__/mod.pyc"), 32_768);
+        write_sized_file(&base.join("venv/lib.bin"), 32_768);
+        write_sized_file(&base.join("Pods/pod.bin"), 32_768);
+        write_sized_file(&base.join("DerivedData/index.bin"), 32_768);
+        write_sized_file(&base.join("Demo.app/Contents/MacOS/Demo"), 32_768);
+        write_sized_file(&base.join("Core.framework/Versions/A/Core"), 32_768);
+        write_sized_file(&base.join("Release.xcarchive/Products/bin"), 32_768);
+
+        let outside_file = outside.join("secret.mp4");
+        write_sized_file(&outside_file, 65_536);
+        symlink(&outside_file, base.join("link_file.mp4")).expect("symlink file");
+        symlink(&outside, base.join("link_dir")).expect("symlink dir");
+
+        let report = scan_large_files_in_roots(std::slice::from_ref(&base), 4096, 50);
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].name, "real.mp4");
+
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn remove_large_files_enforces_confinement_symlink_dir_and_protected_refusal() {
+        let allowed = make_temp_dir("appcycle-lf-allowed");
+        let outside = make_temp_dir("appcycle-lf-outside-rm");
+
+        let inside_file = allowed.join("inside.bin");
+        let outside_file = outside.join("outside.bin");
+        let sub_dir = allowed.join("subdir");
+        write_sized_file(&inside_file, 16_384);
+        write_sized_file(&outside_file, 16_384);
+        fs::create_dir_all(&sub_dir).expect("create subdir");
+
+        let sym_inside = allowed.join("sym_to_inside.bin");
+        symlink(&inside_file, &sym_inside).expect("symlink inside");
+
+        let targets = vec![
+            outside_file.to_string_lossy().to_string(),
+            sym_inside.to_string_lossy().to_string(),
+            sub_dir.to_string_lossy().to_string(),
+            "/etc/hosts".to_string(),
+        ];
+
+        let rep = remove_large_files(&targets, std::slice::from_ref(&allowed), false);
+        assert_eq!(rep.removed, 0);
+        assert_eq!(rep.reclaimed_bytes, 0);
+        assert_eq!(rep.errors.len(), 4);
+        assert!(outside_file.exists());
+        assert!(inside_file.exists());
+        assert!(fs::symlink_metadata(&sym_inside).is_ok());
+        assert!(sub_dir.exists());
+
+        // Empty allowed_roots must also refuse removal.
+        let rep_empty =
+            remove_large_files(&[inside_file.to_string_lossy().to_string()], &[], false);
+        assert_eq!(rep_empty.removed, 0);
+        assert_eq!(rep_empty.errors.len(), 1);
+        assert!(inside_file.exists());
+
+        let _ = fs::remove_dir_all(&allowed);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn remove_large_files_deletes_confined_regular_file_permanently() {
+        let allowed = make_temp_dir("appcycle-lf-rm-ok");
+        let target = allowed.join("nested/delete_me.dmg");
+        write_sized_file(&target, 32_768);
+
+        let rep = remove_large_files(
+            &[target.to_string_lossy().to_string()],
+            std::slice::from_ref(&allowed),
+            false,
+        );
+        assert_eq!(rep.removed, 1);
+        assert!(rep.reclaimed_bytes >= 32_768);
+        assert!(rep.errors.is_empty());
+        assert!(!target.exists());
+
+        let _ = fs::remove_dir_all(&allowed);
+    }
+
+    #[test]
+    fn skips_and_refuses_files_inside_macos_media_library_bundles() {
+        let root = make_temp_dir("appcycle-lf-photos-bundle");
+        let sqlite = root.join("Photos Library.photoslibrary/database/Photos.sqlite");
+        let orig = root.join("Photos Library.photoslibrary/originals/A/clip.mov");
+        let normal = root.join("normal_clip.mov");
+        write_sized_file(&sqlite, 16_384);
+        write_sized_file(&orig, 16_384);
+        write_sized_file(&normal, 16_384);
+
+        let scan = scan_large_files_in_roots(std::slice::from_ref(&root), 4_096, 50);
+        assert_eq!(scan.items.len(), 1);
+        assert_eq!(scan.items[0].name, "normal_clip.mov");
+
+        let rm = remove_large_files(
+            &[sqlite.to_string_lossy().to_string()],
+            std::slice::from_ref(&root),
+            false,
+        );
+        assert_eq!(rm.removed, 0);
+        assert_eq!(rm.errors.len(), 1);
+        assert!(sqlite.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn default_large_file_roots_returns_only_existing_dirs() {
+        let roots = default_large_file_roots();
+        for root in &roots {
+            assert!(root.is_dir(), "root should be an existing dir: {:?}", root);
+        }
+    }
+}

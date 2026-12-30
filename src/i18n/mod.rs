@@ -1,13 +1,17 @@
+pub mod apfs_snapshots;
 pub mod apps;
 pub mod apps_actions;
 pub mod brew;
 pub mod cleanup;
 pub mod cli;
+pub mod large_files;
 pub mod modals;
 pub mod runtime;
+pub mod security_audit;
 pub mod settings;
 pub mod shell;
 pub mod startup;
+pub mod storage_trend;
 pub mod updates;
 
 pub use appcycle_core::i18n::{AppLanguage, Locale, current_locale, pick, pick_for};

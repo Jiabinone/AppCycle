@@ -42,7 +42,18 @@ impl AppCycleView {
             }))
             .child(i18n_set::btn_migration(loc));
 
-        if self.roadmap.settings_tab == SettingsSubTab::DefaultApps {
+        if self.roadmap.settings_tab != SettingsSubTab::General {
+            let (subtitle, body): (&'static str, AnyElement) = match self.roadmap.settings_tab {
+                SettingsSubTab::DefaultApps => (
+                    i18n_set::subtitle_default_apps(loc),
+                    self.render_default_apps_view(cx).into_any_element(),
+                ),
+                SettingsSubTab::SecurityAudit => (
+                    i18n_set::subtitle_security_audit(loc),
+                    self.render_security_audit_view(cx).into_any_element(),
+                ),
+                SettingsSubTab::General => ("", div().into_any_element()),
+            };
             return div()
                 .flex_1()
                 .min_h(px(0.0))
@@ -52,12 +63,12 @@ impl AppCycleView {
                 .gap(px(12.0))
                 .child(section_header(
                     i18n_set::page_title(loc),
-                    i18n_set::subtitle_default_apps(loc).into(),
+                    subtitle.into(),
                     Some(migration_btn.into_any_element()),
                     p,
                 ))
                 .child(self.render_settings_sub_tabs(cx))
-                .child(self.render_default_apps_view(cx))
+                .child(body)
                 .into_any_element();
         }
         let s = &self.settings;

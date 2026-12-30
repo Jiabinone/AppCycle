@@ -533,6 +533,31 @@ pub fn confirm_modal_copy(
         PendingRoadmapConfirm::SpaceDelete { path, size_bytes } => {
             cleanup::confirm_space_delete(loc, path, &format_size(*size_bytes), use_trash)
         }
+        PendingRoadmapConfirm::LargeFilesRemove { count, total_bytes } => {
+            crate::i18n::large_files::confirm_remove(loc, *count, &format_size(*total_bytes), use_trash)
+        }
+        PendingRoadmapConfirm::ApfsThin { gb } => {
+            crate::i18n::apfs_snapshots::confirm_thin(loc, *gb)
+        }
+        PendingRoadmapConfirm::ApfsDelete { display_time, .. } => {
+            crate::i18n::apfs_snapshots::confirm_delete(loc, display_time)
+        }
+        PendingRoadmapConfirm::ClearStorageBaselines { count } => {
+            let title = match loc {
+                Locale::ZhHans => format!("确认清空全部 {count} 条历史存储基线？"),
+                Locale::En => format!(
+                    "Clear all {count} saved storage {}?",
+                    plural_en(*count, "baseline", "baselines")
+                ),
+            };
+            let desc = pick_for(
+                loc,
+                "清空后将无法与以往的磁盘基线做趋势对比，此操作不可撤销。",
+                "You will no longer be able to compare storage growth against previous baselines. This cannot be undone.",
+            )
+            .into();
+            (title, desc, pick_for(loc, "确认清空", "Clear Baselines"), true)
+        }
         PendingRoadmapConfirm::BrewUninstall { name, is_cask } => {
             let kind = if *is_cask { "Cask" } else { "Formula" };
             let flag = if *is_cask { "--cask" } else { "--formula" };

@@ -448,6 +448,7 @@ impl AppCycleView {
         self.roadmap.default_apps.clear();
         self.roadmap.extensions.clear();
         self.roadmap.security_profiles.clear();
+        self.roadmap.on_language_change(loc);
         self.roadmap.btm_entries.clear();
         self.roadmap.btm_scanned_once = false;
         if self.nav == NavSection::Settings

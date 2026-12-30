@@ -24,6 +24,10 @@ impl AppCycleView {
             let body: gpui::AnyElement = match self.roadmap.cleanup_tab {
                 CleanupSubTab::ProjectPurge => self.render_purge_view(cx).into_any_element(),
                 CleanupSubTab::SpaceLens => self.render_space_lens_view(cx).into_any_element(),
+                CleanupSubTab::LargeFiles => self.render_large_files_view(cx).into_any_element(),
+                CleanupSubTab::ApfsSnapshots => {
+                    self.render_apfs_snapshots_view(cx).into_any_element()
+                }
                 CleanupSubTab::System => div().into_any_element(),
             };
             return div()

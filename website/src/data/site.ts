@@ -1,9 +1,9 @@
 export const SITE = {
   name: 'AppCycle',
   version: __APP_VERSION__,
-  bundleSize: '7.0 MB',
-  bundleGate: '7.5 MB',
-  unitTests: 191,
+  bundleSize: '7.5 MB',
+  bundleGate: '8.0 MB',
+  unitTests: 254,
   repoSlug: 'Jiabinone/AppCycle',
   repoUrl: 'https://github.com/Jiabinone/AppCycle',
   releasesUrl: 'https://github.com/Jiabinone/AppCycle/releases/latest',
