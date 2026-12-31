@@ -503,6 +503,19 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "universal-batch-slimmer-ui-01",
+      "slug": "universal-batch-slimmer-ui",
+      "title": "全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身）",
+      "commit_sha": "cb8b18d5c6880297034850e7b18e608d75de39da",
+      "gate": "guards+check.sh",
+      "duration": "464.3s",
+      "touches_ui": true,
+      "summary": "端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两段式安全确认批量瘦身、实时进度与取消、操作历史与空间刷新、Markdown 复制/导出、双语 UI 与单元测试）；完成 mod.rs/cleanup_page.rs/purge_view.rs 接线并通过 fmt、verify_guards.sh、workspace clippy 与定向单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -618,7 +631,10 @@
     "[UI QA #11] 历史记录条目中的 title/detail 为持久化存储的写入时语言文本（时间戳与分类徽章已随当前语言实时本地化），如需历史条目正文跨语言动态切换，需后续演进改为结构化事件模板存储。",
     "[UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。",
     "[UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值",
-    "[UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）"
+    "[UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）",
+    "[universal-batch-slimmer-ui-01] 命令面板（command_palette.rs）暂未增加直达 CleanupSubTab::UniversalSlim 的快捷命令，合入主仓后可按需补充以避免本次并发修改 conflict。",
+    "[universal-batch-slimmer-ui-01] 当前批量瘦身扫描通过 scan_universal_apps(..., None) 聚合统计受阻应用数量并展示运行中/非 ARM64 受阻项；若需在列表中同时展示商店/沙盒受阻应用详情，后续可扩展核心层扫描过滤参数。",
+    "[universal-batch-slimmer-ui-01] 视觉快检（bundle.sh + peekaboo）按隔离分支契约留待合入主仓后由主控统一执行。"
   ],
   "rounds": [
     {
@@ -727,9 +743,37 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "universal-batch-slimmer-ui-01",
+      "slug": "universal-batch-slimmer-ui",
+      "title": "全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身）",
+      "commit_sha": "cb8b18d5c6880297034850e7b18e608d75de39da",
+      "gate": "guards+check.sh",
+      "duration": "464.3s",
+      "touches_ui": true,
+      "summary": "端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两段式安全确认批量瘦身、实时进度与取消、操作历史与空间刷新、Markdown 复制/导出、双语 UI 与单元测试）；完成 mod.rs/cleanup_page.rs/purge_view.rs 接线并通过 fmt、verify_guards.sh、workspace clippy 与定向单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "universal-batch-slimmer-ui-01",
+      "slug": "universal-batch-slimmer-ui",
+      "title": "全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身）",
+      "commit_sha": "cb8b18d5c6880297034850e7b18e608d75de39da",
+      "gate": "guards+check.sh",
+      "duration": "464.3s",
+      "touches_ui": true,
+      "summary": "端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两段式安全确认批量瘦身、实时进度与取消、操作历史与空间刷新、Markdown 复制/导出、双语 UI 与单元测试）；完成 mod.rs/cleanup_page.rs/purge_view.rs 接线并通过 fmt、verify_guards.sh、workspace clippy 与定向单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -738,10 +782,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`13`
-- **已交付项数**：`39`
+- **已交付项数**：`40`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`104`
+- **待收官清零挂账数**：`107`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -785,6 +829,7 @@ LEDGER_STATE_END -->
 | 37 | `cli-startup-and-btm-audit-01` | 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出 | `96dd9160` | guards+check.sh | 425.4s | 已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 |
 | 38 | `app-bundle-anatomy-lens-01` | 应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告 | `3a267634` | guards+check.sh | 441.7s | Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatal |
 | 39 | `reset-backup-vault-and-restore-01` | 应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱） | `0825835e` | guards+check.sh | 1487.9s | 完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间 |
+| 40 | `universal-batch-slimmer-ui-01` | 全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身） | `cb8b18d5` | guards+check.sh | 464.3s | 端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -891,6 +936,9 @@ LEDGER_STATE_END -->
 102. [UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。
 103. [UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值
 104. [UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）
+105. [universal-batch-slimmer-ui-01] 命令面板（command_palette.rs）暂未增加直达 CleanupSubTab::UniversalSlim 的快捷命令，合入主仓后可按需补充以避免本次并发修改 conflict。
+106. [universal-batch-slimmer-ui-01] 当前批量瘦身扫描通过 scan_universal_apps(..., None) 聚合统计受阻应用数量并展示运行中/非 ARM64 受阻项；若需在列表中同时展示商店/沙盒受阻应用详情，后续可扩展核心层扫描过滤参数。
+107. [universal-batch-slimmer-ui-01] 视觉快检（bundle.sh + peekaboo）按隔离分支契约留待合入主仓后由主控统一执行。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
