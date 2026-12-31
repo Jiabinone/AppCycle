@@ -1,3 +1,6 @@
+#[path = "rollback_vault_view/reset_backups.rs"]
+mod reset_backups;
+
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
@@ -381,6 +384,15 @@ impl AppCycleView {
 
     pub(crate) fn render_rollback_vault_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let (loc, p, st) = (current_locale(), self.p(), &self.roadmap.rollback_vault);
+        let switcher = self.render_vault_mode_switcher(st.snapshots.len(), cx);
+        if reset_backups::is_reset_backups_mode() {
+            return vstack(12.0)
+                .flex_1()
+                .min_h(px(0.0))
+                .child(switcher)
+                .child(self.render_reset_backups_vault_body(cx))
+                .into_any_element();
+        }
         let installed = installed_bundle_ids_from_apps(&self.apps);
         let summary = summarize_rollback_vault(&st.snapshots, &installed);
         let ordered = sorted_snapshots_desc(&st.snapshots);
@@ -520,6 +532,7 @@ impl AppCycleView {
         vstack(12.0)
             .flex_1()
             .min_h(px(0.0))
+            .child(switcher)
             .child(stats)
             .child(bar)
             .children(busy_banner)

@@ -1,3 +1,4 @@
+pub mod backup_vault;
 pub mod reset;
 
 use std::collections::HashSet;
