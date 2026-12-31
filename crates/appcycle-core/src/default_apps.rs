@@ -9,10 +9,15 @@ use crate::models::AppEntry;
 use crate::security_profile::is_valid_bundle_id;
 
 pub mod plan_import;
+pub mod probe;
 pub use plan_import::{
     DefaultAppImportApplyResult, DefaultAppImportEntry, DefaultAppImportPlan,
     DefaultAppImportStatus, apply_default_apps_import_plan, load_default_apps_export_file,
     plan_default_apps_import,
+};
+pub use probe::{
+    CustomHandlerProbeResult, NormalizedProbeTarget, ProbeTargetKind, normalize_probe_input,
+    probe_custom_handler, set_custom_handler,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,11 +78,11 @@ fn slot_label(id: &str, loc: Locale) -> &'static str {
 }
 
 #[cfg(target_os = "macos")]
-mod macos_ls {
+pub(super) mod macos_ls {
     use std::ffi::{CStr, c_char, c_void};
 
     type CFTypeRef = *const c_void;
-    type CFStringRef = *const c_void;
+    pub(super) type CFStringRef = *const c_void;
     type CFArrayRef = *const c_void;
     type CFAllocatorRef = *const c_void;
     const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
@@ -103,7 +108,7 @@ mod macos_ls {
         fn CFArrayGetTypeID() -> usize;
         fn CFGetTypeID(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> usize;
-        fn CFRelease(cf: CFTypeRef);
+        pub(super) fn CFRelease(cf: CFTypeRef);
     }
 
     #[link(name = "CoreServices", kind = "framework")]
@@ -129,7 +134,7 @@ mod macos_ls {
         ) -> i32;
     }
 
-    fn make_cf_string(s: &str) -> CFStringRef {
+    pub(super) fn make_cf_string(s: &str) -> CFStringRef {
         // SAFETY: 传入有效 UTF-8 字节指针与长度，返回值由调用方负责 CFRelease。
         unsafe {
             CFStringCreateWithBytes(
@@ -142,7 +147,7 @@ mod macos_ls {
         }
     }
 
-    fn cf_string_to_rust(cf: CFStringRef) -> Option<String> {
+    pub(super) fn cf_string_to_rust(cf: CFStringRef) -> Option<String> {
         if cf.is_null() {
             return None;
         }
@@ -283,15 +288,45 @@ fn friendly_bundle_name(bundle_id: &str, app_map: &HashMap<String, String>, loc:
         .to_string()
 }
 
-/// 读取常见文件类型与 URL Scheme 的当前默认打开应用与候选应用列表。
-pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
-    let loc = current_locale();
+pub(super) fn resolve_handlers_for_display(
+    current: Option<&str>,
+    raw_handlers: Vec<String>,
+    apps: &[AppEntry],
+    loc: Locale,
+) -> (String, Vec<DefaultAppCandidate>) {
     let mut app_map = HashMap::new();
     for app in apps {
         if !app.bundle_id.is_empty() {
             app_map.insert(app.bundle_id.to_lowercase(), app.name.clone());
         }
     }
+    let current_app_name = current
+        .map(|b| friendly_bundle_name(b, &app_map, loc))
+        .unwrap_or_else(|| pick_for(loc, "系统默认", "System Default").into());
+    let mut candidates: Vec<DefaultAppCandidate> = raw_handlers
+        .into_iter()
+        .map(|bid| DefaultAppCandidate {
+            display_name: friendly_bundle_name(&bid, &app_map, loc),
+            bundle_id: bid,
+        })
+        .collect();
+    let cur_low = current.unwrap_or("").to_lowercase();
+    candidates.sort_by(|a, b| {
+        let a_cur = !cur_low.is_empty() && a.bundle_id.to_lowercase() == cur_low;
+        let b_cur = !cur_low.is_empty() && b.bundle_id.to_lowercase() == cur_low;
+        b_cur.cmp(&a_cur).then_with(|| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        })
+    });
+    candidates.truncate(18);
+    (current_app_name, candidates)
+}
+
+/// 读取常见文件类型与 URL Scheme 的当前默认打开应用与候选应用列表。
+pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
+    let loc = current_locale();
 
     DEFAULT_SLOTS
         .iter()
@@ -304,29 +339,8 @@ pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
             #[cfg(not(target_os = "macos"))]
             let (current, raw_handlers): (Option<String>, Vec<String>) = (None, Vec::new());
 
-            let current_app_name = current
-                .as_deref()
-                .map(|b| friendly_bundle_name(b, &app_map, loc))
-                .unwrap_or_else(|| pick_for(loc, "系统默认", "System Default").into());
-
-            let mut candidates: Vec<DefaultAppCandidate> = raw_handlers
-                .into_iter()
-                .map(|bid| DefaultAppCandidate {
-                    display_name: friendly_bundle_name(&bid, &app_map, loc),
-                    bundle_id: bid,
-                })
-                .collect();
-            let cur_low = current.as_deref().unwrap_or("").to_lowercase();
-            candidates.sort_by(|a, b| {
-                let a_cur = !cur_low.is_empty() && a.bundle_id.to_lowercase() == cur_low;
-                let b_cur = !cur_low.is_empty() && b.bundle_id.to_lowercase() == cur_low;
-                b_cur.cmp(&a_cur).then_with(|| {
-                    a.display_name
-                        .to_lowercase()
-                        .cmp(&b.display_name.to_lowercase())
-                })
-            });
-            candidates.truncate(18);
+            let (current_app_name, candidates) =
+                resolve_handlers_for_display(current.as_deref(), raw_handlers, apps, loc);
 
             DefaultAppSlot {
                 id: id.to_string(),

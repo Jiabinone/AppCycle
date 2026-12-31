@@ -17,6 +17,7 @@ use crate::ui::{badge, card};
 use crate::views::roadmap_state::SettingsSubTab;
 
 mod plan_import_ui;
+mod probe_bar;
 
 impl AppCycleView {
     pub(crate) fn render_settings_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -255,6 +256,8 @@ impl AppCycleView {
         let slots_md = slots.clone();
         let slots_json = slots.clone();
         let editor_cands = common_code_editor_candidates(&slots);
+        let category_filter = probe_bar::current_category_filter();
+        let filtered_slots = probe_bar::filter_slots_by_category(&slots, category_filter);
         let loading = self.roadmap.default_apps_loading;
         let import_applying = plan_import_ui::is_import_applying();
 
@@ -439,6 +442,7 @@ impl AppCycleView {
             .when_some(self.render_default_apps_import_preview(cx), |col, preview| {
                 col.child(preview)
             })
+            .child(self.render_probe_bar_section(cx))
             .when(!editor_cands.is_empty(), |col| {
                 col.child(
                     card(p)
@@ -509,6 +513,7 @@ impl AppCycleView {
                         ),
                 )
             })
+            .child(self.render_category_filter_bar(&slots, cx))
             .child(
                 div()
                     .id("defapps-scroll")
@@ -517,7 +522,7 @@ impl AppCycleView {
                     .flex()
                     .flex_col()
                     .gap(px(8.0))
-                    .children(slots.into_iter().enumerate().map(|(si, slot)| {
+                    .children(filtered_slots.into_iter().enumerate().map(|(si, slot)| {
                         let current_bid = slot.current_bundle_id.clone().unwrap_or_default();
                         let spec = slot.spec.clone();
                         let is_url = slot.is_url_scheme;
