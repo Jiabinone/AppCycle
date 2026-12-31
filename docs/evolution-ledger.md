@@ -974,6 +974,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "uninstall-modal-residual-picker-and-backup-01",
+      "slug": "uninstall-modal-residual-picker-and-backup",
+      "title": "卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份",
+      "commit_sha": "0d579cc154475e4bb5a68cf41b57c7b01043dc7f",
+      "gate": "guards+check.sh",
+      "duration": "480.8s",
+      "touches_ui": true,
+      "summary": "完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新增预设胶囊、180px 紧凑滚动残留明细（含分类短徽标、shorten_home 单行截断与共享锁定）及卸载前配置备份开关与中止保护，中英文双语文案完整对齐；通过 verify_guards.sh、cargo fmt --check、workspace clippy (-D warnings)、appcycle uninstall_modal (4/4) 与 appcycle-core residuals::uninstall_plan (4/4) 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -1172,7 +1185,10 @@
     "[apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。",
     "[apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。",
     "[default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。",
-    "[default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。"
+    "[default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。",
+    "[uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。",
+    "[uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。",
+    "[uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。"
   ],
   "rounds": [
     {
@@ -1377,7 +1393,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "default-apps-uti-inspector-and-category-filter-01",
@@ -1391,9 +1407,36 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "uninstall-modal-residual-picker-and-backup-01",
+      "slug": "uninstall-modal-residual-picker-and-backup",
+      "title": "卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份",
+      "commit_sha": "0d579cc154475e4bb5a68cf41b57c7b01043dc7f",
+      "gate": "guards+check.sh",
+      "duration": "480.8s",
+      "touches_ui": true,
+      "summary": "完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新增预设胶囊、180px 紧凑滚动残留明细（含分类短徽标、shorten_home 单行截断与共享锁定）及卸载前配置备份开关与中止保护，中英文双语文案完整对齐；通过 verify_guards.sh、cargo fmt --check、workspace clippy (-D warnings)、appcycle uninstall_modal (4/4) 与 appcycle-core residuals::uninstall_plan (4/4) 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "uninstall-modal-residual-picker-and-backup-01",
+      "slug": "uninstall-modal-residual-picker-and-backup",
+      "title": "卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份",
+      "commit_sha": "0d579cc154475e4bb5a68cf41b57c7b01043dc7f",
+      "gate": "guards+check.sh",
+      "duration": "480.8s",
+      "touches_ui": true,
+      "summary": "完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新增预设胶囊、180px 紧凑滚动残留明细（含分类短徽标、shorten_home 单行截断与共享锁定）及卸载前配置备份开关与中止保护，中英文双语文案完整对齐；通过 verify_guards.sh、cargo fmt --check、workspace clippy (-D warnings)、appcycle uninstall_modal (4/4) 与 appcycle-core residuals::uninstall_plan (4/4) 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1402,10 +1445,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`25`
-- **已交付项数**：`76`
+- **已交付项数**：`77`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`187`
+- **待收官清零挂账数**：`190`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1486,6 +1529,7 @@ LEDGER_STATE_END -->
 | 74 | `large-files-folder-hotspots-and-dup-filter-01` | 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达 | `f6134cfe` | guards+check.sh | 512.3s | 已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_fil |
 | 75 | `apps-linked-ecosystem-lens-01` | 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理） | `cbe0c413` | guards+check.sh | 978.8s | 已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、 |
 | 76 | `default-apps-uti-inspector-and-category-filter-01` | 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑 | `ed67e3ae` | guards+check.sh | 479.1s | 已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_ap |
+| 77 | `uninstall-modal-residual-picker-and-backup-01` | 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份 | `0d579cc1` | guards+check.sh | 480.8s | 完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1675,6 +1719,9 @@ LEDGER_STATE_END -->
 185. [apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。
 186. [default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。
 187. [default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。
+188. [uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。
+189. [uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。
+190. [uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
