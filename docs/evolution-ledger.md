@@ -1,5 +1,368 @@
 # AppCycle 自动进化账本 (Evolution Ledger)
 
+## 持续进化与清零成果总览
+
+- **进化分支**：`auto-evolve/20261231`（基准分支：`dev`）
+- **停止原因**：收到人工优雅停机信号 (/tmp/appcycle-evolve.stop)
+- **累计交付**：**82 项**端到端功能，已剥离/黑名单 **1 项**
+- **最终 Release 门禁**：✅ 全部通过（verify_guards + check.sh + check_dependencies + website build + Release bundle (<=8.0MB) 全部通过）
+
+### 1. 全部已交付功能与 Commit 列表
+| # | Ticket ID | 功能标题 | Commit | 核心摘要 |
+| --- | --- | --- | --- | --- |
+| 1 | `history-audit-export-01` | 操作历史累计释放统计与 Markdown/JSON 审计导出 | `7236c9cf` | 完成票据 history-audit-export-01：加固 history.rs 原子防软链写入（0o600），新增 delta 解析、HistorySummary 历史累计释放统计、双语 Markdown/JSON 审计格式化及安全导出至 ~/Downloads；升级 history_page.rs 展示累计已释放统计与会话副文案、头部复制 Markd |
+| 2 | `slimmer-dryrun-pure-macho-01` | Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估 | `6c031411` | 完成 slimmer-dryrun-pure-macho-01：在 crates/appcycle-core/src/slimmer.rs 中实现纯 Rust Mach-O Fat32/Fat64 头解析（parse_fat_macho_reclaim_bytes、inspect_universal_macho_slice_bytes）并替换 /usr/bi |
+| 3 | `system-doctor-cli-01` | 全机健康体检引擎与 `appcycle doctor` CLI | `a8c5b5e8` | 已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、` |
+| 4 | `default-apps-batch-export-01` | 默认应用开发者类型扩展、一键批量设编辑器与方案导出 | `31931e43` | 完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates |
+| 5 | `brew-hub-brewfile-uses-01` | Homebrew 控制台一键导出 Brewfile 与反向依赖洞察 | `e0d6402c` | 已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to |
+| 6 | `project-purge-modern-ecosystems-filter-01` | 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选 | `db601653` | 完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_ |
+| 7 | `space-lens-custom-folder-export-01` | 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出 | `b0e376d5` | 已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与  |
+| 8 | `runtime-ports-open-and-export-01` | 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览 | `1ab3ee01` | 已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_m |
+| 9 | `apfs-snapshot-create-and-export-01` | APFS 本地快照一键创建与 Markdown/JSON 审计导出 | `95d8c81a` | 完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downlo |
+| 10 | `updates-report-and-batch-toolchain-01` | 软件更新中心待更新报告导出与开发工具链批量升级 | `3b8d2098` | 已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_ |
+| 11 | `storage-trend-timeline-and-export-01` | 空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出 | `c6e7186e` | 完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseli |
+| 12 | `large-files-custom-folder-and-ai-radar-01` | 大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出 | `a30a05da` | 端到端完成大文件雷达升级（custom folder / AI 模型权重识别 / 180天+陈旧筛选 / Markdown 复制与原子导出）：1) core 层 large_files.rs 新增 LargeFileKind::AiModel（覆盖 .gguf/.safetensors/.onnx/.ckpt/.pt/.pth/.mlmodel/.mlx/. |
+| 13 | `startup-launchd-plist-audit-and-export-01` | launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出 | `4472f694` | 已完成单票 startup-launchd-plist-audit-and-export-01：新增 crates/appcycle-core/src/startup/audit.rs（纯 Rust 安全解析 XML/Binary .plist 启动命令、RunAtLoad/KeepAlive/StartInterval、目录/日志路径与可读 XML 片段， |
+| 14 | `runtime-snapshot-report-and-cli-export-01` | 运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持 | `25aea3d0` | 完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、 |
+| 15 | `apps-inventory-report-and-diagnostics-01` | 应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制 | `7380542a` | Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with  |
+| 16 | `core-test-stability-and-export-helpers-cleanup-01` | Core 单测稳定性修复、导出辅助函数收敛与 doctor.rs 拆分 | `f988d3aa` | 完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 es |
+| 17 | `extensions-orphan-audit-and-export-01` | 系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出 | `679578f7` | 已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSO |
+| 18 | `migration-diff-report-and-checklist-01` | 换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出 | `dd7a8ccc` | 已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migrati |
+| 19 | `storage-trend-view-modularize-and-cleanup-01` | storage_trend_view.rs 模块化拆分与行数红线加固 | `327b8d47` | 完成 storage_trend_view.rs 模块化拆分与行数红线加固：将 render_trend_breakdown、render_delta_row、render_changes_card 及相关常量迁入 src/views/storage_trend_view/breakdown.rs（289 行），主模块 src/views/storage_t |
+| 20 | `startup-audit-modularize-and-calendar-trigger-01` | 拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要 | `79a523aa` | 已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 |
+| 21 | `ui-cli-polish-slimmer-modal-brew-deps-and-help-01` | UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐 | `865d90e9` | 完成单票 ui-cli-polish-slimmer-modal-brew-deps-and-help-01：1) NativeConfirmModal 支持 confirm_disabled 禁用态，在 Universal 瘦身预估阻塞（blocked_reason）或无二进制（binary_count == 0）时同步置灰确认按钮并拦截点击与 Enter |
+| 22 | `rollback-vault-center-and-prune-01` | 回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理 | `28c78d1e` | 完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/ |
+| 23 | `command-palette-power-actions-01` | 全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检 | `1a95bc70` | 完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定 |
+| 24 | `brew-services-diagnostics-and-logs-01` | Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制 | `3ee92144` | 完成 Homebrew 后台服务 plist 诊断、尾部日志限流直览与 Markdown 诊断单复制：在 crates/appcycle-core/src/brew_manage/diagnostics.rs 实现安全 plist 解析（复用 plist_safe）、8 KiB / 40 行限流与拒绝符号链接/FIFO 的尾部日志读取、控制字符净化及双语 M |
+| 25 | `updates-changelog-preview-and-restore-all-01` | 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复 | `2dfee108` | 已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板 |
+| 26 | `cli-clean-automation-01` | 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环 | `5d1df89d` | 已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_clea |
+| 27 | `runtime-focus-freeze-and-process-inspector-01` | 运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器 | `b6163a85` | 完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_proces |
+| 28 | `large-files-duplicate-radar-01` | 大文件雷达精确重复副本侦测与一键保留最新去重 | `ca3d7ebb` | 完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。 |
+| 29 | `app-selective-reset-and-backup-01` | 应用精准分类重置与重置前配置一键备份 | `55f16fde` | Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97b |
+| 30 | `btm-audit-report-and-zombie-batch-clean-01` | macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理 | `6f506822` | 完成单票 btm-audit-report-and-zombie-batch-clean-01：新增 core 层 BTM 审计统计/用户态安全僵尸筛选/双语 Markdown 报告/0o600 原子 JSON 导出模块，并在 UI 层 btm_actions 与 btm_view 接入「清理僵尸 (N)」「复制审计」「导出 JSON」工具栏按钮与批量清理执 |
+| 31 | `universal-batch-slimmer-and-cli-01` | 全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI | `ac5de763` | 已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch）， |
+| 32 | `tray-popover-freeze-and-quick-ops-01` | 菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜 | `7dfaa67a` | 完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗 |
+| 33 | `settings-profile-backup-and-restore-01` | 配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环 | `f3c22ff8` | 完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清 |
+| 34 | `cleanup-item-peek-and-report-01` | 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出 | `d281469f` | 已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 sym |
+| 35 | `discover-batch-install-queue-01` | 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile | `1bba3504` | 完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQu |
+| 36 | `brew-formula-pin-and-info-01` | Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器 | `cf0c67f3` | 已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formu |
+| 37 | `cli-startup-and-btm-audit-01` | 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出 | `96dd9160` | 已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [-- |
+| 38 | `app-bundle-anatomy-lens-01` | 应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告 | `3a267634` | Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extract |
+| 39 | `reset-backup-vault-and-restore-01` | 应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱） | `0825835e` | 完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定 |
+| 40 | `universal-batch-slimmer-ui-01` | 全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身） | `cb8b18d5` | 端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actio |
+| 41 | `runtime-orphans-triage-and-report-01` | 运行监控孤儿/暗桩进程智能分流、一键批量清理与审计导出 | `4f1df454` | 完成单票 runtime-orphans-triage-and-report-01：在 crates/appcycle-core/src/runtime/orphans_audit.rs 实现孤儿与后台暗桩进程分类筛选（支持名称/路径/PID/启动项标签）、汇总指标、严格安全批量白名单（仅非受保护且 pid > 1 的 UninstalledResidual |
+| 42 | `default-apps-plan-import-and-restore-01` | 默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原 | `9b507039` | 完成 default-apps-plan-import-and-restore-01：在 appcycle-core/default_apps/plan_import.rs 实现安全 JSON 读取（拒软链/O_NOFOLLOW/<=2MiB/<=128 槽位/is_valid_bundle_id 校验）、五态差异规划引擎与仅对 WillChange 项执行 |
+| 43 | `space-lens-breakdown-and-top-files-01` | 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视 | `c289a1b5` | 完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 |
+| 44 | `apps-bulk-select-and-batch-uninstall-01` | 应用管理页多选模式：批量安全卸载队列与选中清单导出 | `b8ffd783` | 已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_o |
+| 45 | `apfs-snapshots-retention-prune-01` | APFS 本地快照保留策略批量裁剪工作台 | `575bc51b` | 已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及  |
+| 46 | `project-purge-sort-search-and-report-01` | 开发者项目清理多维排序、陈旧智选与审计导出 | `0fd26dff` | 完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purg |
+| 47 | `cli-toolchain-audit-and-upgrade-01` | 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain` | `337dbbac` | 完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchai |
+| 48 | `brew-hub-doctor-and-health-01` | Homebrew 控制台原生 brew doctor 健康诊断与修复建议 | `ad17e8c2` | 已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报 |
+| 49 | `adopt-center-filter-and-brewfile-01` | Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出 | `4bc92083` | 按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matc |
+| 50 | `runtime-ports-exposure-and-batch-release-01` | 本地端口雷达安全暴露审计与开发端口一键批量释放 | `7b438718` | 已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (fil |
+| 51 | `history-filter-and-retention-prune-01` | 操作历史中心组合筛选与安全保留裁剪 | `e4c2e091` | 完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history |
+| 52 | `updates-selective-batch-and-skip-running-01` | 软件更新中心多选定向批量升级与跳过运行中应用 | `b1c1a77c` | 已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_up |
+| 53 | `startup-launchd-inspector-and-logs-01` | launchd 自启动深度检视器与日志尾部直览 | `d1d8e5f7` | 端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/sta |
+| 54 | `runtime-sleep-blockers-inspector-01` | 运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出 | `e5792e34` | 已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/ |
+| 55 | `cli-large-files-and-snapshots-ops-01` | 无头 CLI 空间与 APFS 快照运维升级 | `6bd8e4de` | 完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项 |
+| 56 | `app-capabilities-schemes-inspector-01` | 应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型 | `f26b736f` | 已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundO |
+| 57 | `discover-preinstall-preview-drawer-01` | 应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制 | `081bcb26` | 已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。 |
+| 58 | `brew-hub-tap-and-cleanup-preview-01` | Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演 | `cd65b1e3` | 完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 bre |
+| 59 | `extensions-pluginkit-toggle-and-orphan-batch-01` | 系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理 | `974e7fea` | 完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户 |
+| 60 | `storage-trend-forecast-and-compare-01` | 空间增长趋势消耗速率与满盘预测及双基线区间对比 | `48ad0744` | 完成单票 storage-trend-forecast-and-compare-01：在 appcycle-core::storage_trend::forecast 实现日均消耗速率、满盘 ETA 与分级、Top 3 日均增速应用排序、双基线正向归一化对比与双语格式化；在桌面端 storage_trend_view 接线预测卡片与「对比目标（当前实时 /  |
+| 61 | `system-doctor-dashboard-01` | 全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理 | `da82fc6b` | 已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、 |
+| 62 | `migration-full-stack-bundle-01` | 换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原 | `b6fcedfb` | 已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（B |
+| 63 | `runtime-open-files-and-single-proc-inspector-01` | 运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视 | `6b5c54ec` | 完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测 |
+| 64 | `cli-ports-exposure-and-sleep-blockers-01` | 无头 CLI 运行态深度运维：端口暴露审计/批量释放与休眠拦截排查 | `a7988cf6` | 已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出： 1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep- |
+| 65 | `core-guards-modularize-and-formula-fix-01` | Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固 | `3bdf2d9d` | 完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 d |
+| 66 | `updates-toolchain-inventory-drawer-01` | 软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出 | `3891f6c2` | 已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packag |
+| 67 | `ui-modularize-esc-consistency-and-palette-01` | UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐 | `ff9852b2` | 已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 bus |
+| 68 | `core-export-helpers-unify-and-dedup-01` | 核心层导出辅助收敛与全量防同秒覆写加固 | `876d69e5` | 已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_util |
+| 69 | `cli-apps-inventory-and-inspect-01` | 无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`) | `ad2aaeea` | 已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精 |
+| 70 | `runtime-memory-cpu-telemetry-sparklines-01` | 运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯 | `e6080f35` | 已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 |
+| 71 | `ui-vault-preload-trend-kpi-and-peek-sync-01` | UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步 | `88488eb8` | 已完成单票 ui-vault-preload-trend-kpi-and-peek-sync-01：拆分回滚保险箱重置备份单测并在进入回滚快照页时联动预加载重置备份计数；在空间趋势双基线对比模式下将第 4 张 KPI 卡片标题动态切换为“对比区间时长 / Comparison Span”；在系统清理完成删除后同步失效对应路径的 Peek 缓存与展开/加载状态 |
+| 72 | `custom-sources-github-autofill-and-health-01` | Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检 | `3087d9a0` | 完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Ran |
+| 73 | `cli-brew-ops-and-diagnostics-01` | 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`) | `0238ac70` | 已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup |
+| 74 | `large-files-folder-hotspots-and-dup-filter-01` | 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达 | `f6134cfe` | 已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder） |
+| 75 | `apps-linked-ecosystem-lens-01` | 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理） | `cbe0c413` | 已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字 |
+| 76 | `default-apps-uti-inspector-and-category-filter-01` | 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑 | `ed67e3ae` | 已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测 |
+| 77 | `uninstall-modal-residual-picker-and-backup-01` | 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份 | `0d579cc1` | 完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall |
+| 78 | `security-audit-duplicate-prune-and-detail-drawer-01` | 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重 | `a17babf5` | 完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 secur |
+| 79 | `space-lens-multi-select-and-quick-bookmarks-01` | 空间透视升级：多选批量安全清理与自定义目录快捷书签 | `2edb4cfb` | 完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。 |
+| 80 | `doctor-history-trend-and-diff-01` | 全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分） | `ec828d1e` | Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history |
+| 81 | `cli-updates-and-purge-automation-01` | 无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选） | `ae55bb56` | 完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates  |
+| 82 | `universal-slimmer-preview-and-sort-filter-01` | Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用 | `9fcd85ab` | 已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维 |
+
+### 2. 收官集中清零与全量 Release 门禁 / 视觉 QA 实测结果
+- 收官第 1 轮修复并验证通过（检出 3 项）
+- 收官第 2 轮修复并验证通过（检出 2 项）
+- 收官第 3 轮全仓审计零问题清零通过
+- 文档与官网同步完成: 已完成本周期面向最终用户的文档与官网双语同步，并通过官网构建验证：
+1. README.md 与 README.en.md：保持原有精简结构与行数不变，仅在「核心能力速览 / Highlights」中极简同步应用包深度解剖/关联后台生态/批
+- 最终 Release 门禁 (PASS): verify_guards + check.sh + check_dependencies + website build + Release bundle (<=8.0MB) 全部通过
+
+### 3. 因熔断已剥离未合入的单票记录
+- `security-audit-export-01` — 安全审计合规态势可视化与 Markdown/JSON 报告导出：BudgetExceeded (1500s): budget of 1500 s exceeded
+
+### 分支提交历史 (`dev..HEAD`)
+```text
+1fc3281 fix(release): 修复最终 Release 门禁问题
+769741a docs(website): 同步本周期新增特性说明
+af95199 fix(closing): 收官终审第 2 轮全仓清零修复与回归测试
+2ae94b1 fix(closing): 收官终审第 1 轮全仓清零修复与回归测试
+03464e3 docs(ledger): 补发收官前余量轮次汇报
+5f13265 docs(ledger): 记录交付 universal-slimmer-preview-and-sort-filter-01
+9fcd85a feat(universal-slimmer-preview-and-sort-filter): Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用
+b42ed24 docs(ledger): 更新第 27 轮进化汇报
+dabc027 docs(ledger): 记录交付 cli-updates-and-purge-automation-01
+ae55bb5 feat(cli-updates-and-purge-automation): 无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选）
+2691214 docs(ledger): 记录交付 doctor-history-trend-and-diff-01
+ec828d1 feat(doctor-history-trend-and-diff): 全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分）
+27e6830 docs(sdd): 后台预规划 settings-macos-maintenance-toolkit-01, runtime-keep-awake-caffeinate-control-01, startup-launchd-search-trigger-and-kickstart-01
+fbbe866 docs(ledger): 记录批量 UI 构建异常挂账 (batch 22)
+2b8e846 docs(ledger): 记录交付 space-lens-multi-select-and-quick-bookmarks-01
+2edb4cf feat(space-lens-multi-select-and-quick-bookmarks): 空间透视升级：多选批量安全清理与自定义目录快捷书签
+cff523e docs(ledger): 更新第 26 轮进化汇报
+8992799 docs(ledger): 记录交付 security-audit-duplicate-prune-and-detail-drawer-01
+a17babf feat(security-audit-duplicate-prune-and-detail-drawer): 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重
+1a0aa47 docs(ledger): 记录交付 uninstall-modal-residual-picker-and-backup-01
+0d579cc feat(uninstall-modal-residual-picker-and-backup): 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份
+2f99237 docs(sdd): 后台预规划 cli-updates-and-purge-automation-01, doctor-history-trend-and-diff-01, universal-slimmer-preview-and-sort-filter-01
+bb8bb31 docs(ledger): 记录批量 UI 快检 #21 结果
+8a78a52 docs(ledger): 记录交付 default-apps-uti-inspector-and-category-filter-01
+ed67e3a feat(default-apps-uti-inspector-and-category-filter): 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑
+b1ce0d6 docs(ledger): 更新第 25 轮进化汇报
+c45071d docs(ledger): 记录交付 apps-linked-ecosystem-lens-01
+cbe0c41 feat(apps-linked-ecosystem-lens): 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）
+4604b9b docs(ledger): 记录交付 large-files-folder-hotspots-and-dup-filter-01
+f6134cf feat(large-files-folder-hotspots-and-dup-filter): 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达
+550cf2a docs(ledger): 记录交付 cli-brew-ops-and-diagnostics-01
+0238ac7 feat(cli-brew-ops-and-diagnostics): 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`)
+5462795 docs(sdd): 后台预规划 uninstall-modal-residual-picker-and-backup-01, security-audit-duplicate-prune-and-detail-drawer-01, space-lens-multi-select-and-quick-bookmarks-01
+27d0e61 docs(ledger): 更新第 24 轮进化汇报
+3af3e10 docs(ledger): 记录批量 UI 快检 #20 结果
+02a42f4 docs(ledger): 记录交付 custom-sources-github-autofill-and-health-01
+3087d9a feat(custom-sources-github-autofill-and-health): Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检
+1fc6d95 docs(ledger): 记录交付 ui-vault-preload-trend-kpi-and-peek-sync-01
+88488eb refactor(cleanup): UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步
+8fb73ce docs(ledger): 记录交付 runtime-memory-cpu-telemetry-sparklines-01
+e6080f3 feat(runtime-memory-cpu-telemetry-sparklines): 运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯
+cb5e74c docs(sdd): 后台预规划 cli-brew-ops-and-diagnostics-01, large-files-folder-hotspots-and-dup-filter-01, default-apps-uti-inspector-and-category-filter-01
+71298e4 docs(ledger): 更新第 23 轮进化汇报
+b313b47 docs(ledger): 记录交付 cli-apps-inventory-and-inspect-01
+ad2aaee feat(cli-apps-inventory-and-inspect): 无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`)
+2c69564 docs(sdd): 后台预规划 runtime-memory-cpu-telemetry-sparklines-01, custom-sources-github-autofill-and-health-01, apps-linked-ecosystem-lens-01
+823790e docs(ledger): 记录交付 core-export-helpers-unify-and-dedup-01
+876d69e refactor(cleanup): 核心层导出辅助收敛与全量防同秒覆写加固
+b7ead86 docs(ledger): 记录批量 UI 快检 #19 结果
+9e61176 docs(ledger): 记录交付 ui-modularize-esc-consistency-and-palette-01
+ff9852b refactor(cleanup): UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐
+731e6ce docs(ledger): 更新第 22 轮进化汇报
+2fcb06f docs(ledger): 记录交付 updates-toolchain-inventory-drawer-01
+3891f6c feat(updates-toolchain-inventory-drawer): 软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出
+ac253f2 docs(ledger): 记录交付 core-guards-modularize-and-formula-fix-01
+3bdf2d9 refactor(cleanup): Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固
+ae9eaaa docs(sdd): 后台预规划 core-export-helpers-unify-and-dedup-01, ui-vault-preload-trend-kpi-and-peek-sync-01
+b904873 docs(sdd): 后台预规划 core-guards-modularize-and-formula-fix-01, ui-modularize-esc-consistency-and-palette-01
+53a3c49 docs(ledger): 记录交付 cli-ports-exposure-and-sleep-blockers-01
+a7988cf feat(cli-ports-exposure-and-sleep-blockers): 无头 CLI 运行态深度运维：端口暴露审计/批量释放与休眠拦截排查
+c00c39a docs(ledger): 更新第 21 轮进化汇报
+00de878 docs(ledger): 记录交付 runtime-open-files-and-single-proc-inspector-01
+6b5c54e feat(runtime-open-files-and-single-proc-inspector): 运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视
+6a9c165 docs(ledger): 记录批量 UI 快检 #18 结果
+e935532 docs(ledger): 记录交付 migration-full-stack-bundle-01
+b6fcedf feat(migration-full-stack-bundle): 换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原
+6eaee4a docs(sdd): 后台预规划 runtime-open-files-and-single-proc-inspector-01, updates-toolchain-inventory-drawer-01, cli-apps-inventory-and-inspect-01
+0f06ef7 docs(ledger): 记录交付 system-doctor-dashboard-01
+da82fc6 feat(system-doctor-dashboard): 全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理
+8eeb835 docs(ledger): 更新第 20 轮进化汇报
+a4791cc docs(ledger): 记录交付 storage-trend-forecast-and-compare-01
+48ad074 feat(storage-trend-forecast-and-compare): 空间增长趋势消耗速率与满盘预测及双基线区间对比
+9f7f099 docs(ledger): 记录批量 UI 快检 #17 结果
+bed5e67 docs(ledger): 记录交付 extensions-pluginkit-toggle-and-orphan-batch-01
+974e7fe feat(extensions-pluginkit-toggle-and-orphan-batch): 系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理
+697ccca docs(sdd): 后台预规划 system-doctor-dashboard-01, migration-full-stack-bundle-01, cli-ports-exposure-and-sleep-blockers-01
+eb891d0 docs(ledger): 记录交付 brew-hub-tap-and-cleanup-preview-01
+cd65b1e feat(brew-hub-tap-and-cleanup-preview): Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演
+b335102 docs(ledger): 更新第 19 轮进化汇报
+b2b952b docs(ledger): 记录交付 discover-preinstall-preview-drawer-01
+081bcb2 feat(discover-preinstall-preview-drawer): 应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制
+f2ae2a8 docs(ledger): 记录批量 UI 快检 #16 结果
+6e5148b fix(ui): 批量视觉快检 #16 顺手修复
+e580e18 docs(ledger): 记录交付 app-capabilities-schemes-inspector-01
+f26b736 feat(app-capabilities-schemes-inspector): 应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型
+2d91df2 docs(sdd): 后台预规划 brew-hub-tap-and-cleanup-preview-01, extensions-pluginkit-toggle-and-orphan-batch-01, storage-trend-forecast-and-compare-01
+39b5eef docs(ledger): 记录交付 cli-large-files-and-snapshots-ops-01
+6bd8e4d feat(cli-large-files-and-snapshots-ops): 无头 CLI 空间与 APFS 快照运维升级
+da10789 docs(ledger): 更新第 18 轮进化汇报
+0fe575d docs(ledger): 记录交付 runtime-sleep-blockers-inspector-01
+e5792e3 feat(runtime-sleep-blockers-inspector): 运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出
+ef00b4c docs(ledger): 记录交付 startup-launchd-inspector-and-logs-01
+d1d8e5f feat(startup-launchd-inspector-and-logs): launchd 自启动深度检视器与日志尾部直览
+f1acef0 docs(ledger): 记录批量 UI 快检 #15 结果
+773bf5c docs(ledger): 记录交付 updates-selective-batch-and-skip-running-01
+b1c1a77 feat(updates-selective-batch-and-skip-running): 软件更新中心多选定向批量升级与跳过运行中应用
+7b14270 docs(sdd): 后台预规划 runtime-sleep-blockers-inspector-01, app-capabilities-schemes-inspector-01, discover-preinstall-preview-drawer-01
+c400129 docs(ledger): 更新第 17 轮进化汇报
+5aa2429 docs(ledger): 记录交付 history-filter-and-retention-prune-01
+e4c2e09 feat(history-filter-and-retention-prune): 操作历史中心组合筛选与安全保留裁剪
+c6a6522 docs(ledger): 记录交付 runtime-ports-exposure-and-batch-release-01
+7b43871 feat(runtime-ports-exposure-and-batch-release): 本地端口雷达安全暴露审计与开发端口一键批量释放
+2ea7d0a docs(ledger): 记录批量 UI 快检 #14 结果
+78316bb docs(ledger): 记录交付 adopt-center-filter-and-brewfile-01
+4bc9208 feat(adopt-center-filter-and-brewfile): Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出
+a7a6548 docs(ledger): 更新第 16 轮进化汇报
+64b2650 docs(ledger): 记录交付 brew-hub-doctor-and-health-01
+ad17e8c feat(brew-hub-doctor-and-health): Homebrew 控制台原生 brew doctor 健康诊断与修复建议
+0cbe599 docs(sdd): 后台预规划 startup-launchd-inspector-and-logs-01, updates-selective-batch-and-skip-running-01, cli-large-files-and-snapshots-ops-01
+24b7d3b docs(sdd): 后台预规划 runtime-ports-exposure-and-batch-release-01, adopt-center-filter-and-brewfile-01, history-filter-and-retention-prune-01
+18004a4 docs(ledger): 记录交付 cli-toolchain-audit-and-upgrade-01
+337dbba feat(cli-toolchain-audit-and-upgrade): 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain`
+17307e8 docs(ledger): 记录交付 project-purge-sort-search-and-report-01
+0fd26df feat(project-purge-sort-search-and-report): 开发者项目清理多维排序、陈旧智选与审计导出
+dd62ab8 docs(ledger): 更新第 15 轮进化汇报
+5d0cade docs(ledger): 记录批量 UI 快检 #13 结果
+21f0a07 docs(ledger): 记录交付 apfs-snapshots-retention-prune-01
+575bc51 feat(apfs-snapshots-retention-prune): APFS 本地快照保留策略批量裁剪工作台
+1f547bc docs(ledger): 记录交付 apps-bulk-select-and-batch-uninstall-01
+b8ffd78 feat(apps-bulk-select-and-batch-uninstall): 应用管理页多选模式：批量安全卸载队列与选中清单导出
+6f49f32 docs(ledger): 记录交付 space-lens-breakdown-and-top-files-01
+c289a1b feat(space-lens-breakdown-and-top-files): 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视
+030a498 docs(ledger): 更新第 14 轮进化汇报
+79fbb10 docs(ledger): 记录批量 UI 快检 #12 结果
+6fe3ac7 docs(ledger): 记录交付 default-apps-plan-import-and-restore-01
+9b50703 feat(default-apps-plan-import-and-restore): 默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原
+ca03bb9 docs(sdd): 后台预规划 apfs-snapshots-retention-prune-01, project-purge-sort-search-and-report-01, brew-hub-doctor-and-health-01
+bb05f1f docs(ledger): 记录交付 runtime-orphans-triage-and-report-01
+4f1df45 feat(runtime-orphans-triage-and-report): 运行监控孤儿/暗桩进程智能分流、一键批量清理与审计导出
+b02985f docs(ledger): 记录交付 universal-batch-slimmer-ui-01
+cb8b18d feat(universal-batch-slimmer-ui): 全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身）
+c448001 docs(ledger): 更新第 13 轮进化汇报
+2a0f17d docs(ledger): 记录批量 UI 快检 #11 结果
+0d4495a fix(ui): 批量视觉快检 #11 顺手修复
+e04e6d0 docs(ledger): 记录交付 reset-backup-vault-and-restore-01
+0825835 feat(reset-backup-vault-and-restore): 应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）
+b56e16b docs(sdd): 后台预规划 default-apps-plan-import-and-restore-01, space-lens-breakdown-and-top-files-01, cli-toolchain-audit-and-upgrade-01
+d83d024 docs(ledger): 记录交付 app-bundle-anatomy-lens-01
+3a26763 feat(app-bundle-anatomy-lens): 应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告
+c8e54b6 docs(ledger): 记录交付 cli-startup-and-btm-audit-01
+96dd916 feat(cli-startup-and-btm-audit): 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出
+d9c58f8 docs(sdd): 后台预规划 universal-batch-slimmer-ui-01, runtime-orphans-triage-and-report-01, apps-bulk-select-and-batch-uninstall-01
+c1f1fb4 docs(ledger): 更新第 12 轮进化汇报
+6a09414 docs(ledger): 记录交付 brew-formula-pin-and-info-01
+cf0c67f feat(brew-formula-pin-and-info): Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器
+a1da600 docs(ledger): 记录批量 UI 快检 #10 结果
+3dee8ab docs(ledger): 记录交付 discover-batch-install-queue-01
+1bba350 feat(discover-batch-install-queue): 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile
+fd12410 docs(ledger): 记录交付 cleanup-item-peek-and-report-01
+d281469 feat(cleanup-item-peek-and-report): 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出
+6e43050 docs(sdd): 后台预规划 discover-batch-install-queue-01, cli-startup-and-btm-audit-01, app-bundle-anatomy-lens-01
+ceb076c docs(ledger): 更新第 11 轮进化汇报
+ff66458 docs(ledger): 记录交付 settings-profile-backup-and-restore-01
+f3c22ff feat(settings-profile-backup-and-restore): 配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环
+3943499 docs(ledger): 记录批量 UI 快检 #9 结果
+30c7a63 docs(ledger): 记录交付 tray-popover-freeze-and-quick-ops-01
+7dfaa67 feat(tray-popover-freeze-and-quick-ops): 菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜
+384447a docs(ledger): 记录交付 universal-batch-slimmer-and-cli-01
+ac5de76 feat(universal-batch-slimmer-and-cli): 全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI
+10fcfff docs(sdd): 后台预规划 brew-formula-pin-and-info-01, reset-backup-vault-and-restore-01, cleanup-item-peek-and-report-01
+14e9800 docs(ledger): 更新第 10 轮进化汇报
+b93fe68 docs(ledger): 记录交付 btm-audit-report-and-zombie-batch-clean-01
+6f50682 feat(btm-audit-report-and-zombie-batch-clean): macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理
+95009ed docs(ledger): 记录交付 app-selective-reset-and-backup-01
+55f16fd feat(app-selective-reset-and-backup): 应用精准分类重置与重置前配置一键备份
+5e2760b docs(ledger): 记录批量 UI 快检 #8 结果
+fcfe89f fix(ui): 批量视觉快检 #8 顺手修复
+8986599 docs(ledger): 记录交付 large-files-duplicate-radar-01
+ca3d7eb feat(large-files-duplicate-radar): 大文件雷达精确重复副本侦测与一键保留最新去重
+ec373ac docs(ledger): 更新第 9 轮进化汇报
+e44060e docs(ledger): 记录交付 runtime-focus-freeze-and-process-inspector-01
+b6163a8 feat(runtime-focus-freeze-and-process-inspector): 运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器
+e4664e7 docs(sdd): 后台预规划 universal-batch-slimmer-and-cli-01, tray-popover-freeze-and-quick-ops-01, settings-profile-backup-and-restore-01
+c57e757 docs(sdd): 后台预规划 app-selective-reset-and-backup-01, large-files-duplicate-radar-01, btm-audit-report-and-zombie-batch-clean-01
+7af44a2 docs(ledger): 记录交付 cli-clean-automation-01
+5d1df89 feat(cli-clean-automation): 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环
+0e0f28d docs(ledger): 记录交付 updates-changelog-preview-and-restore-all-01
+2dfee10 feat(updates-changelog-preview-and-restore-all): 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复
+32d4352 docs(ledger): 更新第 8 轮进化汇报
+9d462ca docs(ledger): 记录批量 UI 快检 #7 结果
+b52f787 docs(ledger): 记录交付 brew-services-diagnostics-and-logs-01
+3ee9214 feat(brew-services-diagnostics-and-logs): Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制
+6464bb5 docs(ledger): 记录交付 command-palette-power-actions-01
+1a95bc7 feat(command-palette-power-actions): 全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检
+41394a2 docs(sdd): 后台预规划 brew-services-diagnostics-and-logs-01, updates-changelog-preview-and-restore-all-01, runtime-focus-freeze-and-process-inspector-01
+cfa0d2d docs(ledger): 记录交付 rollback-vault-center-and-prune-01
+28c78d1 feat(rollback-vault-center-and-prune): 回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理
+fbd319c docs(ledger): 更新第 7 轮进化汇报
+f12fdbf docs(ledger): 记录批量 UI 快检 #6 结果
+d5ea09f fix(ui): 批量视觉快检 #6 顺手修复
+9872df6 docs(ledger): 记录交付 ui-cli-polish-slimmer-modal-brew-deps-and-help-01
+865d90e refactor(cleanup): UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐
+d447fb9 docs(ledger): 记录交付 startup-audit-modularize-and-calendar-trigger-01
+79a523a refactor(cleanup): 拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要
+e53d195 docs(sdd): 后台预规划 rollback-vault-center-and-prune-01, command-palette-power-actions-01, cli-clean-automation-01
+67fc8d1 docs(ledger): 记录交付 storage-trend-view-modularize-and-cleanup-01
+327b8d4 refactor(cleanup): storage_trend_view.rs 模块化拆分与行数红线加固
+1daad7e docs(ledger): 更新第 6 轮进化汇报
+bc73223 docs(ledger): 记录交付 migration-diff-report-and-checklist-01
+dd7a8cc feat(migration-diff-report-and-checklist): 换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出
+fa997e9 docs(ledger): 记录批量 UI 快检 #5 结果
+d6bee76 docs(ledger): 记录交付 extensions-orphan-audit-and-export-01
+679578f feat(extensions-orphan-audit-and-export): 系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出
+e76a0dd docs(ledger): 记录交付 core-test-stability-and-export-helpers-cleanup-01
+f988d3a refactor(cleanup): Core 单测稳定性修复、导出辅助函数收敛与 doctor.rs 拆分
+f222e85 docs(sdd): 后台预规划 startup-audit-modularize-and-calendar-trigger-01, ui-cli-polish-slimmer-modal-brew-deps-and-help-01
+00bb2b8 docs(sdd): 后台预规划 core-test-stability-and-export-helpers-cleanup-01, storage-trend-view-modularize-and-cleanup-01
+7f770ba docs(ledger): 更新第 5 轮进化汇报
+507e5a9 docs(ledger): 记录交付 apps-inventory-report-and-diagnostics-01
+7380542 feat(apps-inventory-report-and-diagnostics): 应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制
+30c0d37 docs(ledger): 记录交付 runtime-snapshot-report-and-cli-export-01
+25aea3d feat(runtime-snapshot-report-and-cli-export): 运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持
+c162670 docs(ledger): 记录批量 UI 快检 #4 结果
+4f2e0c0 docs(ledger): 记录交付 startup-launchd-plist-audit-and-export-01
+4472f69 feat(startup-launchd-plist-audit-and-export): launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出
+d611758 docs(sdd): 后台预规划 runtime-snapshot-report-and-cli-export-01, extensions-orphan-audit-and-export-01, migration-diff-report-and-checklist-01
+ee4c026 docs(ledger): 更新第 4 轮进化汇报
+898b6f2 docs(ledger): 记录交付 large-files-custom-folder-and-ai-radar-01
+a30a05d feat(large-files-custom-folder-and-ai-radar): 大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出
+a98aac7 docs(ledger): 记录交付 storage-trend-timeline-and-export-01
+c6e7186 feat(storage-trend-timeline-and-export): 空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出
+effd429 docs(ledger): 记录批量 UI 快检 #3 结果
+5b9ac9e docs(ledger): 记录交付 updates-report-and-batch-toolchain-01
+3b8d209 feat(updates-report-and-batch-toolchain): 软件更新中心待更新报告导出与开发工具链批量升级
+3accb70 docs(ledger): 更新第 3 轮进化汇报
+a051646 docs(ledger): 记录交付 apfs-snapshot-create-and-export-01
+95d8c81 feat(apfs-snapshot-create-and-export): APFS 本地快照一键创建与 Markdown/JSON 审计导出
+b354b60 docs(ledger): 记录交付 runtime-ports-open-and-export-01
+1ab3ee0 feat(runtime-ports-open-and-export): 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览
+c823c1e docs(sdd): 后台预规划 large-files-custom-folder-and-ai-radar-01, startup-launchd-plist-audit-and-export-01, apps-inventory-report-and-diagnostics-01
+dd620b3 docs(ledger): 单票 security-audit-export-01 失败记入黑名单
+858155b docs(ledger): 记录批量 UI 快检 #2 结果
+323f018 docs(ledger): 记录交付 space-lens-custom-folder-export-01
+b0e376d feat(space-lens-custom-folder-export): 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出
+416acce docs(ledger): 更新第 2 轮进化汇报
+891ad6f docs(ledger): 记录交付 project-purge-modern-ecosystems-filter-01
+db60165 feat(project-purge-modern-ecosystems-filter): 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选
+6fd05c3 docs(sdd): 后台预规划 apfs-snapshot-create-and-export-01, runtime-ports-open-and-export-01, updates-report-and-batch-toolchain-01
+028371c docs(ledger): 记录交付 brew-hub-brewfile-uses-01
+e0d6402 feat(brew-hub-brewfile-uses): Homebrew 控制台一键导出 Brewfile 与反向依赖洞察
+f7d67b5 docs(ledger): 记录批量 UI 快检 #1 结果
+e877e81 fix(ui): 批量视觉快检 #1 顺手修复
+96a0ece docs(ledger): 记录交付 default-apps-batch-export-01
+31931e4 feat(default-apps-batch-export): 默认应用开发者类型扩展、一键批量设编辑器与方案导出
+af140cf docs(sdd): 后台预规划 project-purge-modern-ecosystems-filter-01, space-lens-custom-folder-export-01, storage-trend-timeline-and-export-01
+3b0373a docs(ledger): 更新第 1 轮进化汇报
+f2951a0 docs(ledger): 记录交付 system-doctor-cli-01
+a8c5b5e feat(system-doctor-cli): 全机健康体检引擎与 `appcycle doctor` CLI
+4d7701c docs(ledger): 记录交付 slimmer-dryrun-pure-macho-01
+6c03141 feat(slimmer-dryrun-pure-macho): Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估
+24e5479 docs(ledger): 记录交付 history-audit-export-01
+7236c9c feat(history-audit-export): 操作历史累计释放统计与 Markdown/JSON 审计导出
+b12c917 docs(sdd): 后台预规划 slimmer-dryrun-pure-macho-01, default-apps-batch-export-01, brew-hub-brewfile-uses-01
+09b3eb7 docs(sdd): 后台预规划 system-doctor-cli-01, history-audit-export-01, security-audit-export-01
+d06796b docs(ledger): 初始化 auto-evolve/20261231 持续进化账本
+```
+
 <!-- LEDGER_STATE_START
 {
   "branch": "auto-evolve/20261231",
@@ -1061,213 +1424,7 @@
     }
   ],
   "ui_qa_deferred": [],
-  "closing_cleanup_queue": [
-    "[history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。",
-    "[history-audit-export-01] 同一秒内连续点击「导出 JSON」会原子覆写同一秒命名文件 AppCycle-History-<YYYYMMDD-HHMMSS>.json，后续如需要可按需追加序号后缀防覆盖。",
-    "[slimmer-dryrun-pure-macho-01] 在 worktree 目录运行全量 cargo test --locked -p appcycle-core 时，240 项中 239 项通过，仅既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因工作树路径不含 \"AppCycle\" 而失败（与本票无关）。",
-    "[slimmer-dryrun-pure-macho-01] 按隔离分支契约，未在本分支执行 scripts/bundle.sh 或 peekaboo --nav apps 视觉验收，合入主仓后由主控统一执行。",
-    "[system-doctor-cli-01] crates/appcycle-core/src/doctor.rs 当前为 797 行（<= 800 红线），后续若继续扩展诊断规则或单测，建议将 Markdown 渲染或单元测试拆分为独立子模块。",
-    "[system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。",
-    "[system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。",
-    "[default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。",
-    "[UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。",
-    "[UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。",
-    "[UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。",
-    "[brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。",
-    "[brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。",
-    "[brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains(\"AppCycle\")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。",
-    "[project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 \"AppCycle\" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。",
-    "[project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。",
-    "[space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。",
-    "[space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。",
-    "[space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。",
-    "[runtime-ports-open-and-export-01] 为遵守规格书“不改动 lib.rs”约束，在 crates/appcycle-core/src/runtime.rs 增加了 1 行最小重导出（pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};），合入主仓时留意即可。",
-    "[runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 \"AppCycle\" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。",
-    "[runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。",
-    "[runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。",
-    "[apfs-snapshot-create-and-export-01] 未在隔离分支内执行真实 /usr/bin/tmutil localsnapshot 创建（避免在宿主产生快照副作用及潜在权限弹窗），已通过单元测试覆盖日期解析、双语提示、Markdown 表格与 0o600 原子 JSON 导出逻辑。",
-    "[apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \\\"AppCycle\\\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。",
-    "[apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。",
-    "[apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。",
-    "[updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 \"AppCycle\"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains(\"AppCycle\") 失败（与本票改动无关，合入主仓后复测）。",
-    "[updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。",
-    "[updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。",
-    "[storage-trend-timeline-and-export-01] 合入主仓后需执行 Zero-Hijack `--nav history`（切换至空间趋势）视觉截图验收（按隔离工人契约未在 worker 内打包 .app 或运行 peekaboo）。",
-    "[storage-trend-timeline-and-export-01] `src/views/storage_trend_view.rs` 当前为 793 行（符合 <= 800 行上限）；若后续继续扩展更多交互卡片，建议将时间轴或导出面板拆为独立子模块。",
-    "[storage-trend-timeline-and-export-01] 全量跑 `cargo test --locked -p appcycle-core` 时，既有用例 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因隔离 worktree 路径不含 `AppCycle` 字样而失败（与本票无关），本票相关 `storage_trend`（9/9）与 `--bin appcycle`（36/36）全部通过。",
-    "[large-files-custom-folder-and-ai-radar-01] crates/appcycle-core 内的既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言进程 cwd 包含 \"AppCycle\"，在隔离 worktree 路径下失败（与本票改动无关，合入主仓后正常）。",
-    "[large-files-custom-folder-and-ai-radar-01] 若用户通过“选择目录”显式选择受保护目录（例如 ~/Downloads），当前逻辑会安全拒绝并提示错误且保留原目录/恢复默认状态；合入主仓后可在真实窗口下用 --nav cleanup 进一步视觉验收深浅色与中英文排版。",
-    "[startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。",
-    "[startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。",
-    "[runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains(\"AppCycle\")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。",
-    "[runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。",
-    "[apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.",
-    "[apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain \"AppCycle\".",
-    "[apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.",
-    "[core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。",
-    "[core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。",
-    "[core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。",
-    "[extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。",
-    "[extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。",
-    "[extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。",
-    "[migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 \"AppCycle\" 子串）下会失败，属于既有的工作区路径断言，与本票无关。",
-    "[migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。",
-    "[storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。",
-    "[startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。",
-    "[ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。",
-    "[UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。",
-    "[UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。",
-    "[UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。",
-    "[rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。",
-    "[rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。",
-    "[rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。",
-    "[command-palette-power-actions-01] 合入主仓后需按验收标准运行 Zero-Hijack 视觉快检（--nav apps 下中英文深浅色界面与 ⌘K 弹窗单行排版实机验收）。",
-    "[command-palette-power-actions-01] 当前未对 RunDoctorCopyReport / CheckUpdatesNow 的异步 GPUI 调度链路做带 UI 窗口的集成测试，建议合入后在本地桌面环境触发一次 ⌘K 实际执行验证剪贴板写入与 Toast 提示。",
-    "[command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。",
-    "[brew-services-diagnostics-and-logs-01] 内置折叠控制台抽屉（src/views/brew_console.rs）按倒序（最新行在上）展示最近 80 条记录；当前已保留标准正序写入（摘要→stdout→stderr）以保证「复制日志 / Copy Log」符合时间顺序，若后续希望单次服务的 stdout+stderr 都达 40 行时顶部仍直接可见摘要标题，可在控制台视图增加分组卡片或调节展示条数。",
-    "[brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。",
-    "[updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。",
-    "[updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。",
-    "[cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。",
-    "[cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。",
-    "[runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。",
-    "[runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。",
-    "[large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。",
-    "[large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。",
-    "[UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。",
-    "[UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。",
-    "[app-selective-reset-and-backup-01] crates/appcycle-core/src/residuals/reset.rs is currently 799 lines (within the 800-line guard); future additions should split its unit tests or backup helpers into a submodule.",
-    "[app-selective-reset-and-backup-01] Pressed Esc in search_input.rs clears reset_confirm_app_id without resetting roadmap.reset_modal (opening another app re-initializes cleanly; Cancel/backdrop/completion clear reset_modal explicitly).",
-    "[app-selective-reset-and-backup-01] Visual QA via scripts/bundle.sh and peekaboo was intentionally skipped in the isolated worker branch and should be run by the coordinator after merge.",
-    "[app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots.",
-    "[btm-audit-report-and-zombie-batch-clean-01] 合入主仓后需在真机 GUI 状态下跑 Zero-Hijack 视觉快检（确认 Startup -> BTM 视图顶部工具栏在窄窗口下按钮自适应换行与深浅色主题对比度）。",
-    "[btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。",
-    "[universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected || app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。",
-    "[universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。",
-    "[tray-popover-freeze-and-quick-ops-01] 合入主仓后需通过 Zero-Hijack 在深浅色与中英文模式下复核托盘浮窗（364px 宽）及 --nav runtime 页面排版。",
-    "[tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。",
-    "[settings-profile-backup-and-restore-01] appcycle_core::discover::pick_import_json_path / pick_export_json_path 当前对话框标题文案写死为自定义源提示，后续如需在非 owned_paths 的 discover.rs 中抽出带自定义 prompt 参数的重载，可让导出/导入弹窗提示更贴合配置档案语境。",
-    "[settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。",
-    "[cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。",
-    "[cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。",
-    "[discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。",
-    "[discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。",
-    "[discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。",
-    "[brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）",
-    "[brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）",
-    "[cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。",
-    "[cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。",
-    "[cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。",
-    "[app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).",
-    "[app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.",
-    "[reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。",
-    "[reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
-    "[UI QA #11] 历史记录条目中的 title/detail 为持久化存储的写入时语言文本（时间戳与分类徽章已随当前语言实时本地化），如需历史条目正文跨语言动态切换，需后续演进改为结构化事件模板存储。",
-    "[UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。",
-    "[UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值",
-    "[UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）",
-    "[universal-batch-slimmer-ui-01] 命令面板（command_palette.rs）暂未增加直达 CleanupSubTab::UniversalSlim 的快捷命令，合入主仓后可按需补充以避免本次并发修改 conflict。",
-    "[universal-batch-slimmer-ui-01] 当前批量瘦身扫描通过 scan_universal_apps(..., None) 聚合统计受阻应用数量并展示运行中/非 ARM64 受阻项；若需在列表中同时展示商店/沙盒受阻应用详情，后续可扩展核心层扫描过滤参数。",
-    "[universal-batch-slimmer-ui-01] 视觉快检（bundle.sh + peekaboo）按隔离分支契约留待合入主仓后由主控统一执行。",
-    "[runtime-orphans-triage-and-report-01] src/views/runtime_orphans_extra.rs 当前为 548 行（远低于 800 行硬性护栏，但略高于任务单参考建议的 480 行，后续如继续扩充可拆出按钮/状态辅助子文件）。",
-    "[runtime-orphans-triage-and-report-01] 本隔离分支未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一跑 `--nav runtime` 中英文与深浅色主题渲染验收。",
-    "[default-apps-plan-import-and-restore-01] pick_import_json_path 目前沿用 discover.rs 中的既定文件选择器提示语；若需为默认应用方案定制专属提示语，可在后续单独票据中参数化 pick_import_json_path。",
-    "[default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。",
-    "[space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。",
-    "[space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。",
-    "[apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。",
-    "[apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。",
-    "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。",
-    "[apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。",
-    "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。",
-    "[project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。",
-    "[cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。",
-    "[cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。",
-    "[brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。",
-    "[brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。",
-    "[adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
-    "[adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。",
-    "[runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。",
-    "[runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。",
-    "[history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。",
-    "[history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。",
-    "[updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh",
-    "[updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项",
-    "[updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）",
-    "[startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。",
-    "[startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。",
-    "[runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。",
-    "[runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。",
-    "[runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。",
-    "[cli-large-files-and-snapshots-ops-01] appcycle large-files 在传入 --kind/--stale-days/--duplicates 且同时传入 --limit 时，目前按规格先通过 scan_large_files/scan_large_files_in_custom_dir 取前 limit 项再过滤；若后续需要先过滤后截断，可在 core 层新增带过滤条件的扫描入口。",
-    "[cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。",
-    "[app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。",
-    "[app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。",
-    "[UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。",
-    "[discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。",
-    "[discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。",
-    "[discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。",
-    "[brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。",
-    "[brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。",
-    "[extensions-pluginkit-toggle-and-orphan-batch-01] 隔离分支按契约未执行 scripts/bundle.sh 与 Zero-Hijack peekaboo 视觉截图，需合入主仓后统一查验 --nav startup（系统扩展页）在中英文及深浅色模式下的按钮对齐与内联确认条排版。",
-    "[extensions-pluginkit-toggle-and-orphan-batch-01] 单元测试已覆盖 pluginkit 标识符校验/拦截分支与候选筛选/去重/缺失失败分类；真实 /usr/bin/pluginkit -e 启停及真实用户目录孤儿扩展移入废纸篓流程未在隔离单测中触发实机副作用。",
-    "[storage-trend-forecast-and-compare-01] 在双基线区间对比模式下，render_kpi_row 第 4 个 KPI 标题仍沿用 src/i18n/storage_trend.rs 中的「距基线时长 / Since Baseline」（未修改非 owned_paths 的 i18n 文件），已通过对比目标行右侧区间徽章明确展示旧基线到新基线的正向时间跨度。",
-    "[storage-trend-forecast-and-compare-01] 未在隔离分支内执行 scripts/bundle.sh 或 peekaboo Zero-Hijack 视觉截图，需在合入主仓后由主控在 --nav history 中英文深浅色模式下做视觉复检。",
-    "[system-doctor-dashboard-01] 可在后续小票中为 `⌘K` 命令面板（`command_palette_actions.rs`）补充直接打开「设置 → 健康体检」的快捷条目；因不在本票 `owned_paths` 范围内暂未修改。",
-    "[system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。",
-    "[migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。",
-    "[migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。",
-    "[migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。",
-    "[runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行",
-    "[runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进",
-    "[cli-ports-exposure-and-sleep-blockers-01] src/cli_runtime_ext.rs 含完整单元测试共 741 行（满足 ≤ 800 行仓库硬护栏，后续若继续扩展更多运行态子命令建议再拆测试/渲染子模块）；单元测试严格遵循无副作用原则，未在单测中对本机进程执行真实 terminate_single_process 查杀或强制依赖本机 pmset 活跃断言，可在合入主仓后结合真机 CLI 冒烟（appcycle ports --exposed --markdown / appcycle ps --sleep-blockers --markdown）做一次人工确认。",
-    "[core-guards-modularize-and-formula-fix-01] crates/appcycle-core/src/discover.rs 当前为 796 行，后续新增 Discover 功能或单测建议将其拆分至 crates/appcycle-core/src/discover/ 子模块（如 tests.rs 或 github.rs）。",
-    "[core-guards-modularize-and-formula-fix-01] scripts/verify_guards.sh 的第 3 项检查仅按文件名 starts_with(\"tests\") 跳过单测文件，本票通过给 *_tests.rs 顶部保留 #[cfg(test)] 保持兼容；后续若需统一支持 *_tests.rs 命名约定，可在专门护栏票中扩展 verify_guards.sh。",
-    "[updates-toolchain-inventory-drawer-01] 若用户先展开抽屉再等待后台在线检查更新完成，需点击抽屉右上角「刷新」以同步最新的 target_version；后续可考虑在 updates 变更时自动触发一次轻量化重关联。",
-    "[updates-toolchain-inventory-drawer-01] Rustup 由 inspect_installed_toolchains 单独计数，而 collect_all_installed_tools 仅探测各语言包清单，因此点击 Rustup 徽章时会显示空筛选提示并提供「全部」复位按钮。",
-    "[updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。",
-    "[ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。",
-    "[ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。",
-    "[ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。",
-    "[core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。",
-    "[core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。",
-    "[cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。",
-    "[cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。",
-    "[runtime-memory-cpu-telemetry-sparklines-01] 合入主仓后需通过 Zero-Hijack 视觉快检（--nav runtime 在 zh-Hans/en 与 dark/light 下）核验三联卡 Sparkline 柱状对齐、活跃负载卡「复制趋势」与「恢复全部冻结」并存时的截断表现。",
-    "[runtime-memory-cpu-telemetry-sparklines-01] 若后续需要更细粒度的时间轴回溯，可在 TelemetryPoint 或交互层补充悬停 Tooltip 展示单柱采样时间戳与瞬时数值。",
-    "[ui-vault-preload-trend-kpi-and-peek-sync-01] src/views/rollback_vault_view/reset_backups.rs 拆分测试后经标准 rustfmt 格式化为 740 行（已满足 <= 800 行硬红线且较原 792 行减少 52 行），但未强行压到 <= 680 行；如需进一步降至 <= 680 行，后续可将文案生成辅助（confirm_copy/restore_outcome_copy/delete_outcome_copy）继续拆入独立子模块。",
-    "[ui-vault-preload-trend-kpi-and-peek-sync-01] src/app_actions_clean.rs 中实际执行系统清理选中项的方法名为 run_cleanup（规格书描述中称为 clean_selected_items），已在 run_cleanup 路径完成 Peek 缓存失效接线；clean_app_cache 与 clean_pending_removal 处理应用残留，未并入 cleanup_items 的 Peek 失效范围。",
-    "[ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。",
-    "[custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。",
-    "[custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。",
-    "[cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。",
-    "[cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。",
-    "[large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。",
-    "[large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。",
-    "[apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。",
-    "[apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。",
-    "[apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。",
-    "[default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。",
-    "[default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。",
-    "[uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。",
-    "[uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。",
-    "[uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。",
-    "[security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。",
-    "[security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。",
-    "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。",
-    "[space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。",
-    "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。",
-    "[UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`\n   |     |                        |\n   |     |                        no `remove_space_bookmark` in `space_lens`\n   |     no `plan_space_batch_delete` in `space_lens`\n\nFor more information about this error, try `rustc --explain E0432`.\nerror: could not compile `appcycle` (bin \"appcycle\") due to 3 previous errors\n",
-    "[doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.",
-    "[doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.",
-    "[cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。",
-    "[cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。",
-    "[cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。",
-    "[universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/actions.rs 添加了 1 行 #[cfg(test)] 于 visible_candidates 以消除 --all-targets 下的 dead_code 告警并保留现有单测。",
-    "[universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/inspect_drawer.rs 受 rustfmt 链式排版影响为 726 行（满足全仓 <=800 行硬红线，高于规格书 440 行软预估），后续可按需再拆出独立 filter_bar 子模块。",
-    "[universal-slimmer-preview-and-sort-filter-01] trigger_quit_running_slim_app 在 quit_app 返回 Ok(()) 后乐观将 view.apps 对应项 running 置为 false 并触发重扫；若个别应用退出异步延迟，后续可补一次进程存活校验。",
-    "[universal-slimmer-preview-and-sort-filter-01] 遵循隔离分支约定未执行 bundle.sh 与 peekaboo，合入主仓后需由主控执行 --nav cleanup 中英文深浅色 Zero-Hijack 视觉快检。"
-  ],
+  "closing_cleanup_queue": [],
   "rounds": [
     {
       "round": 1,
@@ -1536,7 +1693,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`82`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`205`
+- **待收官清零挂账数**：`0`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1625,211 +1782,7 @@ LEDGER_STATE_END -->
 | 82 | `universal-slimmer-preview-and-sort-filter-01` | Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用 | `9fcd85ab` | guards+check.sh | 590.7s | 已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维状态快筛与 4 维排序、Markdown |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
-1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
-2. [history-audit-export-01] 同一秒内连续点击「导出 JSON」会原子覆写同一秒命名文件 AppCycle-History-<YYYYMMDD-HHMMSS>.json，后续如需要可按需追加序号后缀防覆盖。
-3. [slimmer-dryrun-pure-macho-01] 在 worktree 目录运行全量 cargo test --locked -p appcycle-core 时，240 项中 239 项通过，仅既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因工作树路径不含 "AppCycle" 而失败（与本票无关）。
-4. [slimmer-dryrun-pure-macho-01] 按隔离分支契约，未在本分支执行 scripts/bundle.sh 或 peekaboo --nav apps 视觉验收，合入主仓后由主控统一执行。
-5. [system-doctor-cli-01] crates/appcycle-core/src/doctor.rs 当前为 797 行（<= 800 红线），后续若继续扩展诊断规则或单测，建议将 Markdown 渲染或单元测试拆分为独立子模块。
-6. [system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。
-7. [system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。
-8. [default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。
-9. [UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。
-10. [UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。
-11. [UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。
-12. [brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。
-13. [brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。
-14. [brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains("AppCycle")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。
-15. [project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 "AppCycle" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。
-16. [project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。
-17. [space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。
-18. [space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。
-19. [space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。
-20. [runtime-ports-open-and-export-01] 为遵守规格书“不改动 lib.rs”约束，在 crates/appcycle-core/src/runtime.rs 增加了 1 行最小重导出（pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};），合入主仓时留意即可。
-21. [runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 "AppCycle" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。
-22. [runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。
-23. [runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。
-24. [apfs-snapshot-create-and-export-01] 未在隔离分支内执行真实 /usr/bin/tmutil localsnapshot 创建（避免在宿主产生快照副作用及潜在权限弹窗），已通过单元测试覆盖日期解析、双语提示、Markdown 表格与 0o600 原子 JSON 导出逻辑。
-25. [apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \"AppCycle\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。
-26. [apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。
-27. [apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。
-28. [updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 "AppCycle"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains("AppCycle") 失败（与本票改动无关，合入主仓后复测）。
-29. [updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。
-30. [updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。
-31. [storage-trend-timeline-and-export-01] 合入主仓后需执行 Zero-Hijack `--nav history`（切换至空间趋势）视觉截图验收（按隔离工人契约未在 worker 内打包 .app 或运行 peekaboo）。
-32. [storage-trend-timeline-and-export-01] `src/views/storage_trend_view.rs` 当前为 793 行（符合 <= 800 行上限）；若后续继续扩展更多交互卡片，建议将时间轴或导出面板拆为独立子模块。
-33. [storage-trend-timeline-and-export-01] 全量跑 `cargo test --locked -p appcycle-core` 时，既有用例 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因隔离 worktree 路径不含 `AppCycle` 字样而失败（与本票无关），本票相关 `storage_trend`（9/9）与 `--bin appcycle`（36/36）全部通过。
-34. [large-files-custom-folder-and-ai-radar-01] crates/appcycle-core 内的既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言进程 cwd 包含 "AppCycle"，在隔离 worktree 路径下失败（与本票改动无关，合入主仓后正常）。
-35. [large-files-custom-folder-and-ai-radar-01] 若用户通过“选择目录”显式选择受保护目录（例如 ~/Downloads），当前逻辑会安全拒绝并提示错误且保留原目录/恢复默认状态；合入主仓后可在真实窗口下用 --nav cleanup 进一步视觉验收深浅色与中英文排版。
-36. [startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。
-37. [startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。
-38. [runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains("AppCycle")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。
-39. [runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。
-40. [apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.
-41. [apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain "AppCycle".
-42. [apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.
-43. [core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。
-44. [core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。
-45. [core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。
-46. [extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。
-47. [extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。
-48. [extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。
-49. [migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 "AppCycle" 子串）下会失败，属于既有的工作区路径断言，与本票无关。
-50. [migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。
-51. [storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。
-52. [startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。
-53. [ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。
-54. [UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。
-55. [UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。
-56. [UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。
-57. [rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。
-58. [rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。
-59. [rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。
-60. [command-palette-power-actions-01] 合入主仓后需按验收标准运行 Zero-Hijack 视觉快检（--nav apps 下中英文深浅色界面与 ⌘K 弹窗单行排版实机验收）。
-61. [command-palette-power-actions-01] 当前未对 RunDoctorCopyReport / CheckUpdatesNow 的异步 GPUI 调度链路做带 UI 窗口的集成测试，建议合入后在本地桌面环境触发一次 ⌘K 实际执行验证剪贴板写入与 Toast 提示。
-62. [command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。
-63. [brew-services-diagnostics-and-logs-01] 内置折叠控制台抽屉（src/views/brew_console.rs）按倒序（最新行在上）展示最近 80 条记录；当前已保留标准正序写入（摘要→stdout→stderr）以保证「复制日志 / Copy Log」符合时间顺序，若后续希望单次服务的 stdout+stderr 都达 40 行时顶部仍直接可见摘要标题，可在控制台视图增加分组卡片或调节展示条数。
-64. [brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。
-65. [updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。
-66. [updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。
-67. [cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。
-68. [cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。
-69. [runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。
-70. [runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。
-71. [large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。
-72. [large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。
-73. [UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。
-74. [UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。
-75. [app-selective-reset-and-backup-01] crates/appcycle-core/src/residuals/reset.rs is currently 799 lines (within the 800-line guard); future additions should split its unit tests or backup helpers into a submodule.
-76. [app-selective-reset-and-backup-01] Pressed Esc in search_input.rs clears reset_confirm_app_id without resetting roadmap.reset_modal (opening another app re-initializes cleanly; Cancel/backdrop/completion clear reset_modal explicitly).
-77. [app-selective-reset-and-backup-01] Visual QA via scripts/bundle.sh and peekaboo was intentionally skipped in the isolated worker branch and should be run by the coordinator after merge.
-78. [app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots.
-79. [btm-audit-report-and-zombie-batch-clean-01] 合入主仓后需在真机 GUI 状态下跑 Zero-Hijack 视觉快检（确认 Startup -> BTM 视图顶部工具栏在窄窗口下按钮自适应换行与深浅色主题对比度）。
-80. [btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。
-81. [universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected // app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。
-82. [universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。
-83. [tray-popover-freeze-and-quick-ops-01] 合入主仓后需通过 Zero-Hijack 在深浅色与中英文模式下复核托盘浮窗（364px 宽）及 --nav runtime 页面排版。
-84. [tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。
-85. [settings-profile-backup-and-restore-01] appcycle_core::discover::pick_import_json_path / pick_export_json_path 当前对话框标题文案写死为自定义源提示，后续如需在非 owned_paths 的 discover.rs 中抽出带自定义 prompt 参数的重载，可让导出/导入弹窗提示更贴合配置档案语境。
-86. [settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。
-87. [cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。
-88. [cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。
-89. [discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。
-90. [discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。
-91. [discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。
-92. [brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）
-93. [brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）
-94. [cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。
-95. [cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。
-96. [cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。
-97. [app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).
-98. [app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.
-99. [reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。
-100. [reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
-101. [UI QA #11] 历史记录条目中的 title/detail 为持久化存储的写入时语言文本（时间戳与分类徽章已随当前语言实时本地化），如需历史条目正文跨语言动态切换，需后续演进改为结构化事件模板存储。
-102. [UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。
-103. [UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值
-104. [UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）
-105. [universal-batch-slimmer-ui-01] 命令面板（command_palette.rs）暂未增加直达 CleanupSubTab::UniversalSlim 的快捷命令，合入主仓后可按需补充以避免本次并发修改 conflict。
-106. [universal-batch-slimmer-ui-01] 当前批量瘦身扫描通过 scan_universal_apps(..., None) 聚合统计受阻应用数量并展示运行中/非 ARM64 受阻项；若需在列表中同时展示商店/沙盒受阻应用详情，后续可扩展核心层扫描过滤参数。
-107. [universal-batch-slimmer-ui-01] 视觉快检（bundle.sh + peekaboo）按隔离分支契约留待合入主仓后由主控统一执行。
-108. [runtime-orphans-triage-and-report-01] src/views/runtime_orphans_extra.rs 当前为 548 行（远低于 800 行硬性护栏，但略高于任务单参考建议的 480 行，后续如继续扩充可拆出按钮/状态辅助子文件）。
-109. [runtime-orphans-triage-and-report-01] 本隔离分支未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一跑 `--nav runtime` 中英文与深浅色主题渲染验收。
-110. [default-apps-plan-import-and-restore-01] pick_import_json_path 目前沿用 discover.rs 中的既定文件选择器提示语；若需为默认应用方案定制专属提示语，可在后续单独票据中参数化 pick_import_json_path。
-111. [default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。
-112. [space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。
-113. [space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。
-114. [apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。
-115. [apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。
-116. [apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。
-117. [apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。
-118. [apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。
-119. [project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。
-120. [cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。
-121. [cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。
-122. [brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。
-123. [brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。
-124. [adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
-125. [adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。
-126. [runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。
-127. [runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。
-128. [history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。
-129. [history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。
-130. [updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh
-131. [updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项
-132. [updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）
-133. [startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。
-134. [startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。
-135. [runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。
-136. [runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。
-137. [runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。
-138. [cli-large-files-and-snapshots-ops-01] appcycle large-files 在传入 --kind/--stale-days/--duplicates 且同时传入 --limit 时，目前按规格先通过 scan_large_files/scan_large_files_in_custom_dir 取前 limit 项再过滤；若后续需要先过滤后截断，可在 core 层新增带过滤条件的扫描入口。
-139. [cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。
-140. [app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。
-141. [app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。
-142. [UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。
-143. [discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。
-144. [discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。
-145. [discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。
-146. [brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。
-147. [brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。
-148. [extensions-pluginkit-toggle-and-orphan-batch-01] 隔离分支按契约未执行 scripts/bundle.sh 与 Zero-Hijack peekaboo 视觉截图，需合入主仓后统一查验 --nav startup（系统扩展页）在中英文及深浅色模式下的按钮对齐与内联确认条排版。
-149. [extensions-pluginkit-toggle-and-orphan-batch-01] 单元测试已覆盖 pluginkit 标识符校验/拦截分支与候选筛选/去重/缺失失败分类；真实 /usr/bin/pluginkit -e 启停及真实用户目录孤儿扩展移入废纸篓流程未在隔离单测中触发实机副作用。
-150. [storage-trend-forecast-and-compare-01] 在双基线区间对比模式下，render_kpi_row 第 4 个 KPI 标题仍沿用 src/i18n/storage_trend.rs 中的「距基线时长 / Since Baseline」（未修改非 owned_paths 的 i18n 文件），已通过对比目标行右侧区间徽章明确展示旧基线到新基线的正向时间跨度。
-151. [storage-trend-forecast-and-compare-01] 未在隔离分支内执行 scripts/bundle.sh 或 peekaboo Zero-Hijack 视觉截图，需在合入主仓后由主控在 --nav history 中英文深浅色模式下做视觉复检。
-152. [system-doctor-dashboard-01] 可在后续小票中为 `⌘K` 命令面板（`command_palette_actions.rs`）补充直接打开「设置 → 健康体检」的快捷条目；因不在本票 `owned_paths` 范围内暂未修改。
-153. [system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。
-154. [migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。
-155. [migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。
-156. [migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。
-157. [runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行
-158. [runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进
-159. [cli-ports-exposure-and-sleep-blockers-01] src/cli_runtime_ext.rs 含完整单元测试共 741 行（满足 ≤ 800 行仓库硬护栏，后续若继续扩展更多运行态子命令建议再拆测试/渲染子模块）；单元测试严格遵循无副作用原则，未在单测中对本机进程执行真实 terminate_single_process 查杀或强制依赖本机 pmset 活跃断言，可在合入主仓后结合真机 CLI 冒烟（appcycle ports --exposed --markdown / appcycle ps --sleep-blockers --markdown）做一次人工确认。
-160. [core-guards-modularize-and-formula-fix-01] crates/appcycle-core/src/discover.rs 当前为 796 行，后续新增 Discover 功能或单测建议将其拆分至 crates/appcycle-core/src/discover/ 子模块（如 tests.rs 或 github.rs）。
-161. [core-guards-modularize-and-formula-fix-01] scripts/verify_guards.sh 的第 3 项检查仅按文件名 starts_with("tests") 跳过单测文件，本票通过给 *_tests.rs 顶部保留 #[cfg(test)] 保持兼容；后续若需统一支持 *_tests.rs 命名约定，可在专门护栏票中扩展 verify_guards.sh。
-162. [updates-toolchain-inventory-drawer-01] 若用户先展开抽屉再等待后台在线检查更新完成，需点击抽屉右上角「刷新」以同步最新的 target_version；后续可考虑在 updates 变更时自动触发一次轻量化重关联。
-163. [updates-toolchain-inventory-drawer-01] Rustup 由 inspect_installed_toolchains 单独计数，而 collect_all_installed_tools 仅探测各语言包清单，因此点击 Rustup 徽章时会显示空筛选提示并提供「全部」复位按钮。
-164. [updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。
-165. [ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。
-166. [ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。
-167. [ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。
-168. [core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。
-169. [core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。
-170. [cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。
-171. [cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。
-172. [runtime-memory-cpu-telemetry-sparklines-01] 合入主仓后需通过 Zero-Hijack 视觉快检（--nav runtime 在 zh-Hans/en 与 dark/light 下）核验三联卡 Sparkline 柱状对齐、活跃负载卡「复制趋势」与「恢复全部冻结」并存时的截断表现。
-173. [runtime-memory-cpu-telemetry-sparklines-01] 若后续需要更细粒度的时间轴回溯，可在 TelemetryPoint 或交互层补充悬停 Tooltip 展示单柱采样时间戳与瞬时数值。
-174. [ui-vault-preload-trend-kpi-and-peek-sync-01] src/views/rollback_vault_view/reset_backups.rs 拆分测试后经标准 rustfmt 格式化为 740 行（已满足 <= 800 行硬红线且较原 792 行减少 52 行），但未强行压到 <= 680 行；如需进一步降至 <= 680 行，后续可将文案生成辅助（confirm_copy/restore_outcome_copy/delete_outcome_copy）继续拆入独立子模块。
-175. [ui-vault-preload-trend-kpi-and-peek-sync-01] src/app_actions_clean.rs 中实际执行系统清理选中项的方法名为 run_cleanup（规格书描述中称为 clean_selected_items），已在 run_cleanup 路径完成 Peek 缓存失效接线；clean_app_cache 与 clean_pending_removal 处理应用残留，未并入 cleanup_items 的 Peek 失效范围。
-176. [ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。
-177. [custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。
-178. [custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。
-179. [cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。
-180. [cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。
-181. [large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。
-182. [large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。
-183. [apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。
-184. [apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。
-185. [apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。
-186. [default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。
-187. [default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。
-188. [uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。
-189. [uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。
-190. [uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。
-191. [security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。
-192. [security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。
-193. [security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。
-194. [space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。
-195. [space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。
-196. [UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`    /     /                        /    /     /                        no `remove_space_bookmark` in `space_lens`    /     no `plan_space_batch_delete` in `space_lens`  For more information about this error, try `rustc --explain E0432`. error: could not compile `appcycle` (bin "appcycle") due to 3 previous errors
-197. [doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.
-198. [doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.
-199. [cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。
-200. [cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。
-201. [cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。
-202. [universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/actions.rs 添加了 1 行 #[cfg(test)] 于 visible_candidates 以消除 --all-targets 下的 dead_code 告警并保留现有单测。
-203. [universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/inspect_drawer.rs 受 rustfmt 链式排版影响为 726 行（满足全仓 <=800 行硬红线，高于规格书 440 行软预估），后续可按需再拆出独立 filter_bar 子模块。
-204. [universal-slimmer-preview-and-sort-filter-01] trigger_quit_running_slim_app 在 quit_app 返回 Ok(()) 后乐观将 view.apps 对应项 running 置为 false 并触发重扫；若个别应用退出异步延迟，后续可补一次进程存活校验。
-205. [universal-slimmer-preview-and-sort-filter-01] 遵循隔离分支约定未执行 bundle.sh 与 peekaboo，合入主仓后需由主控执行 --nav cleanup 中英文深浅色 Zero-Hijack 视觉快检。
+（暂无）
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
