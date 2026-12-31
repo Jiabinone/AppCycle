@@ -5,6 +5,7 @@ pub mod apfs_snapshots;
 mod app_replace;
 pub mod appstore;
 pub mod autostart;
+pub mod batch_uninstall;
 pub mod brew_api;
 pub mod brew_askpass;
 pub mod brew_manage;

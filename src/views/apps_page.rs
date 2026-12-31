@@ -17,6 +17,9 @@ use crate::search_ime::ActiveTextSlot;
 use crate::text_input_ui::TextSurfaceConfig;
 use crate::ui::{card, section_header};
 
+#[path = "apps_page/bulk_ops.rs"]
+pub(crate) mod bulk_ops;
+
 impl AppCycleView {
     fn current_inventory_scope_label(&self, loc: Locale) -> String {
         let filter_label: String = match self.app_filter {
@@ -310,6 +313,7 @@ impl AppCycleView {
         };
 
         div()
+            .relative()
             .flex_1()
             .min_h(px(0.0))
             .overflow_hidden()
@@ -421,6 +425,7 @@ impl AppCycleView {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
+                            .child(self.render_bulk_select_toggle_btn(cx))
                             .child(
                                 div()
                                     .id("suite-group-toggle")
@@ -599,6 +604,9 @@ impl AppCycleView {
             .when_some(self.render_adopt_page_banner(cx), |d, banner| {
                 d.child(banner)
             })
+            .when_some(self.render_bulk_action_bar(&filtered, cx), |d, bar| {
+                d.child(bar)
+            })
             .child(
                 div()
                     .flex_1()
@@ -639,5 +647,8 @@ impl AppCycleView {
                     )
                     .child(selected_detail),
             )
+            .when_some(self.render_bulk_uninstall_modal(cx), |d, modal| {
+                d.child(modal)
+            })
     }
 }

@@ -1,3 +1,4 @@
+use appcycle_core::batch_uninstall::is_app_bulk_uninstallable;
 use appcycle_core::{AppEntry, Arch, deduped_total_bytes, format_size, suite_display_name};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -7,8 +8,9 @@ use gpui::{
 use std::collections::HashMap;
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{apps as t, current_locale};
-use crate::ui::{app_icon, badge};
+use crate::i18n::{apps as t, current_locale, pick_for};
+use crate::ui::{app_icon, badge, checkbox};
+use crate::views::apps_page::bulk_ops;
 
 impl AppCycleView {
     pub(crate) fn render_apps_list_items(
@@ -229,6 +231,11 @@ impl AppCycleView {
         let p = self.p();
         let loc = current_locale();
         let selected = self.selected_app_id == Some(app.id);
+        let bulk_active = bulk_ops::is_bulk_select_active();
+        let bulk_uninstallable = is_app_bulk_uninstallable(app);
+        let bulk_checked =
+            bulk_active && bulk_uninstallable && bulk_ops::is_app_bulk_selected(app.id);
+        let row_highlighted = if bulk_active { bulk_checked } else { selected };
         let app_id = app.id;
         let role = app.companion_role();
         div()
@@ -236,22 +243,39 @@ impl AppCycleView {
             .cursor_pointer()
             .p(px(if nested { 8.0 } else { 10.0 }))
             .rounded(px(9.0))
-            .bg(if selected {
+            .bg(if row_highlighted {
                 p.surface_selected
             } else {
                 gpui::rgba(0x00000000)
             })
             .hover(|s| {
-                s.bg(if selected {
+                s.bg(if row_highlighted {
                     p.surface_selected
                 } else {
                     p.surface_hover
                 })
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.selected_app_id = Some(app_id);
-                this.search_focused = false;
-                cx.notify();
+                if bulk_ops::is_bulk_select_active() {
+                    if bulk_uninstallable {
+                        bulk_ops::toggle_app_bulk_selected(app_id);
+                    } else {
+                        this.set_toast(
+                            pick_for(
+                                current_locale(),
+                                "受保护或系统应用不可加入批量卸载",
+                                "Protected or system apps cannot be batch-uninstalled",
+                            ),
+                            cx,
+                        );
+                    }
+                    this.search_focused = false;
+                    cx.notify();
+                } else {
+                    this.selected_app_id = Some(app_id);
+                    this.search_focused = false;
+                    cx.notify();
+                }
             }))
             .flex()
             .items_center()
@@ -265,6 +289,28 @@ impl AppCycleView {
                     .gap(px(10.0))
                     .min_w(px(0.0))
                     .overflow_hidden()
+                    .when(bulk_active, |d| {
+                        if bulk_uninstallable {
+                            d.child(checkbox(bulk_checked, p))
+                        } else {
+                            d.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(px(16.0))
+                                    .h(px(16.0))
+                                    .rounded(px(4.0))
+                                    .bg(p.track)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(10.0))
+                                    .text_color(p.text_subtle)
+                                    .child("—"),
+                            )
+                        }
+                    })
                     .child(app_icon(
                         app.icon_png_path.clone(),
                         app.icon_text.clone(),
