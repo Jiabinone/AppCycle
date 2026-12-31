@@ -490,6 +490,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "reset-backup-vault-and-restore-01",
+      "slug": "reset-backup-vault-and-restore",
+      "title": "应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）",
+      "commit_sha": "0825835ea3e07c471d799949a73682ac7793bfe6",
+      "gate": "guards+check.sh",
+      "duration": "1487.9s",
+      "touches_ui": true,
+      "summary": "完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间联动；已完成 guards、fmt、workspace clippy 与 core/bin 单测并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
   "blacklist": [
@@ -599,7 +612,9 @@
     "[cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。",
     "[cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。",
     "[app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).",
-    "[app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed."
+    "[app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.",
+    "[reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。",
+    "[reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。"
   ],
   "rounds": [
     {
@@ -700,7 +715,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "cli-startup-and-btm-audit-01",
@@ -724,6 +739,19 @@
       "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
       "ui_qa_views": [
         "--nav apps"
+      ]
+    },
+    {
+      "id": "reset-backup-vault-and-restore-01",
+      "slug": "reset-backup-vault-and-restore",
+      "title": "应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）",
+      "commit_sha": "0825835ea3e07c471d799949a73682ac7793bfe6",
+      "gate": "guards+check.sh",
+      "duration": "1487.9s",
+      "touches_ui": true,
+      "summary": "完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间联动；已完成 guards、fmt、workspace clippy 与 core/bin 单测并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
       ]
     }
   ],
@@ -753,6 +781,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "reset-backup-vault-and-restore-01",
+      "slug": "reset-backup-vault-and-restore",
+      "title": "应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）",
+      "commit_sha": "0825835ea3e07c471d799949a73682ac7793bfe6",
+      "gate": "guards+check.sh",
+      "duration": "1487.9s",
+      "touches_ui": true,
+      "summary": "完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间联动；已完成 guards、fmt、workspace clippy 与 core/bin 单测并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ]
 }
@@ -763,10 +804,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`12`
-- **已交付项数**：`38`
+- **已交付项数**：`39`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`98`
+- **待收官清零挂账数**：`100`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -809,6 +850,7 @@ LEDGER_STATE_END -->
 | 36 | `brew-formula-pin-and-info-01` | Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器 | `cf0c67f3` | guards+check.sh | 748.4s | 已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formul |
 | 37 | `cli-startup-and-btm-audit-01` | 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出 | `96dd9160` | guards+check.sh | 425.4s | 已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 |
 | 38 | `app-bundle-anatomy-lens-01` | 应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告 | `3a267634` | guards+check.sh | 441.7s | Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatal |
+| 39 | `reset-backup-vault-and-restore-01` | 应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱） | `0825835e` | guards+check.sh | 1487.9s | 完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -909,6 +951,8 @@ LEDGER_STATE_END -->
 96. [cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。
 97. [app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).
 98. [app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.
+99. [reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。
+100. [reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
