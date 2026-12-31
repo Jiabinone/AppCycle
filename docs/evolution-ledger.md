@@ -313,6 +313,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "updates-changelog-preview-and-restore-all-01",
+      "slug": "updates-changelog-preview-and-restore-all",
+      "title": "软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复",
+      "commit_sha": "2dfee1089f9dfcc29973a107612a9d784e9a0aee",
+      "gate": "guards+check.sh",
+      "duration": "286.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、workspace clippy、cargo fmt 与 verify_guards.sh，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
     }
   ],
   "blacklist": [
@@ -388,7 +401,9 @@
     "[command-palette-power-actions-01] 当前未对 RunDoctorCopyReport / CheckUpdatesNow 的异步 GPUI 调度链路做带 UI 窗口的集成测试，建议合入后在本地桌面环境触发一次 ⌘K 实际执行验证剪贴板写入与 Toast 提示。",
     "[command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。",
     "[brew-services-diagnostics-and-logs-01] 内置折叠控制台抽屉（src/views/brew_console.rs）按倒序（最新行在上）展示最近 80 条记录；当前已保留标准正序写入（摘要→stdout→stderr）以保证「复制日志 / Copy Log」符合时间顺序，若后续希望单次服务的 stdout+stderr 都达 40 行时顶部仍直接可见摘要标题，可在控制台视图增加分组卡片或调节展示条数。",
-    "[brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。"
+    "[brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。",
+    "[updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。",
+    "[updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。"
   ],
   "rounds": [
     {
@@ -457,9 +472,37 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "updates-changelog-preview-and-restore-all-01",
+      "slug": "updates-changelog-preview-and-restore-all",
+      "title": "软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复",
+      "commit_sha": "2dfee1089f9dfcc29973a107612a9d784e9a0aee",
+      "gate": "guards+check.sh",
+      "duration": "286.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、workspace clippy、cargo fmt 与 verify_guards.sh，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "updates-changelog-preview-and-restore-all-01",
+      "slug": "updates-changelog-preview-and-restore-all",
+      "title": "软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复",
+      "commit_sha": "2dfee1089f9dfcc29973a107612a9d784e9a0aee",
+      "gate": "guards+check.sh",
+      "duration": "286.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、workspace clippy、cargo fmt 与 verify_guards.sh，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -468,10 +511,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`8`
-- **已交付项数**：`24`
+- **已交付项数**：`25`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`64`
+- **待收官清零挂账数**：`66`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -500,6 +543,7 @@ LEDGER_STATE_END -->
 | 22 | `rollback-vault-center-and-prune-01` | 回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理 | `28c78d1e` | guards+check.sh | 334.1s | 完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault |
 | 23 | `command-palette-power-actions-01` | 全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检 | `1a95bc70` | guards+check.sh | 317.5s | 完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown |
 | 24 | `brew-services-diagnostics-and-logs-01` | Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制 | `3ee92144` | guards+check.sh | 252.3s | 完成 Homebrew 后台服务 plist 诊断、尾部日志限流直览与 Markdown 诊断单复制：在 crates/appcycle-core/src/brew_manage/diagnostics.rs 实现安全 plist 解析（复用 plist_safe）、8 KiB / 40 行限流与拒绝符号链接/FIFO 的尾部日志读取、控制字符净化及双语 Markdown/控制台格式化；在 src |
+| 25 | `updates-changelog-preview-and-restore-all-01` | 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复 | `2dfee108` | guards+check.sh | 286.3s | 已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -566,6 +610,8 @@ LEDGER_STATE_END -->
 62. [command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。
 63. [brew-services-diagnostics-and-logs-01] 内置折叠控制台抽屉（src/views/brew_console.rs）按倒序（最新行在上）展示最近 80 条记录；当前已保留标准正序写入（摘要→stdout→stderr）以保证「复制日志 / Copy Log」符合时间顺序，若后续希望单次服务的 stdout+stderr 都达 40 行时顶部仍直接可见摘要标题，可在控制台视图增加分组卡片或调节展示条数。
 64. [brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。
+65. [updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。
+66. [updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
