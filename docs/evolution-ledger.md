@@ -121,6 +121,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "updates-report-and-batch-toolchain-01",
+      "slug": "updates-report-and-batch-toolchain",
+      "title": "软件更新中心待更新报告导出与开发工具链批量升级",
+      "commit_sha": "3b8d20984273785b7636b90c66c92159c900d0d2",
+      "gate": "guards+check.sh",
+      "duration": "383.7s",
+      "touches_ui": true,
+      "summary": "已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JSON、复制工具链命令及串行批量升级工具链能力，并完成 src/i18n/updates.rs 中英双语文案对齐；提交 commit 81544c25ca8a056d838ed78199497d239c91f8a6 并导出验证通过隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
     }
   ],
   "blacklist": [
@@ -162,7 +175,10 @@
     "[apfs-snapshot-create-and-export-01] 未在隔离分支内执行真实 /usr/bin/tmutil localsnapshot 创建（避免在宿主产生快照副作用及潜在权限弹窗），已通过单元测试覆盖日期解析、双语提示、Markdown 表格与 0o600 原子 JSON 导出逻辑。",
     "[apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \\\"AppCycle\\\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。",
     "[apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。",
-    "[apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。"
+    "[apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。",
+    "[updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 \"AppCycle\"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains(\"AppCycle\") 失败（与本票改动无关，合入主仓后复测）。",
+    "[updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。",
+    "[updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。"
   ],
   "rounds": [
     {
@@ -191,8 +207,22 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "updates-report-and-batch-toolchain-01",
+      "slug": "updates-report-and-batch-toolchain",
+      "title": "软件更新中心待更新报告导出与开发工具链批量升级",
+      "commit_sha": "3b8d20984273785b7636b90c66c92159c900d0d2",
+      "gate": "guards+check.sh",
+      "duration": "383.7s",
+      "touches_ui": true,
+      "summary": "已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JSON、复制工具链命令及串行批量升级工具链能力，并完成 src/i18n/updates.rs 中英双语文案对齐；提交 commit 81544c25ca8a056d838ed78199497d239c91f8a6 并导出验证通过隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "runtime-ports-open-and-export-01",
@@ -219,6 +249,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "updates-report-and-batch-toolchain-01",
+      "slug": "updates-report-and-batch-toolchain",
+      "title": "软件更新中心待更新报告导出与开发工具链批量升级",
+      "commit_sha": "3b8d20984273785b7636b90c66c92159c900d0d2",
+      "gate": "guards+check.sh",
+      "duration": "383.7s",
+      "touches_ui": true,
+      "summary": "已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JSON、复制工具链命令及串行批量升级工具链能力，并完成 src/i18n/updates.rs 中英双语文案对齐；提交 commit 81544c25ca8a056d838ed78199497d239c91f8a6 并导出验证通过隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
     }
   ]
 }
@@ -229,10 +272,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`3`
-- **已交付项数**：`9`
+- **已交付项数**：`10`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`30`
+- **待收官清零挂账数**：`33`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -246,6 +289,7 @@ LEDGER_STATE_END -->
 | 7 | `space-lens-custom-folder-export-01` | 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出 | `b0e376d5` | guards+check.sh | 254.7s | 已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapsho |
 | 8 | `runtime-ports-open-and-export-01` | 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览 | `1ab3ee01` | guards+check.sh | 276.2s | 已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports |
 | 9 | `apfs-snapshot-create-and-export-01` | APFS 本地快照一键创建与 Markdown/JSON 审计导出 | `95d8c81a` | guards+check.sh | 286.5s | 完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出 |
+| 10 | `updates-report-and-batch-toolchain-01` | 软件更新中心待更新报告导出与开发工具链批量升级 | `3b8d2098` | guards+check.sh | 383.7s | 已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JS |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -278,6 +322,9 @@ LEDGER_STATE_END -->
 28. [apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \"AppCycle\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。
 29. [apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。
 30. [apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。
+31. [updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 "AppCycle"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains("AppCycle") 失败（与本票改动无关，合入主仓后复测）。
+32. [updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。
+33. [updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
