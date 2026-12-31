@@ -108,11 +108,64 @@ impl AppCycleView {
                 visible_all.is_empty(),
             ));
 
+        let report_empty = visible_all.is_empty();
+        let copy_md_btn = div()
+            .id("btn-copy-updates-md")
+            .px(px(10.0))
+            .py(px(8.0))
+            .rounded(px(9.0))
+            .bg(if report_empty { p.track } else { p.surface })
+            .border_1()
+            .border_color(p.border)
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .text_color(if report_empty {
+                p.text_subtle
+            } else {
+                p.text_muted
+            })
+            .when(!report_empty, |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(p.surface_hover))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.copy_updates_markdown_action(cx);
+                    }))
+            })
+            .child(i18n::btn_copy_md(loc));
+
+        let export_json_btn = div()
+            .id("btn-export-updates-json")
+            .px(px(10.0))
+            .py(px(8.0))
+            .rounded(px(9.0))
+            .bg(if report_empty { p.track } else { p.surface })
+            .border_1()
+            .border_color(p.border)
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .text_color(if report_empty {
+                p.text_subtle
+            } else {
+                p.text_muted
+            })
+            .when(!report_empty, |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(p.surface_hover))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.export_updates_json_action(cx);
+                    }))
+            })
+            .child(i18n::btn_export_json(loc));
+
         let header_actions = div()
             .flex()
             .items_center()
             .gap(px(8.0))
             .child(check_btn)
+            .child(copy_md_btn)
+            .child(export_json_btn)
             .child(update_all_btn);
 
         let upd_subtitle = i18n::updates_subtitle(
@@ -203,6 +256,112 @@ impl AppCycleView {
                 self.batch_upgrade_progress.clone(),
                 |d, (cur, total, ratio, label)| {
                     d.child(self.render_batch_upgrade_banner(cur, total, ratio, label))
+                },
+            )
+            .when(
+                !self.show_ignored_updates
+                    && toolchain_count > 0
+                    && matches!(
+                        self.update_source_filter,
+                        UpdateSource::All | UpdateSource::Toolchain
+                    ),
+                |d| {
+                    let tc_disabled = self.settings.offline_mode || self.upgrading_all;
+                    d.child(
+                        card(p)
+                            .px(px(14.0))
+                            .py(px(10.0))
+                            .bg(p.surface_elevated)
+                            .border_color(p.border)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .min_w(px(0.0))
+                                    .child(badge(
+                                        UpdateSource::Toolchain.label(),
+                                        p.accent_soft,
+                                        p.accent_text,
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(p.text_muted)
+                                            .overflow_hidden()
+                                            .child(i18n::toolchain_batch_summary(
+                                                loc,
+                                                toolchain_count,
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .id("btn-copy-toolchain-cmds")
+                                            .px(px(10.0))
+                                            .py(px(6.0))
+                                            .rounded(px(8.0))
+                                            .bg(if tc_disabled { p.track } else { p.surface })
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .whitespace_nowrap()
+                                            .text_color(if tc_disabled {
+                                                p.text_subtle
+                                            } else {
+                                                p.text_muted
+                                            })
+                                            .when(!tc_disabled, |btn| {
+                                                btn.cursor_pointer()
+                                                    .hover(|s| s.bg(p.surface_hover))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.copy_toolchain_commands_action(cx);
+                                                    }))
+                                            })
+                                            .child(i18n::btn_copy_toolchain_cmds(loc)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-upgrade-toolchain-all")
+                                            .px(px(12.0))
+                                            .py(px(6.0))
+                                            .rounded(px(8.0))
+                                            .bg(if tc_disabled { p.track } else { p.accent })
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .whitespace_nowrap()
+                                            .text_color(if tc_disabled {
+                                                p.text_subtle
+                                            } else {
+                                                rgb(0xffffff)
+                                            })
+                                            .when(!tc_disabled, |btn| {
+                                                btn.cursor_pointer()
+                                                    .hover(|s| s.opacity(0.92))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.start_batch_toolchain_upgrade(cx);
+                                                    }))
+                                            })
+                                            .child(i18n::btn_upgrade_toolchain_all(
+                                                loc,
+                                                toolchain_count,
+                                                self.settings.offline_mode,
+                                                self.upgrading_all,
+                                            )),
+                                    ),
+                            ),
+                    )
                 },
             )
             .when(self.show_ignored_updates, |d| {

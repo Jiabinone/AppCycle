@@ -4,11 +4,25 @@ use appcycle_core::UpdateSource;
 use appcycle_core::discover::DiscoverSource;
 use appcycle_core::i18n::{Locale, pick_for};
 
+macro_rules! tr_u {
+    ($name:ident, $zh:literal, $en:literal) => {
+        pub fn $name(loc: Locale) -> &'static str {
+            pick_for(loc, $zh, $en)
+        }
+    };
+}
+
+macro_rules! tr_fmt {
+    ($name:ident($($arg:ident: $ty:ty),*), $zh:literal, $en:literal) => {
+        pub fn $name(loc: Locale, $($arg: $ty),*) -> String {
+            if loc == Locale::ZhHans { format!($zh) } else { format!($en) }
+        }
+    };
+}
+
 // --- 更新中心头部与按钮 ---
 
-pub fn page_title(loc: Locale) -> &'static str {
-    pick_for(loc, "软件更新", "Updates")
-}
+tr_u!(page_title, "软件更新", "Updates");
 
 pub fn btn_check_updates(loc: Locale, checking: bool) -> &'static str {
     if checking {
@@ -212,79 +226,50 @@ pub fn updates_empty_state(
 
 // --- 更新行操作与提示 ---
 
-pub fn btn_skip_version(loc: Locale) -> &'static str {
-    pick_for(loc, "跳过此版", "Skip")
-}
-
-pub fn history_skip_title(loc: Locale, name: &str, ver: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("跳过 {} 版本 {}", name, ver),
-        Locale::En => format!("Skipped {} v{}", name, ver),
-    }
-}
-
-pub fn history_skip_detail(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "后续发布更高版本时将重新提醒",
-        "Will remind again when a newer version is released",
-    )
-}
-
-pub fn toast_skipped_version(loc: Locale, name: &str, ver: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("已跳过 {} v{}", name, ver),
-        Locale::En => format!("Skipped {} v{}", name, ver),
-    }
-}
-
-pub fn btn_ignore(loc: Locale) -> &'static str {
-    pick_for(loc, "忽略", "Ignore")
-}
-
-pub fn history_ignore_title(loc: Locale, name: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("忽略 {} 更新", name),
-        Locale::En => format!("Ignored updates for {}", name),
-    }
-}
-
-pub fn history_ignore_detail(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "可在「软件更新 → 已忽略」随时恢复",
-        "Restore anytime under Updates → Ignored",
-    )
-}
-
-pub fn toast_ignored_app(loc: Locale, name: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("已永久忽略 {} 更新", name),
-        Locale::En => format!("Permanently ignored updates for {}", name),
-    }
-}
-
-pub fn btn_browser_download(loc: Locale) -> &'static str {
-    pick_for(loc, "浏览器下载", "Download")
-}
-
-pub fn toast_opened_browser(loc: Locale, name: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("已在浏览器打开 {} 下载链接", name),
-        Locale::En => format!("Opened download link for {} in browser", name),
-    }
-}
-
-pub fn btn_open_store(loc: Locale) -> &'static str {
-    pick_for(loc, "打开商店", "Open Store")
-}
-
-pub fn toast_opened_store(loc: Locale, name: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("已打开 App Store 更新 {}", name),
-        Locale::En => format!("Opened App Store to update {}", name),
-    }
-}
+tr_u!(btn_skip_version, "跳过此版", "Skip");
+tr_fmt!(
+    history_skip_title(name: &str, ver: &str),
+    "跳过 {name} 版本 {ver}",
+    "Skipped {name} v{ver}"
+);
+tr_u!(
+    history_skip_detail,
+    "后续发布更高版本时将重新提醒",
+    "Will remind again when a newer version is released"
+);
+tr_fmt!(
+    toast_skipped_version(name: &str, ver: &str),
+    "已跳过 {name} v{ver}",
+    "Skipped {name} v{ver}"
+);
+tr_u!(btn_ignore, "忽略", "Ignore");
+tr_fmt!(
+    history_ignore_title(name: &str),
+    "忽略 {name} 更新",
+    "Ignored updates for {name}"
+);
+tr_u!(
+    history_ignore_detail,
+    "可在「软件更新 → 已忽略」随时恢复",
+    "Restore anytime under Updates → Ignored"
+);
+tr_fmt!(
+    toast_ignored_app(name: &str),
+    "已永久忽略 {name} 更新",
+    "Permanently ignored updates for {name}"
+);
+tr_u!(btn_browser_download, "浏览器下载", "Download");
+tr_fmt!(
+    toast_opened_browser(name: &str),
+    "已在浏览器打开 {name} 下载链接",
+    "Opened download link for {name} in browser"
+);
+tr_u!(btn_open_store, "打开商店", "Open Store");
+tr_fmt!(
+    toast_opened_store(name: &str),
+    "已打开 App Store 更新 {name}",
+    "Opened App Store to update {name}"
+);
 
 pub fn btn_row_update(
     loc: Locale,
@@ -310,99 +295,66 @@ pub fn btn_row_update(
 
 // --- 更新执行与 mas / Sparkle / Homebrew 操作 ---
 
-pub fn toast_offline_mas(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "当前处于离线模式，请关闭离线模式后再安装 mas",
-        "Offline mode is enabled; disable it before installing mas",
-    )
-}
-
-pub fn toast_installing_mas(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "正在通过 Homebrew 安装 mas CLI…",
-        "Installing mas CLI via Homebrew…",
-    )
-}
-
-pub fn history_install_mas_title(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "安装 mas (Mac App Store CLI)",
-        "Installed mas (Mac App Store CLI)",
-    )
-}
-
-pub fn history_install_mas_detail(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "来源：Homebrew Formula · 已启用原生 App Store 更新检测",
-        "Source: Homebrew Formula · Native App Store update detection enabled",
-    )
-}
-
-pub fn toast_mas_cmd_copied(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "已复制 `brew install mas`，在终端执行完成后点击「重新检测」即可启用",
-        "Copied `brew install mas`. Run it in Terminal, then click Recheck",
-    )
-}
-
-pub fn toast_mas_cmd_copy_failed(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "复制失败，请在终端手动运行：brew install mas",
-        "Copy failed. Run manually in Terminal: brew install mas",
-    )
-}
-
-pub fn toast_mas_detected(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "已检测到 mas CLI，正在刷新 App Store 更新…",
-        "mas CLI detected, refreshing App Store updates…",
-    )
-}
-
-pub fn toast_mas_not_found(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "尚未检测到 mas（期望位于 /opt/homebrew/bin/mas 或 /usr/local/bin/mas）",
-        "mas not found (expected at /opt/homebrew/bin/mas or /usr/local/bin/mas)",
-    )
-}
-
-pub fn progress_mas_upgrading(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "正在调用 mas 升级 App Store 应用…",
-        "Upgrading App Store app via mas…",
-    )
-}
-
-pub fn history_upgrade_ver(loc: Locale, name: &str, ver: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("升级 {} → {}", name, ver),
-        Locale::En => format!("Upgraded {} → {}", name, ver),
-    }
-}
-
-pub fn history_source_mas(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "来源：Mac App Store (mas)",
-        "Source: Mac App Store (mas)",
-    )
-}
-
-pub fn toast_mas_upgraded(loc: Locale, name: &str, ver: &str) -> String {
-    match loc {
-        Locale::ZhHans => format!("{} 已通过 mas 升级至 {}！", name, ver),
-        Locale::En => format!("{} upgraded to {} via mas", name, ver),
-    }
-}
+tr_u!(
+    toast_offline_mas,
+    "当前处于离线模式，请关闭离线模式后再安装 mas",
+    "Offline mode is enabled; disable it before installing mas"
+);
+tr_u!(
+    toast_installing_mas,
+    "正在通过 Homebrew 安装 mas CLI…",
+    "Installing mas CLI via Homebrew…"
+);
+tr_u!(
+    history_install_mas_title,
+    "安装 mas (Mac App Store CLI)",
+    "Installed mas (Mac App Store CLI)"
+);
+tr_u!(
+    history_install_mas_detail,
+    "来源：Homebrew Formula · 已启用原生 App Store 更新检测",
+    "Source: Homebrew Formula · Native App Store update detection enabled"
+);
+tr_u!(
+    toast_mas_cmd_copied,
+    "已复制 `brew install mas`，在终端执行完成后点击「重新检测」即可启用",
+    "Copied `brew install mas`. Run it in Terminal, then click Recheck"
+);
+tr_u!(
+    toast_mas_cmd_copy_failed,
+    "复制失败，请在终端手动运行：brew install mas",
+    "Copy failed. Run manually in Terminal: brew install mas"
+);
+tr_u!(
+    toast_mas_detected,
+    "已检测到 mas CLI，正在刷新 App Store 更新…",
+    "mas CLI detected, refreshing App Store updates…"
+);
+tr_u!(
+    toast_mas_not_found,
+    "尚未检测到 mas（期望位于 /opt/homebrew/bin/mas 或 /usr/local/bin/mas）",
+    "mas not found (expected at /opt/homebrew/bin/mas or /usr/local/bin/mas)"
+);
+tr_u!(
+    progress_mas_upgrading,
+    "正在调用 mas 升级 App Store 应用…",
+    "Upgrading App Store app via mas…"
+);
+tr_fmt!(
+    history_upgrade_ver(name: &str, ver: &str),
+    "升级 {name} → {ver}",
+    "Upgraded {name} → {ver}"
+);
+tr_u!(
+    history_source_mas,
+    "来源：Mac App Store (mas)",
+    "Source: Mac App Store (mas)"
+);
+tr_fmt!(
+    toast_mas_upgraded(name: &str, ver: &str),
+    "{name} 已通过 mas 升级至 {ver}！",
+    "{name} upgraded to {ver} via mas"
+);
 
 pub fn toast_mas_fallback_store(loc: Locale, name: &str) -> String {
     match loc {
@@ -702,5 +654,141 @@ pub fn toast_action_failed(loc: Locale, err: &str) -> String {
     match loc {
         Locale::ZhHans => format!("操作失败：{}", err),
         Locale::En => format!("Action failed: {}", err),
+    }
+}
+
+// --- 更新清单导出与工具链批量升级 ---
+
+tr_u!(btn_copy_md, "复制清单", "Copy MD");
+tr_u!(btn_export_json, "导出 JSON", "Export JSON");
+tr_u!(btn_copy_toolchain_cmds, "复制工具链命令", "Copy Commands");
+tr_u!(
+    toast_no_tc_cmds,
+    "暂无可执行的开发工具链升级命令",
+    "No toolchain upgrade commands available"
+);
+tr_u!(
+    toast_tc_offline,
+    "离线模式已开启，无法批量升级工具链",
+    "Offline mode enabled; cannot upgrade toolchains"
+);
+tr_fmt!(
+    toast_copied_md(count: usize),
+    "已复制 {count} 项待更新清单（Markdown）到剪贴板",
+    "Copied {count} pending updates (Markdown) to clipboard"
+);
+tr_fmt!(
+    toast_exported_json(path: &str),
+    "已导出待更新 JSON：{path}",
+    "Exported updates JSON: {path}"
+);
+tr_fmt!(
+    toast_copied_tc_cmds(count: usize),
+    "已复制 {count} 条工具链升级命令到剪贴板",
+    "Copied {count} toolchain upgrade commands to clipboard"
+);
+tr_fmt!(
+    toast_tc_batch_start(total: usize),
+    "开始批量升级 {total} 项开发工具链…",
+    "Starting batch upgrade for {total} toolchains…"
+);
+tr_fmt!(
+    tc_batch_queued(idx_1: usize, total: usize),
+    "排队中（{idx_1}/{total}）…",
+    "Queued ({idx_1}/{total})…"
+);
+tr_fmt!(
+    tc_batch_progress(name: &str, idx_1: usize, total: usize),
+    "正在升级 {name} ({idx_1}/{total})…",
+    "Upgrading {name} ({idx_1}/{total})…"
+);
+tr_fmt!(
+    tc_batch_history_title(ok: usize, total: usize),
+    "批量升级开发工具链 ({ok}/{total})",
+    "Batch Upgrade Toolchains ({ok}/{total})"
+);
+
+pub fn btn_upgrade_toolchain_all(
+    loc: Locale,
+    count: usize,
+    offline: bool,
+    upgrading: bool,
+) -> String {
+    if upgrading {
+        return pick_for(loc, "批量升级中…", "Upgrading…").into();
+    }
+    if offline {
+        return pick_for(loc, "离线模式", "Offline").into();
+    }
+    if loc == Locale::ZhHans {
+        format!("升级工具链 ({count})")
+    } else {
+        format!("Upgrade Toolchain ({count})")
+    }
+}
+
+pub fn toolchain_batch_summary(loc: Locale, count: usize) -> String {
+    if loc == Locale::ZhHans {
+        format!("检测到 {count} 项开发工具链可批量升级或导出命令")
+    } else {
+        format!(
+            "{count} dev toolchain {} ready to upgrade or copy",
+            if count == 1 { "update" } else { "updates" }
+        )
+    }
+}
+
+pub fn tc_batch_history_detail(
+    loc: Locale,
+    ok_list: &[String],
+    fail_list: &[(String, String)],
+) -> String {
+    let sep = pick_for(loc, "、", ", ");
+    if fail_list.is_empty() {
+        return if loc == Locale::ZhHans {
+            format!("已升级：{}", ok_list.join(sep))
+        } else {
+            format!("Upgraded: {}", ok_list.join(sep))
+        };
+    }
+    let fails: Vec<&str> = fail_list.iter().map(|(n, _)| n.as_str()).collect();
+    if loc == Locale::ZhHans {
+        format!(
+            "成功 {} 项（{}）· 失败 {} 项（{}）",
+            ok_list.len(),
+            ok_list.join(sep),
+            fail_list.len(),
+            fails.join(sep)
+        )
+    } else {
+        format!(
+            "{} succeeded ({}) · {} failed ({})",
+            ok_list.len(),
+            ok_list.join(sep),
+            fail_list.len(),
+            fails.join(sep)
+        )
+    }
+}
+
+pub fn toast_tc_batch_done(loc: Locale, ok_cnt: usize, fail_list: &[(String, String)]) -> String {
+    if fail_list.is_empty() {
+        return if loc == Locale::ZhHans {
+            format!("工具链批量升级完成：全部 {ok_cnt} 项已更新")
+        } else {
+            format!("Toolchain batch upgrade complete: {ok_cnt} updated")
+        };
+    }
+    let (n, e) = &fail_list[0];
+    if loc == Locale::ZhHans {
+        format!(
+            "工具链批量升级完成：成功 {ok_cnt} 项，失败 {} 项（{n}：{e}）",
+            fail_list.len()
+        )
+    } else {
+        format!(
+            "Toolchain batch finished: {ok_cnt} ok, {} failed ({n}: {e})",
+            fail_list.len()
+        )
     }
 }

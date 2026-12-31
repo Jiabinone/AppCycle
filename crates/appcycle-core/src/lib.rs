@@ -64,6 +64,7 @@ mod toolchain_probe_ext;
 pub mod trash;
 mod unix_peer;
 pub mod update_verify;
+pub mod updates_report;
 pub mod vendor_feeds;
 mod vendor_feeds_ext;
 pub mod watcher;

@@ -535,4 +535,232 @@ impl AppCycleView {
         })
         .detach();
     }
+
+    /// 将当前可见待更新列表渲染为 Markdown 并复制到系统剪贴板。
+    pub(crate) fn copy_updates_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        let visible = self.visible_updates();
+        let md = appcycle_core::updates_report::format_updates_markdown(&visible, loc);
+        match appcycle_core::process::copy_to_clipboard(&md) {
+            Ok(()) => self.set_toast(i18n::toast_copied_md(loc, visible.len()), cx),
+            Err(e) => self.set_toast(i18n::toast_action_failed(loc, &e), cx),
+        }
+    }
+
+    /// 在后台线程将当前可见待更新列表原子导出为 JSON 至 Downloads 目录。
+    pub(crate) fn export_updates_json_action(&mut self, cx: &mut Context<Self>) {
+        let visible = self.visible_updates();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { appcycle_core::updates_report::export_updates_json(&visible) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(path) => {
+                        let short = appcycle_core::fs_utils::shorten_home(&path);
+                        view.set_toast(i18n::toast_exported_json(loc, &short), cx);
+                    }
+                    Err(e) => view.set_toast(i18n::toast_action_failed(loc, &e), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 生成并复制全部待更新开发工具链的终端升级命令脚本。
+    pub(crate) fn copy_toolchain_commands_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        let visible = self.visible_updates();
+        let Some(script) = appcycle_core::updates_report::format_toolchain_upgrade_script(&visible)
+        else {
+            self.set_toast(i18n::toast_no_tc_cmds(loc), cx);
+            return;
+        };
+        let count = script.lines().count();
+        match appcycle_core::process::copy_to_clipboard(&script) {
+            Ok(()) => self.set_toast(i18n::toast_copied_tc_cmds(loc, count), cx),
+            Err(e) => self.set_toast(i18n::toast_action_failed(loc, &e), cx),
+        }
+    }
+
+    /// 依次串行升级全部可见开发工具链更新项，复用批量升级锁与顶部进度横幅。
+    pub(crate) fn start_batch_toolchain_upgrade(&mut self, cx: &mut Context<Self>) {
+        if self.upgrading_all {
+            return;
+        }
+        let loc = current_locale();
+        if self.settings.offline_mode {
+            self.set_toast(i18n::toast_tc_offline(loc), cx);
+            return;
+        }
+        let visible = self.visible_updates();
+        let queue: Vec<UpdateItem> = visible
+            .into_iter()
+            .filter(|u| {
+                u.source == UpdateSource::Toolchain
+                    && !self.active_updates.contains_key(&u.stable_key())
+            })
+            .collect();
+        if queue.is_empty() {
+            self.set_toast(i18n::toast_no_tc_cmds(loc), cx);
+            return;
+        }
+
+        let total = queue.len();
+        self.upgrading_all = true;
+        for (idx, item) in queue.iter().enumerate() {
+            let key = item.stable_key();
+            let msg = if idx == 0 {
+                i18n::tc_batch_progress(loc, &item.name, 1, total)
+            } else {
+                i18n::tc_batch_queued(loc, idx + 1, total)
+            };
+            self.active_updates
+                .insert(key, (if idx == 0 { 0.15 } else { 0.0 }, msg));
+        }
+        self.batch_upgrade_progress = Some((
+            1,
+            total,
+            0.05,
+            i18n::tc_batch_progress(loc, &queue[0].name, 1, total),
+        ));
+        self.set_toast(i18n::toast_tc_batch_start(loc, total), cx);
+
+        cx.spawn(async move |this, cx| {
+            let mut succeeded: Vec<String> = Vec::new();
+            let mut failed: Vec<(String, String)> = Vec::new();
+
+            for (idx, item) in queue.into_iter().enumerate() {
+                let ukey = item.stable_key();
+                let pkg_label = item.name.clone();
+                let pkg_spec = item
+                    .package_name
+                    .clone()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+
+                let _ = this.update(cx, |view, cx| {
+                    let loc = current_locale();
+                    let ratio = ((idx as f32 + 0.15) / total as f32).clamp(0.05, 0.99);
+                    let msg = i18n::tc_batch_progress(loc, &pkg_label, idx + 1, total);
+                    view.active_updates
+                        .insert(ukey.clone(), (0.25, msg.clone()));
+                    view.batch_upgrade_progress = Some((idx + 1, total, ratio, msg));
+                    cx.notify();
+                });
+
+                let res = if pkg_spec.is_empty() {
+                    Err(i18n::toast_no_tc_cmds(current_locale()).to_string())
+                } else {
+                    cx.background_executor()
+                        .spawn(async move {
+                            appcycle_core::toolchain::upgrade_toolchain_item(&pkg_spec)
+                        })
+                        .await
+                };
+
+                let _ = this.update(cx, |view, cx| {
+                    view.active_updates.remove(&ukey);
+                    match res {
+                        Ok(_) => {
+                            succeeded.push(pkg_label.clone());
+                            view.updates.retain(|u| u.stable_key() != ukey);
+                            save_snapshot_cache(&appcycle_core::SystemSnapshot {
+                                apps: view.apps.clone(),
+                                updates: view.updates.clone(),
+                                cleanup_items: view.cleanup_items.clone(),
+                                startup_items: view.startup_items.clone(),
+                                fda_granted: view.fda_granted,
+                            });
+                            view.sync_tray_status(cx);
+                        }
+                        Err(err) => failed.push((pkg_label.clone(), err)),
+                    }
+                    let done_ratio = ((idx + 1) as f32 / total as f32).clamp(0.05, 1.0);
+                    view.batch_upgrade_progress = Some((
+                        (idx + 1).min(total),
+                        total,
+                        done_ratio,
+                        i18n::tc_batch_progress(
+                            current_locale(),
+                            &pkg_label,
+                            (idx + 1).min(total),
+                            total,
+                        ),
+                    ));
+                    cx.notify();
+                });
+            }
+
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                view.upgrading_all = false;
+                view.batch_upgrade_progress = None;
+                let ok_cnt = succeeded.len();
+                if ok_cnt > 0 {
+                    view.push_history(
+                        HistoryKind::Update,
+                        i18n::tc_batch_history_title(loc, ok_cnt, total),
+                        i18n::tc_batch_history_detail(loc, &succeeded, &failed),
+                        None,
+                    );
+                }
+                view.set_toast(i18n::toast_tc_batch_done(loc, ok_cnt, &failed), cx);
+                view.sync_tray_status(cx);
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use appcycle_core::Locale;
+
+    use crate::i18n::updates as i18n;
+
+    #[test]
+    fn updates_report_and_batch_toolchain_i18n_align_zh_and_en() {
+        assert_eq!(i18n::btn_copy_md(Locale::ZhHans), "复制清单");
+        assert_eq!(i18n::btn_copy_md(Locale::En), "Copy MD");
+        assert_eq!(i18n::btn_export_json(Locale::ZhHans), "导出 JSON");
+        assert_eq!(i18n::btn_export_json(Locale::En), "Export JSON");
+        assert_eq!(
+            i18n::btn_copy_toolchain_cmds(Locale::ZhHans),
+            "复制工具链命令"
+        );
+        assert_eq!(i18n::btn_copy_toolchain_cmds(Locale::En), "Copy Commands");
+
+        assert_eq!(
+            i18n::btn_upgrade_toolchain_all(Locale::ZhHans, 3, false, false),
+            "升级工具链 (3)"
+        );
+        assert_eq!(
+            i18n::btn_upgrade_toolchain_all(Locale::En, 3, false, false),
+            "Upgrade Toolchain (3)"
+        );
+        assert_eq!(
+            i18n::btn_upgrade_toolchain_all(Locale::En, 3, true, false),
+            "Offline"
+        );
+        assert_eq!(
+            i18n::btn_upgrade_toolchain_all(Locale::ZhHans, 3, false, true),
+            "批量升级中…"
+        );
+
+        assert!(i18n::toolchain_batch_summary(Locale::En, 1).contains("1 dev toolchain update"));
+        assert!(i18n::toolchain_batch_summary(Locale::En, 2).contains("2 dev toolchain updates"));
+
+        let done_ok = i18n::toast_tc_batch_done(Locale::En, 2, &[]);
+        assert!(done_ok.contains("2 updated"));
+        let done_err = i18n::toast_tc_batch_done(
+            Locale::ZhHans,
+            1,
+            &[("ruff".into(), "network error".into())],
+        );
+        assert!(done_err.contains("成功 1 项，失败 1 项"));
+    }
 }
