@@ -657,6 +657,19 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "updates-selective-batch-and-skip-running-01",
+      "slug": "updates-selective-batch-and-skip-running",
+      "title": "软件更新中心多选定向批量升级与跳过运行中应用",
+      "commit_sha": "b1c1a77cdfeaf8f6a7eead5ce50a474e7bc99e20",
+      "gate": "guards+check.sh",
+      "duration": "491.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect_safe_selectable_keys 并补充 7 项核心单测；在 src/views/updates_page/batch_bar.rs 与 src/views/updates_page.rs 实现「跳过运行中」与「多选」胶囊、卡片左侧原生 checkbox 与运行中徽标、顶部批量工具条（勾选安全可升级、串行升级选中、批量忽略选中、清空），并已提交（6ba647522868ac0e40603abb6c03d923e25f802e）及导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
     }
   ],
   "blacklist": [
@@ -797,7 +810,10 @@
     "[runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。",
     "[runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。",
     "[history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。",
-    "[history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。"
+    "[history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。",
+    "[updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh",
+    "[updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项",
+    "[updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）"
   ],
   "rounds": [
     {
@@ -938,8 +954,22 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "updates-selective-batch-and-skip-running-01",
+      "slug": "updates-selective-batch-and-skip-running",
+      "title": "软件更新中心多选定向批量升级与跳过运行中应用",
+      "commit_sha": "b1c1a77cdfeaf8f6a7eead5ce50a474e7bc99e20",
+      "gate": "guards+check.sh",
+      "duration": "491.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect_safe_selectable_keys 并补充 7 项核心单测；在 src/views/updates_page/batch_bar.rs 与 src/views/updates_page.rs 实现「跳过运行中」与「多选」胶囊、卡片左侧原生 checkbox 与运行中徽标、顶部批量工具条（勾选安全可升级、串行升级选中、批量忽略选中、清空），并已提交（6ba647522868ac0e40603abb6c03d923e25f802e）及导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "runtime-ports-exposure-and-batch-release-01",
@@ -966,6 +996,19 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "updates-selective-batch-and-skip-running-01",
+      "slug": "updates-selective-batch-and-skip-running",
+      "title": "软件更新中心多选定向批量升级与跳过运行中应用",
+      "commit_sha": "b1c1a77cdfeaf8f6a7eead5ce50a474e7bc99e20",
+      "gate": "guards+check.sh",
+      "duration": "491.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect_safe_selectable_keys 并补充 7 项核心单测；在 src/views/updates_page/batch_bar.rs 与 src/views/updates_page.rs 实现「跳过运行中」与「多选」胶囊、卡片左侧原生 checkbox 与运行中徽标、顶部批量工具条（勾选安全可升级、串行升级选中、批量忽略选中、清空），并已提交（6ba647522868ac0e40603abb6c03d923e25f802e）及导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav updates"
+      ]
     }
   ]
 }
@@ -976,10 +1019,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`17`
-- **已交付项数**：`51`
+- **已交付项数**：`52`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`129`
+- **待收官清零挂账数**：`132`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1035,6 +1078,7 @@ LEDGER_STATE_END -->
 | 49 | `adopt-center-filter-and-brewfile-01` | Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出 | `4bc92083` | guards+check.sh | 301.3s | 按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全 |
 | 50 | `runtime-ports-exposure-and-batch-release-01` | 本地端口雷达安全暴露审计与开发端口一键批量释放 | `7b438718` | guards+check.sh | 388.0s | 已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposur |
 | 51 | `history-filter-and-retention-prune-01` | 操作历史中心组合筛选与安全保留裁剪 | `e4c2e091` | guards+check.sh | 349.1s | 完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 |
+| 52 | `updates-selective-batch-and-skip-running-01` | 软件更新中心多选定向批量升级与跳过运行中应用 | `b1c1a77c` | guards+check.sh | 491.9s | 已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1166,6 +1210,9 @@ LEDGER_STATE_END -->
 127. [runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。
 128. [history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。
 129. [history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。
+130. [updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh
+131. [updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项
+132. [updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
