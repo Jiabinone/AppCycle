@@ -681,6 +681,7 @@ impl AppCycleView {
 
     pub(crate) fn render_brew_uses_button(
         &self,
+        id_prefix: &'static str,
         idx: usize,
         pkg: &str,
         is_cask: bool,
@@ -694,8 +695,10 @@ impl AppCycleView {
         let pkg_c = pkg.to_string();
         Some(
             div()
-                .id(("brew-pkg-uses", idx))
+                .id((id_prefix, idx))
                 .cursor_pointer()
+                .flex_shrink_0()
+                .whitespace_nowrap()
                 .px(px(8.0))
                 .py(px(3.0))
                 .rounded(px(6.0))

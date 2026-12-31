@@ -366,7 +366,13 @@ impl AppCycleView {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.0))
-                                .children(self.render_brew_uses_button(i, &pkg_c, is_cask, cx))
+                                .children(self.render_brew_uses_button(
+                                    "brew-pkg-uses",
+                                    i,
+                                    &pkg_c,
+                                    is_cask,
+                                    cx,
+                                ))
                                 .child(
                                     div()
                                         .id((rm_pfx, i))
@@ -452,6 +458,7 @@ impl AppCycleView {
                                         .child((*pkg).clone()),
                                 ),
                         )
+                        .children(self.render_brew_uses_button("brew-dep-uses", i, pkg, false, cx))
                         .into_any_element()
                 })
                 .collect::<Vec<_>>(),

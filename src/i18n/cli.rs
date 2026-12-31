@@ -32,7 +32,7 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
   appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
-  appcycle ps [--orphans] [--cpu] [--limit N] [--json]
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
                                      查看统一内存压力、应用家族真实内存排行或孤儿后台进程
   appcycle ports [PORT] [--kill] [--force] [--json]
                                      零 lsof 查看本机监听端口或指定端口一键释放
@@ -67,7 +67,7 @@ Usage:
   appcycle space [PATH] [--json]     Analyze physical disk usage for a directory (default: ~)
   appcycle rollbacks [--json]        List all APFS pre-update snapshots
   appcycle defaults [--json]         Show default handlers for common file types and URL schemes
-  appcycle ps [--orphans] [--cpu] [--limit N] [--json]
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
                                      Inspect unified memory pressure, top app families, or orphan processes
   appcycle ports [PORT] [--kill] [--force] [--json]
                                      List local listening ports (no lsof) or terminate a port's process
@@ -684,5 +684,17 @@ pub fn doctor_suggested_cmd(cmd: &str, loc: Locale) -> String {
     match loc {
         Locale::ZhHans => format!("      建议执行: {}", cmd),
         Locale::En => format!("      Suggested: {}", cmd),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_text_includes_ps_markdown_in_both_locales() {
+        let expected = "appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]";
+        assert!(help_text("0.1.0", Locale::ZhHans).contains(expected));
+        assert!(help_text("0.1.0", Locale::En).contains(expected));
     }
 }

@@ -31,6 +31,7 @@ pub(crate) struct NativeConfirmModal {
     pub(crate) detail: String,
     pub(crate) confirm_label: String,
     pub(crate) danger: bool,
+    pub(crate) confirm_disabled: bool,
     pub(crate) action: ConfirmModalAction,
     pub(crate) done_tx: Option<SyncSender<()>>,
 }
@@ -199,6 +200,7 @@ impl AppCycleView {
                         detail: req.detail,
                         confirm_label: req.confirm_label,
                         danger: false,
+                        confirm_disabled: false,
                         action: ConfirmModalAction::SyncReply(Some(req.reply_tx)),
                         done_tx: Some(done_tx),
                     });
@@ -238,6 +240,13 @@ impl AppCycleView {
     }
 
     pub(crate) fn accept_native_confirm_modal(&mut self, cx: &mut Context<Self>) {
+        if self
+            .confirm_modal
+            .as_ref()
+            .is_some_and(|m| m.confirm_disabled)
+        {
+            return;
+        }
         let Some(mut modal) = self.confirm_modal.take() else {
             return;
         };
@@ -269,6 +278,7 @@ impl AppCycleView {
         };
         let p = self.p();
         let danger = modal.danger;
+        let disabled = modal.confirm_disabled;
         let icon_path = crate::views::bundled_asset_path(if self.settings.dark_mode {
             "icon_dark_128.png"
         } else {
@@ -381,23 +391,32 @@ impl AppCycleView {
                                     }))
                                     .child(tm::btn_cancel_esc(current_locale())),
                             )
-                            .child(
-                                div()
+                            .child({
+                                let ok_btn = div()
                                     .id("native-confirm-ok-btn")
-                                    .cursor_pointer()
                                     .px(px(15.0))
                                     .py(px(7.0))
                                     .rounded(px(8.0))
-                                    .bg(if danger { p.danger } else { p.accent })
                                     .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(0xffffff))
-                                    .hover(|s| s.opacity(0.92))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.accept_native_confirm_modal(cx);
-                                    }))
-                                    .child(modal.confirm_label.clone()),
-                            ),
+                                    .font_weight(FontWeight::MEDIUM);
+                                if disabled {
+                                    ok_btn
+                                        .bg(p.surface_elevated)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_color(p.text_subtle)
+                                } else {
+                                    ok_btn
+                                        .cursor_pointer()
+                                        .bg(if danger { p.danger } else { p.accent })
+                                        .text_color(rgb(0xffffff))
+                                        .hover(|s| s.opacity(0.92))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.accept_native_confirm_modal(cx);
+                                        }))
+                                }
+                                .child(modal.confirm_label.clone())
+                            }),
                     ),
             )
             .into_any_element()

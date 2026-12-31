@@ -13,6 +13,13 @@ use std::path::PathBuf;
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, modals as tm, pick_for};
 
+fn should_disable_slim_confirm(estimate: Result<&SlimEstimate, &str>) -> bool {
+    matches!(
+        estimate,
+        Ok(est) if est.blocked_reason.is_some() || est.binary_count == 0
+    )
+}
+
 fn format_slim_estimate_detail(
     loc: Locale,
     slim_name: &str,
@@ -161,6 +168,7 @@ impl AppCycleView {
             detail: format_slim_estimate_detail(loc, &slim_name, None),
             confirm_label: tm::slim_confirm_btn(loc),
             danger: true,
+            confirm_disabled: false,
             action: crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
                 app_id,
                 slim_path,
@@ -189,11 +197,10 @@ impl AppCycleView {
                 if !is_same_slim_modal {
                     return;
                 }
-                modal.detail = format_slim_estimate_detail(
-                    current_locale(),
-                    &slim_name_bg,
-                    Some(estimate_res.as_ref().map_err(|e| e.as_str())),
-                );
+                let est_ref = estimate_res.as_ref().map_err(|e| e.as_str());
+                modal.detail =
+                    format_slim_estimate_detail(current_locale(), &slim_name_bg, Some(est_ref));
+                modal.confirm_disabled = should_disable_slim_confirm(est_ref);
                 cx.notify();
             });
         })
@@ -492,5 +499,33 @@ mod tests {
             format_slim_estimate_detail(Locale::En, "Demo", Some(Err("boom")))
                 .contains("Space estimation failed: boom")
         );
+    }
+
+    #[test]
+    fn disables_slim_confirm_when_blocked_or_zero_binaries() {
+        let blocked = SlimEstimate {
+            binary_count: 2,
+            total_universal_bytes: 200,
+            estimated_reclaim_bytes: 100,
+            blocked_reason: Some("MAS blocked".to_string()),
+        };
+        assert!(should_disable_slim_confirm(Ok(&blocked)));
+
+        let zero = SlimEstimate {
+            binary_count: 0,
+            total_universal_bytes: 0,
+            estimated_reclaim_bytes: 0,
+            blocked_reason: None,
+        };
+        assert!(should_disable_slim_confirm(Ok(&zero)));
+
+        let ready = SlimEstimate {
+            binary_count: 3,
+            total_universal_bytes: 300,
+            estimated_reclaim_bytes: 150,
+            blocked_reason: None,
+        };
+        assert!(!should_disable_slim_confirm(Ok(&ready)));
+        assert!(!should_disable_slim_confirm(Err("estimate failed")));
     }
 }
