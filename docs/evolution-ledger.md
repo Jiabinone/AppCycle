@@ -873,6 +873,17 @@
       "touches_ui": false,
       "summary": "已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_path 防同秒覆写并保留目录非软链及 0o600 原子写入守卫；按 TDD 先红后绿补齐 7 个模块的同秒重复导出与软链跳过单测。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings 与 cargo test --locked -p appcycle-core（501 passed; 0 failed），并提交导出且校验隔离 bundle（cae4b1b063414aa83a8fa8e7e628c6c14cc8068f）。",
       "ui_qa_views": []
+    },
+    {
+      "id": "cli-apps-inventory-and-inspect-01",
+      "slug": "cli-apps-inventory-and-inspect",
+      "title": "无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`)",
+      "commit_sha": "ad2aaeead1dbafdfe6ce11ee7a5b4c4a821e286e",
+      "gate": "guards+check.sh",
+      "duration": "738.3s",
+      "touches_ui": false,
+      "summary": "已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 name > 唯一包含匹配，含多候选双语报错）及深度检视聚合与双语 Markdown/CSV 导出（AppDeepInspectPayload、build_app_deep_inspect、format_app_deep_inspect_markdown，复用 format_apps_inventory_markdown 与 format_apps_inventory_csv）；在 src/cli_apps.rs 与 src/cli.rs 接入 `appcycle apps` 与 `appcycle apps inspect <target> [--security]`，覆盖互斥格式校验、枚举/整数参数校验与终端输出消毒，并全部通过 fmt、verify_guards、workspace clippy (-D warnings)、appcycle-core 499 项单测及 appcycle bin cli 42 项单测，已导出并校验隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -1053,7 +1064,9 @@
     "[ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。",
     "[ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。",
     "[core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。",
-    "[core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。"
+    "[core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。",
+    "[cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。",
+    "[cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。"
   ],
   "rounds": [
     {
@@ -1262,6 +1275,17 @@
       "touches_ui": false,
       "summary": "已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_path 防同秒覆写并保留目录非软链及 0o600 原子写入守卫；按 TDD 先红后绿补齐 7 个模块的同秒重复导出与软链跳过单测。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings 与 cargo test --locked -p appcycle-core（501 passed; 0 failed），并提交导出且校验隔离 bundle（cae4b1b063414aa83a8fa8e7e628c6c14cc8068f）。",
       "ui_qa_views": []
+    },
+    {
+      "id": "cli-apps-inventory-and-inspect-01",
+      "slug": "cli-apps-inventory-and-inspect",
+      "title": "无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`)",
+      "commit_sha": "ad2aaeead1dbafdfe6ce11ee7a5b4c4a821e286e",
+      "gate": "guards+check.sh",
+      "duration": "738.3s",
+      "touches_ui": false,
+      "summary": "已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 name > 唯一包含匹配，含多候选双语报错）及深度检视聚合与双语 Markdown/CSV 导出（AppDeepInspectPayload、build_app_deep_inspect、format_app_deep_inspect_markdown，复用 format_apps_inventory_markdown 与 format_apps_inventory_csv）；在 src/cli_apps.rs 与 src/cli.rs 接入 `appcycle apps` 与 `appcycle apps inspect <target> [--security]`，覆盖互斥格式校验、枚举/整数参数校验与终端输出消毒，并全部通过 fmt、verify_guards、workspace clippy (-D warnings)、appcycle-core 499 项单测及 appcycle bin cli 42 项单测，已导出并校验隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": []
@@ -1273,10 +1297,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`22`
-- **已交付项数**：`68`
+- **已交付项数**：`69`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`169`
+- **待收官清零挂账数**：`171`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1349,6 +1373,7 @@ LEDGER_STATE_END -->
 | 66 | `updates-toolchain-inventory-drawer-01` | 软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出 | `3891f6c2` | guards+check.sh | 472.0s | 已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packages、filter_toolchain_ |
 | 67 | `ui-modularize-esc-consistency-and-palette-01` | UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐 | `ff9852b2` | guards+check.sh | 246.6s | 已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 |
 | 68 | `core-export-helpers-unify-and-dedup-01` | 核心层导出辅助收敛与全量防同秒覆写加固 | `876d69e5` | guards+core-fmt+clippy+test | 257.8s | 已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_pat |
+| 69 | `cli-apps-inventory-and-inspect-01` | 无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`) | `ad2aaeea` | guards+check.sh | 738.3s | 已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 nam |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1520,6 +1545,8 @@ LEDGER_STATE_END -->
 167. [ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。
 168. [core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。
 169. [core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。
+170. [cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。
+171. [cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
