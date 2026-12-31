@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 18,
+  "last_completed_round": 19,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1035,49 +1035,19 @@
       "visual_qa": "PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craft=3.18, exit_code=0，二级筛选栏与",
       "delivered_total": 54,
       "at": "2026-12-31T23:10:37+08:00"
+    },
+    {
+      "round": 19,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；runtime_en_light REJECT (vis",
+      "delivered_total": 57,
+      "at": "2026-12-31T23:19:26+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "cli-large-files-and-snapshots-ops-01",
-      "slug": "cli-large-files-and-snapshots-ops",
-      "title": "无头 CLI 空间与 APFS 快照运维升级",
-      "commit_sha": "6bd8e4de6372c3b0bbfef503b05583989b101962",
-      "gate": "guards+check.sh",
-      "duration": "923.0s",
-      "touches_ui": false,
-      "summary": "完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 src/cli_evolution_ops.rs 并在 src/cli_evolution.rs 接入委托调用，升级 large-files（--dir/--kind/--stale-days/--duplicates/--markdown/--json 及严格参数校验）与 snapshots（--prune-keep/--prune-older-days 默认只读 dry-run 预演、--apply --yes 双重安全门禁、--markdown/--json），同步更新 src/i18n/cli.rs 中英文帮助文案，并通过 verify_guards.sh、cargo fmt --check、workspace clippy 及定向单元测试（appcycle cli 33 passed、appcycle-core large_files 21 passed），导出并校验隔离 git bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "app-capabilities-schemes-inspector-01",
-      "slug": "app-capabilities-schemes-inspector",
-      "title": "应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型",
-      "commit_sha": "f26b736f05c0e9ddbb0efaf5409d5cb6b2ae6b7c",
-      "gate": "guards+check.sh",
-      "duration": "289.0s",
-      "touches_ui": true,
-      "summary": "已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundOnly、URL Schemes 去重保序、扩展名归一化与通配符过滤、UTI 去重排序、8 MiB 大小限制、应用分类双语映射与 Markdown 报告生成），并在 src/views/app_detail_extra/capabilities.rs 及 app_detail_extra.rs 接入默认折叠、按需异步加载缓存、URL Scheme 一键复制、18 枚扩展名折叠/展开与报告复制 UI 卡片。已完成 verify_guards.sh、cargo fmt、workspace clippy --no-deps、appcycle UI capabilities 单元测试（3/3）及 appcycle-core 全部单元测试（450/450），并提交生成且校验通过隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "discover-preinstall-preview-drawer-01",
-      "slug": "discover-preinstall-preview-drawer",
-      "title": "应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制",
-      "commit_sha": "081bcb26b43c5105ecd89229ff55fb33520d9ad8",
-      "gate": "guards+check.sh",
-      "duration": "350.7s",
-      "touches_ui": true,
-      "summary": "已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "discover-preinstall-preview-drawer-01",
@@ -1100,7 +1070,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`18`
+- **最近完成轮次**：`19`
 - **已交付项数**：`57`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1343,3 +1313,4 @@ LEDGER_STATE_END -->
 | R16 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 48 | `2026-12-31T22:47:57+08:00` |
 | R17 | 3 | PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_l | 51 | `2026-12-31T22:54:51+08:00` |
 | R18 | 3 | PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craf | 54 | `2026-12-31T23:10:37+08:00` |
+| R19 | 3 | MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；r | 57 | `2026-12-31T23:19:26+08:00` |
