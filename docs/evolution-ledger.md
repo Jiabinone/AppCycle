@@ -97,7 +97,14 @@
       ]
     }
   ],
-  "blacklist": [],
+  "blacklist": [
+    {
+      "id": "security-audit-export-01",
+      "title": "安全审计合规态势可视化与 Markdown/JSON 报告导出",
+      "reason": "BudgetExceeded (1500s): budget of 1500 s exceeded",
+      "at": "2026-12-31T20:46:51+08:00"
+    }
+  ],
   "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     "[history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 \"AppCycle\"）下断言 cwd.contains(\"AppCycle\") 失败，需合入主仓后在主仓跑全量检查复核。",
@@ -168,7 +175,7 @@ LEDGER_STATE_END -->
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`2`
 - **已交付项数**：`7`
-- **已剥离黑名单项数**：`0`
+- **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
 - **待收官清零挂账数**：`22`
 
@@ -208,7 +215,9 @@ LEDGER_STATE_END -->
 22. [space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。
 
 ## 已剥离黑名单
-（暂无）
+| ID | 标题 | 原因 | 时间 |
+| --- | --- | --- | --- |
+| `security-audit-export-01` | 安全审计合规态势可视化与 Markdown/JSON 报告导出 | BudgetExceeded (1500s): budget of 1500 s exceeded | `2026-12-31T20:46:51+08:00` |
 
 ## UI_QA_DEFERRED 延迟视觉验收队列
 （暂无）
