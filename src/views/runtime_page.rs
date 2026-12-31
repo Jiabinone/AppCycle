@@ -14,6 +14,9 @@ use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::RuntimeSubTab;
 use crate::ui::{badge, card, progress_bar, section_header};
 
+#[path = "runtime_page/report_actions.rs"]
+mod report_actions;
+
 impl AppCycleView {
     pub(crate) fn render_runtime_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = current_locale();
@@ -388,6 +391,8 @@ impl AppCycleView {
                     div()
                         .id(("runtime-sub-tab", i))
                         .cursor_pointer()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
                         .px(px(12.0))
                         .py(px(6.0))
                         .rounded(px(8.0))
@@ -415,26 +420,36 @@ impl AppCycleView {
             .when(cur != RuntimeSubTab::Ports, |d| {
                 d.child(
                     div()
-                        .id("runtime-sort-toggle")
-                        .cursor_pointer()
-                        .px(px(10.0))
-                        .py(px(5.0))
-                        .rounded(px(8.0))
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.border)
-                        .hover(|s| s.bg(p.surface_hover))
-                        .text_size(px(12.0))
-                        .text_color(p.text_muted)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.runtime.sort_by_cpu = !this.runtime.sort_by_cpu;
-                            cx.notify();
-                        }))
-                        .child(if self.runtime.sort_by_cpu {
-                            pick_for(loc, "排序：CPU 占用 ↓", "Sort: CPU ↓")
-                        } else {
-                            pick_for(loc, "排序：物理内存 ↓", "Sort: Memory ↓")
-                        }),
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(self.render_runtime_report_actions(cx))
+                        .child(
+                            div()
+                                .id("runtime-sort-toggle")
+                                .cursor_pointer()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .px(px(10.0))
+                                .py(px(5.0))
+                                .rounded(px(8.0))
+                                .bg(p.surface)
+                                .border_1()
+                                .border_color(p.border)
+                                .hover(|s| s.bg(p.surface_hover))
+                                .text_size(px(12.0))
+                                .text_color(p.text_muted)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.runtime.sort_by_cpu = !this.runtime.sort_by_cpu;
+                                    cx.notify();
+                                }))
+                                .child(if self.runtime.sort_by_cpu {
+                                    pick_for(loc, "排序：CPU 占用 ↓", "Sort: CPU ↓")
+                                } else {
+                                    pick_for(loc, "排序：物理内存 ↓", "Sort: Memory ↓")
+                                }),
+                        ),
                 )
             })
             .into_any_element()

@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::proc_ffi::query_pid_live_identity;
-use appcycle_core::runtime::{PortKillOutcome, sample_runtime_once, terminate_single_process};
+use appcycle_core::runtime::{
+    PortKillOutcome, format_runtime_markdown, sample_runtime_once, terminate_single_process,
+};
 use appcycle_core::{AppSettings, format_size, scan_fast, serialize_pretty_json};
 
 use crate::cli::{cli_println, has_flag, parse_u32_flag, print_json, validate_flags};
-use crate::i18n::{cli as i18n_cli, current_locale};
+use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
 fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Duration) -> bool {
     let step = Duration::from_millis(50);
@@ -29,28 +31,65 @@ fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Duration) -> bool
     }
 }
 
-pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
-    if let Err(e) = validate_flags(rest, &["--orphans", "--cpu", "--json"], &["--limit"]) {
-        eprintln!("{}", e);
-        return ExitCode::FAILURE;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PsCliOptions {
+    pub only_orphans: bool,
+    pub sort_cpu: bool,
+    pub as_json: bool,
+    pub as_markdown: bool,
+    pub limit: usize,
+}
+
+pub(crate) fn parse_ps_options(
+    rest: &[String],
+    as_json: bool,
+    loc: Locale,
+) -> Result<PsCliOptions, String> {
+    validate_flags(
+        rest,
+        &["--orphans", "--cpu", "--json", "--markdown"],
+        &["--limit"],
+    )?;
+    let limit = match parse_u32_flag(rest, "--limit", 25)? {
+        0 => return Err(i18n_cli::err_limit_must_be_positive(loc).to_string()),
+        n => n as usize,
+    };
+    let json_flag = as_json || has_flag(rest, "--json");
+    let as_markdown = has_flag(rest, "--markdown");
+    if json_flag && as_markdown {
+        return Err(i18n_cli::err_doctor_conflicting_formats(loc).to_string());
     }
-    let limit = match parse_u32_flag(rest, "--limit", 25) {
-        Ok(0) => {
-            eprintln!("{}", i18n_cli::err_limit_must_be_positive(current_locale()));
-            return ExitCode::FAILURE;
-        }
-        Ok(n) => n as usize,
+    Ok(PsCliOptions {
+        only_orphans: has_flag(rest, "--orphans"),
+        sort_cpu: has_flag(rest, "--cpu"),
+        as_json: json_flag,
+        as_markdown,
+        limit,
+    })
+}
+
+pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
+    let loc = current_locale();
+    let opts = match parse_ps_options(rest, as_json, loc) {
+        Ok(o) => o,
         Err(e) => {
             eprintln!("{}", e);
             return ExitCode::FAILURE;
         }
     };
-    let only_orphans = has_flag(rest, "--orphans");
-    let sort_cpu = has_flag(rest, "--cpu");
+    let only_orphans = opts.only_orphans;
+    let sort_cpu = opts.sort_cpu;
+    let limit = opts.limit;
 
     let settings = AppSettings::load();
     let fast = scan_fast(&settings);
     let mut snap = sample_runtime_once(&fast.apps, &fast.startup_items, false, true);
+
+    if opts.as_markdown {
+        let md = format_runtime_markdown(&snap, sort_cpu, only_orphans, limit, loc);
+        cli_println!("{}", md.trim_end_matches('\n'));
+        return ExitCode::SUCCESS;
+    }
 
     if sort_cpu {
         snap.families.sort_by(|a, b| {
@@ -65,7 +104,7 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
         });
     }
 
-    if as_json {
+    if opts.as_json {
         snap.orphans.truncate(limit);
         if only_orphans {
             return print_json(serialize_pretty_json(&snap.orphans));
@@ -73,8 +112,6 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
         snap.families.truncate(limit);
         return print_json(serialize_pretty_json(&snap));
     }
-
-    let loc = current_locale();
     let mem = snap.memory;
     cli_println!(
         "{}",
@@ -349,5 +386,45 @@ mod tests {
     fn cli_ps_rejects_zero_limit_and_unknown_flags() {
         assert_eq!(run_cli_ps(&s(&["--limit", "0"]), false), ExitCode::FAILURE);
         assert_eq!(run_cli_ps(&s(&["--bogus"]), false), ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn cli_ps_accepts_markdown_and_rejects_json_markdown_conflict() {
+        let opts = parse_ps_options(
+            &s(&["--orphans", "--cpu", "--markdown", "--limit", "10"]),
+            false,
+            Locale::En,
+        )
+        .expect("markdown with orphans, cpu, and limit should parse");
+        assert_eq!(
+            opts,
+            PsCliOptions {
+                only_orphans: true,
+                sort_cpu: true,
+                as_json: false,
+                as_markdown: true,
+                limit: 10,
+            }
+        );
+
+        let err_en = parse_ps_options(&s(&["--json", "--markdown"]), true, Locale::En)
+            .expect_err("json + markdown must conflict");
+        assert_eq!(err_en, i18n_cli::err_doctor_conflicting_formats(Locale::En));
+
+        let err_zh = parse_ps_options(&s(&["--json", "--markdown"]), false, Locale::ZhHans)
+            .expect_err("inline --json + --markdown must conflict");
+        assert_eq!(
+            err_zh,
+            i18n_cli::err_doctor_conflicting_formats(Locale::ZhHans)
+        );
+
+        assert_eq!(
+            run_cli_ps(&s(&["--json", "--markdown"]), true),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            run_cli_ps(&s(&["--json", "--markdown"]), false),
+            ExitCode::FAILURE
+        );
     }
 }
