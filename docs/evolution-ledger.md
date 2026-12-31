@@ -911,6 +911,19 @@
         "--nav history",
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "custom-sources-github-autofill-and-health-01",
+      "slug": "custom-sources-github-autofill-and-health",
+      "title": "Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检",
+      "commit_sha": "3087d9a08cd800c541a6dc367c3c971f2e813521",
+      "gate": "guards+check.sh",
+      "duration": "476.4s",
+      "touches_ui": true,
+      "summary": "完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_source_modal/health.rs 与弹窗/表单极薄接线实现表单一键识别、列表批量巡检按钮、状态徽章、一键复制直链及缓存清理，通过格式、护栏、clippy 零警告与相关单测并导出验证 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -1098,7 +1111,9 @@
     "[runtime-memory-cpu-telemetry-sparklines-01] 若后续需要更细粒度的时间轴回溯，可在 TelemetryPoint 或交互层补充悬停 Tooltip 展示单柱采样时间戳与瞬时数值。",
     "[ui-vault-preload-trend-kpi-and-peek-sync-01] src/views/rollback_vault_view/reset_backups.rs 拆分测试后经标准 rustfmt 格式化为 740 行（已满足 <= 800 行硬红线且较原 792 行减少 52 行），但未强行压到 <= 680 行；如需进一步降至 <= 680 行，后续可将文案生成辅助（confirm_copy/restore_outcome_copy/delete_outcome_copy）继续拆入独立子模块。",
     "[ui-vault-preload-trend-kpi-and-peek-sync-01] src/app_actions_clean.rs 中实际执行系统清理选中项的方法名为 run_cleanup（规格书描述中称为 clean_selected_items），已在 run_cleanup 路径完成 Peek 缓存失效接线；clean_app_cache 与 clean_pending_removal 处理应用残留，未并入 cleanup_items 的 Peek 失效范围。",
-    "[ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。"
+    "[ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。",
+    "[custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。",
+    "[custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。"
   ],
   "rounds": [
     {
@@ -1287,7 +1302,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "runtime-memory-cpu-telemetry-sparklines-01",
@@ -1314,6 +1329,19 @@
       "ui_qa_views": [
         "--nav history",
         "--nav cleanup"
+      ]
+    },
+    {
+      "id": "custom-sources-github-autofill-and-health-01",
+      "slug": "custom-sources-github-autofill-and-health",
+      "title": "Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检",
+      "commit_sha": "3087d9a08cd800c541a6dc367c3c971f2e813521",
+      "gate": "guards+check.sh",
+      "duration": "476.4s",
+      "touches_ui": true,
+      "summary": "完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_source_modal/health.rs 与弹窗/表单极薄接线实现表单一键识别、列表批量巡检按钮、状态徽章、一键复制直链及缓存清理，通过格式、护栏、clippy 零警告与相关单测并导出验证 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
       ]
     }
   ],
@@ -1344,6 +1372,19 @@
         "--nav history",
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "custom-sources-github-autofill-and-health-01",
+      "slug": "custom-sources-github-autofill-and-health",
+      "title": "Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检",
+      "commit_sha": "3087d9a08cd800c541a6dc367c3c971f2e813521",
+      "gate": "guards+check.sh",
+      "duration": "476.4s",
+      "touches_ui": true,
+      "summary": "完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_source_modal/health.rs 与弹窗/表单极薄接线实现表单一键识别、列表批量巡检按钮、状态徽章、一键复制直链及缓存清理，通过格式、护栏、clippy 零警告与相关单测并导出验证 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ]
 }
@@ -1354,10 +1395,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`23`
-- **已交付项数**：`71`
+- **已交付项数**：`72`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`176`
+- **待收官清零挂账数**：`178`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1433,6 +1474,7 @@ LEDGER_STATE_END -->
 | 69 | `cli-apps-inventory-and-inspect-01` | 无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`) | `ad2aaeea` | guards+check.sh | 738.3s | 已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 nam |
 | 70 | `runtime-memory-cpu-telemetry-sparklines-01` | 运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯 | `e6080f35` | guards+check.sh | 327.5s | 已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一 |
 | 71 | `ui-vault-preload-trend-kpi-and-peek-sync-01` | UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步 | `88488eb8` | guards+check.sh | 387.1s | 已完成单票 ui-vault-preload-trend-kpi-and-peek-sync-01：拆分回滚保险箱重置备份单测并在进入回滚快照页时联动预加载重置备份计数；在空间趋势双基线对比模式下将第 4 张 KPI 卡片标题动态切换为“对比区间时长 / Comparison Span”；在系统清理完成删除后同步失效对应路径的 Peek 缓存与展开/加载状态。全部检查（fmt、verify_gua |
+| 72 | `custom-sources-github-autofill-and-health-01` | Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检 | `3087d9a0` | guards+check.sh | 476.4s | 完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_sou |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1611,6 +1653,8 @@ LEDGER_STATE_END -->
 174. [ui-vault-preload-trend-kpi-and-peek-sync-01] src/views/rollback_vault_view/reset_backups.rs 拆分测试后经标准 rustfmt 格式化为 740 行（已满足 <= 800 行硬红线且较原 792 行减少 52 行），但未强行压到 <= 680 行；如需进一步降至 <= 680 行，后续可将文案生成辅助（confirm_copy/restore_outcome_copy/delete_outcome_copy）继续拆入独立子模块。
 175. [ui-vault-preload-trend-kpi-and-peek-sync-01] src/app_actions_clean.rs 中实际执行系统清理选中项的方法名为 run_cleanup（规格书描述中称为 clean_selected_items），已在 run_cleanup 路径完成 Peek 缓存失效接线；clean_app_cache 与 clean_pending_removal 处理应用残留，未并入 cleanup_items 的 Peek 失效范围。
 176. [ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。
+177. [custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。
+178. [custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
