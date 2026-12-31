@@ -1,10 +1,9 @@
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::storage_trend::{
-    AppStorageDelta, AppStoragePoint, StorageBaseline, StorageDiffReport, TimelineBarPoint,
-    build_timeline_points, clear_baselines, delete_baseline_by_id, diff_current_against_baseline,
-    export_storage_diff_json_to_downloads, find_matching_app_id, format_elapsed_for,
-    format_signed_bytes, format_storage_diff_markdown, load_baselines,
+    StorageBaseline, StorageDiffReport, TimelineBarPoint, build_timeline_points, clear_baselines,
+    delete_baseline_by_id, diff_current_against_baseline, export_storage_diff_json_to_downloads,
+    format_elapsed_for, format_signed_bytes, format_storage_diff_markdown, load_baselines,
     next_baseline_id_after_delete, record_manual_baseline,
 };
 use appcycle_core::{HistoryKind, format_size};
@@ -17,13 +16,12 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, storage_trend as i18n};
 use crate::theme::Palette;
-use crate::ui::{badge, card, progress_bar};
+use crate::ui::{badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
+mod breakdown;
+
 const MAX_PILL_BASELINES: usize = 30;
-const MAX_GROWING_ROWS: usize = 20;
-const MAX_SHRINKING_ROWS: usize = 10;
-const HIGH_GROWTH_BYTES: i64 = 500 * 1024 * 1024;
 
 fn txt(s: impl Into<String>, sz: f32, c: Rgba) -> Div {
     div().text_size(px(sz)).text_color(c).child(s.into())
@@ -620,174 +618,5 @@ impl AppCycleView {
                 )
                 .child(rec_btn)
             })
-    }
-
-    fn render_trend_breakdown(
-        &self,
-        diff: &StorageDiffReport,
-        loc: Locale,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let max_g = diff
-            .growing_apps
-            .first()
-            .map(|d| d.total_delta_bytes.max(1))
-            .unwrap_or(1) as f32;
-        let grow_rows = diff
-            .growing_apps
-            .iter()
-            .take(MAX_GROWING_ROWS)
-            .enumerate()
-            .map(|(i, d)| {
-                self.render_delta_row(
-                    "trend-grow",
-                    i,
-                    d,
-                    Some((d.total_delta_bytes.max(0) as f32 / max_g).clamp(0.05, 1.0)),
-                    cx,
-                )
-            });
-        let sec_head = |title: &'static str, len: usize, bg: Rgba, fg: Rgba| {
-            hstack(8.0)
-                .justify_between()
-                .child(semi(title, 14.0, p.text))
-                .child(badge(i18n::count_items(loc, len), bg, fg))
-        };
-        let growing_card = padded_card(p, 10.0)
-            .child(sec_head(
-                i18n::growing_section_title(loc),
-                diff.growing_apps.len(),
-                p.warning_soft,
-                p.warning,
-            ))
-            .when(diff.growing_apps.is_empty(), |d| {
-                d.child(txt(i18n::growing_empty(loc), 12.0, p.text_subtle).py(px(16.0)))
-            })
-            .children(grow_rows);
-
-        let shrinking_card = (!diff.shrinking_apps.is_empty()).then(|| {
-            let rows = diff
-                .shrinking_apps
-                .iter()
-                .take(MAX_SHRINKING_ROWS)
-                .enumerate()
-                .map(|(i, d)| self.render_delta_row("trend-shrink", i, d, None, cx));
-            padded_card(p, 8.0)
-                .child(sec_head(
-                    i18n::shrinking_section_title(loc),
-                    diff.shrinking_apps.len(),
-                    p.success_soft,
-                    p.success,
-                ))
-                .children(rows)
-        });
-
-        let changes_card = (!diff.added_apps.is_empty() || !diff.removed_apps.is_empty())
-            .then(|| self.render_changes_card(&diff.added_apps, &diff.removed_apps, loc, p, cx));
-
-        vstack(12.0)
-            .id("storage-trend-scroll")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .child(growing_card)
-            .when_some(shrinking_card, |d, el| d.child(el))
-            .when_some(changes_card, |d, el| d.child(el))
-    }
-
-    fn render_delta_row(
-        &self,
-        prefix: &'static str,
-        idx: usize,
-        delta: &AppStorageDelta,
-        grow_ratio: Option<f32>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (loc, p) = (current_locale(), self.p());
-        let (bg, fg) = match grow_ratio {
-            Some(_) if delta.total_delta_bytes >= HIGH_GROWTH_BYTES => (p.danger_soft, p.danger),
-            Some(_) => (p.warning_soft, p.warning),
-            None => (p.success_soft, p.success),
-        };
-        let split = i18n::split_detail(
-            loc,
-            &format_signed_bytes(delta.binary_delta_bytes),
-            &format_signed_bytes(delta.data_delta_bytes),
-        );
-        let app_id = find_matching_app_id(&self.apps, &delta.bundle_id, &delta.name);
-        let name_col = hstack(8.0)
-            .flex_1()
-            .min_w(px(0.0))
-            .overflow_hidden()
-            .child(
-                txt(delta.name.clone(), 13.0, p.text)
-                    .font_weight(FontWeight::MEDIUM)
-                    .truncate(),
-            )
-            .when(!delta.bundle_id.is_empty(), |d| {
-                d.child(txt(delta.bundle_id.clone(), 11.0, p.text_subtle).truncate())
-            });
-        let right_col = hstack(8.0)
-            .flex_shrink_0()
-            .child(txt(split, 11.0, p.text_muted))
-            .child(badge(format_signed_bytes(delta.total_delta_bytes), bg, fg));
-        let row = elevated_vstack(p, 9.0, 6.0)
-            .id((prefix, idx))
-            .px(px(10.0))
-            .py(px(if grow_ratio.is_some() { 10.0 } else { 8.0 }))
-            .child(
-                hstack(10.0)
-                    .justify_between()
-                    .child(name_col)
-                    .child(right_col),
-            )
-            .when_some(grow_ratio, |d, r| d.child(progress_bar(r, fg, p, 5.0)));
-        bind_focus_app(row, app_id, p, cx)
-    }
-
-    fn render_changes_card(
-        &self,
-        added: &[AppStoragePoint],
-        removed: &[AppStoragePoint],
-        loc: Locale,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let mut card_div =
-            padded_card(p, 10.0).child(semi(i18n::added_removed_section_title(loc), 14.0, p.text));
-        let groups = [
-            (true, added, i18n::added_group_label(loc, added.len())),
-            (
-                false,
-                removed,
-                i18n::removed_group_label(loc, removed.len()),
-            ),
-        ];
-        for (is_added, list, title) in groups {
-            if list.is_empty() {
-                continue;
-            }
-            let chips = list.iter().enumerate().map(|(i, a)| {
-                let sign = if is_added { '+' } else { '-' };
-                let lbl = format!("{sign} {} · {}", a.name, format_size(a.total_bytes()));
-                if is_added {
-                    let id = find_matching_app_id(&self.apps, &a.bundle_id, &a.name);
-                    let chip = badge(lbl, p.accent_soft, p.accent_text)
-                        .id(("trend-added-chip", i))
-                        .border_1()
-                        .border_color(p.border);
-                    bind_focus_app(chip, id, p, cx).into_any_element()
-                } else {
-                    badge(lbl, p.danger_soft, p.danger).into_any_element()
-                }
-            });
-            card_div = card_div.child(
-                vstack(6.0)
-                    .child(txt(title, 11.0, p.text_subtle))
-                    .child(div().flex().flex_wrap().gap(px(6.0)).children(chips)),
-            );
-        }
-        card_div
     }
 }
