@@ -924,6 +924,17 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "cli-brew-ops-and-diagnostics-01",
+      "slug": "cli-brew-ops-and-diagnostics",
+      "title": "无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`)",
+      "commit_sha": "0238ac707f06daf84d72fa2c8beb09c691bdff07",
+      "gate": "guards+check.sh",
+      "duration": "535.7s",
+      "touches_ui": false,
+      "summary": "已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremove/brewfile 与严格参数/互斥/包名校验）、更新 src/cli.rs 接线与 src/i18n/cli.rs 中英文帮助文案（含 appcycle apps 与扩展后的 appcycle brew），并通过 verify_guards、cargo fmt、workspace clippy、appcycle CLI 定向单测（46 passed）及 appcycle-core 全量单测（514 passed），已提交 b0a500f0d5b2ad2509015e169e3261bb56fb8a64 并导出校验隔离 bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -1113,7 +1124,9 @@
     "[ui-vault-preload-trend-kpi-and-peek-sync-01] src/app_actions_clean.rs 中实际执行系统清理选中项的方法名为 run_cleanup（规格书描述中称为 clean_selected_items），已在 run_cleanup 路径完成 Peek 缓存失效接线；clean_app_cache 与 clean_pending_removal 处理应用残留，未并入 cleanup_items 的 Peek 失效范围。",
     "[ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。",
     "[custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。",
-    "[custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。"
+    "[custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。",
+    "[cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。",
+    "[cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。"
   ],
   "rounds": [
     {
@@ -1311,7 +1324,19 @@
   ],
   "cleanup_batches_done": 8,
   "ui_since_last_qa": 0,
-  "pending_round_items": [],
+  "pending_round_items": [
+    {
+      "id": "cli-brew-ops-and-diagnostics-01",
+      "slug": "cli-brew-ops-and-diagnostics",
+      "title": "无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`)",
+      "commit_sha": "0238ac707f06daf84d72fa2c8beb09c691bdff07",
+      "gate": "guards+check.sh",
+      "duration": "535.7s",
+      "touches_ui": false,
+      "summary": "已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremove/brewfile 与严格参数/互斥/包名校验）、更新 src/cli.rs 接线与 src/i18n/cli.rs 中英文帮助文案（含 appcycle apps 与扩展后的 appcycle brew），并通过 verify_guards、cargo fmt、workspace clippy、appcycle CLI 定向单测（46 passed）及 appcycle-core 全量单测（514 passed），已提交 b0a500f0d5b2ad2509015e169e3261bb56fb8a64 并导出校验隔离 bundle。",
+      "ui_qa_views": []
+    }
+  ],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -1321,10 +1346,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`24`
-- **已交付项数**：`72`
+- **已交付项数**：`73`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`178`
+- **待收官清零挂账数**：`180`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1401,6 +1426,7 @@ LEDGER_STATE_END -->
 | 70 | `runtime-memory-cpu-telemetry-sparklines-01` | 运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯 | `e6080f35` | guards+check.sh | 327.5s | 已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一 |
 | 71 | `ui-vault-preload-trend-kpi-and-peek-sync-01` | UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步 | `88488eb8` | guards+check.sh | 387.1s | 已完成单票 ui-vault-preload-trend-kpi-and-peek-sync-01：拆分回滚保险箱重置备份单测并在进入回滚快照页时联动预加载重置备份计数；在空间趋势双基线对比模式下将第 4 张 KPI 卡片标题动态切换为“对比区间时长 / Comparison Span”；在系统清理完成删除后同步失效对应路径的 Peek 缓存与展开/加载状态。全部检查（fmt、verify_gua |
 | 72 | `custom-sources-github-autofill-and-health-01` | Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检 | `3087d9a0` | guards+check.sh | 476.4s | 完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_sou |
+| 73 | `cli-brew-ops-and-diagnostics-01` | 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`) | `0238ac70` | guards+check.sh | 535.7s | 已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremov |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1581,6 +1607,8 @@ LEDGER_STATE_END -->
 176. [ui-vault-preload-trend-kpi-and-peek-sync-01] 未在隔离分支内执行 .app 打包与 peekaboo 真实渲染截图验证（按契约留待合入主仓后统一检查）。
 177. [custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。
 178. [custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。
+179. [cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。
+180. [cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
