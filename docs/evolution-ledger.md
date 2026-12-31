@@ -134,6 +134,19 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "storage-trend-timeline-and-export-01",
+      "slug": "storage-trend-timeline-and-export",
+      "title": "空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出",
+      "commit_sha": "c6e7186e1dc06b3741567337ca298b928d0739f2",
+      "gate": "guards+check.sh",
+      "duration": "909.0s",
+      "touches_ui": true,
+      "summary": "完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdown 差异报告 `format_storage_diff_markdown` 与 `0o600` 防软链原子导出 `export_storage_diff_json_to_dir`/`export_storage_diff_json_to_downloads` 及单元测试），升级 `src/i18n/storage_trend.rs` 中英双语文案与 `src/views/storage_trend_view.rs` 交互视图（头部「复制报告 (MD)」/「导出 JSON」按钮、`>= 2` 基线交互式容量柱状时间轴、选中基线胶囊 `×` 单条删除与智能回退），并通过仓库护栏、`cargo fmt --check`、工作区 `cargo clippy --no-deps`、定向单元测试与隔离 Git Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
   "blacklist": [
@@ -178,7 +191,10 @@
     "[apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。",
     "[updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 \"AppCycle\"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains(\"AppCycle\") 失败（与本票改动无关，合入主仓后复测）。",
     "[updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。",
-    "[updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。"
+    "[updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。",
+    "[storage-trend-timeline-and-export-01] 合入主仓后需执行 Zero-Hijack `--nav history`（切换至空间趋势）视觉截图验收（按隔离工人契约未在 worker 内打包 .app 或运行 peekaboo）。",
+    "[storage-trend-timeline-and-export-01] `src/views/storage_trend_view.rs` 当前为 793 行（符合 <= 800 行上限）；若后续继续扩展更多交互卡片，建议将时间轴或导出面板拆为独立子模块。",
+    "[storage-trend-timeline-and-export-01] 全量跑 `cargo test --locked -p appcycle-core` 时，既有用例 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因隔离 worktree 路径不含 `AppCycle` 字样而失败（与本票无关），本票相关 `storage_trend`（9/9）与 `--bin appcycle`（36/36）全部通过。"
   ],
   "rounds": [
     {
@@ -207,7 +223,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "updates-report-and-batch-toolchain-01",
@@ -221,9 +237,36 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "storage-trend-timeline-and-export-01",
+      "slug": "storage-trend-timeline-and-export",
+      "title": "空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出",
+      "commit_sha": "c6e7186e1dc06b3741567337ca298b928d0739f2",
+      "gate": "guards+check.sh",
+      "duration": "909.0s",
+      "touches_ui": true,
+      "summary": "完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdown 差异报告 `format_storage_diff_markdown` 与 `0o600` 防软链原子导出 `export_storage_diff_json_to_dir`/`export_storage_diff_json_to_downloads` 及单元测试），升级 `src/i18n/storage_trend.rs` 中英双语文案与 `src/views/storage_trend_view.rs` 交互视图（头部「复制报告 (MD)」/「导出 JSON」按钮、`>= 2` 基线交互式容量柱状时间轴、选中基线胶囊 `×` 单条删除与智能回退），并通过仓库护栏、`cargo fmt --check`、工作区 `cargo clippy --no-deps`、定向单元测试与隔离 Git Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "storage-trend-timeline-and-export-01",
+      "slug": "storage-trend-timeline-and-export",
+      "title": "空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出",
+      "commit_sha": "c6e7186e1dc06b3741567337ca298b928d0739f2",
+      "gate": "guards+check.sh",
+      "duration": "909.0s",
+      "touches_ui": true,
+      "summary": "完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdown 差异报告 `format_storage_diff_markdown` 与 `0o600` 防软链原子导出 `export_storage_diff_json_to_dir`/`export_storage_diff_json_to_downloads` 及单元测试），升级 `src/i18n/storage_trend.rs` 中英双语文案与 `src/views/storage_trend_view.rs` 交互视图（头部「复制报告 (MD)」/「导出 JSON」按钮、`>= 2` 基线交互式容量柱状时间轴、选中基线胶囊 `×` 单条删除与智能回退），并通过仓库护栏、`cargo fmt --check`、工作区 `cargo clippy --no-deps`、定向单元测试与隔离 Git Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -232,10 +275,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`3`
-- **已交付项数**：`10`
+- **已交付项数**：`11`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`33`
+- **待收官清零挂账数**：`36`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -250,6 +293,7 @@ LEDGER_STATE_END -->
 | 8 | `runtime-ports-open-and-export-01` | 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览 | `1ab3ee01` | guards+check.sh | 276.2s | 已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports |
 | 9 | `apfs-snapshot-create-and-export-01` | APFS 本地快照一键创建与 Markdown/JSON 审计导出 | `95d8c81a` | guards+check.sh | 286.5s | 完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出 |
 | 10 | `updates-report-and-batch-toolchain-01` | 软件更新中心待更新报告导出与开发工具链批量升级 | `3b8d2098` | guards+check.sh | 383.7s | 已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JS |
+| 11 | `storage-trend-timeline-and-export-01` | 空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出 | `c6e7186e` | guards+check.sh | 909.0s | 完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdow |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -285,6 +329,9 @@ LEDGER_STATE_END -->
 31. [updates-report-and-batch-toolchain-01] 在隔离 worktree 路径（不含 "AppCycle"）下运行全量 -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd.contains("AppCycle") 失败（与本票改动无关，合入主仓后复测）。
 32. [updates-report-and-batch-toolchain-01] 按隔离分支交付契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图；合入主仓后需由主控在热缓存上执行完整 ./scripts/check.sh 与 --nav updates（中英文深浅色）Zero-Hijack 视觉快检。
 33. [updates-report-and-batch-toolchain-01] 当前 start_batch_toolchain_upgrade 串行调用 appcycle_core::toolchain::upgrade_toolchain_item，若未来需逐个显示工具链内部细粒度日志或传递 target_version 校验（如 Go 工具链），可进一步扩展带进度的核心接口。
+34. [storage-trend-timeline-and-export-01] 合入主仓后需执行 Zero-Hijack `--nav history`（切换至空间趋势）视觉截图验收（按隔离工人契约未在 worker 内打包 .app 或运行 peekaboo）。
+35. [storage-trend-timeline-and-export-01] `src/views/storage_trend_view.rs` 当前为 793 行（符合 <= 800 行上限）；若后续继续扩展更多交互卡片，建议将时间轴或导出面板拆为独立子模块。
+36. [storage-trend-timeline-and-export-01] 全量跑 `cargo test --locked -p appcycle-core` 时，既有用例 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因隔离 worktree 路径不含 `AppCycle` 字样而失败（与本票无关），本票相关 `storage_trend`（9/9）与 `--bin appcycle`（36/36）全部通过。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
