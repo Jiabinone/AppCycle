@@ -1,3 +1,4 @@
+pub mod preview;
 pub mod queue;
 
 use std::collections::HashSet;

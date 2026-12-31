@@ -1,5 +1,6 @@
 mod batch_queue;
 mod empty_state;
+mod preview_drawer;
 
 use std::collections::HashSet;
 
@@ -442,7 +443,7 @@ impl AppCycleView {
                         let action_label =
                             i18n::discover_action_label(loc, installing, needs_brew, item.source);
 
-                        card(p)
+                        let item_row = card(p)
                             .px(px(14.0))
                             .py(px(11.0))
                             .flex()
@@ -559,6 +560,7 @@ impl AppCycleView {
                                                 .child(i18n::btn_homepage(loc)),
                                         )
                                     })
+                                    .child(self.render_discover_inspect_button(idx, item, cx))
                                     .child(if item.installed {
                                         div()
                                             .px(px(12.0))
@@ -673,6 +675,16 @@ impl AppCycleView {
                                             .child(action_label)
                                             .into_any_element()
                                     }),
+                            );
+
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(item_row)
+                            .when_some(
+                                self.render_discover_preview_drawer(idx, item, cx),
+                                |d, drawer| d.child(drawer),
                             )
                     })),
             )
