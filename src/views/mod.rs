@@ -48,6 +48,7 @@ pub mod sudo_modal;
 pub mod tray_popover;
 pub mod tray_runtime_card;
 pub mod uninstall_modal;
+pub mod universal_slim_view;
 pub mod updates_actions;
 pub mod updates_banners;
 pub mod updates_ignored;

@@ -30,6 +30,9 @@ impl AppCycleView {
                 CleanupSubTab::ApfsSnapshots => {
                     self.render_apfs_snapshots_view(cx).into_any_element()
                 }
+                CleanupSubTab::UniversalSlim => {
+                    self.render_universal_slim_view(cx).into_any_element()
+                }
                 CleanupSubTab::System => div().into_any_element(),
             };
             return div()

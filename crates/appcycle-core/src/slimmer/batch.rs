@@ -1,9 +1,14 @@
 //! 全机 Universal (arm64 + x86_64) 二进制批量瘦身评估与安全执行引擎。
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use super::{estimate_universal_slim, slim_universal_app};
-use crate::fs_utils::{escape_markdown_cell, expand_home};
+use crate::fs_utils::{
+    compact_local_timestamp_now, escape_markdown_cell, expand_home, home_dir, unique_export_path,
+    write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::{AppEntry, AppSource, format_size};
 use crate::plist_safe::sanitize_terminal_text;
@@ -268,6 +273,51 @@ pub fn format_slim_report_markdown(
     }
 
     out
+}
+
+fn export_universal_slim_report_to_dir_at(
+    report: &UniversalSlimReport,
+    dir: &Path,
+    stamp: &str,
+    locale: Locale,
+) -> Result<String, String> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                locale,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    } else {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            format!(
+                "{}: {e}",
+                pick_for(
+                    locale,
+                    "创建导出目录失败",
+                    "Failed to create export directory"
+                )
+            )
+        })?;
+    }
+    let content = format_slim_report_markdown(report, usize::MAX, locale);
+    let path = unique_export_path(dir, &format!("AppCycle-Universal-Slim-{stamp}"), "md");
+    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// 将 Universal 二进制瘦身预估报告以 `0o600` 原子写入 `~/Downloads`（防符号链接与同秒覆盖）。
+pub fn export_universal_slim_report_to_downloads(
+    report: &UniversalSlimReport,
+    locale: Locale,
+) -> Result<String, String> {
+    let downloads = home_dir()
+        .map(|h| h.join("Downloads"))
+        .ok_or_else(|| crate::i18n_core::err_no_home_dir(locale))?;
+    let stamp = compact_local_timestamp_now();
+    export_universal_slim_report_to_dir_at(report, &downloads, &stamp, locale)
 }
 
 /// 安全批量瘦身：先过滤受限或正在运行的应用，再逐一调用带备份回滚的 `slim_universal_app`。
@@ -647,5 +697,67 @@ mod tests {
         assert!(!en.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
         assert!(en.contains("SecondApp"));
         assert!(en.contains("Running"));
+    }
+
+    #[test]
+    fn export_universal_slim_report_writes_content_0600_empty_and_unique_path() {
+        let dir =
+            crate::update_verify::create_secure_temp_dir("appcycle-slim-export").expect("tmp");
+        let populated = UniversalSlimReport {
+            scanned_apps: 3,
+            eligible_count: 1,
+            blocked_count: 1,
+            total_universal_bytes: 100 * 1024 * 1024,
+            total_reclaim_bytes: 45 * 1024 * 1024,
+            candidates: vec![UniversalSlimCandidate {
+                app_name: "DemoApp".to_string(),
+                bundle_id: "com.example.demo".to_string(),
+                version: "2.1.0".to_string(),
+                app_path: "/Applications/DemoApp.app".to_string(),
+                running: false,
+                binary_count: 2,
+                total_universal_bytes: 100 * 1024 * 1024,
+                estimated_reclaim_bytes: 45 * 1024 * 1024,
+                blocked_reason: None,
+            }],
+        };
+
+        let p1 = export_universal_slim_report_to_dir_at(
+            &populated,
+            &dir,
+            "20261231-220000",
+            Locale::ZhHans,
+        )
+        .expect("export populated");
+        assert!(p1.ends_with("AppCycle-Universal-Slim-20261231-220000.md"));
+        let content1 = std::fs::read_to_string(&p1).expect("read p1");
+        assert!(content1.contains("# AppCycle Universal 二进制瘦身预估报告"));
+        assert!(content1.contains("| 1 | DemoApp | 2.1.0 |"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&p1).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let empty = UniversalSlimReport {
+            scanned_apps: 2,
+            eligible_count: 0,
+            blocked_count: 0,
+            total_universal_bytes: 0,
+            total_reclaim_bytes: 0,
+            candidates: Vec::new(),
+        };
+        let p2 =
+            export_universal_slim_report_to_dir_at(&empty, &dir, "20261231-220000", Locale::En)
+                .expect("export empty");
+        assert!(p2.ends_with("AppCycle-Universal-Slim-20261231-220000-2.md"));
+        assert_eq!(std::fs::read_to_string(&p1).expect("p1 intact"), content1);
+        let content2 = std::fs::read_to_string(&p2).expect("read p2");
+        assert!(content2.contains("# AppCycle Universal Binary Slim Report"));
+        assert!(content2.contains("No Universal (arm64 + x86_64) apps matched"));
+        assert!(!content2.contains("| # | App |"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

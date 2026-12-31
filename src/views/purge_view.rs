@@ -91,77 +91,73 @@ impl AppCycleView {
     }
 
     pub(crate) fn render_cleanup_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use CleanupSubTab::*;
         let loc = current_locale();
         let p = self.p();
-        let tab = |id: &'static str, target: CleanupSubTab, label: &'static str| {
-            let active = self.roadmap.cleanup_tab == target;
-            div()
-                .id(id)
-                .cursor_pointer()
-                .px(px(12.0))
-                .py(px(6.0))
-                .rounded(px(8.0))
-                .bg(if active { p.accent_soft } else { p.surface })
-                .border_1()
-                .border_color(if active { p.accent } else { p.border })
-                .text_size(px(12.0))
-                .font_weight(if active {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if active { p.accent_text } else { p.text_muted })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.roadmap.cleanup_tab = target;
-                    if target == CleanupSubTab::ProjectPurge && !this.roadmap.purge.scanned_once {
-                        this.trigger_purge_scan(cx);
-                    } else if target == CleanupSubTab::SpaceLens
-                        && this.roadmap.space.snapshot.is_none()
-                    {
-                        this.trigger_space_scan("~".into(), cx);
-                    } else if target == CleanupSubTab::LargeFiles
-                        && !this.roadmap.large_files.scanned_once
-                    {
-                        this.trigger_large_files_scan(cx);
-                    } else if target == CleanupSubTab::ApfsSnapshots
-                        && !this.roadmap.apfs_snapshots.scanned_once
-                    {
-                        this.trigger_apfs_snapshots_scan(cx);
-                    }
-                    cx.notify();
-                }))
-                .child(label)
-        };
+        let tabs = [
+            ("clean-tab-sys", System, i18n::subtab_system(loc)),
+            ("clean-tab-purge", ProjectPurge, i18n::subtab_purge(loc)),
+            ("clean-tab-space", SpaceLens, i18n::subtab_space_lens(loc)),
+            ("clean-tab-large", LargeFiles, i18n::subtab_large_files(loc)),
+            (
+                "clean-tab-apfs",
+                ApfsSnapshots,
+                i18n::subtab_apfs_snapshots(loc),
+            ),
+            (
+                "clean-tab-universal-slim",
+                UniversalSlim,
+                pick_for(loc, "二进制瘦身", "Binary Slimmer"),
+            ),
+        ];
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(8.0))
-            .child(tab(
-                "clean-tab-sys",
-                CleanupSubTab::System,
-                i18n::subtab_system(loc),
-            ))
-            .child(tab(
-                "clean-tab-purge",
-                CleanupSubTab::ProjectPurge,
-                i18n::subtab_purge(loc),
-            ))
-            .child(tab(
-                "clean-tab-space",
-                CleanupSubTab::SpaceLens,
-                i18n::subtab_space_lens(loc),
-            ))
-            .child(tab(
-                "clean-tab-large",
-                CleanupSubTab::LargeFiles,
-                i18n::subtab_large_files(loc),
-            ))
-            .child(tab(
-                "clean-tab-apfs",
-                CleanupSubTab::ApfsSnapshots,
-                i18n::subtab_apfs_snapshots(loc),
-            ))
+            .children(tabs.into_iter().map(|(id, target, label)| {
+                let active = self.roadmap.cleanup_tab == target;
+                div()
+                    .id(id)
+                    .cursor_pointer()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(if active { p.accent_soft } else { p.surface })
+                    .border_1()
+                    .border_color(if active { p.accent } else { p.border })
+                    .text_size(px(12.0))
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if active { p.accent_text } else { p.text_muted })
+                    .whitespace_nowrap()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.roadmap.cleanup_tab = target;
+                        match target {
+                            ProjectPurge if !this.roadmap.purge.scanned_once => {
+                                this.trigger_purge_scan(cx)
+                            }
+                            SpaceLens if this.roadmap.space.snapshot.is_none() => {
+                                this.trigger_space_scan("~".into(), cx)
+                            }
+                            LargeFiles if !this.roadmap.large_files.scanned_once => {
+                                this.trigger_large_files_scan(cx)
+                            }
+                            ApfsSnapshots if !this.roadmap.apfs_snapshots.scanned_once => {
+                                this.trigger_apfs_snapshots_scan(cx)
+                            }
+                            UniversalSlim if !this.roadmap.universal_slim.scanned_once => {
+                                this.trigger_universal_slim_scan(cx)
+                            }
+                            _ => {}
+                        }
+                        cx.notify();
+                    }))
+                    .child(label)
+            }))
     }
 
     pub(crate) fn effective_purge_roots(&self) -> Vec<String> {

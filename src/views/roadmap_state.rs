@@ -15,6 +15,7 @@ use appcycle_core::residuals::reset::ResetCategory;
 use appcycle_core::rollback::RollbackSnapshot;
 use appcycle_core::security_audit::{SecurityAuditFilter, SecurityAuditReport};
 use appcycle_core::security_profile::{AppSecurityProfile, BtmEntry};
+use appcycle_core::slimmer::batch::{BatchSlimSummary, UniversalSlimReport};
 use appcycle_core::space_lens::SpaceSnapshot;
 use appcycle_core::storage_trend::StorageBaseline;
 
@@ -26,6 +27,7 @@ pub(crate) enum CleanupSubTab {
     SpaceLens,
     LargeFiles,
     ApfsSnapshots,
+    UniversalSlim,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -191,6 +193,21 @@ pub(crate) struct ApfsSnapshotsUiState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub(crate) struct UniversalSlimUiState {
+    pub(crate) scanned_once: bool,
+    pub(crate) scanning: bool,
+    pub(crate) running: bool,
+    pub(crate) only_eligible: bool,
+    pub(crate) confirm_armed: bool,
+    pub(crate) report: Option<UniversalSlimReport>,
+    pub(crate) selected_paths: HashSet<String>,
+    pub(crate) cancel_flag: Option<Arc<AtomicBool>>,
+    pub(crate) progress: Option<(usize, usize, String)>,
+    pub(crate) last_summary: Option<BatchSlimSummary>,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct StorageTrendUiState {
     pub(crate) loading: bool,
     pub(crate) recording: bool,
@@ -304,6 +321,7 @@ pub(crate) struct RoadmapUiState {
     pub(crate) space: SpaceLensUiState,
     pub(crate) large_files: LargeFilesUiState,
     pub(crate) apfs_snapshots: ApfsSnapshotsUiState,
+    pub(crate) universal_slim: UniversalSlimUiState,
     pub(crate) storage_trend: StorageTrendUiState,
     pub(crate) rollback_vault: RollbackVaultUiState,
     pub(crate) security_audit: SecurityAuditUiState,
