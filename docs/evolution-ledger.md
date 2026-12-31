@@ -95,6 +95,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "runtime-ports-open-and-export-01",
+      "slug": "runtime-ports-open-and-export",
+      "title": "本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览",
+      "commit_sha": "1ab3ee01cdcd65289200d696ec67703d42814420",
+      "gate": "guards+check.sh",
+      "duration": "276.2s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports_json（0o600 原子防软链写盘）及 3 项单元测试，并在 runtime.rs 做 1 行最小重导出；2) 新建 src/views/runtime_ports_extra.rs 并接入 src/views/runtime_ports_orphans.rs，实现端口雷达顶部「复制 Markdown / 导出 JSON」与单行安全「打开」浏览器直达（/usr/bin/open + http/https 白名单校验）及单元测试；3) 在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 实现托盘活跃监听端口快览条（优先展示最多 3 个常见开发 TCP 端口芯片，点击直达端口雷达并自动填入端口过滤，右侧直达「端口雷达 →」）及排序/截断单测。所有文件均 ≤ 800 行，verify_guards、cargo fmt、workspace clippy --no-deps -- -D warnings 全部通过。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -128,7 +141,11 @@
     "[project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。",
     "[space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。",
     "[space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。",
-    "[space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。"
+    "[space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。",
+    "[runtime-ports-open-and-export-01] 为遵守规格书“不改动 lib.rs”约束，在 crates/appcycle-core/src/runtime.rs 增加了 1 行最小重导出（pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};），合入主仓时留意即可。",
+    "[runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 \"AppCycle\" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。",
+    "[runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。",
+    "[runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。"
   ],
   "rounds": [
     {
@@ -149,7 +166,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "space-lens-custom-folder-export-01",
@@ -163,9 +180,36 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "runtime-ports-open-and-export-01",
+      "slug": "runtime-ports-open-and-export",
+      "title": "本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览",
+      "commit_sha": "1ab3ee01cdcd65289200d696ec67703d42814420",
+      "gate": "guards+check.sh",
+      "duration": "276.2s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports_json（0o600 原子防软链写盘）及 3 项单元测试，并在 runtime.rs 做 1 行最小重导出；2) 新建 src/views/runtime_ports_extra.rs 并接入 src/views/runtime_ports_orphans.rs，实现端口雷达顶部「复制 Markdown / 导出 JSON」与单行安全「打开」浏览器直达（/usr/bin/open + http/https 白名单校验）及单元测试；3) 在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 实现托盘活跃监听端口快览条（优先展示最多 3 个常见开发 TCP 端口芯片，点击直达端口雷达并自动填入端口过滤，右侧直达「端口雷达 →」）及排序/截断单测。所有文件均 ≤ 800 行，verify_guards、cargo fmt、workspace clippy --no-deps -- -D warnings 全部通过。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "runtime-ports-open-and-export-01",
+      "slug": "runtime-ports-open-and-export",
+      "title": "本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览",
+      "commit_sha": "1ab3ee01cdcd65289200d696ec67703d42814420",
+      "gate": "guards+check.sh",
+      "duration": "276.2s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports_json（0o600 原子防软链写盘）及 3 项单元测试，并在 runtime.rs 做 1 行最小重导出；2) 新建 src/views/runtime_ports_extra.rs 并接入 src/views/runtime_ports_orphans.rs，实现端口雷达顶部「复制 Markdown / 导出 JSON」与单行安全「打开」浏览器直达（/usr/bin/open + http/https 白名单校验）及单元测试；3) 在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 实现托盘活跃监听端口快览条（优先展示最多 3 个常见开发 TCP 端口芯片，点击直达端口雷达并自动填入端口过滤，右侧直达「端口雷达 →」）及排序/截断单测。所有文件均 ≤ 800 行，verify_guards、cargo fmt、workspace clippy --no-deps -- -D warnings 全部通过。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -174,10 +218,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`2`
-- **已交付项数**：`7`
+- **已交付项数**：`8`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`22`
+- **待收官清零挂账数**：`26`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -189,6 +233,7 @@ LEDGER_STATE_END -->
 | 5 | `brew-hub-brewfile-uses-01` | Homebrew 控制台一键导出 Brewfile 与反向依赖洞察 | `e0d6402c` | guards+check.sh | 387.9s | 已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formul |
 | 6 | `project-purge-modern-ecosystems-filter-01` | 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选 | `db601653` | guards+check.sh | 218.1s | 完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数； |
 | 7 | `space-lens-custom-folder-export-01` | 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出 | `b0e376d5` | guards+check.sh | 254.7s | 已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapsho |
+| 8 | `runtime-ports-open-and-export-01` | 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览 | `1ab3ee01` | guards+check.sh | 276.2s | 已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -213,6 +258,10 @@ LEDGER_STATE_END -->
 20. [space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。
 21. [space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。
 22. [space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。
+23. [runtime-ports-open-and-export-01] 为遵守规格书“不改动 lib.rs”约束，在 crates/appcycle-core/src/runtime.rs 增加了 1 行最小重导出（pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};），合入主仓时留意即可。
+24. [runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 "AppCycle" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。
+25. [runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。
+26. [runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
