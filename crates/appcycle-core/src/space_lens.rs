@@ -2,6 +2,13 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod breakdown;
+
+pub use breakdown::{
+    SpaceBreakdown, SpaceCategory, SpaceCategoryBucket, SpaceEntryFilter, SpaceTopFile,
+    analyze_space_breakdown, filter_space_entries, scan_dir_top_files,
+};
+
 use crate::fs_utils::{
     allocated_file_bytes, compact_local_timestamp_now, dir_size_bounded, escape_markdown_cell,
     expand_home, home_dir, shorten_home, write_file_atomic_nofollow,

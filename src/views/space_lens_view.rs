@@ -2,8 +2,9 @@ use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::project_purge::pick_directory_path;
 use appcycle_core::space_lens::{
-    delete_space_entry, export_space_snapshot_markdown, format_space_snapshot_markdown,
-    parent_space_root, preset_space_roots, scan_space_directory, space_breadcrumbs,
+    delete_space_entry, export_space_snapshot_markdown, filter_space_entries,
+    format_space_snapshot_markdown, parent_space_root, preset_space_roots, scan_space_directory,
+    space_breadcrumbs,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -12,16 +13,20 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
+mod breakdown_ui;
+
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, cleanup as i18n, current_locale, pick_for};
 use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
+use breakdown_ui::{current_space_filter, invalidate_top_files_cache, sync_top_files_root};
 
 impl AppCycleView {
     pub(crate) fn trigger_space_scan(&mut self, root_path: String, cx: &mut Context<Self>) {
         if self.roadmap.space.loading {
             return;
         }
+        sync_top_files_root(&root_path);
         self.roadmap.space.loading = true;
         self.roadmap.space.current_root = root_path.clone();
         self.roadmap.space.error = None;
@@ -36,6 +41,7 @@ impl AppCycleView {
                 view.roadmap.space.loading = false;
                 match res {
                     Ok(snap) => {
+                        sync_top_files_root(&snap.root_path);
                         view.roadmap.space.current_root = snap.root_path.clone();
                         view.roadmap.space.snapshot = Some(snap);
                     }
@@ -81,7 +87,11 @@ impl AppCycleView {
                         cx,
                     );
                     if !cur_root.is_empty() {
-                        view.trigger_space_scan(cur_root, cx);
+                        let was_top_expanded = invalidate_top_files_cache();
+                        view.trigger_space_scan(cur_root.clone(), cx);
+                        if was_top_expanded {
+                            view.trigger_scan_space_top_files(cur_root, cx);
+                        }
                     }
                 }
                 Err(e) => view.set_toast(e, cx),
@@ -483,6 +493,12 @@ impl AppCycleView {
                     )
                     .children(treemap_blocks),
             )
+            .children(
+                st.snapshot
+                    .as_ref()
+                    .filter(|_| !st.loading && st.error.is_none())
+                    .map(|snap| self.render_space_breakdown_and_toolbar(snap, cx)),
+            )
             .child(
                 div()
                     .id("space-list-scroll")
@@ -513,11 +529,37 @@ impl AppCycleView {
                                 .into_any_element(),
                         ]
                     } else if let Some(ref snap) = st.snapshot {
-                        snap.entries
-                            .iter()
-                            .take(60)
-                            .enumerate()
-                            .map(|(i, e)| {
+                        let filtered = filter_space_entries(&snap.entries, current_space_filter());
+                        if filtered.is_empty() {
+                            vec![
+                                card(p)
+                                    .p(px(20.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(p.text_muted)
+                                            .child(if snap.entries.is_empty() {
+                                                pick_for(
+                                                    loc,
+                                                    "当前目录下暂无非空子项。",
+                                                    "No non-empty items in this directory.",
+                                                )
+                                            } else {
+                                                pick_for(
+                                                    loc,
+                                                    "当前筛选条件下暂无匹配项。",
+                                                    "No matching items for the current filter.",
+                                                )
+                                            }),
+                                    )
+                                    .into_any_element(),
+                            ]
+                        } else {
+                            filtered
+                                .into_iter()
+                                .take(60)
+                                .enumerate()
+                                .map(|(i, e)| {
                                 let path_drill = e.path.clone();
                                 let path_finder = e.path.clone();
                                 let path_del = e.path.clone();
@@ -650,6 +692,7 @@ impl AppCycleView {
                                     .into_any_element()
                             })
                             .collect()
+                        }
                     } else {
                         vec![
                             card(p)
