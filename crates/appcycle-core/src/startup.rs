@@ -1,3 +1,5 @@
+pub mod audit;
+
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;

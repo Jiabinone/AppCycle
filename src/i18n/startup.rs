@@ -1,5 +1,7 @@
 //! 启动项、BTM、扩展、默认应用、历史记录与确认弹窗文案（Ticket 04）。
 
+pub mod audit;
+
 use appcycle_core::format_size;
 
 use crate::i18n::{Locale, cleanup, pick_for};

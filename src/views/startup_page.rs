@@ -1,4 +1,6 @@
-use appcycle_core::startup::{remove_startup_item, scan_startup_items, toggle_startup_item};
+mod audit_actions;
+
+use appcycle_core::startup::{remove_startup_item, toggle_startup_item};
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{AppEntry, HistoryKind, StartupItem, StartupScope};
 use gpui::prelude::FluentBuilder;
@@ -27,6 +29,21 @@ fn find_linked_app<'a>(item: &StartupItem, apps: &'a [AppEntry]) -> Option<&'a A
 }
 
 impl AppCycleView {
+    pub(crate) fn filtered_startup_items(&self) -> Vec<&StartupItem> {
+        self.startup_items
+            .iter()
+            .filter(|i| match self.startup_filter {
+                StartupFilter::All => true,
+                StartupFilter::Enabled => i.enabled,
+                StartupFilter::Disabled => !i.enabled,
+                StartupFilter::Running => i.running_pid.is_some(),
+                StartupFilter::UserAgent => i.scope == StartupScope::UserAgent,
+                StartupFilter::SystemDaemon => i.scope == StartupScope::SystemDaemon,
+                StartupFilter::Missing => i.missing_binary,
+            })
+            .collect()
+    }
+
     pub(crate) fn render_startup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = current_locale();
         let p = self.p();
@@ -80,22 +97,11 @@ impl AppCycleView {
             .filter(|i| i.missing_binary)
             .count();
 
-        let filtered: Vec<&StartupItem> = self
-            .startup_items
-            .iter()
-            .filter(|i| match self.startup_filter {
-                StartupFilter::All => true,
-                StartupFilter::Enabled => i.enabled,
-                StartupFilter::Disabled => !i.enabled,
-                StartupFilter::Running => i.running_pid.is_some(),
-                StartupFilter::UserAgent => i.scope == StartupScope::UserAgent,
-                StartupFilter::SystemDaemon => i.scope == StartupScope::SystemDaemon,
-                StartupFilter::Missing => i.missing_binary,
-            })
-            .collect();
+        let filtered = self.filtered_startup_items();
 
         let sub_tabs = self.render_startup_sub_tabs(cx);
         let batch_bar = self.render_startup_batch_bar(missing_count, cx);
+        let header_actions = self.render_startup_header_actions(cx);
         let filter_pill = |id: &'static str, filter: StartupFilter, label: String, danger: bool| {
             let active = self.startup_filter == filter;
             div()
@@ -136,36 +142,6 @@ impl AppCycleView {
                 .child(label)
         };
 
-        let refresh_btn = div()
-            .id("btn-startup-refresh")
-            .cursor_pointer()
-            .px(px(12.0))
-            .py(px(6.0))
-            .rounded(px(8.0))
-            .bg(p.surface_elevated)
-            .border_1()
-            .border_color(p.border_strong)
-            .text_size(px(12.0))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(p.text)
-            .hover(|s| s.bg(p.surface_hover))
-            .on_click(cx.listener(|_this, _, _, cx| {
-                cx.spawn(async move |this, cx| {
-                    let items = cx
-                        .background_executor()
-                        .spawn(async move { scan_startup_items() })
-                        .await;
-                    let _ = this.update(cx, |view, cx| {
-                        let count = items.len();
-                        view.startup_items = items;
-                        view.set_toast(i18n::toast_refreshed_startup(current_locale(), count), cx);
-                    });
-                })
-                .detach();
-            }))
-            .child(pick_for(loc, "刷新状态", "Refresh"))
-            .into_any_element();
-
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -182,7 +158,7 @@ impl AppCycleView {
                     running_count,
                     missing_count,
                 ),
-                Some(refresh_btn),
+                Some(header_actions),
                 p,
             ))
             .child(sub_tabs)
@@ -449,6 +425,7 @@ impl AppCycleView {
                                                 .child(i18n::btn_app(loc)),
                                         )
                                     })
+                                    .child(self.render_startup_copy_plist_btn(id, item, p, cx))
                                     .child(
                                         div()
                                             .id(("startup-finder", id))
