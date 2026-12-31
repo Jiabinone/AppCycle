@@ -531,6 +531,7 @@ impl AppCycleView {
                     ))
                     // 分组 3.5：键盘快捷键
                     .child(self.render_shortcuts_settings_section(cx))
+                    .child(self.render_settings_profile_card(cx))
                     // 分组 4：维护与关于
                     .child(
                         card(p)

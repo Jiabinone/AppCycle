@@ -35,6 +35,7 @@ pub mod runtime_ports_orphans;
 pub mod security_audit_view;
 pub mod self_update_modal;
 pub mod settings_page;
+mod settings_profile;
 pub mod settings_shortcuts;
 pub mod shortcuts_modal;
 pub mod sidebar;
