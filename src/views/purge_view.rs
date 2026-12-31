@@ -1,3 +1,6 @@
+#[path = "purge_view/extra.rs"]
+mod extra;
+
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::project_purge::{
     PurgeArtifact, PurgeArtifactKind, clean_purge_artifacts, default_purge_roots,
@@ -286,7 +289,8 @@ impl AppCycleView {
         let st = &self.roadmap.purge;
         let roots = self.effective_purge_roots();
         let filtered_items = filter_purge_artifacts(&st.items, st.kind_filter);
-        let groups = group_purge_artifacts(&filtered_items);
+        let mut groups = group_purge_artifacts(&filtered_items);
+        extra::apply_purge_sort(&mut groups);
         let kind_summaries = summarize_purge_by_kind(&st.items);
         let selected_count = st.items.iter().filter(|i| i.selected).count();
         let selected_bytes: u64 = st
@@ -296,6 +300,7 @@ impl AppCycleView {
             .map(|i| i.size_bytes)
             .sum();
         let total_bytes: u64 = st.items.iter().map(|i| i.size_bytes).sum();
+        let extra_toolbar = self.render_purge_extra_toolbar(cx);
 
         let day_pill = |days: u32, label: &'static str| {
             pill_shell(
@@ -510,7 +515,8 @@ impl AppCycleView {
                             .child(day_pill(14, i18n::purge_day_pill(loc, 14)))
                             .child(day_pill(30, i18n::purge_day_pill(loc, 30))),
                     ),
-            );
+            )
+            .child(extra_toolbar);
 
         if !st.items.is_empty() {
             let all_label = format!("{} ({})", pick_for(loc, "全部", "All"), st.items.len());
