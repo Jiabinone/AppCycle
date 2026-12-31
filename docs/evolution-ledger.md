@@ -935,6 +935,19 @@
       "touches_ui": false,
       "summary": "已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremove/brewfile 与严格参数/互斥/包名校验）、更新 src/cli.rs 接线与 src/i18n/cli.rs 中英文帮助文案（含 appcycle apps 与扩展后的 appcycle brew），并通过 verify_guards、cargo fmt、workspace clippy、appcycle CLI 定向单测（46 passed）及 appcycle-core 全量单测（514 passed），已提交 b0a500f0d5b2ad2509015e169e3261bb56fb8a64 并导出校验隔离 bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "large-files-folder-hotspots-and-dup-filter-01",
+      "slug": "large-files-folder-hotspots-and-dup-filter",
+      "title": "大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达",
+      "commit_sha": "f6134cfe1a8c4230383e0068fa5217b68ff17bed",
+      "gate": "guards+check.sh",
+      "duration": "512.3s",
+      "touches_ui": true,
+      "summary": "已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_files_view 新增 hotspots 模块实现热点目录 Top 5 聚合卡片、一键跳转 Space Lens、仅看重复筛选胶囊（Duplicates (N)）及与类型/陈旧度/目录过滤的组合筛选与重扫状态复位，且导出并校验隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -1126,7 +1139,9 @@
     "[custom-sources-github-autofill-and-health-01] 真实公网 GitHub API 识别与 HTTPS HEAD/Range 探活以及 --nav discover 打开管理自定义源弹窗的中英文/深浅色视觉验收需在合入主仓后由主控执行。",
     "[custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。",
     "[cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。",
-    "[cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。"
+    "[cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。",
+    "[large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。",
+    "[large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。"
   ],
   "rounds": [
     {
@@ -1323,7 +1338,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "cli-brew-ops-and-diagnostics-01",
@@ -1335,9 +1350,36 @@
       "touches_ui": false,
       "summary": "已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremove/brewfile 与严格参数/互斥/包名校验）、更新 src/cli.rs 接线与 src/i18n/cli.rs 中英文帮助文案（含 appcycle apps 与扩展后的 appcycle brew），并通过 verify_guards、cargo fmt、workspace clippy、appcycle CLI 定向单测（46 passed）及 appcycle-core 全量单测（514 passed），已提交 b0a500f0d5b2ad2509015e169e3261bb56fb8a64 并导出校验隔离 bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "large-files-folder-hotspots-and-dup-filter-01",
+      "slug": "large-files-folder-hotspots-and-dup-filter",
+      "title": "大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达",
+      "commit_sha": "f6134cfe1a8c4230383e0068fa5217b68ff17bed",
+      "gate": "guards+check.sh",
+      "duration": "512.3s",
+      "touches_ui": true,
+      "summary": "已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_files_view 新增 hotspots 模块实现热点目录 Top 5 聚合卡片、一键跳转 Space Lens、仅看重复筛选胶囊（Duplicates (N)）及与类型/陈旧度/目录过滤的组合筛选与重扫状态复位，且导出并校验隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "large-files-folder-hotspots-and-dup-filter-01",
+      "slug": "large-files-folder-hotspots-and-dup-filter",
+      "title": "大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达",
+      "commit_sha": "f6134cfe1a8c4230383e0068fa5217b68ff17bed",
+      "gate": "guards+check.sh",
+      "duration": "512.3s",
+      "touches_ui": true,
+      "summary": "已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_files_view 新增 hotspots 模块实现热点目录 Top 5 聚合卡片、一键跳转 Space Lens、仅看重复筛选胶囊（Duplicates (N)）及与类型/陈旧度/目录过滤的组合筛选与重扫状态复位，且导出并校验隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1346,10 +1388,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`24`
-- **已交付项数**：`73`
+- **已交付项数**：`74`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`180`
+- **待收官清零挂账数**：`182`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1427,6 +1469,7 @@ LEDGER_STATE_END -->
 | 71 | `ui-vault-preload-trend-kpi-and-peek-sync-01` | UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步 | `88488eb8` | guards+check.sh | 387.1s | 已完成单票 ui-vault-preload-trend-kpi-and-peek-sync-01：拆分回滚保险箱重置备份单测并在进入回滚快照页时联动预加载重置备份计数；在空间趋势双基线对比模式下将第 4 张 KPI 卡片标题动态切换为“对比区间时长 / Comparison Span”；在系统清理完成删除后同步失效对应路径的 Peek 缓存与展开/加载状态。全部检查（fmt、verify_gua |
 | 72 | `custom-sources-github-autofill-and-health-01` | Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检 | `3087d9a0` | guards+check.sh | 476.4s | 完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_sou |
 | 73 | `cli-brew-ops-and-diagnostics-01` | 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`) | `0238ac70` | guards+check.sh | 535.7s | 已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremov |
+| 74 | `large-files-folder-hotspots-and-dup-filter-01` | 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达 | `f6134cfe` | guards+check.sh | 512.3s | 已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_fil |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1609,6 +1652,8 @@ LEDGER_STATE_END -->
 178. [custom-sources-github-autofill-and-health-01] 若后续需要针对单条自定义源在行内单独重测或悬浮展示具体 HTTP 失败原因细节，可在 health.rs 徽章 tooltip 扩展。
 179. [cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。
 180. [cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。
+181. [large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。
+182. [large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
