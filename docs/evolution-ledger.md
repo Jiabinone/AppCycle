@@ -568,6 +568,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "apfs-snapshots-retention-prune-01",
+      "slug": "apfs-snapshots-retention-prune",
+      "title": "APFS 本地快照保留策略批量裁剪工作台",
+      "commit_sha": "575bc51bb8ae305329bca856380af5f4c958e254",
+      "gate": "guards+check.sh",
+      "duration": "279.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、workspace clippy 与定向单元测试均已通过，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -695,7 +708,9 @@
     "[space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。",
     "[apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。",
     "[apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。",
-    "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。"
+    "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。",
+    "[apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。",
+    "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。"
   ],
   "rounds": [
     {
@@ -812,7 +827,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "space-lens-breakdown-and-top-files-01",
@@ -838,6 +853,19 @@
       "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
       "ui_qa_views": [
         "--nav apps"
+      ]
+    },
+    {
+      "id": "apfs-snapshots-retention-prune-01",
+      "slug": "apfs-snapshots-retention-prune",
+      "title": "APFS 本地快照保留策略批量裁剪工作台",
+      "commit_sha": "575bc51bb8ae305329bca856380af5f4c958e254",
+      "gate": "guards+check.sh",
+      "duration": "279.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、workspace clippy 与定向单元测试均已通过，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
       ]
     }
   ],
@@ -867,6 +895,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "apfs-snapshots-retention-prune-01",
+      "slug": "apfs-snapshots-retention-prune",
+      "title": "APFS 本地快照保留策略批量裁剪工作台",
+      "commit_sha": "575bc51bb8ae305329bca856380af5f4c958e254",
+      "gate": "guards+check.sh",
+      "duration": "279.3s",
+      "touches_ui": true,
+      "summary": "已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、workspace clippy 与定向单元测试均已通过，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -877,10 +918,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`14`
-- **已交付项数**：`44`
+- **已交付项数**：`45`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`116`
+- **待收官清零挂账数**：`118`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -929,6 +970,7 @@ LEDGER_STATE_END -->
 | 42 | `default-apps-plan-import-and-restore-01` | 默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原 | `9b507039` | guards+check.sh | 232.4s | 完成 default-apps-plan-import-and-restore-01：在 appcycle-core/default_apps/plan_import.rs 实现安全 JSON 读取（拒软链/O_NOFOLLOW/<=2MiB/<=128 槽位/is_valid_bundle_id 校验）、五态差异规划引擎与仅对 WillChange 项执行的批量还原函数；在 src/views/ |
 | 43 | `space-lens-breakdown-and-top-files-01` | 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视 | `c289a1b5` | guards+check.sh | 319.0s | 完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files  |
 | 44 | `apps-bulk-select-and-batch-uninstall-01` | 应用管理页多选模式：批量安全卸载队列与选中清单导出 | `b8ffd783` | guards+check.sh | 626.8s | 已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps |
+| 45 | `apfs-snapshots-retention-prune-01` | APFS 本地快照保留策略批量裁剪工作台 | `575bc51b` | guards+check.sh | 279.3s | 已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、wo |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1047,6 +1089,8 @@ LEDGER_STATE_END -->
 114. [apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。
 115. [apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。
 116. [apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。
+117. [apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。
+118. [apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
