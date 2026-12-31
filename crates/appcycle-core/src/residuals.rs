@@ -1,5 +1,6 @@
 pub mod backup_vault;
 pub mod reset;
+pub mod uninstall_plan;
 
 use std::collections::HashSet;
 use std::path::PathBuf;

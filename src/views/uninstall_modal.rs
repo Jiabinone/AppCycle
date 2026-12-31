@@ -1,3 +1,10 @@
+#[path = "uninstall_modal/residual_picker.rs"]
+mod residual_picker;
+
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::residuals::uninstall_plan::{
+    backup_config_before_uninstall, summarize_uninstall_residuals,
+};
 use appcycle_core::trash::remove_item;
 use appcycle_core::{HistoryKind, format_size, mark_shared_residuals};
 use gpui::prelude::FluentBuilder;
@@ -6,6 +13,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 use std::collections::HashSet;
+use std::path::Path;
 
 use crate::app_view::{AppCycleView, UninstallModal};
 use crate::i18n::{current_locale, modals as tm};
@@ -13,25 +21,52 @@ use crate::ui::checkbox;
 
 impl AppCycleView {
     pub(crate) fn confirm_uninstall(&mut self, cx: &mut Context<Self>) {
-        let Some(modal) = self.modal.take() else {
+        let Some(modal_ref) = self.modal.as_ref() else {
             return;
         };
         let loc = current_locale();
-        let mut remove_ids = vec![modal.app_id];
-        for (rid, _, _) in &modal.related_apps {
+        let modal_app_id = modal_ref.app_id;
+        let modal_app_name = modal_ref.app_name.clone();
+        let mut remove_ids = vec![modal_app_id];
+        for (rid, _, _) in &modal_ref.related_apps {
             if self.modal_related_selected.contains(rid) {
                 remove_ids.push(*rid);
             }
         }
-        self.modal_related_selected.clear();
 
         // 计算仍被保留的应用所引用的路径，避免删除关联共享目录
-        let remaining_paths: HashSet<String> = self
-            .apps
-            .iter()
-            .filter(|a| !remove_ids.contains(&a.id))
-            .flat_map(|a| a.residuals.iter().map(|r| r.path.clone()))
-            .collect();
+        let remaining_paths = residual_picker::compute_shared_paths(&self.apps, &remove_ids);
+
+        // 若用户勾选了卸载前备份，先执行配置备份；备份失败立即中止卸载并弹 Toast 告警
+        let mut backup_short: Option<String> = None;
+        if residual_picker::is_backup_enabled_for_app(modal_app_id)
+            && let Some(app) = self.apps.iter().find(|a| a.id == modal_app_id)
+        {
+            match backup_config_before_uninstall(
+                &app.name,
+                &app.bundle_id,
+                &app.residuals,
+                &remaining_paths,
+            ) {
+                Ok(Some(outcome)) if outcome.backed_up_count > 0 => {
+                    backup_short = Some(shorten_home(Path::new(&outcome.backup_dir)));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    self.set_toast(
+                        residual_picker::uninstall_backup_failed_toast(loc, &modal_app_name, &err),
+                        cx,
+                    );
+                    return;
+                }
+            }
+        }
+
+        let Some(modal) = self.modal.take() else {
+            return;
+        };
+        self.modal_related_selected.clear();
+        residual_picker::reset_uninstall_modal_extra_state();
 
         let mut total_freed = 0u64;
         let mut total_removed_res = 0usize;
@@ -54,7 +89,7 @@ impl AppCycleView {
                 .map(|r| (r.path.clone(), r.size_bytes))
                 .collect();
 
-            let app_path_obj = std::path::Path::new(&app_path);
+            let app_path_obj = Path::new(&app_path);
             // 允许卸载标准 .app 目录，以及位于受控目录且自身与目标均不在受保护白名单内的 .app 软链（如 Toolbox / Setapp）
             let is_valid_app_bundle = app_path_obj.extension().and_then(|e| e.to_str())
                 == Some("app")
@@ -92,6 +127,7 @@ impl AppCycleView {
         }
 
         if removed_names.is_empty() {
+            let _ = modal;
             return;
         }
         mark_shared_residuals(&mut self.apps);
@@ -106,16 +142,28 @@ impl AppCycleView {
         let summary_name = removed_names.join(tm::name_list_sep(loc));
         let use_trash = self.settings.use_trash;
         let freed_str = format_size(total_freed);
+        let backup_ref = backup_short.as_deref();
         self.push_history(
             HistoryKind::Uninstall,
             tm::uninstall_history_title(loc, &summary_name),
-            tm::uninstall_history_detail(loc, use_trash, total_removed_res),
+            residual_picker::uninstall_history_detail_with_backup(
+                loc,
+                use_trash,
+                total_removed_res,
+                backup_ref,
+            ),
             Some(format!("-{}", freed_str)),
         );
         // 卸载完成后清空详情选中态，防止右侧自动跳选并暴露其他软件的卸载按钮引发误会或误删
         self.selected_app_id = None;
         self.set_toast(
-            tm::uninstall_done_toast(loc, use_trash, &summary_name, &freed_str),
+            residual_picker::uninstall_done_with_backup_toast(
+                loc,
+                use_trash,
+                &summary_name,
+                &freed_str,
+                backup_ref,
+            ),
             cx,
         );
         self.sync_tray_status(cx);
@@ -183,7 +231,31 @@ impl AppCycleView {
     ) -> impl IntoElement {
         let p = self.p();
         let loc = current_locale();
-        let total = modal.binary_bytes + modal.residual_bytes;
+        residual_picker::sync_modal_extra_state(modal.app_id);
+        let extra_state = residual_picker::current_extra_state(modal.app_id);
+
+        let mut remove_ids = vec![modal.app_id];
+        for (rid, _, _) in &modal.related_apps {
+            if self.modal_related_selected.contains(rid) {
+                remove_ids.push(*rid);
+            }
+        }
+        let shared_paths = residual_picker::compute_shared_paths(&self.apps, &remove_ids);
+        let target_app = self.apps.iter().find(|a| a.id == modal.app_id);
+        let residuals = target_app.map(|a| a.residuals.as_slice()).unwrap_or(&[]);
+        let summary = summarize_uninstall_residuals(residuals, &shared_paths);
+        let (eff_res_count, eff_res_bytes) = if target_app.is_some() {
+            (summary.selected_count, summary.selected_bytes)
+        } else {
+            (modal.residual_count, modal.residual_bytes)
+        };
+        let total = residual_picker::compute_total_reclaim_bytes(
+            modal.binary_bytes,
+            eff_res_bytes,
+            &modal.related_apps,
+            &self.modal_related_selected,
+        );
+
         div()
             .id("uninstall-modal-backdrop")
             .absolute()
@@ -199,13 +271,14 @@ impl AppCycleView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.modal = None;
                 this.modal_related_selected.clear();
+                residual_picker::reset_uninstall_modal_extra_state();
                 cx.notify();
             }))
             .child(
                 div()
                     .id("uninstall-modal-card")
                     .occlude()
-                    .w(px(420.0))
+                    .w(px(520.0))
                     .rounded(px(14.0))
                     .bg(p.surface)
                     .border_1()
@@ -213,7 +286,7 @@ impl AppCycleView {
                     .p(px(20.0))
                     .flex()
                     .flex_col()
-                    .gap(px(14.0))
+                    .gap(px(12.0))
                     .on_click(|_, _, cx| {
                         cx.stop_propagation();
                     })
@@ -233,8 +306,8 @@ impl AppCycleView {
                             loc,
                             self.settings.use_trash,
                             &format_size(modal.binary_bytes),
-                            modal.residual_count,
-                            &format_size(modal.residual_bytes),
+                            eff_res_count,
+                            &format_size(eff_res_bytes),
                             &format_size(total),
                         ),
                     ))
@@ -255,6 +328,18 @@ impl AppCycleView {
                                 tm::uninstall_modal_bundle_info(loc, &modal.bundle_id, ext_cnt)
                             }),
                     )
+                    .child(residual_picker::render_residual_picker_section(
+                        residual_picker::ResidualPickerProps {
+                            app_id: modal.app_id,
+                            residuals,
+                            shared_paths: &shared_paths,
+                            summary,
+                            state: extra_state,
+                        },
+                        p,
+                        loc,
+                        cx,
+                    ))
                     .when(!modal.related_apps.is_empty(), |d| {
                         d.child(
                             div()
@@ -335,6 +420,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.modal = None;
                                         this.modal_related_selected.clear();
+                                        residual_picker::reset_uninstall_modal_extra_state();
                                         cx.notify();
                                     }))
                                     .child(tm::btn_cancel(loc)),
