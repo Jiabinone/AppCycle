@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 9,
+  "last_completed_round": 10,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -554,51 +554,19 @@
       "visual_qa": "PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：\n1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exit_code=0（清晰呈现新增「回滚快照」子标签页，",
       "delivered_total": 27,
       "at": "2026-12-31T21:43:21+08:00"
+    },
+    {
+      "round": 10,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.7201, --no-scan 下部分应用图标位留空), ",
+      "delivered_total": 30,
+      "at": "2026-12-31T21:50:39+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "large-files-duplicate-radar-01",
-      "slug": "large-files-duplicate-radar",
-      "title": "大文件雷达精确重复副本侦测与一键保留最新去重",
-      "commit_sha": "ca3d7ebb6c89d2f50c0a1fc891b869af8e5c65b4",
-      "gate": "guards+check.sh",
-      "duration": "315.9s",
-      "touches_ui": true,
-      "summary": "完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "app-selective-reset-and-backup-01",
-      "slug": "app-selective-reset-and-backup",
-      "title": "应用精准分类重置与重置前配置一键备份",
-      "commit_sha": "55f16fdedc43d043d9a212ce8048ec1b2d4a9ba5",
-      "gate": "guards+check.sh",
-      "duration": "579.5s",
-      "touches_ui": true,
-      "summary": "Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a9161233123fe784 and exported to a verified git bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "btm-audit-report-and-zombie-batch-clean-01",
-      "slug": "btm-audit-report-and-zombie-batch-clean",
-      "title": "macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理",
-      "commit_sha": "6f506822e6328f30384f8314035a8da7c70fb7cf",
-      "gate": "guards+check.sh",
-      "duration": "215.1s",
-      "touches_ui": true,
-      "summary": "完成单票 btm-audit-report-and-zombie-batch-clean-01：新增 core 层 BTM 审计统计/用户态安全僵尸筛选/双语 Markdown 报告/0o600 原子 JSON 导出模块，并在 UI 层 btm_actions 与 btm_view 接入「清理僵尸 (N)」「复制审计」「导出 JSON」工具栏按钮与批量清理执行逻辑，通过 fmt、guards、workspace clippy、appcycle-core 全量单测（335 passed）与 appcycle btm_actions 单测（1 passed），已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "app-selective-reset-and-backup-01",
@@ -634,7 +602,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`9`
+- **最近完成轮次**：`10`
 - **已交付项数**：`30`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -776,3 +744,4 @@ LEDGER_STATE_END -->
 | R7 | 3 | MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: | 21 | `2026-12-31T21:28:34+08:00` |
 | R8 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 24 | `2026-12-31T21:36:50+08:00` |
 | R9 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 27 | `2026-12-31T21:43:21+08:00` |
+| R10 | 3 | MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.72 | 30 | `2026-12-31T21:50:39+08:00` |
