@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 16,
+  "last_completed_round": 17,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -927,51 +927,19 @@
       "visual_qa": "PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS | visual_craft=3.17 | exit_code=0\n- cleanup_en_light ",
       "delivered_total": 48,
       "at": "2026-12-31T22:47:57+08:00"
+    },
+    {
+      "round": 17,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_light=PASS(3.29, exit=0). Z",
+      "delivered_total": 51,
+      "at": "2026-12-31T22:54:51+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "adopt-center-filter-and-brewfile-01",
-      "slug": "adopt-center-filter-and-brewfile",
-      "title": "Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出",
-      "commit_sha": "4bc92083e80a35715df7c1de268407b93ba5d570",
-      "gate": "guards+check.sh",
-      "duration": "301.3s",
-      "touches_ui": true,
-      "summary": "按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全导出格式化函数（含 is_valid_cask_token 校验、升序去重与 escape_markdown_cell 转义）；在 src/views/adopt_modal/plan_ui.rs 与 src/views/adopt_modal.rs 实现模块局部 AtomicU8 筛选状态、4 枚带计数策略胶囊、运行中计数标签、空态重置与 3 枚导出按钮（支持已勾选优先/当前视图回退作用域及双语 Toast），并导出验证通过的隔离 Git Bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "runtime-ports-exposure-and-batch-release-01",
-      "slug": "runtime-ports-exposure-and-batch-release",
-      "title": "本地端口雷达安全暴露审计与开发端口一键批量释放",
-      "commit_sha": "7b43871857b93a2b4b2d893659168d15814d7ee6",
-      "gate": "guards+check.sh",
-      "duration": "388.0s",
-      "touches_ui": true,
-      "summary": "已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposure)、去重安全的批量释放目标提取 (select_batch_release_targets) 及 lsof 命令生成 (format_port_lsof_command) 与全套单测；2) 在 src/views/runtime_ports_extra.rs 与 src/views/runtime_ports_orphans.rs 接入暴露面筛选胶囊（存在全网暴露时高亮 warning）、语义暴露徽章、单行 lsof 剪贴板按钮、与过滤口径一致的导出过滤，以及 5 秒两段武装确认的优雅 SIGTERM 批量释放与自动刷新；3) 通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量单测 (417 passed) 与 appcycle runtime_ports 定向单测 (7 passed)，并完成提交与 bundle 导出校验。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "history-filter-and-retention-prune-01",
-      "slug": "history-filter-and-retention-prune",
-      "title": "操作历史中心组合筛选与安全保留裁剪",
-      "commit_sha": "e4c2e091f742d1b5fad0361faf47f5a571668c34",
-      "gate": "guards+check.sh",
-      "duration": "349.1s",
-      "touches_ui": true,
-      "summary": "完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 src/views/history_page.rs 完成二级筛选栏、导出数据源统一、空态一键重置以及 5 秒两段确认（仅留近 30/50 条与清空记录防误触）；通过 verify_guards.sh、cargo fmt --check、workspace clippy (--no-deps -D warnings) 与 appcycle/appcycle-core 单元测试，并导出已验证的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "runtime-ports-exposure-and-batch-release-01",
@@ -1007,7 +975,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`16`
+- **最近完成轮次**：`17`
 - **已交付项数**：`51`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1226,3 +1194,4 @@ LEDGER_STATE_END -->
 | R14 | 3 | PASS: Batch #12 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：cleanup_zh_dark.png (PASS, visual_craft=3.17, exit_code=0，可见新增「二进制瘦身」子标签且单行无溢出)；runtime_en_dark.png (PASS, vi | 42 | `2026-12-31T22:34:48+08:00` |
 | R15 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 45 | `2026-12-31T22:42:44+08:00` |
 | R16 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 48 | `2026-12-31T22:47:57+08:00` |
+| R17 | 3 | PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_l | 51 | `2026-12-31T22:54:51+08:00` |
