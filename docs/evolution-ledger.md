@@ -223,6 +223,19 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "migration-diff-report-and-checklist-01",
+      "slug": "migration-diff-report-and-checklist",
+      "title": "换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出",
+      "commit_sha": "dd7a8ccc0eaf1a7fbca38ee62998caf92f8d9fed",
+      "gate": "guards+check.sh",
+      "duration": "374.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制字符/ANSI/Markdown/shell 危险字符净化与合法 Homebrew 包名校验）以及 0o600 原子拒软链导出 export_migration_diff_markdown_to_dir / export_migration_diff_markdown_to_downloads，并通过 migration.rs 重导出；在 src/views/migration_actions.rs 新增 copy_migration_diff_markdown_action 与 export_migration_diff_markdown_action（写入 HistoryKind::Config 历史与 Toast）；在 src/views/migration_modal.rs 导入差异区新增分类差异胶囊条及「复制差异清单 / Copy Diff」「导出 Markdown / Export MD」紧凑按钮。已通过 verify_guards.sh、cargo fmt --check、workspace clippy（零警告）、appcycle-core 定向测试 3/3 与 --bin appcycle 编译测试，并已提交导出至 verified bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -285,7 +298,9 @@
     "[core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。",
     "[extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。",
     "[extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。",
-    "[extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。"
+    "[extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。",
+    "[migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 \"AppCycle\" 子串）下会失败，属于既有的工作区路径断言，与本票无关。",
+    "[migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。"
   ],
   "rounds": [
     {
@@ -330,7 +345,7 @@
     }
   ],
   "cleanup_batches_done": 1,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "core-test-stability-and-export-helpers-cleanup-01",
@@ -355,9 +370,36 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "migration-diff-report-and-checklist-01",
+      "slug": "migration-diff-report-and-checklist",
+      "title": "换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出",
+      "commit_sha": "dd7a8ccc0eaf1a7fbca38ee62998caf92f8d9fed",
+      "gate": "guards+check.sh",
+      "duration": "374.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制字符/ANSI/Markdown/shell 危险字符净化与合法 Homebrew 包名校验）以及 0o600 原子拒软链导出 export_migration_diff_markdown_to_dir / export_migration_diff_markdown_to_downloads，并通过 migration.rs 重导出；在 src/views/migration_actions.rs 新增 copy_migration_diff_markdown_action 与 export_migration_diff_markdown_action（写入 HistoryKind::Config 历史与 Toast）；在 src/views/migration_modal.rs 导入差异区新增分类差异胶囊条及「复制差异清单 / Copy Diff」「导出 Markdown / Export MD」紧凑按钮。已通过 verify_guards.sh、cargo fmt --check、workspace clippy（零警告）、appcycle-core 定向测试 3/3 与 --bin appcycle 编译测试，并已提交导出至 verified bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "migration-diff-report-and-checklist-01",
+      "slug": "migration-diff-report-and-checklist",
+      "title": "换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出",
+      "commit_sha": "dd7a8ccc0eaf1a7fbca38ee62998caf92f8d9fed",
+      "gate": "guards+check.sh",
+      "duration": "374.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制字符/ANSI/Markdown/shell 危险字符净化与合法 Homebrew 包名校验）以及 0o600 原子拒软链导出 export_migration_diff_markdown_to_dir / export_migration_diff_markdown_to_downloads，并通过 migration.rs 重导出；在 src/views/migration_actions.rs 新增 copy_migration_diff_markdown_action 与 export_migration_diff_markdown_action（写入 HistoryKind::Config 历史与 Toast）；在 src/views/migration_modal.rs 导入差异区新增分类差异胶囊条及「复制差异清单 / Copy Diff」「导出 Markdown / Export MD」紧凑按钮。已通过 verify_guards.sh、cargo fmt --check、workspace clippy（零警告）、appcycle-core 定向测试 3/3 与 --bin appcycle 编译测试，并已提交导出至 verified bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -366,10 +408,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`5`
-- **已交付项数**：`17`
+- **已交付项数**：`18`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`51`
+- **待收官清零挂账数**：`53`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -391,6 +433,7 @@ LEDGER_STATE_END -->
 | 15 | `apps-inventory-report-and-diagnostics-01` | 应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制 | `7380542a` | guards+check.sh | 548.9s | Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and |
 | 16 | `core-test-stability-and-export-helpers-cleanup-01` | Core 单测稳定性修复、导出辅助函数收敛与 doctor.rs 拆分 | `f988d3aa` | guards+core-fmt+clippy+test | 247.5s | 完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 escape_markdown_cell、f |
 | 17 | `extensions-orphan-audit-and-export-01` | 系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出 | `679578f7` | guards+check.sh | 349.8s | 已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKi |
+| 18 | `migration-diff-report-and-checklist-01` | 换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出 | `dd7a8ccc` | guards+check.sh | 374.7s | 已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -444,6 +487,8 @@ LEDGER_STATE_END -->
 49. [extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。
 50. [extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。
 51. [extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。
+52. [migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 "AppCycle" 子串）下会失败，属于既有的工作区路径断言，与本票无关。
+53. [migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
