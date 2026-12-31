@@ -57,6 +57,7 @@ impl AppCycleView {
         }
         // 默认不勾选，避免误操作；用户可自由单选或点击顶部快选按钮
         self.adopt.batch_selected.clear();
+        crate::views::adopt_modal::reset_adopt_strategy_filter();
         self.adopt.batch_modal_open = true;
         cx.notify();
     }

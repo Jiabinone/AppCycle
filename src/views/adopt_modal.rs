@@ -14,6 +14,10 @@ use crate::ui::{badge, card, checkbox, progress_bar};
 #[path = "adopt_modal/plan_ui.rs"]
 mod plan_ui;
 
+pub(crate) fn reset_adopt_strategy_filter() {
+    plan_ui::reset_adopt_strategy_filter();
+}
+
 impl AppCycleView {
     /// 应用详情页底部操作栏中的「接管到 Homebrew」入口按钮（或进度状态胶囊）。
     pub(crate) fn render_detail_adopt_button(
@@ -721,5 +725,25 @@ impl AppCycleView {
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::adopt::plan::AdoptStrategyFilter;
+
+    #[test]
+    fn reset_adopt_strategy_filter_restores_all_filter() {
+        plan_ui::set_adopt_strategy_filter(AdoptStrategyFilter::Lossless);
+        assert_eq!(
+            plan_ui::current_adopt_strategy_filter(),
+            AdoptStrategyFilter::Lossless
+        );
+        reset_adopt_strategy_filter();
+        assert_eq!(
+            plan_ui::current_adopt_strategy_filter(),
+            AdoptStrategyFilter::All
+        );
     }
 }

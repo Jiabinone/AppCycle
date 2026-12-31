@@ -50,8 +50,10 @@ pub(crate) enum PaletteAction {
     OpenSpaceLens,
     OpenLargeFiles,
     OpenApfsSnapshots,
+    OpenUniversalSlim,
     OpenStorageTrend,
     OpenSecurityAudit,
+    OpenSystemDoctor,
     OpenExtensions,
     OpenDefaultApps,
     ToggleConsole,
@@ -172,6 +174,9 @@ impl AppCycleView {
                 self.runtime.search.clear();
                 if let Some(fq) = filter_q {
                     self.runtime.search.paste_clean(&fq);
+                }
+                if tab == RuntimeSubTab::SleepBlockers {
+                    self.trigger_refresh_sleep_blockers(cx);
                 }
                 self.refresh_runtime_now(tab == RuntimeSubTab::Ports, cx);
                 cx.notify();
@@ -318,6 +323,14 @@ impl AppCycleView {
                 }
                 cx.notify();
             }
+            PaletteAction::OpenUniversalSlim => {
+                self.nav = NavSection::Cleanup;
+                self.roadmap.cleanup_tab = CleanupSubTab::UniversalSlim;
+                if !self.roadmap.universal_slim.scanned_once {
+                    self.trigger_universal_slim_scan(cx);
+                }
+                cx.notify();
+            }
             PaletteAction::OpenStorageTrend => {
                 self.nav = NavSection::History;
                 self.roadmap.history_tab = HistorySubTab::StorageTrend;
@@ -329,6 +342,14 @@ impl AppCycleView {
             PaletteAction::OpenSecurityAudit => {
                 self.nav = NavSection::Settings;
                 self.roadmap.settings_tab = SettingsSubTab::SecurityAudit;
+                cx.notify();
+            }
+            PaletteAction::OpenSystemDoctor => {
+                self.nav = NavSection::Settings;
+                self.roadmap.settings_tab = SettingsSubTab::SystemDoctor;
+                if !self.roadmap.doctor.scanned_once && !self.roadmap.doctor.loading {
+                    self.trigger_system_doctor(cx);
+                }
                 cx.notify();
             }
             PaletteAction::OpenExtensions => {

@@ -264,7 +264,7 @@ impl PowerCmdSpec {
     }
 }
 
-const POWER_CMD_SPECS: [PowerCmdSpec; 2] = [
+const POWER_CMD_SPECS: [PowerCmdSpec; 5] = [
     PowerCmdSpec {
         zh_title: "运行全机健康体检并复制报告",
         en_title: "Run System Doctor & Copy Report",
@@ -282,6 +282,33 @@ const POWER_CMD_SPECS: [PowerCmdSpec; 2] = [
         zh_tag: "更新",
         en_tag: "Update",
         keywords: "check updates update upgrade brew mas sparkle toolchain 检查更新 更新 升级",
+    },
+    PowerCmdSpec {
+        zh_title: "Universal 二进制批量瘦身",
+        en_title: "Universal Binary Slimmer",
+        zh_sub: "跳转到深度清理 → Universal 瘦身，剥离冗余架构切片释放磁盘",
+        en_sub: "Open Cleanup -> Universal Slim to strip redundant binary slices",
+        zh_tag: "瘦身",
+        en_tag: "Slim",
+        keywords: "slim universal macho arm64 x86_64 瘦身 二进制",
+    },
+    PowerCmdSpec {
+        zh_title: "休眠拦截雷达",
+        en_title: "Sleep Blockers Radar",
+        zh_sub: "跳转到运行监控 → 休眠拦截，查看阻止系统休眠的进程断言",
+        en_sub: "Open Runtime -> Sleep Blockers to inspect active sleep assertions",
+        zh_tag: "休眠",
+        en_tag: "Sleep",
+        keywords: "sleep pmset caffeinate assertion blocker 休眠 拦截 唤醒",
+    },
+    PowerCmdSpec {
+        zh_title: "全机健康体检工作台",
+        en_title: "System Doctor Dashboard",
+        zh_sub: "跳转到设置 → 健康体检，交互式诊断磁盘、内存、启动项与安全项",
+        en_sub: "Open Settings -> System Doctor for interactive health diagnostics",
+        zh_tag: "体检",
+        en_tag: "Doctor",
+        keywords: "doctor health audit checkup 体检 健康 诊断",
     },
 ];
 
@@ -360,6 +387,9 @@ pub(crate) fn match_power_global_commands(loc: Locale, query: &str) -> Vec<Palet
     let actions = [
         PaletteAction::RunDoctorCopyReport,
         PaletteAction::CheckUpdatesNow,
+        PaletteAction::OpenUniversalSlim,
+        PaletteAction::OpenRuntimeTab(RuntimeSubTab::SleepBlockers, None),
+        PaletteAction::OpenSystemDoctor,
     ];
     POWER_CMD_SPECS
         .iter()
@@ -692,10 +722,36 @@ mod tests {
                     "keyword `{kw}` should match CheckUpdatesNow in {loc:?}"
                 );
             }
+            for kw in ["slim", "universal", "arm64", "瘦身", "二进制"] {
+                let hits = match_power_global_commands(loc, kw);
+                assert!(
+                    hits.iter()
+                        .any(|i| matches!(i.action, PaletteAction::OpenUniversalSlim)),
+                    "keyword `{kw}` should match OpenUniversalSlim in {loc:?}"
+                );
+            }
+            for kw in ["sleep", "pmset", "caffeinate", "休眠", "拦截"] {
+                let hits = match_power_global_commands(loc, kw);
+                assert!(
+                    hits.iter().any(|i| matches!(
+                        i.action,
+                        PaletteAction::OpenRuntimeTab(RuntimeSubTab::SleepBlockers, None)
+                    )),
+                    "keyword `{kw}` should match SleepBlockers in {loc:?}"
+                );
+            }
+            for kw in ["doctor", "audit", "checkup", "体检", "诊断"] {
+                let hits = match_power_global_commands(loc, kw);
+                assert!(
+                    hits.iter()
+                        .any(|i| matches!(i.action, PaletteAction::OpenSystemDoctor)),
+                    "keyword `{kw}` should match OpenSystemDoctor in {loc:?}"
+                );
+            }
         }
 
         let en_all = match_power_global_commands(Locale::En, "");
-        assert_eq!(en_all.len(), 2);
+        assert_eq!(en_all.len(), 5);
         for item in en_all {
             assert!(!has_cjk(&item.title), "CJK in EN title: {}", item.title);
             assert!(

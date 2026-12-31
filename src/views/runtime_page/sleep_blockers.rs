@@ -125,7 +125,7 @@ impl AppCycleView {
         }
     }
 
-    pub(super) fn trigger_refresh_sleep_blockers(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn trigger_refresh_sleep_blockers(&mut self, cx: &mut Context<Self>) {
         {
             let mut st = lock_state();
             if st.loading {

@@ -7,8 +7,20 @@ use crate::text_edit::{
     delete_backward, delete_forward, move_end, move_home, move_left, move_right,
 };
 use crate::views::roadmap_state::{
-    DiscoverSubTab, InlineSearchKind, StartupSubTab, TextInputField,
+    DiscoverSubTab, InlineSearchKind, ResetModalUiState, StartupSubTab, TextInputField,
 };
+
+fn dismiss_reset_modal_if_idle(
+    reset_confirm_app_id: &mut Option<usize>,
+    reset_modal: &mut ResetModalUiState,
+) -> bool {
+    if reset_confirm_app_id.is_none() || reset_modal.busy {
+        return false;
+    }
+    *reset_confirm_app_id = None;
+    *reset_modal = ResetModalUiState::default();
+    true
+}
 
 impl AppCycleView {
     pub(crate) fn handle_key_down(
@@ -42,15 +54,26 @@ impl AppCycleView {
                 || std::mem::take(&mut self.confirm_disable_trash_open)
                 || std::mem::take(&mut self.shortcuts_modal_open)
                 || self.startup_delete_confirm.take().is_some()
-                || self.reset_confirm_app_id.take().is_some()
                 || self.roadmap.pending_confirm.take().is_some()
             {
                 cx.notify();
                 return;
             }
-            if self.roadmap.migration.open && !self.roadmap.migration.installing {
-                self.roadmap.migration.open = false;
-                cx.notify();
+            if self.reset_confirm_app_id.is_some() {
+                if dismiss_reset_modal_if_idle(
+                    &mut self.reset_confirm_app_id,
+                    &mut self.roadmap.reset_modal,
+                ) {
+                    cx.notify();
+                }
+                return;
+            }
+            if self.roadmap.migration.open {
+                if !self.roadmap.migration.installing {
+                    self.roadmap.migration.open = false;
+                    self.clear_bundle_import_state();
+                    cx.notify();
+                }
                 return;
             }
         }
@@ -611,5 +634,32 @@ impl AppCycleView {
         self.roadmap.brew_hub.search.marked_range = None;
         self.runtime.search.focused = false;
         self.runtime.search.marked_range = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::residuals::reset::ResetCategory;
+
+    #[test]
+    fn dismiss_reset_modal_if_idle_clears_state_unless_busy() {
+        let mut app_id = Some(42);
+        let mut state = ResetModalUiState {
+            app_id: Some(42),
+            selected_categories: [ResetCategory::CachesAndLogs].into_iter().collect(),
+            backup_before_reset: true,
+            busy: true,
+        };
+        assert!(!dismiss_reset_modal_if_idle(&mut app_id, &mut state));
+        assert_eq!(app_id, Some(42));
+        assert_eq!(state.app_id, Some(42));
+
+        state.busy = false;
+        assert!(dismiss_reset_modal_if_idle(&mut app_id, &mut state));
+        assert_eq!(app_id, None);
+        assert_eq!(state.app_id, None);
+        assert!(state.selected_categories.is_empty());
+        assert!(!state.backup_before_reset);
     }
 }
