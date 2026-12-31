@@ -13,6 +13,16 @@ use crate::toolchain_probe::{
     RegistryKind, collect_all_installed_tools, enriched_dev_path, find_tool, run_tool_with_timeout,
 };
 
+pub mod report;
+
+pub use report::{
+    SUPPORTED_TOOLCHAIN_ECOSYSTEMS, ToolchainAuditPayload, ToolchainBatchUpgradeReport,
+    ToolchainEcosystemStat, ToolchainInventorySummary, ToolchainUpgradeOutcome,
+    execute_toolchain_upgrades, filter_inventory_by_ecosystem,
+    filter_toolchain_updates_by_ecosystem, format_toolchain_report_markdown,
+    format_toolchain_upgrade_markdown, normalize_toolchain_ecosystem_filter,
+};
+
 /// 校验 npm/pnpm/bun 包名：仅允许合法 registry 包名（`name` 或 `@scope/name`），禁止 URL/file/git/多 `@`。
 pub fn is_valid_npm_pkg(pkg: &str) -> bool {
     if pkg.is_empty() || pkg.len() > 140 || pkg.starts_with('-') || pkg.contains("..") {

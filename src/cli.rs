@@ -30,6 +30,8 @@ mod cli_doctor;
 mod cli_slim;
 #[path = "cli_startup.rs"]
 mod cli_startup;
+#[path = "cli_toolchain.rs"]
+mod cli_toolchain;
 
 /// 向标准输出安全写入一行：当下游管道提前关闭（`BrokenPipe` / `EPIPE`，例如 `| head -n 5`）时，
 /// 干净返回 `Err(ExitCode::SUCCESS)` 终止输出，绝不触发 `println!` 的主线程 Panic。
@@ -609,6 +611,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "doctor" => Some(cli_doctor::run_cli_doctor(rest, as_json)),
         "slim" => Some(cli_slim::run_cli_slim(rest, as_json)),
         "startup" => Some(cli_startup::run_cli_startup(rest, as_json)),
+        "toolchain" => Some(cli_toolchain::run_cli_toolchain(rest, as_json)),
         _ => {
             eprintln!(
                 "{}",
@@ -695,6 +698,7 @@ mod tests {
             "appcycle clean",
             "appcycle slim",
             "appcycle startup",
+            "appcycle toolchain",
         ] {
             assert!(zh.contains(cmd), "zh help missing {}", cmd);
             assert!(en.contains(cmd), "en help missing {}", cmd);

@@ -52,6 +52,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
   appcycle startup (--enable | --disable) <label> [--json]
                                      审计 launchd 自启动项与 BTM 后台任务，或安全启停用户级 LaunchAgent
+  appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]
+                                     离线盘点开发工具链生态、按生态检查过期更新或安全批量升级
   appcycle --version                 输出版本号",
             version
         ),
@@ -94,6 +96,8 @@ Usage:
   appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
   appcycle startup (--enable | --disable) <label> [--json]
                                      Audit launchd startup items & BTM tasks, or safely toggle user LaunchAgents
+  appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]
+                                     Audit installed dev toolchains offline, check outdated tools, or safely batch-upgrade
   appcycle --version                 Print version",
             version
         ),
