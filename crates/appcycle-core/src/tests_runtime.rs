@@ -113,7 +113,12 @@ fn native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof() {
     assert_eq!(hit.bind_addr, "127.0.0.1");
 
     let cwd = query_proc_cwd(me).expect("must read test process cwd");
-    assert!(cwd.contains("AppCycle"));
+    let expected_cwd = std::env::current_dir().expect("must read current_dir");
+    let actual_norm = std::fs::canonicalize(std::path::Path::new(&cwd))
+        .unwrap_or_else(|_| std::path::PathBuf::from(&cwd));
+    let expected_norm =
+        std::fs::canonicalize(&expected_cwd).unwrap_or_else(|_| expected_cwd.clone());
+    assert_eq!(actual_norm, expected_norm);
 
     drop(listener);
     let after = scan_listening_ports_for_pids(&[me]);

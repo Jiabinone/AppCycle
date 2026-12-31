@@ -458,10 +458,6 @@ pub fn batch_set_code_editor(slots: &[DefaultAppSlot], bundle_id: &str) -> Batch
     res
 }
 
-fn md_cell(s: &str) -> String {
-    s.replace('|', "\\|").replace(['\r', '\n'], " ")
-}
-
 /// 将当前默认应用槽位格式化为中英文 Markdown 表格摘要。
 pub fn format_default_apps_markdown(slots: &[DefaultAppSlot], loc: Locale) -> String {
     let title = pick_for(loc, "# 默认应用配置方案", "# Default Apps Plan");
@@ -489,11 +485,11 @@ pub fn format_default_apps_markdown(slots: &[DefaultAppSlot], loc: Locale) -> St
         let bid = s.current_bundle_id.as_deref().unwrap_or("-");
         lines.push(format!(
             "| {} | {} | `{}` | {} | `{}` |",
-            md_cell(&s.category),
-            md_cell(&s.label),
-            md_cell(&s.spec),
-            md_cell(&s.current_app_name),
-            md_cell(bid),
+            crate::fs_utils::escape_markdown_cell(&s.category),
+            crate::fs_utils::escape_markdown_cell(&s.label),
+            crate::fs_utils::escape_markdown_cell(&s.spec),
+            crate::fs_utils::escape_markdown_cell(&s.current_app_name),
+            crate::fs_utils::escape_markdown_cell(bid),
         ));
     }
     lines.join("\n") + "\n"
@@ -504,35 +500,6 @@ pub struct DefaultAppsExport {
     pub exported_at: String,
     pub slot_count: usize,
     pub slots: Vec<DefaultAppSlot>,
-}
-
-fn local_compact_timestamp() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = y + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
 }
 
 /// 将默认应用方案原子写入指定目录（0600 权限，拒绝符号链接）。
@@ -571,10 +538,9 @@ pub fn export_default_apps_json_to_dir(
             e
         )
     })?;
-    let path = dir.join(format!(
-        "AppCycle-DefaultApps-{}.json",
-        local_compact_timestamp()
-    ));
+    let stamp = crate::fs_utils::compact_local_timestamp_now();
+    let path =
+        crate::fs_utils::unique_export_path(dir, &format!("AppCycle-DefaultApps-{stamp}"), "json");
     crate::fs_utils::write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
     Ok(path)
 }
@@ -742,6 +708,17 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(parsed.slot_count, 1);
         assert_eq!(parsed.slots, slots);
+
+        let path2 = export_default_apps_json_to_dir(&[], &tmp).unwrap();
+        assert_ne!(path2, path);
+        assert!(path.exists());
+        let parsed_first: DefaultAppsExport =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed_first.slot_count, 1);
+        let parsed_second: DefaultAppsExport =
+            serde_json::from_str(&std::fs::read_to_string(&path2).unwrap()).unwrap();
+        assert_eq!(parsed_second.slot_count, 0);
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

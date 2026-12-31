@@ -428,3 +428,131 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
         )
     })
 }
+
+/// 转义 Markdown 表格单元格文本：将换行折叠为单空格、转义 `|` 并裁剪首尾空白。
+pub fn escape_markdown_cell(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        match ch {
+            '\r' | '\n' => {
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            }
+            '|' => {
+                out.push_str("\\|");
+                prev_space = false;
+            }
+            _ => {
+                out.push(ch);
+                prev_space = ch == ' ';
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// 将 Unix 秒时间戳与 UTC 偏移秒数格式化为 `YYYYMMDD-HHMMSS` 紧凑本地时间戳。
+pub fn format_compact_local_timestamp(unix_secs: i64, offset_secs: i64) -> String {
+    let local = unix_secs.saturating_add(offset_secs);
+    let days = local.div_euclid(86_400);
+    let sec_of_day = local.rem_euclid(86_400) as u32;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let base_year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = base_year + i64::from(month <= 2);
+    let hh = sec_of_day / 3600;
+    let mm = (sec_of_day % 3600) / 60;
+    let ss = sec_of_day % 60;
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        year, month, day, hh, mm, ss
+    )
+}
+
+/// 生成当前本机时区的 `YYYYMMDD-HHMMSS` 紧凑时间戳。
+pub fn compact_local_timestamp_now() -> String {
+    let unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_compact_local_timestamp(unix_secs, crate::release_date::local_utc_offset_secs())
+}
+
+/// 为导出文件生成防同秒覆写的唯一路径：优先 `{stem}.{ext}`，冲突时依次尝试 `{stem}-2.{ext}`、`{stem}-3.{ext}`…（上限 1000）。
+pub fn unique_export_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{ext}"));
+    if std::fs::symlink_metadata(&first).is_err() {
+        return first;
+    }
+    for suffix in 2..=1000 {
+        let candidate = dir.join(format!("{stem}-{suffix}.{ext}"));
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{stem}-1001.{ext}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_markdown_cell_collapses_newlines_escapes_pipes_and_trims() {
+        assert_eq!(escape_markdown_cell("  hello | world  "), "hello \\| world");
+        assert_eq!(
+            escape_markdown_cell("line1\r\nline2\n\nline3"),
+            "line1 line2 line3"
+        );
+        assert_eq!(escape_markdown_cell(" a |\r\nb "), "a \\| b");
+    }
+
+    #[test]
+    fn format_compact_local_timestamp_formats_utc_and_utc_plus_8() {
+        assert_eq!(
+            format_compact_local_timestamp(1_700_000_000, 0),
+            "20231114-221320"
+        );
+        assert_eq!(
+            format_compact_local_timestamp(1_700_000_000, 8 * 3600),
+            "20231115-061320"
+        );
+    }
+
+    #[test]
+    fn unique_export_path_handles_no_conflict_single_and_multiple_collisions() {
+        let dir = crate::update_verify::create_secure_temp_dir("appcycle-fs-unique")
+            .expect("create temp dir");
+
+        let p1 = unique_export_path(&dir, "AppCycle-Export-20261231-210000", "json");
+        assert_eq!(
+            p1.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-Export-20261231-210000.json")
+        );
+        std::fs::write(&p1, "{}").expect("write first");
+
+        let p2 = unique_export_path(&dir, "AppCycle-Export-20261231-210000", "json");
+        assert_eq!(
+            p2.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-Export-20261231-210000-2.json")
+        );
+        std::fs::write(&p2, "{}").expect("write second");
+
+        let p3 = unique_export_path(&dir, "AppCycle-Export-20261231-210000", "json");
+        assert_eq!(
+            p3.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-Export-20261231-210000-3.json")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

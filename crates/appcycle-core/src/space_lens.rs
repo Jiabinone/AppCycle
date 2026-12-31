@@ -1,11 +1,10 @@
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::fs_utils::{
-    allocated_file_bytes, dir_size_bounded, expand_home, home_dir, shorten_home,
-    write_file_atomic_nofollow,
+    allocated_file_bytes, compact_local_timestamp_now, dir_size_bounded, escape_markdown_cell,
+    expand_home, home_dir, shorten_home, write_file_atomic_nofollow,
 };
 use crate::i18n::{Locale, pick_for};
 use crate::trash::{is_protected_path, move_to_trash, remove_permanently};
@@ -319,30 +318,6 @@ pub fn delete_space_entry(path_spec: &str, use_trash: bool) -> Result<(), String
     }
 }
 
-fn escape_md_cell(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        match ch {
-            '\r' | '\n' => {
-                if !prev_space {
-                    out.push(' ');
-                    prev_space = true;
-                }
-            }
-            '|' => {
-                out.push_str("\\|");
-                prev_space = false;
-            }
-            _ => {
-                out.push(ch);
-                prev_space = ch == ' ';
-            }
-        }
-    }
-    out.trim().to_string()
-}
-
 /// 生成规范的双语 Markdown 目录占用报告（含目录路径、物理总占用、条目总数及 Top 50 子项表）。
 pub fn format_space_snapshot_markdown(snapshot: &SpaceSnapshot, loc: Locale) -> String {
     let mut out = String::new();
@@ -351,7 +326,7 @@ pub fn format_space_snapshot_markdown(snapshot: &SpaceSnapshot, loc: Locale) -> 
         "# AppCycle 空间透视目录占用报告\n\n",
         "# AppCycle Space Lens Disk Usage Report\n\n",
     ));
-    let root_display = escape_md_cell(&snapshot.root_path);
+    let root_display = escape_markdown_cell(&snapshot.root_path);
     let total_display = crate::format_size(snapshot.total_bytes);
     let total_items = snapshot.entries.len();
     match loc {
@@ -394,42 +369,13 @@ pub fn format_space_snapshot_markdown(snapshot: &SpaceSnapshot, loc: Locale) -> 
         out.push_str(&format!(
             "| {} | {} | {} | {} | {:.1}% |\n",
             idx + 1,
-            escape_md_cell(&entry.name),
+            escape_markdown_cell(&entry.name),
             kind,
             crate::format_size(entry.size_bytes),
             pct,
         ));
     }
     out
-}
-
-fn compact_local_timestamp() -> String {
-    let unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
 }
 
 fn export_space_snapshot_markdown_to_dir_at(
@@ -487,7 +433,7 @@ pub fn export_space_snapshot_markdown_to_dir(
     dir: &Path,
     loc: Locale,
 ) -> Result<PathBuf, String> {
-    let stamp = compact_local_timestamp();
+    let stamp = compact_local_timestamp_now();
     export_space_snapshot_markdown_to_dir_at(snapshot, dir, loc, &stamp)
 }
 

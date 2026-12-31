@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
+    write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
 use crate::i18n_refresh::relocalize_timestamp_label;
 use crate::models::{HistoryEntry, HistoryKind, format_size};
-use crate::release_date::local_utc_offset_secs;
 
 const MAX_HISTORY_ENTRIES: usize = 200;
 
@@ -148,30 +149,6 @@ pub fn format_history_entry_summary(entry: &HistoryEntry) -> String {
     format_history_entry_summary_for(entry, current_locale())
 }
 
-fn escape_md_cell(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        match ch {
-            '\r' | '\n' => {
-                if !prev_space {
-                    out.push(' ');
-                    prev_space = true;
-                }
-            }
-            '|' => {
-                out.push_str("\\|");
-                prev_space = false;
-            }
-            _ => {
-                out.push(ch);
-                prev_space = ch == ' ';
-            }
-        }
-    }
-    out.trim().to_string()
-}
-
 pub fn format_history_markdown(entries: &[HistoryEntry], loc: Locale) -> String {
     let summary = summarize_history(entries);
     let reclaimed = format_size(summary.total_reclaimed_bytes);
@@ -219,11 +196,11 @@ pub fn format_history_markdown(entries: &[HistoryEntry], loc: Locale) -> String 
         let ts = relocalize_timestamp_label(&entry.timestamp, loc);
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} |\n",
-            escape_md_cell(&ts),
-            escape_md_cell(entry.kind.label_for(loc)),
-            escape_md_cell(&entry.title),
-            escape_md_cell(&entry.detail),
-            escape_md_cell(delta),
+            escape_markdown_cell(&ts),
+            escape_markdown_cell(entry.kind.label_for(loc)),
+            escape_markdown_cell(&entry.title),
+            escape_markdown_cell(&entry.detail),
+            escape_markdown_cell(delta),
         ));
     }
     out
@@ -239,29 +216,6 @@ pub fn format_history_json(entries: &[HistoryEntry]) -> Result<String, String> {
             e,
         )
     })
-}
-
-fn format_compact_local_timestamp(unix_secs: i64, offset_secs: i64) -> String {
-    let local = unix_secs.saturating_add(offset_secs);
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let base_year = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = base_year + i64::from(month <= 2);
-    let hh = sec_of_day / 3600;
-    let mm = (sec_of_day % 3600) / 60;
-    let ss = sec_of_day % 60;
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year, month, day, hh, mm, ss
-    )
 }
 
 pub fn export_history_report_to_dir(
@@ -290,13 +244,9 @@ pub fn export_history_report_to_dir(
     } else {
         format_history_markdown(entries, loc)
     };
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let stamp = format_compact_local_timestamp(now_secs, local_utc_offset_secs());
+    let stamp = compact_local_timestamp_now();
     let ext = if as_json { "json" } else { "md" };
-    let path = dir.join(format!("AppCycle-History-{stamp}.{ext}"));
+    let path = unique_export_path(dir, &format!("AppCycle-History-{stamp}"), ext);
     write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
     Ok(path)
 }
@@ -534,12 +484,26 @@ mod tests {
             serde_json::from_str(&json_body).expect("parse exported json");
         assert_eq!(roundtrip.len(), 1);
 
+        let second_json_path =
+            export_history_report_to_dir(&dir, &[], true, Locale::En).expect("export second json");
+        assert_ne!(second_json_path, json_path);
+        assert!(json_path.exists());
         assert_eq!(
-            format_compact_local_timestamp(1_700_000_000, 0),
+            std::fs::read_to_string(&json_path).expect("first json preserved"),
+            json_body
+        );
+        let second_roundtrip: Vec<HistoryEntry> = serde_json::from_str(
+            &std::fs::read_to_string(&second_json_path).expect("read second json"),
+        )
+        .expect("parse second json");
+        assert!(second_roundtrip.is_empty());
+
+        assert_eq!(
+            crate::fs_utils::format_compact_local_timestamp(1_700_000_000, 0),
             "20231114-221320"
         );
         assert_eq!(
-            format_compact_local_timestamp(1_700_000_000, 8 * 3600),
+            crate::fs_utils::format_compact_local_timestamp(1_700_000_000, 8 * 3600),
             "20231115-061320"
         );
         assert_eq!(

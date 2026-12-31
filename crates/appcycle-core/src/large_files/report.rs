@@ -1,62 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, pick_for};
 use crate::large_files::{LargeFileItem, LargeFilesReport};
-
-fn escape_md_cell(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        match ch {
-            '\r' | '\n' => {
-                if !prev_space {
-                    out.push(' ');
-                    prev_space = true;
-                }
-            }
-            '|' => {
-                out.push_str("\\|");
-                prev_space = false;
-            }
-            _ => {
-                out.push(ch);
-                prev_space = ch == ' ';
-            }
-        }
-    }
-    out.trim().to_string()
-}
-
-fn compact_local_timestamp() -> String {
-    let unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
-}
 
 /// 生成大文件雷达双语 Markdown 清单（包含扫描范围、最小阈值、当前命中文件数与总占用，以及 Top 100 表格）。
 pub fn format_large_files_markdown(
@@ -77,7 +25,7 @@ pub fn format_large_files_markdown(
         report
             .roots
             .iter()
-            .map(|r| escape_md_cell(r))
+            .map(|r| escape_markdown_cell(r))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -125,11 +73,11 @@ pub fn format_large_files_markdown(
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} | `{}` |\n",
             idx + 1,
-            escape_md_cell(&item.name),
-            escape_md_cell(item.kind.label_for(loc)),
-            escape_md_cell(&item.age_label),
+            escape_markdown_cell(&item.name),
+            escape_markdown_cell(item.kind.label_for(loc)),
+            escape_markdown_cell(&item.age_label),
             crate::format_size(item.size_bytes),
-            escape_md_cell(&item.path),
+            escape_markdown_cell(&item.path),
         ));
     }
     out
@@ -190,7 +138,7 @@ pub fn export_large_files_markdown_to_dir(
     dir: &Path,
     loc: Locale,
 ) -> Result<PathBuf, String> {
-    let stamp = compact_local_timestamp();
+    let stamp = compact_local_timestamp_now();
     export_large_files_markdown_to_dir_at(report, visible_items, dir, loc, &stamp)
 }
 
