@@ -26,8 +26,11 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle purge [--days N] [--apply] [--yes] [--json]
                                      扫描项目构建产物（默认仅预览，加 --apply 清理；--days 0 或永久模式需加 --yes）
   appcycle export [brewfile|json]    导出换机 Brewfile 或完整应用清单 JSON
-  appcycle brew [inventory|autoremove|cleanup] [--json]
-                                     查看 Homebrew 全景或执行孤儿依赖/缓存清理
+  appcycle apps [--search <q>] [--arch ...] [--source ...] [--running] [--min-mb N] [--unused-days N] [--sort ...] [--limit N] [--json | --markdown | --csv]
+  appcycle apps inspect <name-or-bundle-id> [--security] [--json | --markdown]
+                                     多维筛选盘点已安装应用，或深度检视单个应用元数据与安全配置
+  appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
+                                     Homebrew 全景盘点、环境诊断、服务清单、包详情、清理预演与 Brewfile 导出
   appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
   appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
@@ -72,8 +75,11 @@ Usage:
   appcycle purge [--days N] [--apply] [--yes] [--json]
                                      Scan stale build artifacts (dry-run by default; pass --apply to clean; --days 0 or permanent delete requires --yes)
   appcycle export [brewfile|json]    Export a migration Brewfile or full app inventory JSON
-  appcycle brew [inventory|autoremove|cleanup] [--json]
-                                     Inspect Homebrew inventory or run autoremove/cleanup
+  appcycle apps [--search <q>] [--arch ...] [--source ...] [--running] [--min-mb N] [--unused-days N] [--sort ...] [--limit N] [--json | --markdown | --csv]
+  appcycle apps inspect <name-or-bundle-id> [--security] [--json | --markdown]
+                                     Filter/inventory installed apps, or deep-inspect app metadata and security
+  appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
+                                     Homebrew inventory, doctor diagnostics, services, package info, cleanup/dry-run, and Brewfile
   appcycle extensions [--json]       List system extensions, app plugins, and browser extensions
   appcycle space [PATH] [--json]     Analyze physical disk usage for a directory (default: ~)
   appcycle rollbacks [--json]        List all APFS pre-update snapshots
@@ -305,8 +311,8 @@ pub fn err_export_unsupported_format(fmt: &str, loc: Locale) -> String {
 pub fn err_brew_too_many_args(loc: Locale) -> &'static str {
     pick_for(
         loc,
-        "brew 子命令最多接受一个动作参数（inventory / autoremove / cleanup）",
-        "The `brew` subcommand accepts at most one action (inventory / autoremove / cleanup)",
+        "brew 子命令参数过多（支持：inventory / doctor / services / info <pkg> / cleanup / autoremove / brewfile）",
+        "Too many arguments for `brew` (expected: inventory / doctor / services / info <pkg> / cleanup / autoremove / brewfile)",
     )
 }
 
@@ -336,11 +342,11 @@ pub fn brew_inventory_summary(
 pub fn err_brew_unsupported_sub(sub: &str, loc: Locale) -> String {
     match loc {
         Locale::ZhHans => format!(
-            "不支持的 brew 子命令：{}（仅支持 inventory / autoremove / cleanup）",
+            "不支持的 brew 子命令：{}（支持 inventory / doctor / services / info / cleanup / autoremove / brewfile）",
             sub
         ),
         Locale::En => format!(
-            "Unsupported brew action: {} (expected inventory / autoremove / cleanup)",
+            "Unsupported brew action: {} (expected inventory / doctor / services / info / cleanup / autoremove / brewfile)",
             sub
         ),
     }
@@ -761,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn help_text_includes_ports_and_sleep_blockers_in_both_locales() {
+    fn help_text_includes_ports_apps_brew_and_sleep_blockers_in_both_locales() {
         for loc in [Locale::ZhHans, Locale::En] {
             let txt = help_text("0.1.0", loc);
             for needle in [
@@ -770,6 +776,12 @@ mod tests {
                 "--exposed",
                 "--loopback",
                 "--release-dev",
+                "appcycle apps inspect",
+                "doctor [--strict]",
+                "services [--running | --stopped]",
+                "info <pkg>",
+                "cleanup [--dry-run]",
+                "brewfile",
             ] {
                 assert!(txt.contains(needle), "missing {needle} for {loc:?}");
             }

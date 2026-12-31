@@ -3,7 +3,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use appcycle_core::adopt::find_adoptable_casks;
-use appcycle_core::brew_manage::{inspect_brew_inventory, run_brew_autoremove, run_brew_cleanup};
 use appcycle_core::default_apps::scan_default_app_slots;
 use appcycle_core::extensions::scan_all_extensions;
 use appcycle_core::homebrew::export_apps_json;
@@ -24,6 +23,8 @@ use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
 #[path = "cli_apps.rs"]
 mod cli_apps;
+#[path = "cli_brew.rs"]
+mod cli_brew;
 #[path = "cli_clean.rs"]
 mod cli_clean;
 #[path = "cli_doctor.rs"]
@@ -416,80 +417,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
                 _ => Some(ExitCode::FAILURE),
             }
         }
-        "brew" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let pos: Vec<&str> = rest
-                .iter()
-                .filter(|a| !a.starts_with('-'))
-                .map(String::as_str)
-                .collect();
-            if pos.len() > 1 {
-                eprintln!("{}", i18n_cli::err_brew_too_many_args(current_locale()));
-                return Some(ExitCode::FAILURE);
-            }
-            let sub = pos.first().copied().unwrap_or("inventory");
-            match sub {
-                "autoremove" => match run_brew_autoremove() {
-                    Ok(m) => {
-                        if as_json {
-                            return Some(print_json(serialize_pretty_json(&m)));
-                        }
-                        cli_some_println!("{}", sanitize_terminal_text(&m));
-                        Some(ExitCode::SUCCESS)
-                    }
-                    Err(e) => {
-                        eprintln!("{}", sanitize_terminal_text(&e));
-                        Some(ExitCode::FAILURE)
-                    }
-                },
-                "cleanup" => match run_brew_cleanup() {
-                    Ok(m) => {
-                        if as_json {
-                            return Some(print_json(serialize_pretty_json(&m)));
-                        }
-                        cli_some_println!("{}", sanitize_terminal_text(&m));
-                        Some(ExitCode::SUCCESS)
-                    }
-                    Err(e) => {
-                        eprintln!("{}", sanitize_terminal_text(&e));
-                        Some(ExitCode::FAILURE)
-                    }
-                },
-                "inventory" => {
-                    let inv = inspect_brew_inventory();
-                    if as_json {
-                        return Some(print_json(serialize_pretty_json(&inv)));
-                    }
-                    cli_some_println!(
-                        "{}",
-                        i18n_cli::brew_inventory_summary(
-                            &sanitize_terminal_text(&inv.brew_path),
-                            inv.leaves.len(),
-                            inv.auto_deps.len(),
-                            inv.casks.len(),
-                            inv.autoremove_candidates.len(),
-                            &format_size(inv.cache_bytes),
-                            inv.services.len(),
-                            current_locale()
-                        )
-                    );
-                    Some(ExitCode::SUCCESS)
-                }
-                _ => {
-                    eprintln!(
-                        "{}",
-                        i18n_cli::err_brew_unsupported_sub(
-                            &sanitize_terminal_text(sub),
-                            current_locale()
-                        )
-                    );
-                    Some(ExitCode::FAILURE)
-                }
-            }
-        }
+        "brew" => Some(cli_brew::run_cli_brew(rest, as_json)),
         "extensions" => {
             if let Err(e) = validate_flags(rest, &["--json"], &[]) {
                 eprintln!("{}", e);
@@ -686,6 +614,7 @@ mod tests {
             "appcycle adopt",
             "appcycle purge",
             "appcycle export",
+            "appcycle apps",
             "appcycle brew",
             "appcycle extensions",
             "appcycle space",

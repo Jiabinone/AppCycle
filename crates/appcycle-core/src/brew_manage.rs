@@ -16,6 +16,8 @@ pub mod diagnostics;
 pub mod doctor;
 #[path = "brew_manage/pin_info.rs"]
 pub mod pin_info;
+#[path = "brew_manage/report.rs"]
+pub mod report;
 #[path = "brew_manage/tap_cleanup.rs"]
 pub mod tap_cleanup;
 
@@ -28,6 +30,10 @@ pub use pin_info::{
     BrewPackageInfo, format_brew_package_info_markdown, inspect_brew_package_info,
     is_formula_pinned, parse_brew_info_v2_json, parse_pinned_formulas, pin_brew_formula,
     unpin_brew_formula,
+};
+pub use report::{
+    format_brew_cleanup_preview_markdown, format_brew_inventory_markdown,
+    format_brew_services_markdown,
 };
 pub use tap_cleanup::{
     BrewCleanupPreview, is_core_official_tap, is_valid_brew_tap_name, parse_brew_cleanup_dry_run,
