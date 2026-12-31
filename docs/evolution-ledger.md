@@ -773,7 +773,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "universal-batch-slimmer-ui-01",
@@ -815,47 +815,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "universal-batch-slimmer-ui-01",
-      "slug": "universal-batch-slimmer-ui",
-      "title": "全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身）",
-      "commit_sha": "cb8b18d5c6880297034850e7b18e608d75de39da",
-      "gate": "guards+check.sh",
-      "duration": "464.3s",
-      "touches_ui": true,
-      "summary": "端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两段式安全确认批量瘦身、实时进度与取消、操作历史与空间刷新、Markdown 复制/导出、双语 UI 与单元测试）；完成 mod.rs/cleanup_page.rs/purge_view.rs 接线并通过 fmt、verify_guards.sh、workspace clippy 与定向单测，已提交并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "runtime-orphans-triage-and-report-01",
-      "slug": "runtime-orphans-triage-and-report",
-      "title": "运行监控孤儿/暗桩进程智能分流、一键批量清理与审计导出",
-      "commit_sha": "4f1df454a04ac148cffaeaa8b6eebb7f592fc3db",
-      "gate": "guards+check.sh",
-      "duration": "488.0s",
-      "touches_ui": true,
-      "summary": "完成单票 runtime-orphans-triage-and-report-01：在 crates/appcycle-core/src/runtime/orphans_audit.rs 实现孤儿与后台暗桩进程分类筛选（支持名称/路径/PID/启动项标签）、汇总指标、严格安全批量白名单（仅非受保护且 pid > 1 的 UninstalledResidual）、防注入双语 Markdown 审计格式化与 0o600 原子 JSON 导出；在 src/views/runtime_orphans_extra.rs 实现类别胶囊筛选栏、内存摘要、复制审计/导出 JSON 与两段式安全批量清理工具栏并接入 src/views/runtime_ports_orphans.rs。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、workspace clippy（--no-deps -D warnings）、appcycle-core orphans_audit（4/4）与 --bin appcycle（95/95）单测，并提交导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "default-apps-plan-import-and-restore-01",
-      "slug": "default-apps-plan-import-and-restore",
-      "title": "默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原",
-      "commit_sha": "9b5070396826d952f73ba88972a0d7f5ca1caa51",
-      "gate": "guards+check.sh",
-      "duration": "232.4s",
-      "touches_ui": true,
-      "summary": "完成 default-apps-plan-import-and-restore-01：在 appcycle-core/default_apps/plan_import.rs 实现安全 JSON 读取（拒软链/O_NOFOLLOW/<=2MiB/<=128 槽位/is_valid_bundle_id 校验）、五态差异规划引擎与仅对 WillChange 项执行的批量还原函数；在 src/views/default_apps_view/plan_import_ui.rs 与 default_apps_view.rs 新增页头「导入方案 / Import Plan」按钮、内联差异预览卡片、一键应用与 HistoryKind::Config/Toast 闭环。全部定向单测、clippy、fmt 与 verify_guards 均通过，并已提交导出至隔离 bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
