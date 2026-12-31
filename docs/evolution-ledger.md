@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 25,
+  "last_completed_round": 26,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1406,51 +1406,19 @@
       "visual_qa": "PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav history, en, dark) PASS visual_c",
       "delivered_total": 75,
       "at": "2027-01-01T00:19:43+08:00"
+    },
+    {
+      "round": 26,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #21 Zero-Hijack UI 快检全部通过（4/4 PASS，隔离进程已全部清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.19, exit_code=0\n- apps_en_dark",
+      "delivered_total": 78,
+      "at": "2027-01-01T00:27:27+08:00"
     }
   ],
   "cleanup_batches_done": 8,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "default-apps-uti-inspector-and-category-filter-01",
-      "slug": "default-apps-uti-inspector-and-category-filter",
-      "title": "默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑",
-      "commit_sha": "ed67e3ae65340a516b626deba6ba920ffdf0bb7e",
-      "gate": "guards+check.sh",
-      "duration": "479.1s",
-      "touches_ui": true,
-      "summary": "已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_apps_view::probe_bar 中实现槽位分类快筛（全部/浏览器与邮件/代码与文档/媒体与归档）、开发者快捷探测胶囊、剪贴板探测及探测结果一键改绑卡片，并接入 default_apps_view.rs。所有定向检查、clippy、core 全量单测及 binary 单测均通过，改动已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "uninstall-modal-residual-picker-and-backup-01",
-      "slug": "uninstall-modal-residual-picker-and-backup",
-      "title": "卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份",
-      "commit_sha": "0d579cc154475e4bb5a68cf41b57c7b01043dc7f",
-      "gate": "guards+check.sh",
-      "duration": "480.8s",
-      "touches_ui": true,
-      "summary": "完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新增预设胶囊、180px 紧凑滚动残留明细（含分类短徽标、shorten_home 单行截断与共享锁定）及卸载前配置备份开关与中止保护，中英文双语文案完整对齐；通过 verify_guards.sh、cargo fmt --check、workspace clippy (-D warnings)、appcycle uninstall_modal (4/4) 与 appcycle-core residuals::uninstall_plan (4/4) 单元测试，并导出已验证的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "security-audit-duplicate-prune-and-detail-drawer-01",
-      "slug": "security-audit-duplicate-prune-and-detail-drawer",
-      "title": "安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重",
-      "commit_sha": "a17babf50255eb25d0ccbe99543c051a97185348",
-      "gate": "guards+check.sh",
-      "duration": "411.7s",
-      "touches_ui": true,
-      "summary": "完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 triage_ui 子模块中实现行内安全取证抽屉（路径/Finder/证书/Team ID/安全护栏状态/敏感权限解读/一键复制摘要）以及重复副本推荐保留徽标和两步确认移入废纸篓闭环。所有护栏、clippy 与定向单测均已通过，隔离分支已提交并导出验证 Bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "uninstall-modal-residual-picker-and-backup-01",
@@ -1486,7 +1454,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`25`
+- **最近完成轮次**：`26`
 - **已交付项数**：`78`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1805,3 +1773,4 @@ LEDGER_STATE_END -->
 | R23 | 3 | PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）： - runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual | 69 | `2026-12-31T23:56:15+08:00` |
 | R24 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 72 | `2027-01-01T00:06:46+08:00` |
 | R25 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 75 | `2027-01-01T00:19:43+08:00` |
+| R26 | 3 | PASS: Batch #21 Zero-Hijack UI 快检全部通过（4/4 PASS，隔离进程已全部清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.19,  | 78 | `2027-01-01T00:27:27+08:00` |
