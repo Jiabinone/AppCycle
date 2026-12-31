@@ -9,7 +9,7 @@ use appcycle_core::default_apps::DefaultAppSlot;
 use appcycle_core::extensions::{ExtensionItem, ExtensionKind};
 use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
-use appcycle_core::project_purge::PurgeArtifact;
+use appcycle_core::project_purge::{PurgeArtifact, PurgeArtifactKind};
 use appcycle_core::rollback::RollbackSnapshot;
 use appcycle_core::security_audit::{SecurityAuditFilter, SecurityAuditReport};
 use appcycle_core::security_profile::{AppSecurityProfile, BtmEntry};
@@ -144,6 +144,7 @@ pub(crate) struct PurgeUiState {
     pub(crate) loading: bool,
     pub(crate) cleaning: bool,
     pub(crate) min_inactive_days: u32,
+    pub(crate) kind_filter: Option<PurgeArtifactKind>,
     pub(crate) items: Vec<PurgeArtifact>,
     pub(crate) scanned_once: bool,
 }

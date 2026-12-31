@@ -18,6 +18,10 @@ pub enum PurgeArtifactKind {
     CocoaPods,
     JsDist,
     BuildDir,
+    SwiftBuild,
+    ModernWebCache,
+    DartTool,
+    ZigBuild,
 }
 
 impl PurgeArtifactKind {
@@ -31,6 +35,10 @@ impl PurgeArtifactKind {
             Self::CocoaPods => "CocoaPods Pods",
             Self::JsDist => crate::i18n::pick("前端 dist", "Frontend dist"),
             Self::BuildDir => crate::i18n::pick("构建产物 build", "Build output"),
+            Self::SwiftBuild => "Swift .build",
+            Self::ModernWebCache => crate::i18n::pick("现代前端缓存", "Modern Web Cache"),
+            Self::DartTool => "Flutter/Dart .dart_tool",
+            Self::ZigBuild => crate::i18n::pick("Zig 构建缓存", "Zig Build Cache"),
         }
     }
 
@@ -44,8 +52,19 @@ impl PurgeArtifactKind {
             Self::CocoaPods => "Pods",
             Self::JsDist => "dist",
             Self::BuildDir => "build",
+            Self::SwiftBuild => ".build",
+            Self::ModernWebCache => ".turbo",
+            Self::DartTool => ".dart_tool",
+            Self::ZigBuild => ".zig-cache",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PurgeKindSummary {
+    pub kind: PurgeArtifactKind,
+    pub count: usize,
+    pub total_bytes: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -87,6 +106,16 @@ const ALLOWED_ARTIFACT_NAMES: &[&str] = &[
     "Pods",
     "dist",
     "build",
+    ".build",
+    ".turbo",
+    ".nuxt",
+    ".svelte-kit",
+    ".astro",
+    ".parcel-cache",
+    ".dart_tool",
+    ".zig-cache",
+    "zig-cache",
+    "zig-out",
 ];
 
 /// 自动发现用户主目录下常见且真实存在的代码根目录。
@@ -152,6 +181,16 @@ fn classify_artifact(parent: &Path, name: &str) -> Option<PurgeArtifactKind> {
                 || parent.join("pubspec.yaml").is_file() =>
         {
             Some(PurgeArtifactKind::BuildDir)
+        }
+        ".build" if parent.join("Package.swift").is_file() => Some(PurgeArtifactKind::SwiftBuild),
+        ".turbo" | ".nuxt" | ".svelte-kit" | ".astro" | ".parcel-cache"
+            if parent.join("package.json").is_file() || parent.join("turbo.json").is_file() =>
+        {
+            Some(PurgeArtifactKind::ModernWebCache)
+        }
+        ".dart_tool" if parent.join("pubspec.yaml").is_file() => Some(PurgeArtifactKind::DartTool),
+        ".zig-cache" | "zig-cache" | "zig-out" if parent.join("build.zig").is_file() => {
+            Some(PurgeArtifactKind::ZigBuild)
         }
         _ => None,
     }
@@ -360,6 +399,42 @@ pub fn scan_project_artifacts(roots: &[String], min_inactive_days: u32) -> Vec<P
     measured
 }
 
+/// 按产物类型聚合数量与占用字节，按总字节降序、数量降序排序。
+pub fn summarize_purge_by_kind(items: &[PurgeArtifact]) -> Vec<PurgeKindSummary> {
+    let mut map: HashMap<PurgeArtifactKind, (usize, u64)> = HashMap::new();
+    for item in items {
+        let entry = map.entry(item.kind).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 = entry.1.saturating_add(item.size_bytes);
+    }
+    let mut out: Vec<PurgeKindSummary> = map
+        .into_iter()
+        .map(|(kind, (count, total_bytes))| PurgeKindSummary {
+            kind,
+            count,
+            total_bytes,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.total_bytes
+            .cmp(&a.total_bytes)
+            .then_with(|| b.count.cmp(&a.count))
+            .then_with(|| a.kind.dir_name().cmp(b.kind.dir_name()))
+    });
+    out
+}
+
+/// 按类型筛选构建产物；`None` 返回全量克隆。
+pub fn filter_purge_artifacts(
+    items: &[PurgeArtifact],
+    kind_filter: Option<PurgeArtifactKind>,
+) -> Vec<PurgeArtifact> {
+    match kind_filter {
+        None => items.to_vec(),
+        Some(kind) => items.iter().filter(|i| i.kind == kind).cloned().collect(),
+    }
+}
+
 /// 将扫描结果按项目目录分组并按项目总可清体积降序排序。
 pub fn group_purge_artifacts(items: &[PurgeArtifact]) -> Vec<PurgeProjectGroup> {
     let mut map: HashMap<String, Vec<PurgeArtifact>> = HashMap::new();
@@ -498,5 +573,159 @@ pub fn pick_directory_path(prompt: &str) -> Option<PathBuf> {
         None
     } else {
         Some(PathBuf::from(s.trim_end_matches('/')))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn unique_temp_dir(tag: &str) -> PathBuf {
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "appcycle_purge_test_{}_{}_{}",
+            tag,
+            std::process::id(),
+            seq
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    fn write_blob(dir: &Path, name: &str) {
+        let _ = fs::create_dir_all(dir);
+        let blob = vec![b'x'; 1_250_000];
+        let _ = fs::write(dir.join(name), &blob);
+    }
+
+    #[test]
+    fn modern_ecosystems_scan_and_safety_validation() {
+        let root = unique_temp_dir("modern_ecosystems");
+        let roots = vec![root.to_string_lossy().to_string()];
+
+        // SwiftPM: Package.swift + .build
+        let swift_proj = root.join("swift-cli");
+        write_blob(&swift_proj.join(".build"), "cache.bin");
+        let _ = fs::write(
+            swift_proj.join("Package.swift"),
+            "// swift-tools-version:5.9\n",
+        );
+
+        // ModernWebCache: package.json + .turbo / .nuxt / .svelte-kit / .astro / .parcel-cache
+        let turbo_proj = root.join("turbo-mono");
+        write_blob(&turbo_proj.join(".turbo"), "cache.bin");
+        let _ = fs::write(turbo_proj.join("turbo.json"), "{}\n");
+
+        let nuxt_proj = root.join("nuxt-app");
+        write_blob(&nuxt_proj.join(".nuxt"), "cache.bin");
+        let _ = fs::write(nuxt_proj.join("package.json"), "{}\n");
+
+        let svelte_proj = root.join("svelte-app");
+        write_blob(&svelte_proj.join(".svelte-kit"), "cache.bin");
+        let _ = fs::write(svelte_proj.join("package.json"), "{}\n");
+
+        // Flutter/Dart: pubspec.yaml + .dart_tool
+        let dart_proj = root.join("flutter-app");
+        write_blob(&dart_proj.join(".dart_tool"), "cache.bin");
+        let _ = fs::write(dart_proj.join("pubspec.yaml"), "name: demo\n");
+
+        // Zig: build.zig + .zig-cache + zig-out
+        let zig_proj = root.join("zig-app");
+        write_blob(&zig_proj.join(".zig-cache"), "cache.bin");
+        write_blob(&zig_proj.join("zig-out"), "out.bin");
+        let _ = fs::write(
+            zig_proj.join("build.zig"),
+            "const std = @import(\"std\");\n",
+        );
+
+        // 缺少对应清单文件的同名目录必须被忽略且判为不安全
+        let orphan_build = root.join("orphan-swift").join(".build");
+        write_blob(&orphan_build, "orphan.bin");
+        let orphan_turbo = root.join("orphan-web").join(".turbo");
+        write_blob(&orphan_turbo, "orphan.bin");
+        let orphan_dart = root.join("orphan-dart").join(".dart_tool");
+        write_blob(&orphan_dart, "orphan.bin");
+        let orphan_zig = root.join("orphan-zig").join("zig-out");
+        write_blob(&orphan_zig, "orphan.bin");
+
+        let items = scan_project_artifacts(&roots, 0);
+        assert_eq!(items.len(), 7);
+
+        let count_kind = |k: PurgeArtifactKind| items.iter().filter(|i| i.kind == k).count();
+        assert_eq!(count_kind(PurgeArtifactKind::SwiftBuild), 1);
+        assert_eq!(count_kind(PurgeArtifactKind::ModernWebCache), 3);
+        assert_eq!(count_kind(PurgeArtifactKind::DartTool), 1);
+        assert_eq!(count_kind(PurgeArtifactKind::ZigBuild), 2);
+
+        for item in &items {
+            assert!(is_safe_purge_target(&item.artifact_path, &roots));
+        }
+
+        assert!(!is_safe_purge_target(
+            &orphan_build.to_string_lossy(),
+            &roots
+        ));
+        assert!(!is_safe_purge_target(
+            &orphan_turbo.to_string_lossy(),
+            &roots
+        ));
+        assert!(!is_safe_purge_target(
+            &orphan_dart.to_string_lossy(),
+            &roots
+        ));
+        assert!(!is_safe_purge_target(&orphan_zig.to_string_lossy(), &roots));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn summarize_and_filter_purge_artifacts_work_correctly() {
+        let mk = |id: usize, kind: PurgeArtifactKind, size_bytes: u64| PurgeArtifact {
+            id,
+            project_name: format!("proj-{id}"),
+            project_dir: format!("~/code/proj-{id}"),
+            artifact_path: format!("~/code/proj-{id}/{}", kind.dir_name()),
+            kind,
+            size_bytes,
+            inactive_days: 20,
+            age_label: "20 days ago".into(),
+            selected: false,
+        };
+
+        let items = vec![
+            mk(1, PurgeArtifactKind::SwiftBuild, 100),
+            mk(2, PurgeArtifactKind::ModernWebCache, 400),
+            mk(3, PurgeArtifactKind::SwiftBuild, 500),
+            mk(4, PurgeArtifactKind::ZigBuild, 400),
+            mk(5, PurgeArtifactKind::ZigBuild, 200),
+            mk(6, PurgeArtifactKind::DartTool, 300),
+        ];
+
+        let summaries = summarize_purge_by_kind(&items);
+        assert_eq!(summaries.len(), 4);
+        // SwiftBuild = 600 (2), ZigBuild = 600 (2), ModernWebCache = 400 (1), DartTool = 300 (1)
+        assert_eq!(summaries[0].total_bytes, 600);
+        assert_eq!(summaries[0].count, 2);
+        assert_eq!(summaries[1].total_bytes, 600);
+        assert_eq!(summaries[1].count, 2);
+        assert_eq!(summaries[2].kind, PurgeArtifactKind::ModernWebCache);
+        assert_eq!(summaries[2].total_bytes, 400);
+        assert_eq!(summaries[3].kind, PurgeArtifactKind::DartTool);
+        assert_eq!(summaries[3].total_bytes, 300);
+
+        let all = filter_purge_artifacts(&items, None);
+        assert_eq!(all.len(), 6);
+
+        let zig = filter_purge_artifacts(&items, Some(PurgeArtifactKind::ZigBuild));
+        assert_eq!(zig.len(), 2);
+        assert!(zig.iter().all(|i| i.kind == PurgeArtifactKind::ZigBuild));
+
+        assert!(summarize_purge_by_kind(&[]).is_empty());
+        assert!(filter_purge_artifacts(&[], Some(PurgeArtifactKind::SwiftBuild)).is_empty());
     }
 }

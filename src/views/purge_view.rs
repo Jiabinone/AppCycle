@@ -1,19 +1,63 @@
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::project_purge::{
-    clean_purge_artifacts, default_purge_roots, group_purge_artifacts, pick_directory_path,
-    scan_project_artifacts,
+    PurgeArtifact, PurgeArtifactKind, clean_purge_artifacts, default_purge_roots,
+    filter_purge_artifacts, group_purge_artifacts, pick_directory_path, scan_project_artifacts,
+    summarize_purge_by_kind,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{cleanup as i18n, current_locale};
+use crate::i18n::{cleanup as i18n, current_locale, pick_for};
+use crate::theme::Palette;
 use crate::ui::{badge, card, checkbox};
 use crate::views::roadmap_state::{CleanupSubTab, PendingRoadmapConfirm};
+
+fn pill_shell(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(9.0))
+        .py(px(4.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if active { p.accent } else { p.border })
+        .bg(if active { p.accent_soft } else { p.surface })
+        .text_size(px(11.0))
+        .font_weight(if active {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(if active { p.accent_text } else { p.text_muted })
+}
+
+fn reconcile_purge_kind_filter(
+    kind_filter: &mut Option<PurgeArtifactKind>,
+    items: &[PurgeArtifact],
+) {
+    if let Some(kind) = *kind_filter
+        && !items.iter().any(|item| item.kind == kind)
+    {
+        *kind_filter = None;
+    }
+}
+
+fn set_visible_purge_selected(
+    items: &mut [PurgeArtifact],
+    kind_filter: Option<PurgeArtifactKind>,
+    selected: bool,
+) {
+    for item in items {
+        if kind_filter.is_none_or(|kind| item.kind == kind) {
+            item.selected = selected;
+        }
+    }
+}
 
 impl AppCycleView {
     pub(crate) fn select_visible_cleanup_non_special(
@@ -143,6 +187,7 @@ impl AppCycleView {
                 .spawn(async move { scan_project_artifacts(&roots, days) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                reconcile_purge_kind_filter(&mut view.roadmap.purge.kind_filter, &items);
                 view.roadmap.purge.items = items;
                 view.roadmap.purge.loading = false;
                 view.roadmap.purge.scanned_once = true;
@@ -244,7 +289,9 @@ impl AppCycleView {
         let p = self.p();
         let st = &self.roadmap.purge;
         let roots = self.effective_purge_roots();
-        let groups = group_purge_artifacts(&st.items);
+        let filtered_items = filter_purge_artifacts(&st.items, st.kind_filter);
+        let groups = group_purge_artifacts(&filtered_items);
+        let kind_summaries = summarize_purge_by_kind(&st.items);
         let selected_count = st.items.iter().filter(|i| i.selected).count();
         let selected_bytes: u64 = st
             .items
@@ -255,24 +302,275 @@ impl AppCycleView {
         let total_bytes: u64 = st.items.iter().map(|i| i.size_bytes).sum();
 
         let day_pill = |days: u32, label: &'static str| {
-            let active = st.min_inactive_days == days;
+            pill_shell(
+                ("purge-days", days as usize),
+                st.min_inactive_days == days,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.roadmap.purge.min_inactive_days = days;
+                this.trigger_purge_scan(cx);
+            }))
+            .child(label)
+        };
+
+        let batch_btn = |id: &'static str, label: &'static str, selected: bool| {
             div()
-                .id(("purge-days", days as usize))
+                .id(id)
                 .cursor_pointer()
                 .px(px(9.0))
                 .py(px(4.0))
-                .rounded_full()
+                .rounded(px(6.0))
+                .bg(p.surface_elevated)
                 .border_1()
-                .border_color(if active { p.accent } else { p.border })
-                .bg(if active { p.accent_soft } else { p.surface })
+                .border_color(p.border_strong)
                 .text_size(px(11.0))
-                .text_color(if active { p.accent_text } else { p.text_muted })
+                .text_color(p.text)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.roadmap.purge.min_inactive_days = days;
-                    this.trigger_purge_scan(cx);
+                    set_visible_purge_selected(
+                        &mut this.roadmap.purge.items,
+                        this.roadmap.purge.kind_filter,
+                        selected,
+                    );
+                    cx.notify();
                 }))
                 .child(label)
         };
+
+        let mut control_card = card(p).p(px(14.0)).flex().flex_col().gap(px(10.0));
+        control_card = control_card
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(i18n::purge_header_title(
+                                        loc,
+                                        st.items.len(),
+                                        &format_size(total_bytes),
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .child(i18n::purge_header_desc(loc)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .id("btn-purge-rescan")
+                                    .cursor_pointer()
+                                    .px(px(11.0))
+                                    .py(px(6.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface_elevated)
+                                    .border_1()
+                                    .border_color(p.border_strong)
+                                    .text_size(px(12.0))
+                                    .text_color(p.text)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.trigger_purge_scan(cx);
+                                    }))
+                                    .child(i18n::purge_btn_scan(loc, st.loading)),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-purge-clean")
+                                    .cursor_pointer()
+                                    .px(px(12.0))
+                                    .py(px(6.0))
+                                    .rounded(px(8.0))
+                                    .bg(if selected_count == 0 || st.cleaning {
+                                        p.track
+                                    } else if self.settings.use_trash {
+                                        p.accent
+                                    } else {
+                                        p.danger
+                                    })
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if selected_count == 0 || st.cleaning {
+                                        p.text_subtle
+                                    } else {
+                                        rgb(0xffffff)
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if selected_count == 0 || this.roadmap.purge.cleaning {
+                                            this.set_toast(
+                                                i18n::purge_toast_select_first(current_locale()),
+                                                cx,
+                                            );
+                                            return;
+                                        }
+                                        this.roadmap.pending_confirm =
+                                            Some(PendingRoadmapConfirm::PurgeClean {
+                                                count: selected_count,
+                                                total_bytes: selected_bytes,
+                                            });
+                                        cx.notify();
+                                    }))
+                                    .child(i18n::purge_btn_clean(
+                                        loc,
+                                        st.cleaning,
+                                        self.settings.use_trash,
+                                        selected_count,
+                                        &format_size(selected_bytes),
+                                    )),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_subtle)
+                                    .child(i18n::purge_roots_label(loc)),
+                            )
+                            .children(roots.into_iter().enumerate().map(|(i, r)| {
+                                let r_rm = r.clone();
+                                div()
+                                    .id(("purge-root", i))
+                                    .px(px(8.0))
+                                    .py(px(3.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.surface_elevated)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .child(r)
+                                    .child(
+                                        div()
+                                            .id(("purge-root-x", i))
+                                            .cursor_pointer()
+                                            .text_color(p.text_subtle)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if this.settings.purge_roots.is_empty() {
+                                                    this.settings.purge_roots =
+                                                        default_purge_roots();
+                                                }
+                                                this.settings.purge_roots.retain(|x| x != &r_rm);
+                                                this.save_settings(cx);
+                                                this.trigger_purge_scan(cx);
+                                            }))
+                                            .child("×"),
+                                    )
+                            }))
+                            .child(
+                                div()
+                                    .id("btn-purge-add-root")
+                                    .cursor_pointer()
+                                    .px(px(8.0))
+                                    .py(px(3.0))
+                                    .rounded(px(6.0))
+                                    .bg(p.accent_soft)
+                                    .text_size(px(11.0))
+                                    .text_color(p.accent_text)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.add_purge_root_action(cx);
+                                    }))
+                                    .child(i18n::purge_btn_add_root(loc)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(day_pill(0, i18n::purge_day_pill(loc, 0)))
+                            .child(day_pill(7, i18n::purge_day_pill(loc, 7)))
+                            .child(day_pill(14, i18n::purge_day_pill(loc, 14)))
+                            .child(day_pill(30, i18n::purge_day_pill(loc, 30))),
+                    ),
+            );
+
+        if !st.items.is_empty() {
+            let all_label = format!("{} ({})", pick_for(loc, "全部", "All"), st.items.len());
+            control_card = control_card.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                pill_shell("purge-filter-all", st.kind_filter.is_none(), p)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.roadmap.purge.kind_filter = None;
+                                        cx.notify();
+                                    }))
+                                    .child(all_label),
+                            )
+                            .children(kind_summaries.into_iter().enumerate().map(|(idx, s)| {
+                                let k = s.kind;
+                                pill_shell(("purge-filter-kind", idx), st.kind_filter == Some(k), p)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.roadmap.purge.kind_filter = Some(k);
+                                        cx.notify();
+                                    }))
+                                    .child(format!(
+                                        "{} · {}",
+                                        k.label(),
+                                        format_size(s.total_bytes)
+                                    ))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(batch_btn(
+                                "btn-purge-select-visible",
+                                pick_for(loc, "全选当前", "Select Visible"),
+                                true,
+                            ))
+                            .child(batch_btn(
+                                "btn-purge-clear-visible",
+                                pick_for(loc, "清空勾选", "Clear Selection"),
+                                false,
+                            )),
+                    ),
+            );
+        }
 
         div()
             .flex_1()
@@ -280,195 +578,7 @@ impl AppCycleView {
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .child(
-                card(p)
-                    .p(px(14.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.text)
-                                            .child(i18n::purge_header_title(
-                                                loc,
-                                                st.items.len(),
-                                                &format_size(total_bytes),
-                                            )),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_muted)
-                                            .child(i18n::purge_header_desc(loc)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .id("btn-purge-rescan")
-                                            .cursor_pointer()
-                                            .px(px(11.0))
-                                            .py(px(6.0))
-                                            .rounded(px(8.0))
-                                            .bg(p.surface_elevated)
-                                            .border_1()
-                                            .border_color(p.border_strong)
-                                            .text_size(px(12.0))
-                                            .text_color(p.text)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.trigger_purge_scan(cx);
-                                            }))
-                                            .child(i18n::purge_btn_scan(loc, st.loading)),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("btn-purge-clean")
-                                            .cursor_pointer()
-                                            .px(px(12.0))
-                                            .py(px(6.0))
-                                            .rounded(px(8.0))
-                                            .bg(if selected_count == 0 || st.cleaning {
-                                                p.track
-                                            } else if self.settings.use_trash {
-                                                p.accent
-                                            } else {
-                                                p.danger
-                                            })
-                                            .text_size(px(12.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(if selected_count == 0 || st.cleaning {
-                                                p.text_subtle
-                                            } else {
-                                                rgb(0xffffff)
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if selected_count == 0 || this.roadmap.purge.cleaning
-                                                {
-                                                    this.set_toast(
-                                                        i18n::purge_toast_select_first(
-                                                            current_locale(),
-                                                        ),
-                                                        cx,
-                                                    );
-                                                    return;
-                                                }
-                                                this.roadmap.pending_confirm = Some(
-                                                    PendingRoadmapConfirm::PurgeClean {
-                                                        count: selected_count,
-                                                        total_bytes: selected_bytes,
-                                                    },
-                                                );
-                                                cx.notify();
-                                            }))
-                                            .child(i18n::purge_btn_clean(
-                                                loc,
-                                                st.cleaning,
-                                                self.settings.use_trash,
-                                                selected_count,
-                                                &format_size(selected_bytes),
-                                            )),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_subtle)
-                                            .child(i18n::purge_roots_label(loc)),
-                                    )
-                                    .children(roots.into_iter().enumerate().map(|(i, r)| {
-                                        let r_rm = r.clone();
-                                        div()
-                                            .id(("purge-root", i))
-                                            .px(px(8.0))
-                                            .py(px(3.0))
-                                            .rounded(px(6.0))
-                                            .bg(p.surface_elevated)
-                                            .border_1()
-                                            .border_color(p.border)
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(5.0))
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_muted)
-                                            .child(r)
-                                            .child(
-                                                div()
-                                                    .id(("purge-root-x", i))
-                                                    .cursor_pointer()
-                                                    .text_color(p.text_subtle)
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if this.settings.purge_roots.is_empty() {
-                                                            this.settings.purge_roots =
-                                                                default_purge_roots();
-                                                        }
-                                                        this.settings
-                                                            .purge_roots
-                                                            .retain(|x| x != &r_rm);
-                                                        this.save_settings(cx);
-                                                        this.trigger_purge_scan(cx);
-                                                    }))
-                                                    .child("×"),
-                                            )
-                                    }))
-                                    .child(
-                                        div()
-                                            .id("btn-purge-add-root")
-                                            .cursor_pointer()
-                                            .px(px(8.0))
-                                            .py(px(3.0))
-                                            .rounded(px(6.0))
-                                            .bg(p.accent_soft)
-                                            .text_size(px(11.0))
-                                            .text_color(p.accent_text)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.add_purge_root_action(cx);
-                                            }))
-                                            .child(i18n::purge_btn_add_root(loc)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(day_pill(0, i18n::purge_day_pill(loc, 0)))
-                                    .child(day_pill(7, i18n::purge_day_pill(loc, 7)))
-                                    .child(day_pill(14, i18n::purge_day_pill(loc, 14)))
-                                    .child(day_pill(30, i18n::purge_day_pill(loc, 30))),
-                            ),
-                    ),
-            )
+            .child(control_card)
             .child(
                 div()
                     .id("purge-scroll")
@@ -477,32 +587,18 @@ impl AppCycleView {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
-                    .children(if st.loading {
+                    .children(if st.loading || groups.is_empty() {
+                        let msg = if st.loading {
+                            i18n::purge_loading(loc)
+                        } else {
+                            i18n::purge_empty(loc, st.scanned_once)
+                        };
                         vec![
                             card(p)
                                 .p(px(28.0))
                                 .flex()
                                 .justify_center()
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .text_color(p.text_muted)
-                                        .child(i18n::purge_loading(loc)),
-                                )
-                                .into_any_element(),
-                        ]
-                    } else if groups.is_empty() {
-                        vec![
-                            card(p)
-                                .p(px(28.0))
-                                .flex()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .text_color(p.text_muted)
-                                        .child(i18n::purge_empty(loc, st.scanned_once)),
-                                )
+                                .child(div().text_size(px(13.0)).text_color(p.text_muted).child(msg))
                                 .into_any_element(),
                         ]
                     } else {
@@ -644,5 +740,47 @@ impl AppCycleView {
                             .collect()
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{reconcile_purge_kind_filter, set_visible_purge_selected};
+    use appcycle_core::project_purge::{PurgeArtifact, PurgeArtifactKind};
+
+    fn dummy(id: usize, kind: PurgeArtifactKind, selected: bool) -> PurgeArtifact {
+        PurgeArtifact {
+            id,
+            project_name: format!("p{id}"),
+            project_dir: format!("~/code/p{id}"),
+            artifact_path: format!("~/code/p{id}/{}", kind.dir_name()),
+            kind,
+            size_bytes: 2_000_000,
+            inactive_days: 20,
+            age_label: "20 days ago".into(),
+            selected,
+        }
+    }
+
+    #[test]
+    fn visible_batch_selection_and_filter_reconcile() {
+        let mut items = vec![
+            dummy(1, PurgeArtifactKind::SwiftBuild, false),
+            dummy(2, PurgeArtifactKind::PythonVenv, true),
+            dummy(3, PurgeArtifactKind::SwiftBuild, false),
+        ];
+        set_visible_purge_selected(&mut items, Some(PurgeArtifactKind::SwiftBuild), true);
+        assert!(items[0].selected && items[1].selected && items[2].selected);
+        set_visible_purge_selected(&mut items, Some(PurgeArtifactKind::SwiftBuild), false);
+        assert!(!items[0].selected && items[1].selected && !items[2].selected);
+        set_visible_purge_selected(&mut items, None, false);
+        assert!(items.iter().all(|i| !i.selected));
+
+        let mut filter = Some(PurgeArtifactKind::ZigBuild);
+        reconcile_purge_kind_filter(&mut filter, &items);
+        assert_eq!(filter, None);
+        let mut keep = Some(PurgeArtifactKind::SwiftBuild);
+        reconcile_purge_kind_filter(&mut keep, &items);
+        assert_eq!(keep, Some(PurgeArtifactKind::SwiftBuild));
     }
 }
