@@ -954,7 +954,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "updates-selective-batch-and-skip-running-01",
@@ -970,47 +970,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "runtime-ports-exposure-and-batch-release-01",
-      "slug": "runtime-ports-exposure-and-batch-release",
-      "title": "本地端口雷达安全暴露审计与开发端口一键批量释放",
-      "commit_sha": "7b43871857b93a2b4b2d893659168d15814d7ee6",
-      "gate": "guards+check.sh",
-      "duration": "388.0s",
-      "touches_ui": true,
-      "summary": "已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposure)、去重安全的批量释放目标提取 (select_batch_release_targets) 及 lsof 命令生成 (format_port_lsof_command) 与全套单测；2) 在 src/views/runtime_ports_extra.rs 与 src/views/runtime_ports_orphans.rs 接入暴露面筛选胶囊（存在全网暴露时高亮 warning）、语义暴露徽章、单行 lsof 剪贴板按钮、与过滤口径一致的导出过滤，以及 5 秒两段武装确认的优雅 SIGTERM 批量释放与自动刷新；3) 通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量单测 (417 passed) 与 appcycle runtime_ports 定向单测 (7 passed)，并完成提交与 bundle 导出校验。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "history-filter-and-retention-prune-01",
-      "slug": "history-filter-and-retention-prune",
-      "title": "操作历史中心组合筛选与安全保留裁剪",
-      "commit_sha": "e4c2e091f742d1b5fad0361faf47f5a571668c34",
-      "gate": "guards+check.sh",
-      "duration": "349.1s",
-      "touches_ui": true,
-      "summary": "完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 src/views/history_page.rs 完成二级筛选栏、导出数据源统一、空态一键重置以及 5 秒两段确认（仅留近 30/50 条与清空记录防误触）；通过 verify_guards.sh、cargo fmt --check、workspace clippy (--no-deps -D warnings) 与 appcycle/appcycle-core 单元测试，并导出已验证的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "updates-selective-batch-and-skip-running-01",
-      "slug": "updates-selective-batch-and-skip-running",
-      "title": "软件更新中心多选定向批量升级与跳过运行中应用",
-      "commit_sha": "b1c1a77cdfeaf8f6a7eead5ce50a474e7bc99e20",
-      "gate": "guards+check.sh",
-      "duration": "491.9s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect_safe_selectable_keys 并补充 7 项核心单测；在 src/views/updates_page/batch_bar.rs 与 src/views/updates_page.rs 实现「跳过运行中」与「多选」胶囊、卡片左侧原生 checkbox 与运行中徽标、顶部批量工具条（勾选安全可升级、串行升级选中、批量忽略选中、清空），并已提交（6ba647522868ac0e40603abb6c03d923e25f802e）及导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
