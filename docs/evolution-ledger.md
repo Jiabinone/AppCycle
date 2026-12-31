@@ -1130,7 +1130,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "system-doctor-dashboard-01",
@@ -1159,47 +1159,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "storage-trend-forecast-and-compare-01",
-      "slug": "storage-trend-forecast-and-compare",
-      "title": "空间增长趋势消耗速率与满盘预测及双基线区间对比",
-      "commit_sha": "48ad07446c2b0d4e37fba9fa9b7c2dc610d6a158",
-      "gate": "guards+check.sh",
-      "duration": "375.8s",
-      "touches_ui": true,
-      "summary": "完成单票 storage-trend-forecast-and-compare-01：在 appcycle-core::storage_trend::forecast 实现日均消耗速率、满盘 ETA 与分级、Top 3 日均增速应用排序、双基线正向归一化对比与双语格式化；在桌面端 storage_trend_view 接线预测卡片与「对比目标（当前实时 / 历史基线 B）」切换器（含 thread_local 状态同步与复制/导出区间联动），全部单测、clippy、fmt 与仓库护栏通过，并已提交导出隔离 bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "system-doctor-dashboard-01",
-      "slug": "system-doctor-dashboard",
-      "title": "全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理",
-      "commit_sha": "da82fc6bee53a55c0fc9a14cfde7656237af8584",
-      "gate": "guards+check.sh",
-      "duration": "415.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、`count_doctor_findings` 与 `0o600` 原子导出 `export_doctor_json_to_downloads`（并在 `doctor.rs` 挂载导出）；在桌面端新增 `SettingsSubTab::SystemDoctor` 与 `DoctorUiState`，在 `src/views/default_apps_view.rs` 和 `src/views/settings_page.rs` 完成第 4 枚设置子页签接线，并在 `src/views/doctor_view.rs` 实现异步全机体检、0–100 评分总览卡、5 维遥测指标条、严重度筛选、建议 CLI 命令一键复制、Markdown 复制、JSON 导出以及 8 类 `DoctorFixTarget` 一键跳转治理。所有文件均满足 ≤ 800 行、0 unwrap/expect/panic!/xattr 及双语对齐要求，定向单测、`clippy --workspace --all-targets --no-deps -- -D warnings`、`cargo fmt --check`、`verify_guards.sh` 全部通过，并已提交导出至已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "migration-full-stack-bundle-01",
-      "slug": "migration-full-stack-bundle",
-      "title": "换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原",
-      "commit_sha": "b6fcedfb1cab897b2727cfd1e0dbbeb5126a1ff9",
-      "gate": "guards+check.sh",
-      "duration": "407.4s",
-      "touches_ui": true,
-      "summary": "已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具链）、URL/名称幂等合并自定义源及双语 Markdown 换机手册格式化（含单元覆盖）；在 src/views/migration_bundle.rs 与 migration_modal.rs / migration_actions.rs 接入导出/导入按钮、紧凑差异摘要卡及一键还原默认应用、合并自定义源、复制换机手册操作。已通过 verify_guards.sh、cargo fmt、clippy (--workspace --no-deps -D warnings)、appcycle-core migration 定向测试（6/6 通过）及 appcycle 二进制单测（137/137 通过），并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
