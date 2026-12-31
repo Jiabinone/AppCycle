@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 8,
+  "last_completed_round": 9,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -497,49 +497,19 @@
       "visual_qa": "PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：\n1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exit_code=0（清晰呈现新增「回滚快照」子标签页，",
       "delivered_total": 24,
       "at": "2026-12-31T21:36:50+08:00"
+    },
+    {
+      "round": 9,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：\n1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exit_code=0（清晰呈现新增「回滚快照」子标签页，",
+      "delivered_total": 27,
+      "at": "2026-12-31T21:43:21+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "updates-changelog-preview-and-restore-all-01",
-      "slug": "updates-changelog-preview-and-restore-all",
-      "title": "软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复",
-      "commit_sha": "2dfee1089f9dfcc29973a107612a9d784e9a0aee",
-      "gate": "guards+check.sh",
-      "duration": "286.3s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、workspace clippy、cargo fmt 与 verify_guards.sh，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    },
-    {
-      "id": "cli-clean-automation-01",
-      "slug": "cli-clean-automation",
-      "title": "无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环",
-      "commit_sha": "5d1df89dd0f40c1115db528f3aefec9b9bacecbf",
-      "gate": "guards+check.sh",
-      "duration": "337.4s",
-      "touches_ui": false,
-      "summary": "已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cleanup_plan 与 format_cleanup_plan_markdown，并在 cleanup.rs 重导出；在 src/cli_clean.rs 与 src/cli.rs 接入无头 CLI 子命令 `appcycle clean`（支持 --kind、--all、--limit、--apply、--yes、--json、--markdown 与安全护栏），所有护栏、clippy 与定向单测均通过并导出已校验的隔离 git bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "runtime-focus-freeze-and-process-inspector-01",
-      "slug": "runtime-focus-freeze-and-process-inspector",
-      "title": "运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器",
-      "commit_sha": "b6163a85a9ab504ed69e9338639b8d1d7684d93c",
-      "gate": "guards+check.sh",
-      "duration": "311.7s",
-      "touches_ui": true,
-      "summary": "完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 4 项单元测试）并在 runtime.rs 导出；新增 src/views/runtime_page/focus_freeze.rs 并在 runtime_page.rs 工具栏及 runtime_family_row.rs 子进程明细行接入双语 UI 与 2 项单元测试；全部格式、护栏、clippy 及定向单元测试通过，并已提交导出至隔离 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "updates-changelog-preview-and-restore-all-01",
@@ -575,7 +545,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`8`
+- **最近完成轮次**：`9`
 - **已交付项数**：`27`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -703,3 +673,4 @@ LEDGER_STATE_END -->
 | R6 | 3 | PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）： 1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exi | 18 | `2026-12-31T21:21:20+08:00` |
 | R7 | 3 | MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: | 21 | `2026-12-31T21:28:34+08:00` |
 | R8 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 24 | `2026-12-31T21:36:50+08:00` |
+| R9 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 27 | `2026-12-31T21:43:21+08:00` |
