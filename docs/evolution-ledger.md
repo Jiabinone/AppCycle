@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 26,
+  "last_completed_round": 27,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1459,49 +1459,19 @@
       "visual_qa": "PASS: Batch #21 Zero-Hijack UI 快检全部通过（4/4 PASS，隔离进程已全部清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.19, exit_code=0\n- apps_en_dark",
       "delivered_total": 78,
       "at": "2027-01-01T00:27:27+08:00"
+    },
+    {
+      "round": 27,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "构建异常已挂账 (24.8s)",
+      "delivered_total": 81,
+      "at": "2027-01-01T00:39:21+08:00"
     }
   ],
   "cleanup_batches_done": 8,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "space-lens-multi-select-and-quick-bookmarks-01",
-      "slug": "space-lens-multi-select-and-quick-bookmarks",
-      "title": "空间透视升级：多选批量安全清理与自定义目录快捷书签",
-      "commit_sha": "2edb4cfb146e678c58dcb2008056a1e4ec31e160",
-      "gate": "guards+check.sh",
-      "duration": "301.7s",
-      "touches_ui": true,
-      "summary": "完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "doctor-history-trend-and-diff-01",
-      "slug": "doctor-history-trend-and-diff",
-      "title": "全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分）",
-      "commit_sha": "ec828d1ee122a7d1a3ddc79a8535a5d02c9f189a",
-      "gate": "guards+check.sh",
-      "duration": "482.8s",
-      "touches_ui": true,
-      "summary": "Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, symlink/corrupt-JSON resilience) and pure diff engine (diff_doctor_with_previous, latest_diff_from_history) in crates/appcycle-core/src/doctor/history.rs; added cached GPUI history trend bar strip (last 14 runs), score/disk delta badges, resolved/added collapsed summary lines, and bilingual Clear action in src/views/doctor_view/history_strip.rs with minimal wiring in src/views/doctor_view.rs. All guards, fmt, workspace clippy, 22 core doctor tests, and 5 UI doctor_view tests passed; exported verified git bundle.",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "cli-updates-and-purge-automation-01",
-      "slug": "cli-updates-and-purge-automation",
-      "title": "无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选）",
-      "commit_sha": "ae55bb56bc6695d3d74cfcafa4e0c03ae3f1ca33",
-      "gate": "guards+check.sh",
-      "duration": "736.9s",
-      "touches_ui": false,
-      "summary": "完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/homebrew/appstore/sparkle/toolchain）、--toolchain、--include-ignored、--skip-running、--markdown、--json 及 --apply --yes 安全批量升级与 CliUpdatesApplyReport 结构化汇报；purge 支持 --days、--dir（~ 展开与目录存在性校验）、--kind（12 类生态逗号多选与别名）、--min-mb、--markdown、--json 及既有 --apply 安全护栏。已通过 verify_guards.sh、cargo fmt --all -- --check、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings 与 cargo test --locked --bin appcycle cli（58 passed, 0 failed），提交 24a33578 并导出且验证隔离 git bundle。",
-      "ui_qa_views": []
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "doctor-history-trend-and-diff-01",
@@ -1524,7 +1494,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`26`
+- **最近完成轮次**：`27`
 - **已交付项数**：`81`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1855,3 +1825,4 @@ LEDGER_STATE_END -->
 | R24 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 72 | `2027-01-01T00:06:46+08:00` |
 | R25 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 75 | `2027-01-01T00:19:43+08:00` |
 | R26 | 3 | PASS: Batch #21 Zero-Hijack UI 快检全部通过（4/4 PASS，隔离进程已全部清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.19,  | 78 | `2027-01-01T00:27:27+08:00` |
+| R27 | 3 | 构建异常已挂账 (24.8s) | 81 | `2027-01-01T00:39:21+08:00` |
