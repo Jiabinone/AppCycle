@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 3,
+  "last_completed_round": 4,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -236,51 +236,19 @@
       "visual_qa": "PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）：\n1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exit_code=0\n2. discover_en_li",
       "delivered_total": 9,
       "at": "2026-12-31T20:53:33+08:00"
+    },
+    {
+      "round": 4,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；cleanup_zh_dark.png PASS (visu",
+      "delivered_total": 12,
+      "at": "2026-12-31T21:01:24+08:00"
     }
   ],
   "cleanup_batches_done": 0,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "updates-report-and-batch-toolchain-01",
-      "slug": "updates-report-and-batch-toolchain",
-      "title": "软件更新中心待更新报告导出与开发工具链批量升级",
-      "commit_sha": "3b8d20984273785b7636b90c66c92159c900d0d2",
-      "gate": "guards+check.sh",
-      "duration": "383.7s",
-      "touches_ui": true,
-      "summary": "已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JSON、复制工具链命令及串行批量升级工具链能力，并完成 src/i18n/updates.rs 中英双语文案对齐；提交 commit 81544c25ca8a056d838ed78199497d239c91f8a6 并导出验证通过隔离 bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    },
-    {
-      "id": "storage-trend-timeline-and-export-01",
-      "slug": "storage-trend-timeline-and-export",
-      "title": "空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出",
-      "commit_sha": "c6e7186e1dc06b3741567337ca298b928d0739f2",
-      "gate": "guards+check.sh",
-      "duration": "909.0s",
-      "touches_ui": true,
-      "summary": "完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdown 差异报告 `format_storage_diff_markdown` 与 `0o600` 防软链原子导出 `export_storage_diff_json_to_dir`/`export_storage_diff_json_to_downloads` 及单元测试），升级 `src/i18n/storage_trend.rs` 中英双语文案与 `src/views/storage_trend_view.rs` 交互视图（头部「复制报告 (MD)」/「导出 JSON」按钮、`>= 2` 基线交互式容量柱状时间轴、选中基线胶囊 `×` 单条删除与智能回退），并通过仓库护栏、`cargo fmt --check`、工作区 `cargo clippy --no-deps`、定向单元测试与隔离 Git Bundle 导出验证。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "large-files-custom-folder-and-ai-radar-01",
-      "slug": "large-files-custom-folder-and-ai-radar",
-      "title": "大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出",
-      "commit_sha": "a30a05dae8133a4d69f7a1d71dd43b18f451cdd2",
-      "gate": "guards+check.sh",
-      "duration": "393.3s",
-      "touches_ui": true,
-      "summary": "端到端完成大文件雷达升级（custom folder / AI 模型权重识别 / 180天+陈旧筛选 / Markdown 复制与原子导出）：1) core 层 large_files.rs 新增 LargeFileKind::AiModel（覆盖 .gguf/.safetensors/.onnx/.ckpt/.pt/.pth/.mlmodel/.mlx/.ggml 及双语标签）与 scan_large_files_in_custom_dir（支持隐藏根目录如 ~/.ollama，拒绝不存在、非目录、符号链接与受保护路径）；2) 新增 large_files/report.rs 实现双语 Top 100 Markdown 格式化与防软链 0o600 原子导出至 ~/Downloads/AppCycle-LargeFiles-<stamp>.md；3) 桌面端 roadmap_state.rs、large_files_view.rs、large_files_view/actions.rs 与 i18n/large_files.rs 完成自定义目录选择/恢复默认、自定义范围删除越界约束、仅看陈旧 (180天+) 联动列表/删除/导出与双语文案；4) 通过 cargo fmt --all -- --check、verify_guards.sh、clippy --workspace --all-targets --no-deps -- -D warnings、appcycle-core large_files 定向单测（10 passed）与 appcycle bin large_files_view 单测（1 passed），并提交及导出验证 isolated bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "storage-trend-timeline-and-export-01",
@@ -316,7 +284,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`3`
+- **最近完成轮次**：`4`
 - **已交付项数**：`12`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -393,3 +361,4 @@ LEDGER_STATE_END -->
 | R1 | 3 | 累计满 3 票 UI 改动后自动触发批量快检 | 3 | `2026-12-31T20:33:37+08:00` |
 | R2 | 3 | MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overla | 6 | `2026-12-31T20:44:37+08:00` |
 | R3 | 3 | PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）： 1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exi | 9 | `2026-12-31T20:53:33+08:00` |
+| R4 | 3 | PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；clea | 12 | `2026-12-31T21:01:24+08:00` |
