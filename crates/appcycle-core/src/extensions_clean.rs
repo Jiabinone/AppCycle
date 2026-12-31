@@ -9,9 +9,16 @@ use crate::i18n::{current_locale, pick_for};
 use crate::i18n_core;
 use crate::models::AppEntry;
 
+#[path = "extensions_clean/ops.rs"]
+pub mod ops;
 #[path = "extensions_clean/report.rs"]
 mod report;
 
+pub use ops::{
+    BatchOrphanCleanSummary, UserOrphanCleanCandidate, batch_remove_user_orphan_extensions,
+    collect_user_orphan_cleanup_candidates, is_app_plugin_enabled, is_toggleable_app_plugin,
+    is_valid_pluginkit_identifier, toggle_app_plugin,
+};
 pub use report::{
     ExtensionsAuditSummary, export_extensions_json_to_dir, export_extensions_json_to_downloads,
     format_extensions_markdown, matches_extension_query, summarize_extensions,

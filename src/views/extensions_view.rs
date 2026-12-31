@@ -17,6 +17,8 @@ use crate::theme::Palette;
 use crate::ui::{app_icon, badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
+#[path = "extensions_view/ops_ui.rs"]
+mod ops_ui;
 #[path = "extensions_view/report_actions.rs"]
 mod report_actions;
 
@@ -245,6 +247,7 @@ impl AppCycleView {
                                 .child("Finder"),
                         )
                     })
+                    .children(self.render_app_plugin_toggle_btn(e, row_idx, cx))
                     .when(is_removable, |d| {
                         d.when_some(path_del, |d2, rp| {
                             d2.child(
@@ -593,6 +596,8 @@ impl AppCycleView {
         let admin_banner = self.render_ext_admin_banner(cx);
         let ext_search_box = self.render_ext_search_box(cx);
         let report_actions = self.render_extensions_report_actions(has_filtered, cx);
+        let orphan_batch_btn = self.render_orphan_batch_toolbar_button(all, cx);
+        let orphan_confirm_bar = self.render_orphan_batch_confirm_bar(all, cx);
         let orphan_pill = (summary.orphan_count > 0)
             .then(|| self.render_orphan_quick_filter_pill(summary.orphan_count, cx));
 
@@ -644,6 +649,7 @@ impl AppCycleView {
                             .items_center()
                             .gap(px(6.0))
                             .child(ext_search_box)
+                            .children(orphan_batch_btn)
                             .child(report_actions)
                             .child(
                                 div()
@@ -714,6 +720,7 @@ impl AppCycleView {
                             ),
                     ),
             )
+            .children(orphan_confirm_bar)
             .child(
                 div()
                     .id("ext-scroll")
