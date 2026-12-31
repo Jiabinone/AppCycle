@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 10,
+  "last_completed_round": 11,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -606,50 +606,19 @@
       "visual_qa": "MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.7201, --no-scan 下部分应用图标位留空), ",
       "delivered_total": 30,
       "at": "2026-12-31T21:50:39+08:00"
+    },
+    {
+      "round": 11,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #9 Zero-Hijack 视觉快检完成（共 4 张截图，均正常渲染且隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.83, exit_code=2, fail_reasons=[]); startup_zh_dark: PASS (visual_craft=3.15, exit_code=",
+      "delivered_total": 33,
+      "at": "2026-12-31T21:56:57+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "universal-batch-slimmer-and-cli-01",
-      "slug": "universal-batch-slimmer-and-cli",
-      "title": "全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI",
-      "commit_sha": "ac5de7637380f06835ef8b094fc02941f04e02a4",
-      "gate": "guards+check.sh",
-      "duration": "298.6s",
-      "touches_ui": false,
-      "summary": "已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 appcycle slim 无头 CLI 并挂载至 src/cli.rs，同步补全 src/i18n/cli.rs 中 appcycle clean 与 appcycle slim 的中英文帮助文案；通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings) 及 appcycle-core slimmer（7/7）与 appcycle cli（19/19）定向测试，已提交并导出验证 git bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "tray-popover-freeze-and-quick-ops-01",
-      "slug": "tray-popover-freeze-and-quick-ops",
-      "title": "菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜",
-      "commit_sha": "7dfaa67a6a5ba9f084ed2bbbeb67ed2d3932b4de",
-      "gate": "guards+check.sh",
-      "duration": "222.8s",
-      "touches_ui": true,
-      "summary": "完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（ensure_popover_ports_fresh + should_request_popover_port_scan），并完成纯函数与中英文文案单元测试、护栏、Clippy 与隔离 Git Bundle 导出校验。",
-      "ui_qa_views": [
-        "--nav runtime",
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "settings-profile-backup-and-restore-01",
-      "slug": "settings-profile-backup-and-restore",
-      "title": "配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环",
-      "commit_sha": "f3c22ff8c58428eacc22ae394bb8ff29f8d9ed7f",
-      "gate": "guards+check.sh",
-      "duration": "339.6s",
-      "touches_ui": true,
-      "summary": "完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清洗（拒高版本 schema_version、拒软链与 >1 MiB 文件、过滤 .. 与空白并去重小写、超长裁剪与数值/快捷键钳位），并在设置页新增中英文配置档案备份与恢复卡片（导出配置、导入配置完整应用同步与持久化、Finder 定位配置文件）。已通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量 348 个单测与 appcycle 二进制 settings_profile 单测，并生成已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "settings-profile-backup-and-restore-01",
@@ -672,7 +641,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`10`
+- **最近完成轮次**：`11`
 - **已交付项数**：`33`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -824,3 +793,4 @@ LEDGER_STATE_END -->
 | R8 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 24 | `2026-12-31T21:36:50+08:00` |
 | R9 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 27 | `2026-12-31T21:43:21+08:00` |
 | R10 | 3 | MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.72 | 30 | `2026-12-31T21:50:39+08:00` |
+| R11 | 3 | PASS: Batch #9 Zero-Hijack 视觉快检完成（共 4 张截图，均正常渲染且隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.83, exit_code=2, fail_reasons=[]); startup_zh_dark: PASS (vis | 33 | `2026-12-31T21:56:57+08:00` |
