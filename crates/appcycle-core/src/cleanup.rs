@@ -15,6 +15,13 @@ pub use batch::{
     execute_cleanup_plan, format_cleanup_plan_markdown, parse_cleanup_kind_token,
 };
 
+#[path = "cleanup/inspect.rs"]
+pub mod inspect;
+pub use inspect::{
+    CleanupChildEntry, CleanupPeekSnapshot, format_cleanup_report_markdown, peek_cleanup_path,
+    peek_cleanup_target,
+};
+
 const MIN_KNOWN_CACHE_BYTES: u64 = 5 * 1024 * 1024;
 const MIN_DYNAMIC_CACHE_BYTES: u64 = 10 * 1024 * 1024;
 
