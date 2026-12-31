@@ -11,6 +11,10 @@ use crate::fs_utils::{escape_applescript_string, write_file_atomic_nofollow};
 use crate::homebrew::{find_brew, is_valid_brew_package_name};
 use crate::models::{AppEntry, AppSource};
 
+#[path = "migration/report.rs"]
+mod report;
+pub use report::*;
+
 const MAX_BREWFILE_BYTES: u64 = 2 * 1024 * 1024;
 /// 单次导入最多保留的条目数（防紧凑 JSON/Brewfile 构造数万条导致 UI 卡顿）。
 pub const MAX_MIGRATION_ENTRIES: usize = 2000;

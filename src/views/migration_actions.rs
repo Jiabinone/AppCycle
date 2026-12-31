@@ -2,19 +2,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use appcycle_core::HistoryKind;
+use appcycle_core::console_log::copy_text_to_clipboard;
+use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::homebrew::export_apps_json;
 use appcycle_core::migration::{
-    BrewfileEntry, BrewfileEntryKind, build_migration_preview, install_brewfile_entry,
-    pick_export_path, pick_import_file_path, read_migration_file_from_path, save_text_file_safe,
+    BrewfileEntry, build_migration_preview, export_migration_diff_markdown_to_downloads,
+    format_migration_diff_markdown, install_brewfile_entry, pick_export_path,
+    pick_import_file_path, read_migration_file_from_path, save_text_file_safe,
 };
 use gpui::Context;
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{brew as i18n, current_locale, pick_for};
+use crate::i18n::{Locale, brew as i18n, current_locale, pick_for};
 
-pub(crate) fn is_third_party_tap_entry(entry: &BrewfileEntry) -> bool {
-    entry.kind == BrewfileEntryKind::Tap || entry.name.contains('/')
-}
+pub(crate) use appcycle_core::migration::is_third_party_tap_entry;
 
 impl AppCycleView {
     pub(crate) fn open_migration_modal(&mut self, cx: &mut Context<Self>) {
@@ -218,6 +219,93 @@ impl AppCycleView {
                     }
                     Ok(None) => {}
                     Err(err) => view.set_toast(i18n::toast_import_failed(loc, &err), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn copy_migration_diff_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        if self.roadmap.migration.imported_entries.is_empty() {
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "请先导入 Brewfile 或 JSON 清单",
+                    "Please import a Brewfile or JSON manifest first",
+                ),
+                cx,
+            );
+            return;
+        }
+        let md = format_migration_diff_markdown(&self.roadmap.migration.imported_entries, loc);
+        match copy_text_to_clipboard(&md) {
+            Ok(()) => self.set_toast(
+                pick_for(
+                    loc,
+                    "已复制换机差异待办清单 (Markdown) 到剪贴板",
+                    "Copied migration diff checklist (Markdown) to clipboard",
+                ),
+                cx,
+            ),
+            Err(err) => self.set_toast(
+                match loc {
+                    Locale::ZhHans => format!("复制差异清单失败：{}", err),
+                    Locale::En => format!("Failed to copy diff checklist: {}", err),
+                },
+                cx,
+            ),
+        }
+    }
+
+    pub(crate) fn export_migration_diff_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        if self.roadmap.migration.imported_entries.is_empty() {
+            self.set_toast(
+                pick_for(
+                    loc,
+                    "请先导入 Brewfile 或 JSON 清单",
+                    "Please import a Brewfile or JSON manifest first",
+                ),
+                cx,
+            );
+            return;
+        }
+        let entries = self.roadmap.migration.imported_entries.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { export_migration_diff_markdown_to_downloads(&entries, loc) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let cur_loc = current_locale();
+                match res {
+                    Ok(path) => {
+                        let disp = shorten_home(&path);
+                        view.push_history(
+                            HistoryKind::Config,
+                            pick_for(
+                                cur_loc,
+                                "导出换机差异待办清单",
+                                "Exported Migration Diff Checklist",
+                            )
+                            .into(),
+                            disp.clone(),
+                            None,
+                        );
+                        view.set_toast(
+                            match cur_loc {
+                                Locale::ZhHans => {
+                                    format!("已导出换机差异清单至 {}", disp)
+                                }
+                                Locale::En => {
+                                    format!("Exported migration diff checklist to {}", disp)
+                                }
+                            },
+                            cx,
+                        );
+                    }
+                    Err(err) => view.set_toast(i18n::toast_export_failed(cur_loc, &err), cx),
                 }
             });
         })
