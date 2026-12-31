@@ -1026,6 +1026,17 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "cli-updates-and-purge-automation-01",
+      "slug": "cli-updates-and-purge-automation",
+      "title": "无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选）",
+      "commit_sha": "ae55bb56bc6695d3d74cfcafa4e0c03ae3f1ca33",
+      "gate": "guards+check.sh",
+      "duration": "736.9s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/homebrew/appstore/sparkle/toolchain）、--toolchain、--include-ignored、--skip-running、--markdown、--json 及 --apply --yes 安全批量升级与 CliUpdatesApplyReport 结构化汇报；purge 支持 --days、--dir（~ 展开与目录存在性校验）、--kind（12 类生态逗号多选与别名）、--min-mb、--markdown、--json 及既有 --apply 安全护栏。已通过 verify_guards.sh、cargo fmt --all -- --check、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings 与 cargo test --locked --bin appcycle cli（58 passed, 0 failed），提交 24a33578 并导出且验证隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -1235,7 +1246,10 @@
     "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。",
     "[UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`\n   |     |                        |\n   |     |                        no `remove_space_bookmark` in `space_lens`\n   |     no `plan_space_batch_delete` in `space_lens`\n\nFor more information about this error, try `rustc --explain E0432`.\nerror: could not compile `appcycle` (bin \"appcycle\") due to 3 previous errors\n",
     "[doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.",
-    "[doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle."
+    "[doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.",
+    "[cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。",
+    "[cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。",
+    "[cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。"
   ],
   "rounds": [
     {
@@ -1475,6 +1489,17 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "cli-updates-and-purge-automation-01",
+      "slug": "cli-updates-and-purge-automation",
+      "title": "无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选）",
+      "commit_sha": "ae55bb56bc6695d3d74cfcafa4e0c03ae3f1ca33",
+      "gate": "guards+check.sh",
+      "duration": "736.9s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/homebrew/appstore/sparkle/toolchain）、--toolchain、--include-ignored、--skip-running、--markdown、--json 及 --apply --yes 安全批量升级与 CliUpdatesApplyReport 结构化汇报；purge 支持 --days、--dir（~ 展开与目录存在性校验）、--kind（12 类生态逗号多选与别名）、--min-mb、--markdown、--json 及既有 --apply 安全护栏。已通过 verify_guards.sh、cargo fmt --all -- --check、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings 与 cargo test --locked --bin appcycle cli（58 passed, 0 failed），提交 24a33578 并导出且验证隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": [
@@ -1500,10 +1525,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`26`
-- **已交付项数**：`80`
+- **已交付项数**：`81`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`198`
+- **待收官清零挂账数**：`201`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1588,6 +1613,7 @@ LEDGER_STATE_END -->
 | 78 | `security-audit-duplicate-prune-and-detail-drawer-01` | 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重 | `a17babf5` | guards+check.sh | 411.7s | 完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 tri |
 | 79 | `space-lens-multi-select-and-quick-bookmarks-01` | 空间透视升级：多选批量安全清理与自定义目录快捷书签 | `2edb4cfb` | guards+check.sh | 301.7s | 完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。 |
 | 80 | `doctor-history-trend-and-diff-01` | 全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分） | `ec828d1e` | guards+check.sh | 482.8s | Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, |
+| 81 | `cli-updates-and-purge-automation-01` | 无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选） | `ae55bb56` | guards+check.sh | 736.9s | 完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/home |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1788,6 +1814,9 @@ LEDGER_STATE_END -->
 196. [UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`    /     /                        /    /     /                        no `remove_space_bookmark` in `space_lens`    /     no `plan_space_batch_delete` in `space_lens`  For more information about this error, try `rustc --explain E0432`. error: could not compile `appcycle` (bin "appcycle") due to 3 previous errors
 197. [doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.
 198. [doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.
+199. [cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。
+200. [cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。
+201. [cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
