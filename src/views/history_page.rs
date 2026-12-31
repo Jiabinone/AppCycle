@@ -66,10 +66,10 @@ fn compact_row_btn(
         .rounded(px(6.0))
         .bg(p.surface)
         .border_1()
-        .border_color(p.border)
+        .border_color(p.border_strong)
         .text_size(px(11.0))
         .text_color(p.text_muted)
-        .hover(|s| s.border_color(p.accent))
+        .hover(|s| s.border_color(p.accent).text_color(p.text))
         .child(label)
 }
 
@@ -311,19 +311,27 @@ impl AppCycleView {
             |label: &'static str, val: String, sub: Option<String>, color: gpui::Rgba| {
                 card(p)
                     .flex_1()
-                    .p(px(12.0))
+                    .p(px(13.0))
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(5.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child(label),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(color))
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text_muted)
+                                    .child(label),
+                            ),
                     )
                     .child(
                         div()
-                            .text_size(px(20.0))
+                            .text_size(px(21.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(color)
                             .child(val),
@@ -474,6 +482,7 @@ impl AppCycleView {
                                     .bg(p.surface_elevated)
                                     .border_1()
                                     .border_color(p.border)
+                                    .hover(|s| s.border_color(p.border_strong).bg(p.surface_hover))
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -503,7 +512,7 @@ impl AppCycleView {
                                                     .child(
                                                         div()
                                                             .text_size(px(11.0))
-                                                            .text_color(p.text_subtle)
+                                                            .text_color(p.text_muted)
                                                             .child(entry.detail.clone()),
                                                     ),
                                             ),
