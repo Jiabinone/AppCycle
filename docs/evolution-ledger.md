@@ -173,6 +173,19 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "runtime-snapshot-report-and-cli-export-01",
+      "slug": "runtime-snapshot-report-and-cli-export",
+      "title": "运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持",
+      "commit_sha": "25aea3d02caa8f6c291b7bc8598487a414c0bd02",
+      "gate": "guards+check.sh",
+      "duration": "405.2s",
+      "touches_ui": true,
+      "summary": "完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o600 防软链原子 JSON 导出；在桌面端 runtime_page/report_actions.rs 与 runtime_page.rs 接入「复制诊断」和「导出 JSON」按钮（含操作历史与双语 Toast）；在 cli_runtime.rs 接入 `--markdown` 与 `--json` 互斥校验及单元测试。已提交 (0cf8bff5b3a3dde6f518aa0d252d6fe491570338) 并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -226,7 +239,10 @@
     "[large-files-custom-folder-and-ai-radar-01] 若用户通过“选择目录”显式选择受保护目录（例如 ~/Downloads），当前逻辑会安全拒绝并提示错误且保留原目录/恢复默认状态；合入主仓后可在真实窗口下用 --nav cleanup 进一步视觉验收深浅色与中英文排版。",
     "[startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。",
     "[startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。",
-    "[startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。"
+    "[startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。",
+    "[runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains(\"AppCycle\")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。",
+    "[runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。",
+    "[runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。"
   ],
   "rounds": [
     {
@@ -263,7 +279,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "startup-launchd-plist-audit-and-export-01",
@@ -277,9 +293,36 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "runtime-snapshot-report-and-cli-export-01",
+      "slug": "runtime-snapshot-report-and-cli-export",
+      "title": "运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持",
+      "commit_sha": "25aea3d02caa8f6c291b7bc8598487a414c0bd02",
+      "gate": "guards+check.sh",
+      "duration": "405.2s",
+      "touches_ui": true,
+      "summary": "完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o600 防软链原子 JSON 导出；在桌面端 runtime_page/report_actions.rs 与 runtime_page.rs 接入「复制诊断」和「导出 JSON」按钮（含操作历史与双语 Toast）；在 cli_runtime.rs 接入 `--markdown` 与 `--json` 互斥校验及单元测试。已提交 (0cf8bff5b3a3dde6f518aa0d252d6fe491570338) 并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "runtime-snapshot-report-and-cli-export-01",
+      "slug": "runtime-snapshot-report-and-cli-export",
+      "title": "运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持",
+      "commit_sha": "25aea3d02caa8f6c291b7bc8598487a414c0bd02",
+      "gate": "guards+check.sh",
+      "duration": "405.2s",
+      "touches_ui": true,
+      "summary": "完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o600 防软链原子 JSON 导出；在桌面端 runtime_page/report_actions.rs 与 runtime_page.rs 接入「复制诊断」和「导出 JSON」按钮（含操作历史与双语 Toast）；在 cli_runtime.rs 接入 `--markdown` 与 `--json` 互斥校验及单元测试。已提交 (0cf8bff5b3a3dde6f518aa0d252d6fe491570338) 并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -288,10 +331,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`4`
-- **已交付项数**：`13`
+- **已交付项数**：`14`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`42`
+- **待收官清零挂账数**：`45`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -309,6 +352,7 @@ LEDGER_STATE_END -->
 | 11 | `storage-trend-timeline-and-export-01` | 空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出 | `c6e7186e` | guards+check.sh | 909.0s | 完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdow |
 | 12 | `large-files-custom-folder-and-ai-radar-01` | 大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出 | `a30a05da` | guards+check.sh | 393.3s | 端到端完成大文件雷达升级（custom folder / AI 模型权重识别 / 180天+陈旧筛选 / Markdown 复制与原子导出）：1) core 层 large_files.rs 新增 LargeFileKind::AiModel（覆盖 .gguf/.safetensors/.onnx/.ckpt/.pt/.pth/.mlmodel/.mlx/.ggml 及双语标签）与 scan_la |
 | 13 | `startup-launchd-plist-audit-and-export-01` | launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出 | `4472f694` | guards+check.sh | 529.8s | 已完成单票 startup-launchd-plist-audit-and-export-01：新增 crates/appcycle-core/src/startup/audit.rs（纯 Rust 安全解析 XML/Binary .plist 启动命令、RunAtLoad/KeepAlive/StartInterval、目录/日志路径与可读 XML 片段，生成单条排障卡片及全量筛选视图 Mark |
+| 14 | `runtime-snapshot-report-and-cli-export-01` | 运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持 | `25aea3d0` | guards+check.sh | 405.2s | 完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o6 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -353,6 +397,9 @@ LEDGER_STATE_END -->
 40. [startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。
 41. [startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。
 42. [startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。
+43. [runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains("AppCycle")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。
+44. [runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。
+45. [runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
