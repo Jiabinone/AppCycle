@@ -574,6 +574,8 @@ pub(crate) fn match_online_cask_updates_from_json(
                 expected_sha256: meta.sha256.clone(),
                 expected_ed_signature: None,
                 require_integrity_check: false,
+                published_at: None,
+                manual_download_only: false,
                 notes: crate::i18n_ops::brew_cask_api_notes(&meta.token),
             });
             next_id += 1;

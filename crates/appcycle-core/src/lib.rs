@@ -38,6 +38,7 @@ mod proc_ports;
 mod proc_protect;
 pub mod process;
 pub mod project_purge;
+pub mod release_date;
 pub mod residuals;
 pub mod rollback;
 pub mod runtime;
@@ -63,6 +64,7 @@ pub mod trash;
 mod unix_peer;
 pub mod update_verify;
 pub mod vendor_feeds;
+mod vendor_feeds_ext;
 pub mod watcher;
 
 pub use i18n::{AppLanguage, Locale};
@@ -313,6 +315,9 @@ where
     for (idx, item) in updates.iter_mut().enumerate() {
         item.id = idx + 1;
     }
+
+    release_date::enrich_missing_published_dates(&mut updates);
+    vendor_feeds_ext::mark_manual_download_only_updates(&apps, &mut updates);
 
     let version_patches = apps
         .into_iter()

@@ -1,9 +1,10 @@
 use appcycle_core::HistoryKind;
+use appcycle_core::cache::save_snapshot_cache;
 use appcycle_core::console_log::{
     clear_console_logs, console_log_count, copy_text_to_clipboard, format_console_logs_plain,
     snapshot_console_logs,
 };
-use appcycle_core::toolchain::upgrade_toolchain_item;
+use appcycle_core::toolchain::upgrade_toolchain_item_to;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px,
@@ -18,6 +19,7 @@ impl AppCycleView {
         ukey: String,
         pkg_spec: String,
         display_name: String,
+        target_version: String,
         cx: &mut Context<Self>,
     ) {
         if self.active_updates.contains_key(&ukey) {
@@ -37,7 +39,7 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { upgrade_toolchain_item(&pkg_spec) })
+                .spawn(async move { upgrade_toolchain_item_to(&pkg_spec, Some(&target_version)) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
@@ -45,6 +47,13 @@ impl AppCycleView {
                 match res {
                     Ok(msg) => {
                         view.updates.retain(|u| u.stable_key() != ukey_done);
+                        save_snapshot_cache(&appcycle_core::SystemSnapshot {
+                            apps: view.apps.clone(),
+                            updates: view.updates.clone(),
+                            cleanup_items: view.cleanup_items.clone(),
+                            startup_items: view.startup_items.clone(),
+                            fda_granted: view.fda_granted,
+                        });
                         view.push_history(
                             HistoryKind::Update,
                             i18n::history_upgrade_toolchain(loc, &display_name),

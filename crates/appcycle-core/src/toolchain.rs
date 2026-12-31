@@ -220,7 +220,9 @@ fn is_prerelease_version(ver: &str) -> bool {
         || lower.contains("-nightly")
 }
 
-fn fetch_registry_latest(kind: &RegistryKind, key: &str) -> Option<String> {
+type RegistryLatest = (String, Option<i64>, Option<String>);
+
+fn fetch_registry_latest(kind: &RegistryKind, key: &str) -> Option<RegistryLatest> {
     let url = match kind {
         RegistryKind::Npm => {
             if !is_valid_npm_pkg(key) {
@@ -306,7 +308,11 @@ fn fetch_registry_latest(kind: &RegistryKind, key: &str) -> Option<String> {
         .next()
         .unwrap_or("")
         .trim();
-    (!clean.is_empty()).then(|| clean.to_string())
+    if clean.is_empty() {
+        return None;
+    }
+    let (pub_ts, probe_url) = crate::toolchain_probe_ext::extract_registry_release_meta(kind, &val);
+    Some((clean.to_string(), pub_ts, probe_url))
 }
 
 /// 并发检测本机 9 大开发工具链生态（Rustup / Cargo / Node & npm / NVM / pnpm / Bun / uv / pipx / Go / gh）。
@@ -336,7 +342,7 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
 
     let total_q = unique_queries.len();
     let next_idx = AtomicUsize::new(0);
-    let resolved: Mutex<HashMap<(u8, String), String>> = Mutex::new(HashMap::new());
+    let resolved: Mutex<HashMap<(u8, String), RegistryLatest>> = Mutex::new(HashMap::new());
     let workers = total_q.min(8);
 
     let rustup_items = std::thread::scope(|s| {
@@ -395,6 +401,8 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
+            published_at: None,
+            manual_download_only: false,
             notes: crate::i18n::pick(
                 "来源：Rustup 官方工具链通道",
                 "Source: Official Rustup toolchain channel",
@@ -405,16 +413,23 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
     }
 
     for tool in installed {
-        let Some(latest) = latest_map.get(&(kind_tag(&tool.registry), tool.lookup_key.clone()))
+        let Some((latest, mut pub_ts, probe_url)) = latest_map
+            .get(&(kind_tag(&tool.registry), tool.lookup_key.clone()))
+            .cloned()
         else {
             continue;
         };
         // 若本地装的是稳定版，不推送 alpha/beta/rc 预发布版
-        if !is_prerelease_version(&tool.current_version) && is_prerelease_version(latest) {
+        if !is_prerelease_version(&tool.current_version) && is_prerelease_version(&latest) {
             continue;
         }
-        if !is_newer_version(latest, &tool.current_version) {
+        if !is_newer_version(&latest, &tool.current_version) {
             continue;
+        }
+        if pub_ts.is_none()
+            && let Some(u) = probe_url.as_deref()
+        {
+            pub_ts = crate::release_date::probe_http_last_modified(u);
         }
         let note = match tool.registry {
             RegistryKind::Npm => crate::i18n_ops::toolchain_npm_notes(&tool.ecosystem_label),
@@ -435,7 +450,7 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
             icon_text: icon_fallback_text(&tool.ecosystem_label),
             icon_color: icon_color_for_name(&tool.ecosystem_label),
             from_version: tool.current_version,
-            to_version: latest.clone(),
+            to_version: latest,
             source: UpdateSource::Toolchain,
             is_cask: false,
             download_url: None,
@@ -443,6 +458,8 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
+            published_at: pub_ts,
+            manual_download_only: false,
             notes: note,
         });
         next_id += 1;
@@ -453,6 +470,14 @@ pub fn check_toolchain_updates(start_id: usize) -> Vec<UpdateItem> {
 
 /// 升级单个开发工具链更新项（自动补齐 GUI 缺失的 `PATH`，所有输出写入 Console 抽屉）。
 pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
+    upgrade_toolchain_item_to(package_spec, None)
+}
+
+/// 升级单个开发工具链更新项到可选目标版本（Go 固定 `@vX.Y.Z` 并复核磁盘二进制版本）。
+pub fn upgrade_toolchain_item_to(
+    package_spec: &str,
+    expected_version: Option<&str>,
+) -> Result<String, String> {
     let Some((manager, rest)) = package_spec.split_once(':') else {
         return Err(crate::i18n_verify::tc_err("spec", package_spec));
     };
@@ -606,9 +631,13 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
                 if !is_valid_go_pkg_path(rest) {
                     return Err(crate::i18n_verify::tc_err("go", rest));
                 }
+                let target_spec = expected_version
+                    .filter(|v| crate::toolchain_probe_ext::is_valid_go_semver_tag(v))
+                    .map(|v| format!("{}@v{}", rest, v.trim().trim_start_matches('v')))
+                    .unwrap_or_else(|| format!("{}@latest", rest));
                 (
                     find_tool("go").ok_or_else(|| crate::i18n_err::toolchain_not_found("go"))?,
-                    vec!["install".into(), "--".into(), format!("{}@latest", rest)],
+                    vec!["install".into(), "--".into(), target_spec],
                     None,
                     format!("{} (Go)", rest),
                 )
@@ -659,6 +688,12 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
         append_console_block(tag, &stderr, !out.status.success());
     }
     if out.status.success() {
+        if manager == "go"
+            && let Some(ver) = expected_version
+            && crate::toolchain_probe_ext::is_valid_go_semver_tag(ver)
+        {
+            crate::toolchain_probe_ext::verify_go_binary_reached_version(rest, ver)?;
+        }
         Ok(crate::i18n_ops::toolchain_upgraded(&label))
     } else {
         let msg = stderr
@@ -669,112 +704,5 @@ pub fn upgrade_toolchain_item(package_spec: &str) -> Result<String, String> {
             .trim()
             .to_string();
         Err(crate::i18n_err::toolchain_upgrade_failed(&label, &msg))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::toolchain_probe::parse_go_version_m_output;
-
-    #[test]
-    fn validates_and_escapes_go_pypi_gh_and_parses_go_version_m() {
-        assert_eq!(
-            escape_go_module_path("github.com/BurntSushi/toml").as_deref(),
-            Some("github.com/!burnt!sushi/toml")
-        );
-        assert!(escape_go_module_path("-bad/pkg").is_none());
-        assert!(escape_go_module_path("localpkg_without_domain/cmd").is_none());
-        assert!(!is_valid_go_pkg_path("github.com/foo/../bar"));
-        assert!(!is_valid_go_pkg_path("github.com/foo@evil"));
-        assert!(is_valid_pypi_pkg("frida-tools"));
-        assert!(!is_valid_pypi_pkg("--pre"));
-        assert!(is_valid_gh_repo("github/gh-copilot"));
-        assert!(!is_valid_gh_repo("../evil"));
-        assert!(crate::toolchain_probe::is_uv_receipt_from_pypi(
-            "[tool]\nrequirements = [{ name = \"gflow-cli\" }]\n"
-        ));
-        assert!(!crate::toolchain_probe::is_uv_receipt_from_pypi(
-            "[tool]\nrequirements = [{ name = \"specify-cli\", git = \"https://github.com/github/spec-kit.git\" }]\n"
-        ));
-        assert!(!crate::toolchain_probe::is_uv_receipt_from_pypi(
-            "[tool]\nrequirements = [{ name = \"local\", editable = \"/tmp/local\" }]\n"
-        ));
-        assert!(!crate::toolchain_probe::is_uv_receipt_from_pypi(
-            "[tool]\nrequirements=[{name=\"x\",git=\"https://github.com/a/b\"}]\n"
-        ));
-        assert!(!crate::toolchain_probe::is_uv_receipt_from_pypi(
-            "[tool]\nrequirements=[{name=\"x\",index=\"https://priv.corp/simple\"}]\n"
-        ));
-        assert!(!crate::toolchain_probe::is_uv_receipt_from_pypi(""));
-
-        let npm_pol = crate::toolchain_probe::parse_npmrc_policy(
-            "@corp:registry=https://npm.corp.internal/\n//npm.corp.internal/:_authToken=secret\n",
-        );
-        assert!(!npm_pol.allows_public_lookup("@corp/secret-cli", None));
-        assert!(npm_pol.allows_public_lookup("@tavily/cli", None));
-        assert!(
-            !npm_pol
-                .allows_public_lookup("foo", Some("https://npm.corp.internal/foo/-/foo-1.0.0.tgz"))
-        );
-        for spoof in [
-            "https://registry.npmjs.org.evil.com/",
-            "https://registry.npmjs.org:x@evil.com/",
-            "https://registry.npmjs.org@evil.com/",
-            "https://registry.npmmirror.com.evil.com/",
-        ] {
-            assert!(!crate::toolchain_probe::is_official_npmjs_url(spoof));
-            assert!(!npm_pol.allows_public_lookup("foo", Some(spoof)));
-        }
-        assert!(crate::toolchain_probe::is_official_npmjs_url(
-            "https://registry.npmjs.org:443/@vue/cli"
-        ));
-        assert!(crate::toolchain_probe::is_public_goproxy_allowed(
-            "https://proxy.golang.org,direct"
-        ));
-        assert!(crate::toolchain_probe::is_public_goproxy_allowed(
-            "https://goproxy.cn,direct"
-        ));
-        assert!(!crate::toolchain_probe::is_public_goproxy_allowed(
-            "https://goproxy.internal.corp,https://proxy.golang.org,direct"
-        ));
-        assert!(!crate::toolchain_probe::is_public_goproxy_allowed(
-            "https://goproxy.internal.corp|off"
-        ));
-        assert!(!crate::toolchain_probe::is_public_goproxy_allowed("direct"));
-        assert!(!crate::toolchain_probe::is_public_goproxy_allowed(""));
-
-        assert!(crate::toolchain_probe::is_go_module_private(
-            "git.corp.internal/team/tool",
-            "*.corp.internal,github.com/myorg/*"
-        ));
-        assert!(crate::toolchain_probe::is_go_module_private(
-            "github.com/myorg/secret/cmd",
-            "*.corp.internal,github.com/myorg/*"
-        ));
-        assert!(!crate::toolchain_probe::is_go_module_private(
-            "golang.org/x/tools/gopls",
-            "*.corp.internal,github.com/myorg/*"
-        ));
-
-        let sample_go = "\
-/Users/dev/go/bin/gopls: go1.27.0
-\tpath\tgolang.org/x/tools/gopls
-\tmod\tgolang.org/x/tools/gopls\tv0.23.0\th1:abc=
-/Users/dev/go/bin/localdev: go1.27.0
-\tpath\tgithub.com/me/localdev
-\tmod\tgithub.com/me/localdev\t(devel)\t
-";
-        let parsed = parse_go_version_m_output(sample_go);
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(
-            parsed[0],
-            (
-                "gopls".into(),
-                "golang.org/x/tools/gopls".into(),
-                "golang.org/x/tools/gopls".into(),
-                "0.23.0".into()
-            )
-        );
     }
 }

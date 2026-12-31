@@ -139,6 +139,8 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
+                published_at: None,
+                manual_download_only: false,
                 notes: crate::i18n_ops::brew_cask_update_notes(&cask.name),
             });
             next_id += 1;
@@ -165,6 +167,8 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
+                published_at: None,
+                manual_download_only: false,
                 notes: crate::i18n::pick(
                     "Homebrew Cask 可用更新",
                     "Homebrew Cask update available",
@@ -197,6 +201,8 @@ pub fn check_homebrew_updates(apps: &mut [AppEntry]) -> Vec<UpdateItem> {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
+            published_at: None,
+            manual_download_only: false,
             notes: crate::i18n::pick(
                 "Homebrew CLI Formula 可用更新",
                 "Homebrew CLI Formula update available",

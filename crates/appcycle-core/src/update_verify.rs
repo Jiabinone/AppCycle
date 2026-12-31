@@ -181,8 +181,8 @@ pub fn read_sparkle_public_ed_key(app_path: &Path) -> Option<String> {
     }
 }
 
-/// 严格校验 `.app` 代码签名完整性（`--deep --strict`）与 Gatekeeper 公证状态。
-pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), String> {
+/// 严格校验 `.app` 代码签名完整性（`--deep --strict`）。
+pub fn verify_codesign_integrity_only(app_path: &Path) -> Result<(), String> {
     let sig = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict", "--"])
         .arg(app_path)
@@ -191,7 +191,12 @@ pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), Stri
     if !sig.status.success() {
         return Err(crate::i18n_err::verify_sig_failed());
     }
+    Ok(())
+}
 
+/// 严格校验 `.app` 代码签名完整性（`--deep --strict`）与 Gatekeeper 公证状态。
+pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), String> {
+    verify_codesign_integrity_only(app_path)?;
     let spctl = Command::new("/usr/sbin/spctl")
         .args(["--assess", "--type", "execute", "--"])
         .arg(app_path)
@@ -200,9 +205,12 @@ pub fn verify_app_signature_and_notarization(app_path: &Path) -> Result<(), Stri
     if !spctl.status.success() {
         return Err(crate::i18n_err::verify_spctl_failed());
     }
-
     Ok(())
 }
+
+pub use crate::vendor_feeds_ext::{
+    UnnotarizedPolicy, verify_app_for_replacement, verify_staged_after_policy,
+};
 
 /// 严格比对新旧版开发者 `TeamIdentifier`：
 /// 任意一侧缺少 Team ID 或两者不一致，均拒绝自动替换。

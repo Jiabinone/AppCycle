@@ -5,9 +5,9 @@ use std::process::Command;
 use crate::process::quit_app;
 use crate::trash::is_protected_path;
 use crate::update_verify::{
-    MAX_UPDATE_DOWNLOAD_BYTES, UpdateVerifySpec, create_secure_temp_dir,
+    MAX_UPDATE_DOWNLOAD_BYTES, UnnotarizedPolicy, UpdateVerifySpec, create_secure_temp_dir,
     extract_zip_with_size_limit, is_https_url, open_https_url, read_app_version_info,
-    unique_sibling_path, verify_app_signature_and_notarization, verify_team_id_match,
+    unique_sibling_path, verify_app_for_replacement, verify_staged_after_policy,
     verify_update_package_integrity,
 };
 
@@ -344,18 +344,38 @@ impl SnapshotPolicy<'_> {
     }
 }
 
-pub fn update_with_snapshot_policy<F>(
+pub fn update_with_snapshot_policy<F: FnMut(f32, &str) + Send>(
     app_path_str: &str,
     expected_bundle_id: &str,
     app_name: &str,
     download_url: &str,
     spec: &UpdateVerifySpec,
     snapshot: SnapshotPolicy<'_>,
+    on_progress: F,
+) -> Result<UpdateOutcome, String> {
+    update_with_policies(
+        app_path_str,
+        expected_bundle_id,
+        app_name,
+        download_url,
+        spec,
+        snapshot,
+        UnnotarizedPolicy::Deny,
+        on_progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update_with_policies<F: FnMut(f32, &str) + Send>(
+    app_path_str: &str,
+    expected_bundle_id: &str,
+    app_name: &str,
+    download_url: &str,
+    spec: &UpdateVerifySpec,
+    snapshot: SnapshotPolicy<'_>,
+    unnotarized: UnnotarizedPolicy<'_>,
     mut on_progress: F,
-) -> Result<UpdateOutcome, String>
-where
-    F: FnMut(f32, &str) + Send,
-{
+) -> Result<UpdateOutcome, String> {
     let app_path = Path::new(app_path_str);
     if is_protected_path(app_path) {
         return Err(crate::i18n::pick(
@@ -682,8 +702,14 @@ where
         ));
     }
 
-    verify_app_signature_and_notarization(&new_app_path)?;
-    verify_team_id_match(app_path, &new_app_path)?;
+    let allow_unnotarized = verify_app_for_replacement(
+        app_path,
+        &new_app_path,
+        spec,
+        app_name,
+        &new_version,
+        unnotarized,
+    )?;
 
     snapshot.prepare(app_name, || {
         on_progress(
@@ -733,9 +759,7 @@ where
         }
     }
 
-    if let Err(err) = verify_app_signature_and_notarization(&staged_path)
-        .and_then(|()| verify_team_id_match(app_path, &staged_path))
-    {
+    if let Err(err) = verify_staged_after_policy(app_path, &staged_path, allow_unnotarized) {
         let _ = std::fs::remove_dir_all(&staged_path);
         return Err(err);
     }

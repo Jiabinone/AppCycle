@@ -87,6 +87,34 @@ pub(super) fn continue_without_snapshot(name: &str, reason: &str) -> bool {
         .is_ok_and(|out| out.status.success() && out.stdout == b"confirmed\n")
 }
 
+/// 当旧版与新版均为未公证开源应用（ad-hoc 签名）、但安装包已通过官方 SHA-256/512 校验时，
+/// 弹出显式原生确认框等待用户决定是否替换（超时或关闭一律视为取消）。
+pub(super) fn confirm_unnotarized_update(name: &str, new_version: &str) -> bool {
+    let loc = current_locale();
+    let (title, detail, btn) = match loc {
+        appcycle_core::Locale::ZhHans => (
+            format!("确认替换未公证开源应用「{}」？", name),
+            format!(
+                "「{}」的旧版与新版 ({}) 均未经过 Apple 公证（ad-hoc 签名），但安装包已通过官方 SHA-256 完整性校验。\n\n继续将把旧版移入废纸篓并替换为新版；如不确定来源请点击取消。",
+                name, new_version
+            ),
+            "仍要替换".to_string(),
+        ),
+        appcycle_core::Locale::En => (
+            format!("Replace unnotarized open-source app \"{}\"?", name),
+            format!(
+                "Both the installed and new ({}) versions of \"{}\" are ad-hoc signed without Apple notarization, but the archive passed official SHA-256 integrity verification.\n\nContinuing moves the old app to Trash and installs the new version. Click Cancel if unsure.",
+                new_version, name
+            ),
+            "Replace Anyway".to_string(),
+        ),
+    };
+    if let Some(handler) = confirm_handler_slot().lock().ok().and_then(|g| g.clone()) {
+        return handler(title, detail, btn).unwrap_or(false);
+    }
+    false
+}
+
 impl AppCycleView {
     /// 启动待机零轮询、严格 FIFO 串行单飞的后台确认框事件桥接器。
     pub(crate) fn init_gui_confirm_bridge(&mut self, cx: &mut Context<Self>) {

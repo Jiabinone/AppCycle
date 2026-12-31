@@ -364,6 +364,8 @@ fn json_schema_keys_and_enum_identifiers_stay_locale_invariant() {
             expected_sha256: None,
             expected_ed_signature: None,
             require_integrity_check: false,
+            published_at: None,
+            manual_download_only: false,
             notes: String::new(),
         }],
         cleanup_items: vec![CleanupItem {
@@ -501,6 +503,8 @@ fn relocalize_app_state_roundtrips_cached_labels_without_mixing_languages() {
         expected_sha256: None,
         expected_ed_signature: None,
         require_integrity_check: false,
+        published_at: None,
+        manual_download_only: false,
         notes: "Homebrew Cask 可用更新 (Demo)".into(),
     }];
     let mut purge = vec![PurgeArtifact {

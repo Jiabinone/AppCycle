@@ -447,6 +447,10 @@ pub struct UpdateItem {
     pub expected_ed_signature: Option<String>,
     #[serde(default)]
     pub require_integrity_check: bool,
+    #[serde(default)]
+    pub published_at: Option<i64>,
+    #[serde(default)]
+    pub manual_download_only: bool,
     pub notes: String,
 }
 

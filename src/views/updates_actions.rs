@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use appcycle_core::cache::save_snapshot_cache;
 use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
-use appcycle_core::sparkle::{SnapshotPolicy, UpdateOutcome, update_with_snapshot_policy};
+use appcycle_core::sparkle::{SnapshotPolicy, UpdateOutcome, update_with_policies};
+use appcycle_core::update_verify::UnnotarizedPolicy;
 use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
 use gpui::Context;
 
@@ -216,7 +217,7 @@ impl AppCycleView {
         let target_bundle_id = target_app.map(|a| a.bundle_id.clone());
 
         if is_toolchain {
-            self.trigger_toolchain_upgrade(ukey, pkg_name, name_copy, cx);
+            self.trigger_toolchain_upgrade(ukey, pkg_name, name_copy, item.to_version, cx);
             return;
         }
         if is_appstore {
@@ -376,13 +377,16 @@ impl AppCycleView {
                 } else {
                     SnapshotPolicy::Disabled
                 };
-                update_with_snapshot_policy(
+                let confirm_unnotarized =
+                    |n: &str, v: &str| super::snapshot_prompt::confirm_unnotarized_update(n, v);
+                update_with_policies(
                     &app_path,
                     &bid,
                     &nm_task,
                     &url,
                     &verify_spec,
                     backup,
+                    UnnotarizedPolicy::ConfirmOnce(&confirm_unnotarized),
                     |ratio, msg| {
                         if let Ok(mut g) = s_writer.lock() {
                             *g = (ratio, msg.to_string());

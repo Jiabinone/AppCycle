@@ -4,13 +4,14 @@ use crate::models::{AppEntry, UpdateItem, UpdateSource};
 use crate::sparkle_xml::{extract_attr, extract_enclosure_slice, extract_tag};
 use crate::update_verify::is_https_url;
 
-/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version`、下载 URL 与 `edSignature`。
-pub fn parse_appcast_latest_with_sig(
-    xml: &str,
-) -> Option<(String, Option<String>, Option<String>)> {
+pub type AppcastEntry = (String, Option<String>, Option<String>, Option<i64>);
+
+/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version`、下载 URL、`edSignature` 与 `pubDate`。
+pub fn parse_appcast_latest_full(xml: &str) -> Option<AppcastEntry> {
     let mut best_ver: Option<String> = None;
     let mut best_url: Option<String> = None;
     let mut best_ed_sig: Option<String> = None;
+    let mut best_pub: Option<i64> = None;
 
     for chunk in xml.split("<item").skip(1) {
         if !chunk.starts_with(['>', ' ', '\t', '\n', '\r']) {
@@ -48,23 +49,34 @@ pub fn parse_appcast_latest_with_sig(
         }
         let url = enc_slice.and_then(|e| extract_attr(e, "url"));
         let ed_sig = enc_slice.and_then(|e| extract_attr(e, "sparkle:edSignature"));
+        let pub_ts = extract_tag(item, "pubDate")
+            .and_then(|s| crate::release_date::parse_release_timestamp(&s));
 
         match &best_ver {
             None => {
                 best_ver = Some(v_clean);
                 best_url = url;
                 best_ed_sig = ed_sig;
+                best_pub = pub_ts;
             }
             Some(cur) if is_newer_version(&v_clean, cur) => {
                 best_ver = Some(v_clean);
                 best_url = url;
                 best_ed_sig = ed_sig;
+                best_pub = pub_ts;
             }
             _ => {}
         }
     }
 
-    best_ver.map(|v| (v, best_url, best_ed_sig))
+    best_ver.map(|v| (v, best_url, best_ed_sig, best_pub))
+}
+
+/// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version`、下载 URL 与 `edSignature`。
+pub fn parse_appcast_latest_with_sig(
+    xml: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
+    parse_appcast_latest_full(xml).map(|(v, url, sig, _)| (v, url, sig))
 }
 
 /// 从 Sparkle Appcast XML 中提取最新 `shortVersionString`（优先）或 `version` 与下载 URL。
@@ -97,6 +109,29 @@ pub fn display_installed_version(
         return format!("{}.{}", sv, bv);
     }
     sv.to_string()
+}
+
+/// 识别标准语义预发布后缀（如 `-alpha.1` / `-beta2` / `-pre.1` / `-rc.2`），忽略 git hash 与纯数字修订 `-2`。
+fn parse_prerelease_rank(v: &str) -> Option<(u8, Vec<u64>)> {
+    let base = v.trim().split([',', '+']).next().unwrap_or("");
+    let (_, suffix) = base.split_once('-')?;
+    let low = suffix.trim().to_ascii_lowercase();
+    let (stage, rest) = if let Some(r) = low.strip_prefix("alpha") {
+        (1u8, r)
+    } else if let Some(r) = low.strip_prefix("beta") {
+        (2u8, r)
+    } else if let Some(r) = low.strip_prefix("pre") {
+        (3u8, r)
+    } else {
+        let r = low.strip_prefix("rc")?;
+        (4u8, r)
+    };
+    let nums: Vec<u64> = rest
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect();
+    Some((stage, nums))
 }
 
 /// 精确判断远端版本是否严格高于本地应用（综合 `CFBundleShortVersionString`、`CFBundleVersion` 与 Cask `,build` 第二段）。
@@ -155,6 +190,19 @@ pub fn is_newer_than_app(remote: &str, short_ver: &str, build_ver: Option<&str>)
         }
         if r[i] < l[i] {
             return false;
+        }
+    }
+
+    // 2.5 若主版本段完全一致，比较标准预发布后缀（0.4.0-rc.2 > 0.4.0-rc.1，0.4.0 > 0.4.0-rc.2）
+    if r.len() == l.len() {
+        match (
+            parse_prerelease_rank(remote_main),
+            parse_prerelease_rank(short_ver),
+        ) {
+            (None, Some(_)) => return true,
+            (Some(_), None) => return false,
+            (Some(rp), Some(lp)) if rp != lp => return rp > lp,
+            _ => {}
         }
     }
 
@@ -258,19 +306,22 @@ where
         return Vec::new();
     }
 
+    struct SparkleHit {
+        app_idx: usize,
+        name: String,
+        local_ver: String,
+        icon_text: String,
+        icon_color: u32,
+        remote_ver: String,
+        dl_url: Option<String>,
+        ed_sig: Option<String>,
+        published_at: Option<i64>,
+    }
+
     let next_idx = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let progress_cb = Mutex::new(on_progress);
-    let found = Mutex::new(Vec::<(
-        usize,
-        String,
-        String,
-        String,
-        u32,
-        String,
-        Option<String>,
-        Option<String>,
-    )>::new());
+    let found = Mutex::new(Vec::<SparkleHit>::new());
     let workers = total.min(6);
 
     std::thread::scope(|s| {
@@ -313,7 +364,8 @@ where
                         continue;
                     }
                     let xml = String::from_utf8_lossy(&out.stdout);
-                    let Some((remote_ver, dl_url, ed_sig)) = parse_appcast_latest_with_sig(&xml)
+                    let Some((remote_ver, dl_url, ed_sig, pub_ts)) =
+                        parse_appcast_latest_full(&xml)
                     else {
                         continue;
                     };
@@ -325,16 +377,17 @@ where
                             cand.local_build.as_deref(),
                             &remote_ver,
                         );
-                        guard.push((
-                            cand.app_idx,
-                            cand.name.clone(),
-                            from_disp,
-                            cand.icon_text.clone(),
-                            cand.icon_color,
+                        guard.push(SparkleHit {
+                            app_idx: cand.app_idx,
+                            name: cand.name.clone(),
+                            local_ver: from_disp,
+                            icon_text: cand.icon_text.clone(),
+                            icon_color: cand.icon_color,
                             remote_ver,
                             dl_url,
                             ed_sig,
-                        ));
+                            published_at: pub_ts,
+                        });
                     }
                 }
             });
@@ -342,26 +395,26 @@ where
     });
 
     let mut updates = Vec::new();
-    for (next_id, (app_idx, name, local_ver, icon_text, icon_color, remote_ver, dl_url, ed_sig)) in
-        (start_id..).zip(found.into_inner().unwrap_or_default())
-    {
-        apps[app_idx].new_version = Some(remote_ver.clone());
+    for (next_id, hit) in (start_id..).zip(found.into_inner().unwrap_or_default()) {
+        apps[hit.app_idx].new_version = Some(hit.remote_ver.clone());
         updates.push(UpdateItem {
             id: next_id,
-            app_id: Some(apps[app_idx].id),
-            name,
+            app_id: Some(apps[hit.app_idx].id),
+            name: hit.name,
             package_name: None,
-            icon_text,
-            icon_color,
-            from_version: local_ver,
-            to_version: remote_ver,
+            icon_text: hit.icon_text,
+            icon_color: hit.icon_color,
+            from_version: hit.local_ver,
+            to_version: hit.remote_ver,
             source: UpdateSource::Sparkle,
             is_cask: false,
-            download_url: dl_url,
+            download_url: hit.dl_url,
             expected_sha512: None,
             expected_sha256: None,
-            expected_ed_signature: ed_sig,
+            expected_ed_signature: hit.ed_sig,
             require_integrity_check: false,
+            published_at: hit.published_at,
+            manual_download_only: false,
             notes: crate::i18n::pick(
                 "检测到 Sparkle Appcast 远端新版本",
                 "New Sparkle Appcast release available",
@@ -435,5 +488,18 @@ mod tests {
         </channel></rss>"#;
         let (ver, _, _) = parse_appcast_latest_with_sig(popclip_xml).unwrap();
         assert_eq!(ver, "2026.11");
+
+        // 预发布版本比较：rc.2 > rc.1，正式版 > rc.2，不从正式版降级到 rc
+        assert!(is_newer_than_app("0.4.0-rc.2", "0.4.0-rc.1", None));
+        assert!(is_newer_than_app("0.4.0", "0.4.0-rc.2", None));
+        assert!(!is_newer_than_app("0.4.0-rc.2", "0.4.0", None));
+        assert!(!is_newer_than_app("0.4.0-rc.1", "0.4.0-rc.2", None));
+        // pubDate 解析
+        let pub_xml = r#"<rss><channel><item>
+            <pubDate>Thu, 31 Dec 2026 04:13:09 GMT</pubDate>
+            <enclosure url="https://example.com/a.zip" sparkle:shortVersionString="2.0.0" />
+        </item></channel></rss>"#;
+        let (_, _, _, pub_ts) = parse_appcast_latest_full(pub_xml).unwrap();
+        assert!(pub_ts.is_some());
     }
 }

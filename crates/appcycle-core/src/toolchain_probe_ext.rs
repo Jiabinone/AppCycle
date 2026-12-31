@@ -451,3 +451,243 @@ pub fn inspect_installed_toolchains() -> ToolchainInventory {
         total_packages,
     }
 }
+
+/// 从各包仓库响应 JSON 提取 `(published_at, optional_npm_tarball_url)`。
+pub(crate) fn extract_registry_release_meta(
+    kind: &RegistryKind,
+    val: &serde_json::Value,
+) -> (Option<i64>, Option<String>) {
+    use crate::release_date::parse_release_timestamp;
+    match kind {
+        RegistryKind::Npm => {
+            let tarball = val
+                .get("dist")
+                .and_then(|d| d.get("tarball"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            (None, tarball)
+        }
+        RegistryKind::CratesIo => {
+            let ts = val
+                .get("versions")
+                .and_then(|v| v.as_array())
+                .and_then(|a| a.first())
+                .and_then(|x| x.get("created_at"))
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    val.get("crate")
+                        .and_then(|c| c.get("updated_at"))
+                        .and_then(|v| v.as_str())
+                })
+                .and_then(parse_release_timestamp);
+            (ts, None)
+        }
+        RegistryKind::PyPi => {
+            let ts = val
+                .get("urls")
+                .and_then(|u| u.as_array())
+                .and_then(|a| a.first())
+                .and_then(|x| x.get("upload_time_iso_8601"))
+                .and_then(|v| v.as_str())
+                .and_then(parse_release_timestamp);
+            (ts, None)
+        }
+        RegistryKind::GoProxy => {
+            let ts = val
+                .get("Time")
+                .and_then(|v| v.as_str())
+                .and_then(parse_release_timestamp);
+            (ts, None)
+        }
+        RegistryKind::GitHubRelease => {
+            let ts = val
+                .get("published_at")
+                .and_then(|v| v.as_str())
+                .and_then(parse_release_timestamp);
+            (ts, None)
+        }
+    }
+}
+
+/// 校验 Go 目标语义版本号标签合法性（防止参数注入或异常路径）。
+pub(crate) fn is_valid_go_semver_tag(v: &str) -> bool {
+    let clean = v.trim().trim_start_matches('v');
+    !clean.is_empty()
+        && clean.len() <= 64
+        && !clean.starts_with(['-', '.'])
+        && !clean.contains("..")
+        && clean
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+}
+
+/// 核验 `go install` 后 `~/go/bin` 对应二进制的磁盘版本是否已达到目标版本，防止镜像缓存滞后导致静默重装旧版。
+pub(crate) fn verify_go_binary_reached_version(
+    pkg_path: &str,
+    expected_version: &str,
+) -> Result<(), String> {
+    let Some(go_bin) = find_tool("go") else {
+        return Ok(());
+    };
+    let Some(gobin_dir) = home_dir().map(|h| h.join("go/bin")) else {
+        return Ok(());
+    };
+    if !is_real_dir(&gobin_dir) {
+        return Ok(());
+    }
+    let Ok(entries) = std::fs::read_dir(&gobin_dir) else {
+        return Ok(());
+    };
+    let mut bin_paths: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if let Ok(meta) = std::fs::symlink_metadata(&p)
+            && meta.is_file()
+            && !meta.file_type().is_symlink()
+            && let Some(s) = p.to_str()
+        {
+            bin_paths.push(s.to_string());
+        }
+    }
+    if bin_paths.is_empty() {
+        return Ok(());
+    }
+    let mut args: Vec<&str> = Vec::with_capacity(bin_paths.len() + 3);
+    args.push("version");
+    args.push("-m");
+    args.push("--");
+    for s in &bin_paths {
+        args.push(s.as_str());
+    }
+    let Some((true, stdout)) = run_tool_with_timeout(&go_bin, &args, Duration::from_secs(4)) else {
+        return Ok(());
+    };
+    let clean_expected = expected_version.trim().trim_start_matches('v');
+    for (_, parsed_pkg, _, cur_ver) in parse_go_version_m_output(&stdout) {
+        if parsed_pkg == pkg_path {
+            if crate::sparkle::is_newer_version(clean_expected, &cur_ver) {
+                return Err(match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => format!(
+                        "升级后磁盘二进制仍为 v{}，未达到目标 v{}（可能 GOPROXY 镜像尚未同步）",
+                        cur_ver, clean_expected
+                    ),
+                    crate::i18n::Locale::En => format!(
+                        "Disk binary is still v{} instead of target v{} (GOPROXY mirror may be stale)",
+                        cur_ver, clean_expected
+                    ),
+                });
+            }
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::toolchain::{
+        escape_go_module_path, is_valid_gh_repo, is_valid_go_pkg_path, is_valid_pypi_pkg,
+    };
+
+    #[test]
+    fn validates_and_escapes_go_pypi_gh_and_parses_go_version_m() {
+        assert_eq!(
+            escape_go_module_path("github.com/BurntSushi/toml").as_deref(),
+            Some("github.com/!burnt!sushi/toml")
+        );
+        assert!(escape_go_module_path("-bad/pkg").is_none());
+        assert!(escape_go_module_path("localpkg_without_domain/cmd").is_none());
+        assert!(!is_valid_go_pkg_path("github.com/foo/../bar"));
+        assert!(!is_valid_go_pkg_path("github.com/foo@evil"));
+        assert!(is_valid_go_semver_tag("1.69.0"));
+        assert!(is_valid_go_semver_tag("v2.17.8"));
+        assert!(!is_valid_go_semver_tag("../evil"));
+        assert!(!is_valid_go_semver_tag("1.0.0@bad"));
+        assert!(is_valid_pypi_pkg("frida-tools"));
+        assert!(!is_valid_pypi_pkg("--pre"));
+        assert!(is_valid_gh_repo("github/gh-copilot"));
+        assert!(!is_valid_gh_repo("../evil"));
+        assert!(is_uv_receipt_from_pypi(
+            "[tool]\nrequirements = [{ name = \"gflow-cli\" }]\n"
+        ));
+        assert!(!is_uv_receipt_from_pypi(
+            "[tool]\nrequirements = [{ name = \"specify-cli\", git = \"https://github.com/github/spec-kit.git\" }]\n"
+        ));
+        assert!(!is_uv_receipt_from_pypi(
+            "[tool]\nrequirements = [{ name = \"local\", editable = \"/tmp/local\" }]\n"
+        ));
+        assert!(!is_uv_receipt_from_pypi(
+            "[tool]\nrequirements=[{name=\"x\",git=\"https://github.com/a/b\"}]\n"
+        ));
+        assert!(!is_uv_receipt_from_pypi(
+            "[tool]\nrequirements=[{name=\"x\",index=\"https://priv.corp/simple\"}]\n"
+        ));
+        assert!(!is_uv_receipt_from_pypi(""));
+
+        let npm_pol = crate::toolchain_probe::parse_npmrc_policy(
+            "@corp:registry=https://npm.corp.internal/\n//npm.corp.internal/:_authToken=secret\n",
+        );
+        assert!(!npm_pol.allows_public_lookup("@corp/secret-cli", None));
+        assert!(npm_pol.allows_public_lookup("@tavily/cli", None));
+        assert!(
+            !npm_pol
+                .allows_public_lookup("foo", Some("https://npm.corp.internal/foo/-/foo-1.0.0.tgz"))
+        );
+        for spoof in [
+            "https://registry.npmjs.org.evil.com/",
+            "https://registry.npmjs.org:x@evil.com/",
+            "https://registry.npmjs.org@evil.com/",
+            "https://registry.npmmirror.com.evil.com/",
+        ] {
+            assert!(!crate::toolchain_probe::is_official_npmjs_url(spoof));
+            assert!(!npm_pol.allows_public_lookup("foo", Some(spoof)));
+        }
+        assert!(crate::toolchain_probe::is_official_npmjs_url(
+            "https://registry.npmjs.org:443/@vue/cli"
+        ));
+        assert!(is_public_goproxy_allowed("https://proxy.golang.org,direct"));
+        assert!(is_public_goproxy_allowed("https://goproxy.cn,direct"));
+        assert!(!is_public_goproxy_allowed(
+            "https://goproxy.internal.corp,https://proxy.golang.org,direct"
+        ));
+        assert!(!is_public_goproxy_allowed(
+            "https://goproxy.internal.corp|off"
+        ));
+        assert!(!is_public_goproxy_allowed("direct"));
+        assert!(!is_public_goproxy_allowed(""));
+
+        assert!(is_go_module_private(
+            "git.corp.internal/team/tool",
+            "*.corp.internal,github.com/myorg/*"
+        ));
+        assert!(is_go_module_private(
+            "github.com/myorg/secret/cmd",
+            "*.corp.internal,github.com/myorg/*"
+        ));
+        assert!(!is_go_module_private(
+            "golang.org/x/tools/gopls",
+            "*.corp.internal,github.com/myorg/*"
+        ));
+
+        let sample_go = "\
+/Users/dev/go/bin/gopls: go1.27.0
+\tpath\tgolang.org/x/tools/gopls
+\tmod\tgolang.org/x/tools/gopls\tv0.23.0\th1:abc=
+/Users/dev/go/bin/localdev: go1.27.0
+\tpath\tgithub.com/me/localdev
+\tmod\tgithub.com/me/localdev\t(devel)\t
+";
+        let parsed = parse_go_version_m_output(sample_go);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(
+            parsed[0],
+            (
+                "gopls".into(),
+                "golang.org/x/tools/gopls".into(),
+                "golang.org/x/tools/gopls".into(),
+                "0.23.0".into()
+            )
+        );
+    }
+}

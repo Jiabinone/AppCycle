@@ -497,6 +497,8 @@ fn test_update_item_stable_key_normalizes_case_and_package() {
         expected_sha256: None,
         expected_ed_signature: None,
         require_integrity_check: false,
+        published_at: None,
+        manual_download_only: false,
         notes: String::new(),
     };
     let mut u2 = u1.clone();

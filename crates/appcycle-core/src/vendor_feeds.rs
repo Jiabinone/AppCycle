@@ -1,10 +1,13 @@
 use std::process::Command;
 
-use serde::Deserialize;
-
 use crate::models::{AppEntry, AppSource, Arch, UpdateItem, UpdateSource};
+use crate::release_date::parse_release_timestamp;
 use crate::sparkle::{display_installed_version, is_newer_than_app, is_newer_version};
 use crate::update_verify::is_https_url;
+use crate::vendor_feeds_ext::{
+    parse_cometixy_latest_json, parse_doubao_settings_json, parse_github_release_for_mac,
+    parse_loomy_release_json, parse_sha256sums_for_asset,
+};
 
 /// 支持直连厂商官方公开免鉴权 HTTPS 版本端点的软件类型（仅当本机实际安装对应 Bundle ID 时触发单次请求）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,8 +16,16 @@ enum VendorAdapter {
     NeteaseMuMu,
     /// AdsPower Global 指纹浏览器 (`com.adspower.global`)
     AdsPowerGlobal,
-    /// v2rayN macOS 客户端 (`2dust.v2rayN`)
-    V2rayN,
+    /// 豆包工作版 (`com.work.pc.doubao`)
+    DoubaoWork,
+    /// 豆包个人版手动安装 (`com.bot.pc.doubao`)
+    Doubao,
+    /// 讯飞 Loomy (`com.loomy.desktop`)
+    Loomy,
+    /// Cometixy (`dev.cometixy.app`)
+    Cometixy,
+    /// GitHub 公开 Release 应用（v2rayN / Lindo / WonderBox 等）
+    GithubRelease(&'static str),
     /// JetBrains 独立安装工具 (`com.jetbrains.*`)
     JetBrains(&'static str),
 }
@@ -22,6 +33,8 @@ enum VendorAdapter {
 struct VendorRelease {
     version: String,
     download_url: Option<String>,
+    expected_sha256: Option<String>,
+    published_at: Option<i64>,
     notes: String,
 }
 
@@ -33,8 +46,26 @@ fn match_vendor_adapter(bundle_id: &str) -> Option<VendorAdapter> {
     if bid.eq_ignore_ascii_case("com.adspower.global") {
         return Some(VendorAdapter::AdsPowerGlobal);
     }
+    if bid.eq_ignore_ascii_case("com.work.pc.doubao") {
+        return Some(VendorAdapter::DoubaoWork);
+    }
+    if bid.eq_ignore_ascii_case("com.bot.pc.doubao") {
+        return Some(VendorAdapter::Doubao);
+    }
+    if bid.eq_ignore_ascii_case("com.loomy.desktop") {
+        return Some(VendorAdapter::Loomy);
+    }
+    if bid.eq_ignore_ascii_case("dev.cometixy.app") {
+        return Some(VendorAdapter::Cometixy);
+    }
     if bid.eq_ignore_ascii_case("2dust.v2rayN") {
-        return Some(VendorAdapter::V2rayN);
+        return Some(VendorAdapter::GithubRelease("2dust/v2rayN"));
+    }
+    if bid.eq_ignore_ascii_case("do.linux.lindo") {
+        return Some(VendorAdapter::GithubRelease("lucaslus/LinDo"));
+    }
+    if bid.eq_ignore_ascii_case("com.wondercraft.WonderBox") {
+        return Some(VendorAdapter::GithubRelease("jasonwong1991/WonderBox"));
     }
     let lower = bid.to_ascii_lowercase();
     let jb_code = match lower.as_str() {
@@ -55,7 +86,7 @@ fn match_vendor_adapter(bundle_id: &str) -> Option<VendorAdapter> {
     jb_code.map(VendorAdapter::JetBrains)
 }
 
-fn url_host_matches(url: &str, allowed_suffixes: &[&str]) -> bool {
+pub(crate) fn url_host_matches(url: &str, allowed_suffixes: &[&str]) -> bool {
     if !is_https_url(url) {
         return false;
     }
@@ -179,55 +210,34 @@ pub(crate) fn parse_adspower_download_html(html: &str, arch: Arch) -> Option<(St
     best
 }
 
-#[derive(Deserialize)]
-struct GithubLatestRelease {
-    tag_name: String,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    assets: Vec<GithubReleaseAsset>,
-}
-
-#[derive(Deserialize)]
-struct GithubReleaseAsset {
-    name: String,
-    browser_download_url: String,
-}
-
-pub(crate) fn parse_v2rayn_github_release(
-    json: &str,
-    arch: Arch,
-) -> Option<(String, Option<String>)> {
-    let rel: GithubLatestRelease = serde_json::from_str(json).ok()?;
-    if rel.prerelease {
-        return None;
+fn curl_https_get(
+    url: &str,
+    max_bytes: &str,
+    timeout_secs: &str,
+    accept_gh: bool,
+) -> Option<Vec<u8>> {
+    let mut cmd = Command::new("/usr/bin/curl");
+    cmd.args([
+        "-fsSL",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--compressed",
+        "--max-filesize",
+        max_bytes,
+        "--max-time",
+        timeout_secs,
+        "--retry",
+        "0",
+        "-A",
+        "AppCycle-Updater/0.1",
+    ]);
+    if accept_gh {
+        cmd.args(["-H", "Accept: application/vnd.github+json"]);
     }
-    let ver = rel.tag_name.trim().trim_start_matches('v').to_string();
-    if ver.is_empty() || !ver.bytes().any(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let prefer_arm = !matches!(arch, Arch::Intel);
-    let mut chosen: Option<String> = None;
-    for asset in &rel.assets {
-        let low = asset.name.to_ascii_lowercase();
-        if !(low.contains("macos") || low.contains("osx") || low.contains("darwin")) {
-            continue;
-        }
-        if !(low.ends_with(".dmg") || low.ends_with(".zip")) {
-            continue;
-        }
-        if !url_host_matches(&asset.browser_download_url, &["github.com"]) {
-            continue;
-        }
-        let is_arm_asset = low.contains("arm64") || low.contains("aarch64");
-        if prefer_arm == is_arm_asset {
-            chosen = Some(asset.browser_download_url.clone());
-            if low.ends_with(".dmg") {
-                break;
-            }
-        }
-    }
-    Some((ver, chosen))
+    let out = cmd.args(["--", url]).output().ok()?;
+    out.status.success().then_some(out.stdout)
 }
 
 fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRelease> {
@@ -255,6 +265,8 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: Some(dl),
+                expected_sha256: None,
+                published_at: None,
                 notes: crate::i18n::pick(
                     "来源：网易 MuMu 官方更新源 (mumu.nie.netease.com)",
                     "Source: NetEase MuMu official feed (mumu.nie.netease.com)",
@@ -263,35 +275,14 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             })
         }
         VendorAdapter::AdsPowerGlobal => {
-            let out = Command::new("/usr/bin/curl")
-                .args([
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--compressed",
-                    "--max-filesize",
-                    "2097152",
-                    "--max-time",
-                    "5",
-                    "--retry",
-                    "0",
-                    "-A",
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
-                    "--",
-                    "https://www.adspower.com/download",
-                ])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let html = String::from_utf8_lossy(&out.stdout);
+            let body = curl_https_get("https://www.adspower.com/download", "2097152", "5", false)?;
+            let html = String::from_utf8_lossy(&body);
             let (ver, dl) = parse_adspower_download_html(&html, arch)?;
             Some(VendorRelease {
                 version: ver,
                 download_url: Some(dl),
+                expected_sha256: None,
+                published_at: None,
                 notes: crate::i18n::pick(
                     "来源：AdsPower 官方下载源 (version-v2.adspower.net)",
                     "Source: AdsPower official download feed (version-v2.adspower.net)",
@@ -299,42 +290,98 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
                 .into(),
             })
         }
-        VendorAdapter::V2rayN => {
-            let out = Command::new("/usr/bin/curl")
-                .args([
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--max-filesize",
-                    "1048576",
-                    "--max-time",
-                    "4",
-                    "--retry",
-                    "0",
-                    "-H",
-                    "Accept: application/vnd.github+json",
-                    "-A",
-                    "AppCycle-Updater",
-                    "--",
-                    "https://api.github.com/repos/2dust/v2rayN/releases/latest",
-                ])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let json = String::from_utf8_lossy(&out.stdout);
-            let (ver, dl) = parse_v2rayn_github_release(&json, arch)?;
+        VendorAdapter::DoubaoWork | VendorAdapter::Doubao => {
+            let (url, label) = if adapter == VendorAdapter::DoubaoWork {
+                (
+                    "https://www.doubao.com/service/settings/v3/?device_platform=web&brand=doubaowork&aid=1044603",
+                    "DoubaoWork",
+                )
+            } else {
+                (
+                    "https://www.doubao.com/service/settings/v3/?device_platform=web&brand=doubao&aid=582465",
+                    "Doubao",
+                )
+            };
+            let body = curl_https_get(url, "2097152", "4", false)?;
+            let parsed = parse_doubao_settings_json(&String::from_utf8_lossy(&body), arch)?;
             Some(VendorRelease {
-                version: ver,
-                download_url: dl,
+                version: parsed.version,
+                download_url: parsed.download_url,
+                expected_sha256: None,
+                published_at: parsed.published_at,
+                notes: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => {
+                        format!("来源：{} 官方更新源 (doubao.com)", label)
+                    }
+                    crate::i18n::Locale::En => {
+                        format!("Source: {} official feed (doubao.com)", label)
+                    }
+                },
+            })
+        }
+        VendorAdapter::Loomy => {
+            let body = curl_https_get(
+                "https://loomy.xunfei.cn/api/workspace/desktop/release?platform=mac",
+                "1048576",
+                "4",
+                false,
+            )?;
+            let parsed = parse_loomy_release_json(&String::from_utf8_lossy(&body))?;
+            Some(VendorRelease {
+                version: parsed.version,
+                download_url: parsed.download_url,
+                expected_sha256: None,
+                published_at: parsed.published_at,
                 notes: crate::i18n::pick(
-                    "来源：GitHub 官方 Release (2dust/v2rayN)",
-                    "Source: Official GitHub Release (2dust/v2rayN)",
+                    "来源：Loomy 官方更新源 (loomy.xunfei.cn)",
+                    "Source: Loomy official feed (loomy.xunfei.cn)",
                 )
                 .into(),
+            })
+        }
+        VendorAdapter::Cometixy => {
+            let body = curl_https_get(
+                "https://dl.cometix.dev/cometixy/updates/latest.json",
+                "1048576",
+                "4",
+                false,
+            )?;
+            let parsed = parse_cometixy_latest_json(&String::from_utf8_lossy(&body))?;
+            Some(VendorRelease {
+                version: parsed.version,
+                download_url: parsed.download_url,
+                expected_sha256: parsed.expected_sha256,
+                published_at: parsed.published_at,
+                notes: crate::i18n::pick(
+                    "来源：Cometixy 官方更新源 (dl.cometix.dev)",
+                    "Source: Cometixy official feed (dl.cometix.dev)",
+                )
+                .into(),
+            })
+        }
+        VendorAdapter::GithubRelease(repo) => {
+            let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+            let body = curl_https_get(&url, "1048576", "4", true)?;
+            let parsed = parse_github_release_for_mac(&String::from_utf8_lossy(&body), arch)?;
+            let expected_sha256 = parsed
+                .checksum_asset_url
+                .as_deref()
+                .zip(parsed.chosen_asset_name.as_deref())
+                .and_then(|(sum_url, asset_name)| {
+                    let sum_bytes = curl_https_get(sum_url, "262144", "3", false)?;
+                    parse_sha256sums_for_asset(&String::from_utf8_lossy(&sum_bytes), asset_name)
+                });
+            Some(VendorRelease {
+                version: parsed.version,
+                download_url: parsed.download_url,
+                expected_sha256,
+                published_at: parsed.published_at,
+                notes: match crate::i18n::current_locale() {
+                    crate::i18n::Locale::ZhHans => format!("来源：GitHub 官方 Release ({})", repo),
+                    crate::i18n::Locale::En => {
+                        format!("Source: Official GitHub Release ({})", repo)
+                    }
+                },
             })
         }
         VendorAdapter::JetBrains(code) => {
@@ -342,30 +389,14 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
                 "https://data.services.jetbrains.com/products/releases?code={}&latest=true&type=release",
                 code
             );
-            let out = Command::new("/usr/bin/curl")
-                .args([
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--max-filesize",
-                    "1048576",
-                    "--max-time",
-                    "4",
-                    "--retry",
-                    "0",
-                    "--",
-                    &url,
-                ])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+            let body = curl_https_get(&url, "1048576", "4", false)?;
+            let val: serde_json::Value = serde_json::from_slice(&body).ok()?;
             let entry = val.get(code)?.as_array()?.first()?;
             let ver = entry.get("version")?.as_str()?.trim().to_string();
+            let published_at = entry
+                .get("date")
+                .and_then(|v| v.as_str())
+                .and_then(parse_release_timestamp);
             let dl_key = if matches!(arch, Arch::Intel) {
                 "mac"
             } else {
@@ -381,6 +412,8 @@ fn fetch_vendor_release(adapter: VendorAdapter, arch: Arch) -> Option<VendorRele
             Some(VendorRelease {
                 version: ver,
                 download_url: dl,
+                expected_sha256: None,
+                published_at,
                 notes: match crate::i18n::current_locale() {
                     crate::i18n::Locale::ZhHans => format!("来源：JetBrains 官方发布源 ({})", code),
                     crate::i18n::Locale::En => {
@@ -514,9 +547,11 @@ where
             is_cask: false,
             download_url: rel.download_url,
             expected_sha512: None,
-            expected_sha256: None,
+            expected_sha256: rel.expected_sha256,
             expected_ed_signature: None,
             require_integrity_check: false,
+            published_at: rel.published_at,
+            manual_download_only: false,
             notes: rel.notes,
         });
     }

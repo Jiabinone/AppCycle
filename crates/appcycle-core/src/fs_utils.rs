@@ -224,16 +224,9 @@ pub fn age_from_path(path: &Path) -> (u32, String) {
 pub fn now_timestamp_label() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let mins = (secs / 60) % 60;
-    let hours = ((secs / 3600) + 8) % 24;
-    format!(
-        "{} {:02}:{:02}",
-        crate::i18n::pick("今天", "Today"),
-        hours,
-        mins
-    )
+    crate::release_date::format_local_datetime(secs)
 }
 
 /// 精准探测完全磁盘访问权限（FDA）状态：

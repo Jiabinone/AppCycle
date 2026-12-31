@@ -258,6 +258,8 @@ impl AppCycleView {
                         let is_sparkle = item.source == UpdateSource::Sparkle;
                         let is_appstore = item.source == UpdateSource::AppStore;
                         let dl_url_browser = item.download_url.clone();
+                        let manual_only =
+                            item.manual_download_only && is_sparkle && dl_url_browser.is_some();
                         let target_app = item
                             .app_id
                             .and_then(|aid| self.apps.iter().find(|a| a.id == aid));
@@ -320,7 +322,16 @@ impl AppCycleView {
                                                         ),
                                                         p.track,
                                                         p.text_muted,
-                                                    )),
+                                                    ))
+                                                    .when_some(item.published_at, |d, ts| {
+                                                        d.child(
+                                                            div()
+                                                                .text_size(px(11.0))
+                                                                .text_color(p.text_subtle)
+                                                                .whitespace_nowrap()
+                                                                .child(appcycle_core::release_date::format_published_label(ts, loc)),
+                                                        )
+                                                    }),
                                             )
                                             .child(
                                                 div()
@@ -412,15 +423,38 @@ impl AppCycleView {
                                             div()
                                                 .id(("upd-browser", uid))
                                                 .cursor_pointer()
-                                                .px(px(10.0))
+                                                .px(px(if manual_only { 12.0 } else { 10.0 }))
                                                 .py(px(6.0))
                                                 .rounded(px(8.0))
-                                                .bg(p.surface)
+                                                .bg(if manual_only {
+                                                    p.surface_elevated
+                                                } else {
+                                                    p.surface
+                                                })
                                                 .border_1()
-                                                .border_color(p.border)
-                                                .text_size(px(11.0))
-                                                .text_color(p.text_muted)
-                                                .hover(|s| s.bg(p.surface_hover))
+                                                .border_color(if manual_only {
+                                                    p.border_strong
+                                                } else {
+                                                    p.border
+                                                })
+                                                .text_size(px(if manual_only { 12.0 } else { 11.0 }))
+                                                .font_weight(if manual_only {
+                                                    FontWeight::MEDIUM
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .text_color(if manual_only {
+                                                    p.text
+                                                } else {
+                                                    p.text_muted
+                                                })
+                                                .hover(|s| {
+                                                    if manual_only {
+                                                        s.bg(p.accent).text_color(rgb(0xffffff))
+                                                    } else {
+                                                        s.bg(p.surface_hover)
+                                                    }
+                                                })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     let loc = current_locale();
                                                     match appcycle_core::update_verify::open_https_url(&url_open) {
@@ -471,49 +505,51 @@ impl AppCycleView {
                                             )
                                         },
                                     )
-                                    .child(
-                                        div()
-                                            .id(("upd-btn", uid))
-                                            .cursor_pointer()
-                                            .px(px(12.0))
-                                            .py(px(6.0))
-                                            .rounded(px(8.0))
-                                            .bg(if is_row_updating {
-                                                p.accent_soft
-                                            } else {
-                                                p.surface_elevated
-                                            })
-                                            .border_1()
-                                            .border_color(if is_row_updating {
-                                                p.accent
-                                            } else {
-                                                p.border_strong
-                                            })
-                                            .text_size(px(12.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(if is_row_updating {
-                                                p.accent_text
-                                            } else {
-                                                p.text
-                                            })
-                                            .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.trigger_single_item_update(
-                                                    item_for_click.clone(),
-                                                    cx,
-                                                );
-                                            }))
-                                            .child(i18n::btn_row_update(
-                                                loc,
-                                                is_row_updating,
-                                                is_appstore,
-                                                self.mas_installed
-                                                    && appcycle_core::appstore::is_valid_mas_app_id(
-                                                        item.package_name.as_deref().unwrap_or(""),
-                                                    ),
-                                                is_sparkle,
-                                            )),
-                                    ),
+                                    .when(!manual_only, |d| {
+                                        d.child(
+                                            div()
+                                                .id(("upd-btn", uid))
+                                                .cursor_pointer()
+                                                .px(px(12.0))
+                                                .py(px(6.0))
+                                                .rounded(px(8.0))
+                                                .bg(if is_row_updating {
+                                                    p.accent_soft
+                                                } else {
+                                                    p.surface_elevated
+                                                })
+                                                .border_1()
+                                                .border_color(if is_row_updating {
+                                                    p.accent
+                                                } else {
+                                                    p.border_strong
+                                                })
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(if is_row_updating {
+                                                    p.accent_text
+                                                } else {
+                                                    p.text
+                                                })
+                                                .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.trigger_single_item_update(
+                                                        item_for_click.clone(),
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child(i18n::btn_row_update(
+                                                    loc,
+                                                    is_row_updating,
+                                                    is_appstore,
+                                                    self.mas_installed
+                                                        && appcycle_core::appstore::is_valid_mas_app_id(
+                                                            item.package_name.as_deref().unwrap_or(""),
+                                                        ),
+                                                    is_sparkle,
+                                                )),
+                                        )
+                                    }),
                             ),
                             )
                             .when_some(row_progress, |d, (ratio, msg)| {

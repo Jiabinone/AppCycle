@@ -32,6 +32,8 @@ struct ItunesAppItem {
     track_view_url: Option<String>,
     #[serde(rename = "releaseNotes", default)]
     release_notes: Option<String>,
+    #[serde(rename = "currentVersionReleaseDate", default)]
+    current_version_release_date: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -322,12 +324,11 @@ pub fn parse_mas_outdated_output(raw: &str) -> Vec<(String, String, String, Stri
     out
 }
 
-/// 解析 Apple iTunes Lookup API JSON，返回 `(version, store_url, release_notes)`。
+pub type ItunesLookupMeta = (String, String, Option<String>, Option<i64>);
+
+/// 解析 Apple iTunes Lookup API JSON，返回 `(version, store_url, release_notes, published_at)`。
 /// 仅匹配 `kind == "mac-software"` 且 `bundleId` 一致的条目。
-pub fn parse_itunes_lookup_json(
-    raw: &str,
-    expected_bundle_id: &str,
-) -> Option<(String, String, Option<String>)> {
+pub fn parse_itunes_lookup_full(raw: &str, expected_bundle_id: &str) -> Option<ItunesLookupMeta> {
     let parsed: ItunesLookupResp = serde_json::from_str(raw).ok()?;
     let target = parsed.results.into_iter().find(|r| {
         r.kind == "mac-software"
@@ -343,13 +344,27 @@ pub fn parse_itunes_lookup_json(
         .release_notes
         .map(|s| s.lines().next().unwrap_or("").trim().to_string())
         .filter(|s| !s.is_empty());
-    Some((target.version.trim().to_string(), store_url, notes))
+    let published_at = target
+        .current_version_release_date
+        .as_deref()
+        .and_then(crate::release_date::parse_release_timestamp);
+    Some((
+        target.version.trim().to_string(),
+        store_url,
+        notes,
+        published_at,
+    ))
 }
 
-fn fetch_lookup_country(
-    bundle_id: &str,
-    country: &str,
+/// 解析 Apple iTunes Lookup API JSON，返回 `(version, store_url, release_notes)`。
+pub fn parse_itunes_lookup_json(
+    raw: &str,
+    expected_bundle_id: &str,
 ) -> Option<(String, String, Option<String>)> {
+    parse_itunes_lookup_full(raw, expected_bundle_id).map(|(v, u, n, _)| (v, u, n))
+}
+
+fn fetch_lookup_country(bundle_id: &str, country: &str) -> Option<ItunesLookupMeta> {
     if crate::settings::offline_checks() {
         return None;
     }
@@ -383,11 +398,15 @@ fn fetch_lookup_country(
     if !out.status.success() {
         return None;
     }
-    parse_itunes_lookup_json(&String::from_utf8_lossy(&out.stdout), bundle_id)
+    parse_itunes_lookup_full(&String::from_utf8_lossy(&out.stdout), bundle_id)
 }
 
 /// 依次查询国区与美区 iTunes Lookup API 获取 Mac App Store 最新版本。
 pub fn lookup_app_store_latest(bundle_id: &str) -> Option<(String, String, Option<String>)> {
+    lookup_app_store_latest_full(bundle_id).map(|(v, u, n, _)| (v, u, n))
+}
+
+fn lookup_app_store_latest_full(bundle_id: &str) -> Option<ItunesLookupMeta> {
     fetch_lookup_country(bundle_id, "cn").or_else(|| fetch_lookup_country(bundle_id, "us"))
 }
 
@@ -469,6 +488,8 @@ where
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
+                published_at: None,
+                manual_download_only: false,
                 notes: match crate::i18n::current_locale() {
                     crate::i18n::Locale::ZhHans => {
                         format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id)
@@ -495,6 +516,8 @@ where
                 expected_sha256: None,
                 expected_ed_signature: None,
                 require_integrity_check: false,
+                published_at: None,
+                manual_download_only: false,
                 notes: match crate::i18n::current_locale() {
                     crate::i18n::Locale::ZhHans => {
                         format!("来源：Mac App Store 原生引擎 (mas #{})", adam_id)
@@ -591,7 +614,8 @@ where
                     if crate::settings::offline_checks() {
                         break;
                     }
-                    if let Some((latest, store_url, notes)) = lookup_app_store_latest(&t.bundle_id)
+                    if let Some((latest, store_url, notes, pub_ts)) =
+                        lookup_app_store_latest_full(&t.bundle_id)
                         && is_newer_than_app(&latest, &t.version, t.build_version.as_deref())
                     {
                         let note_text = notes
@@ -627,6 +651,8 @@ where
                             expected_sha256: None,
                             expected_ed_signature: None,
                             require_integrity_check: false,
+                            published_at: pub_ts,
+                            manual_download_only: false,
                             notes: note_text,
                         };
                         if let Ok(mut g) = results.lock() {
