@@ -10,6 +10,7 @@ use appcycle_core::extensions::{ExtensionItem, ExtensionKind};
 use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
 use appcycle_core::project_purge::{PurgeArtifact, PurgeArtifactKind};
+use appcycle_core::residuals::reset::ResetCategory;
 use appcycle_core::rollback::RollbackSnapshot;
 use appcycle_core::security_audit::{SecurityAuditFilter, SecurityAuditReport};
 use appcycle_core::security_profile::{AppSecurityProfile, BtmEntry};
@@ -207,6 +208,14 @@ pub(crate) struct SecurityAuditUiState {
     pub(crate) report: Option<SecurityAuditReport>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResetModalUiState {
+    pub(crate) app_id: Option<usize>,
+    pub(crate) selected_categories: HashSet<ResetCategory>,
+    pub(crate) backup_before_reset: bool,
+    pub(crate) busy: bool,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum PendingRoadmapConfirm {
     PurgeClean {
@@ -313,6 +322,7 @@ pub(crate) struct RoadmapUiState {
     pub(crate) default_apps_loading: bool,
     pub(crate) startup_selected_ids: HashSet<usize>,
     pub(crate) startup_batch_busy: bool,
+    pub(crate) reset_modal: ResetModalUiState,
     pub(crate) pending_confirm: Option<PendingRoadmapConfirm>,
 }
 

@@ -1,17 +1,31 @@
-use appcycle_core::process::quit_app;
+mod selective;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::residuals::reset::{
+    execute_selective_reset, select_reset_targets, summarize_reset_categories,
+};
 use appcycle_core::slimmer::{
     SlimEstimate, audit_app_signature, estimate_universal_slim, slim_universal_app,
 };
-use appcycle_core::trash::remove_item;
 use appcycle_core::{AppEntry, Arch, HistoryKind, format_size};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
-use std::path::PathBuf;
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, modals as tm, pick_for};
+use crate::views::roadmap_state::ResetModalUiState;
+use selective::{
+    effective_reset_state, render_backup_toggle, render_category_row, render_preset_pills,
+    reset_backup_failed_toast, reset_busy_btn, reset_done_with_backup_toast, reset_failed_toast,
+    reset_history_detail_with_backup, reset_modal_summary_desc, reset_no_items_hint,
+    selected_totals, should_disable_reset_confirm,
+};
 
 fn should_disable_slim_confirm(estimate: Result<&SlimEstimate, &str>) -> bool {
     matches!(
@@ -247,51 +261,124 @@ impl AppCycleView {
         .detach();
     }
 
+    pub(crate) fn ensure_reset_modal_state(&mut self, app_id: usize) {
+        if self.roadmap.reset_modal.app_id == Some(app_id) {
+            return;
+        }
+        if let Some(app) = self.apps.iter().find(|a| a.id == app_id) {
+            self.roadmap.reset_modal = selective::init_reset_modal_state(app_id, &app.residuals);
+        }
+    }
+
     pub(crate) fn confirm_reset_app(&mut self, app_id: usize, cx: &mut Context<Self>) {
-        self.reset_confirm_app_id = None;
+        self.ensure_reset_modal_state(app_id);
+        if self.roadmap.reset_modal.busy {
+            return;
+        }
         let Some(idx) = self.apps.iter().position(|a| a.id == app_id) else {
+            self.reset_confirm_app_id = None;
+            self.roadmap.reset_modal = ResetModalUiState::default();
             return;
         };
+        let selected_cats: Vec<_> = self
+            .roadmap
+            .reset_modal
+            .selected_categories
+            .iter()
+            .copied()
+            .collect();
+        let targets = select_reset_targets(&self.apps[idx].residuals, &selected_cats);
+        if targets.is_empty() {
+            return;
+        }
+
         let app_name = self.apps[idx].name.clone();
+        let app_name_bg = app_name.clone();
         let bundle_id = self.apps[idx].bundle_id.clone();
         let running = self.apps[idx].running;
-        if running {
-            let _ = quit_app(&bundle_id, &app_name);
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            self.apps[idx].running = false;
-        }
         let use_trash = self.settings.use_trash;
-        let mut freed = 0u64;
-        let mut removed = 0usize;
-        let mut kept = Vec::new();
-        for res in std::mem::take(&mut self.apps[idx].residuals) {
-            if !res.shared_with.is_empty()
-                || !appcycle_core::cleanup::is_safe_residual_target(&res.path)
-            {
-                kept.push(res);
-                continue;
-            }
-            if remove_item(&res.path, use_trash).is_ok() {
-                freed += res.size_bytes;
-                removed += 1;
-            } else {
-                kept.push(res);
-            }
-        }
-        self.apps[idx].residuals = kept;
-        self.reclaimed_total_bytes += freed;
-        let loc = current_locale();
-        let freed_str = format_size(freed);
-        self.push_history(
-            HistoryKind::Clean,
-            tm::reset_history_title(loc, &app_name),
-            tm::reset_history_detail(loc, use_trash, removed),
-            Some(format!("-{}", freed_str)),
-        );
-        self.set_toast(
-            tm::reset_done_toast(loc, use_trash, &app_name, removed, &freed_str),
-            cx,
-        );
+        let backup_before_reset = self.roadmap.reset_modal.backup_before_reset;
+        self.roadmap.reset_modal.busy = true;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    execute_selective_reset(
+                        &app_name_bg,
+                        &bundle_id,
+                        running,
+                        &targets,
+                        use_trash,
+                        backup_before_reset,
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.roadmap.reset_modal = ResetModalUiState::default();
+                view.reset_confirm_app_id = None;
+                let loc = current_locale();
+
+                if let Some(err) = outcome.backup_error.as_deref() {
+                    view.set_toast(reset_backup_failed_toast(loc, &app_name, err), cx);
+                    return;
+                }
+
+                if let Some(pos) = view.apps.iter().position(|a| a.id == app_id) {
+                    if outcome.quit_attempted {
+                        view.apps[pos].running = false;
+                    }
+                    if !outcome.removed_paths.is_empty() {
+                        let removed_set: HashSet<&str> =
+                            outcome.removed_paths.iter().map(String::as_str).collect();
+                        view.apps[pos]
+                            .residuals
+                            .retain(|r| !removed_set.contains(r.path.as_str()));
+                    }
+                }
+
+                if outcome.removed_count == 0 && outcome.failed_count > 0 {
+                    let err = outcome.last_error.as_deref().unwrap_or("unknown");
+                    view.set_toast(reset_failed_toast(loc, &app_name, err), cx);
+                    return;
+                }
+
+                view.reclaimed_total_bytes = view
+                    .reclaimed_total_bytes
+                    .saturating_add(outcome.freed_bytes);
+                let freed_str = format_size(outcome.freed_bytes);
+                let backup_short = outcome
+                    .backup
+                    .as_ref()
+                    .map(|b| shorten_home(Path::new(&b.backup_dir)));
+                let backup_ref = backup_short.as_deref();
+
+                view.push_history(
+                    HistoryKind::Clean,
+                    tm::reset_history_title(loc, &app_name),
+                    reset_history_detail_with_backup(
+                        loc,
+                        use_trash,
+                        outcome.removed_count,
+                        backup_ref,
+                    ),
+                    Some(format!("-{}", freed_str)),
+                );
+                view.set_toast(
+                    reset_done_with_backup_toast(
+                        loc,
+                        use_trash,
+                        &app_name,
+                        outcome.removed_count,
+                        &freed_str,
+                        backup_ref,
+                    ),
+                    cx,
+                );
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn render_reset_modal(
@@ -302,12 +389,28 @@ impl AppCycleView {
         let p = self.p();
         let loc = current_locale();
         let app_id = app.id;
-        let non_shared: Vec<_> = app
-            .residuals
-            .iter()
-            .filter(|r| r.shared_with.is_empty())
-            .collect();
-        let non_shared_bytes: u64 = non_shared.iter().map(|r| r.size_bytes).sum();
+        let summaries = summarize_reset_categories(&app.residuals);
+        let state = effective_reset_state(&self.roadmap.reset_modal, app_id, &app.residuals);
+        let (sel_count, sel_bytes) = selected_totals(&summaries, &state.selected_categories);
+        let confirm_disabled =
+            should_disable_reset_confirm(&summaries, &state.selected_categories, state.busy);
+        let busy = state.busy;
+        let selective_section = if !summaries.is_empty() {
+            let mut cat_rows = Vec::with_capacity(summaries.len());
+            for summary in &summaries {
+                let checked = state.selected_categories.contains(&summary.category);
+                cat_rows.push(render_category_row(
+                    app_id, summary, checked, busy, p, loc, cx,
+                ));
+            }
+            Some((
+                render_preset_pills(app_id, &summaries, &state, p, loc, cx),
+                div().flex().flex_col().gap(px(6.0)).children(cat_rows),
+                render_backup_toggle(app_id, state.backup_before_reset, busy, p, loc, cx),
+            ))
+        } else {
+            None
+        };
 
         div()
             .id("reset-modal-backdrop")
@@ -321,15 +424,19 @@ impl AppCycleView {
             .on_scroll(|_, _, cx| {
                 cx.stop_propagation();
             })
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.roadmap.reset_modal.busy {
+                    return;
+                }
                 this.reset_confirm_app_id = None;
+                this.roadmap.reset_modal = ResetModalUiState::default();
                 cx.notify();
             }))
             .child(
                 div()
                     .id("reset-modal-card")
                     .occlude()
-                    .w(px(440.0))
+                    .w(px(520.0))
                     .rounded(px(14.0))
                     .bg(p.surface)
                     .border_1()
@@ -349,14 +456,30 @@ impl AppCycleView {
                             .child(tm::reset_modal_title(loc, &app.name)),
                     )
                     .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
-                        tm::reset_modal_desc(
+                        reset_modal_summary_desc(
                             loc,
                             self.settings.use_trash,
                             &app.name,
-                            non_shared.len(),
-                            &format_size(non_shared_bytes),
+                            sel_count,
+                            &format_size(sel_bytes),
                         ),
                     ))
+                    .when_some(selective_section, |d, (presets, cats, backup)| {
+                        d.child(presets).child(cats).child(backup)
+                    })
+                    .when(summaries.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p(px(10.0))
+                                .rounded(px(9.0))
+                                .bg(p.surface_elevated)
+                                .border_1()
+                                .border_color(p.border)
+                                .text_size(px(11.5))
+                                .text_color(p.text_muted)
+                                .child(reset_no_items_hint(loc)),
+                        )
+                    })
                     .child(
                         div()
                             .p(px(9.0))
@@ -385,10 +508,9 @@ impl AppCycleView {
                             .flex()
                             .justify_end()
                             .gap(px(8.0))
-                            .child(
-                                div()
+                            .child({
+                                let mut cancel = div()
                                     .id("reset-cancel")
-                                    .cursor_pointer()
                                     .px(px(14.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
@@ -396,33 +518,51 @@ impl AppCycleView {
                                     .border_1()
                                     .border_color(p.border_strong)
                                     .text_size(px(12.0))
-                                    .text_color(p.text)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reset_confirm_app_id = None;
-                                        cx.notify();
-                                    }))
-                                    .child(tm::btn_cancel(loc)),
-                            )
-                            .child(
-                                div()
+                                    .text_color(if busy { p.text_subtle } else { p.text })
+                                    .child(tm::btn_cancel(loc));
+                                if !busy {
+                                    cancel = cancel.cursor_pointer().on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.reset_confirm_app_id = None;
+                                            this.roadmap.reset_modal = ResetModalUiState::default();
+                                            cx.notify();
+                                        },
+                                    ));
+                                }
+                                cancel
+                            })
+                            .child({
+                                let btn_label = if busy {
+                                    reset_busy_btn(loc)
+                                } else {
+                                    tm::reset_confirm_btn(loc, self.settings.use_trash)
+                                };
+                                let (btn_bg, btn_fg) = if confirm_disabled {
+                                    (p.track, p.text_subtle)
+                                } else if self.settings.use_trash {
+                                    (p.warning, rgb(0xffffff))
+                                } else {
+                                    (p.danger, rgb(0xffffff))
+                                };
+                                let mut confirm = div()
                                     .id("reset-confirm")
-                                    .cursor_pointer()
                                     .px(px(14.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
-                                    .bg(if self.settings.use_trash {
-                                        p.warning
-                                    } else {
-                                        p.danger
-                                    })
+                                    .bg(btn_bg)
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(0xffffff))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.confirm_reset_app(app_id, cx);
-                                    }))
-                                    .child(tm::reset_confirm_btn(loc, self.settings.use_trash)),
-                            ),
+                                    .text_color(btn_fg)
+                                    .child(btn_label);
+                                if !confirm_disabled {
+                                    confirm = confirm.cursor_pointer().on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.confirm_reset_app(app_id, cx);
+                                        },
+                                    ));
+                                }
+                                confirm
+                            }),
                     ),
             )
     }

@@ -1,3 +1,5 @@
+pub mod reset;
+
 use std::collections::HashSet;
 use std::path::PathBuf;
 
