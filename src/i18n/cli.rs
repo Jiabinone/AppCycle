@@ -45,6 +45,10 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      审计全机应用签名、公证、隐私权限与重复安装副本
   appcycle doctor [--json] [--markdown] [--strict]
                                      执行全机健康体检（评分、诊断清单与修复建议；--strict 遇严重项返回非零）
+  appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
+                                     安全清理应用缓存、孤儿残留、安装包、Xcode 与 AI 模型缓存
+  appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
+                                     盘点并批量瘦身 Universal (arm64 + x86_64) 应用冗余 Intel 切片
   appcycle --version                 输出版本号",
             version
         ),
@@ -80,6 +84,10 @@ Usage:
                                      Audit app signatures, notarization, entitlements, and duplicate installs
   appcycle doctor [--json] [--markdown] [--strict]
                                      Run full system health check (score, findings, fixes; --strict exits non-zero on critical)
+  appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
+                                     Safely clean app caches, orphans, installers, Xcode, and AI model caches
+  appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
+                                     Inspect and batch-thin redundant x86_64 slices from Universal apps
   appcycle --version                 Print version",
             version
         ),
