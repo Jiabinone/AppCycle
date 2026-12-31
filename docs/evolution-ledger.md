@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 24,
+  "last_completed_round": 25,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1351,49 +1351,19 @@
       "visual_qa": "PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav history, en, dark) PASS visual_c",
       "delivered_total": 72,
       "at": "2027-01-01T00:06:46+08:00"
+    },
+    {
+      "round": 25,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav history, en, dark) PASS visual_c",
+      "delivered_total": 75,
+      "at": "2027-01-01T00:19:43+08:00"
     }
   ],
   "cleanup_batches_done": 8,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "cli-brew-ops-and-diagnostics-01",
-      "slug": "cli-brew-ops-and-diagnostics",
-      "title": "无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`)",
-      "commit_sha": "0238ac707f06daf84d72fa2c8beb09c691bdff07",
-      "gate": "guards+check.sh",
-      "duration": "535.7s",
-      "touches_ui": false,
-      "summary": "已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremove/brewfile 与严格参数/互斥/包名校验）、更新 src/cli.rs 接线与 src/i18n/cli.rs 中英文帮助文案（含 appcycle apps 与扩展后的 appcycle brew），并通过 verify_guards、cargo fmt、workspace clippy、appcycle CLI 定向单测（46 passed）及 appcycle-core 全量单测（514 passed），已提交 b0a500f0d5b2ad2509015e169e3261bb56fb8a64 并导出校验隔离 bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "large-files-folder-hotspots-and-dup-filter-01",
-      "slug": "large-files-folder-hotspots-and-dup-filter",
-      "title": "大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达",
-      "commit_sha": "f6134cfe1a8c4230383e0068fa5217b68ff17bed",
-      "gate": "guards+check.sh",
-      "duration": "512.3s",
-      "touches_ui": true,
-      "summary": "已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_files_view 新增 hotspots 模块实现热点目录 Top 5 聚合卡片、一键跳转 Space Lens、仅看重复筛选胶囊（Duplicates (N)）及与类型/陈旧度/目录过滤的组合筛选与重扫状态复位，且导出并校验隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "apps-linked-ecosystem-lens-01",
-      "slug": "apps-linked-ecosystem-lens",
-      "title": "应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）",
-      "commit_sha": "cbe0c413fe4f2c3c0fb64d6b4dd6017d991ed83c",
-      "gate": "guards+check.sh",
-      "duration": "978.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、ExtensionItem 宿主/标识/路径匹配、BTM 宿主/路径/linked_launchd 关联、启用态优先+字典序稳定排序与去重）及双语 Markdown 清单 format_app_ecosystem_markdown；2) 在 src/views/app_detail_extra/ecosystem.rs 与 src/views/app_detail_extra.rs 实现可折叠「关联后台生态 / Linked Ecosystem」全景卡片（thread_local! 折叠状态、三组计数徽标、复制生态清单、launchd 就地异步启停闭环写 HistoryKind::Config 与 Toast、按需扫描或直达 Extensions/BTM 子页并智能预填不丢项的检索词）。已通过 verify_guards.sh、cargo fmt --check、workspace clippy -D warnings、appcycle-core 全部 515 项单测及 --bin appcycle ecosystem 4 项单测，并提交导出校验了隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "large-files-folder-hotspots-and-dup-filter-01",
@@ -1429,7 +1399,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`24`
+- **最近完成轮次**：`25`
 - **已交付项数**：`75`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1736,3 +1706,4 @@ LEDGER_STATE_END -->
 | R22 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 66 | `2026-12-31T23:50:23+08:00` |
 | R23 | 3 | PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）： - runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual | 69 | `2026-12-31T23:56:15+08:00` |
 | R24 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 72 | `2027-01-01T00:06:46+08:00` |
+| R25 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 75 | `2027-01-01T00:19:43+08:00` |
