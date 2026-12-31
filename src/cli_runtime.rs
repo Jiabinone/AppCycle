@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::proc_ffi::query_pid_live_identity;
-use appcycle_core::runtime::{
-    PortKillOutcome, format_runtime_markdown, sample_runtime_once, terminate_single_process,
-};
+use appcycle_core::runtime::{format_runtime_markdown, sample_runtime_once};
 use appcycle_core::{AppSettings, format_size, scan_fast, serialize_pretty_json};
 
 use crate::cli::{cli_println, has_flag, parse_u32_flag, print_json, validate_flags};
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
-fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Duration) -> bool {
+#[path = "cli_runtime_ext.rs"]
+mod cli_runtime_ext;
+
+pub(crate) fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Duration) -> bool {
     let step = Duration::from_millis(50);
     let mut waited = Duration::ZERO;
     loop {
@@ -37,6 +38,8 @@ pub(crate) struct PsCliOptions {
     pub sort_cpu: bool,
     pub as_json: bool,
     pub as_markdown: bool,
+    pub sleep_blockers: bool,
+    pub actionable_only: bool,
     pub limit: usize,
 }
 
@@ -47,7 +50,14 @@ pub(crate) fn parse_ps_options(
 ) -> Result<PsCliOptions, String> {
     validate_flags(
         rest,
-        &["--orphans", "--cpu", "--json", "--markdown"],
+        &[
+            "--orphans",
+            "--cpu",
+            "--json",
+            "--markdown",
+            "--sleep-blockers",
+            "--actionable",
+        ],
         &["--limit"],
     )?;
     let limit = match parse_u32_flag(rest, "--limit", 25)? {
@@ -59,11 +69,22 @@ pub(crate) fn parse_ps_options(
     if json_flag && as_markdown {
         return Err(i18n_cli::err_doctor_conflicting_formats(loc).to_string());
     }
+    let only_orphans = has_flag(rest, "--orphans");
+    let sleep_blockers = has_flag(rest, "--sleep-blockers");
+    let actionable_only = has_flag(rest, "--actionable");
+    if actionable_only && !sleep_blockers {
+        return Err(i18n_cli::err_ps_actionable_needs_sleep_blockers(loc).to_string());
+    }
+    if sleep_blockers && only_orphans {
+        return Err(i18n_cli::err_ps_sleep_blockers_orphans_conflict(loc).to_string());
+    }
     Ok(PsCliOptions {
-        only_orphans: has_flag(rest, "--orphans"),
+        only_orphans,
         sort_cpu: has_flag(rest, "--cpu"),
         as_json: json_flag,
         as_markdown,
+        sleep_blockers,
+        actionable_only,
         limit,
     })
 }
@@ -77,6 +98,9 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if opts.sleep_blockers {
+        return cli_runtime_ext::run_cli_ps_sleep_blockers(opts, loc);
+    }
     let only_orphans = opts.only_orphans;
     let sort_cpu = opts.sort_cpu;
     let limit = opts.limit;
@@ -192,172 +216,7 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
 }
 
 pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
-    if let Err(e) = validate_flags(rest, &["--kill", "--force", "--json"], &[]) {
-        eprintln!("{}", e);
-        return ExitCode::FAILURE;
-    }
-    let positional: Vec<&str> = rest
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .map(String::as_str)
-        .collect();
-    let loc = current_locale();
-    if positional.len() > 1 {
-        eprintln!("{}", i18n_cli::err_ports_too_many_args(loc));
-        return ExitCode::FAILURE;
-    }
-    let target_port: Option<u16> = match positional.first() {
-        Some(raw) => {
-            let trimmed = raw.trim_start_matches(':');
-            match trimmed.parse::<u16>() {
-                Ok(p) if p > 0 => Some(p),
-                _ => {
-                    eprintln!(
-                        "{}",
-                        i18n_cli::err_invalid_port(&sanitize_terminal_text(raw), loc)
-                    );
-                    return ExitCode::FAILURE;
-                }
-            }
-        }
-        None => None,
-    };
-
-    let force = has_flag(rest, "--force");
-    let do_kill = has_flag(rest, "--kill") || force;
-    if do_kill && target_port.is_none() {
-        eprintln!("{}", i18n_cli::err_ports_kill_needs_port(loc));
-        return ExitCode::FAILURE;
-    }
-
-    let settings = AppSettings::load();
-    let fast = scan_fast(&settings);
-    let snap = sample_runtime_once(&fast.apps, &[], true, false);
-    let matched: Vec<_> = snap
-        .ports
-        .into_iter()
-        .filter(|p| target_port.map(|tp| p.port == tp).unwrap_or(true))
-        .collect();
-
-    if do_kill {
-        let port = target_port.unwrap_or(0);
-        if matched.is_empty() {
-            if as_json {
-                let empty: Vec<PortKillOutcome> = Vec::new();
-                return print_json(serialize_pretty_json(&empty));
-            }
-            cli_println!("{}", i18n_cli::ports_no_listener(port, loc));
-            return ExitCode::SUCCESS;
-        }
-        let mut outcomes = Vec::new();
-        let mut any_err = false;
-        for pt in matched {
-            match terminate_single_process(
-                pt.pid,
-                Some(pt.start_tvsec),
-                &pt.exe_path,
-                &pt.process_name,
-                force,
-            ) {
-                Ok(()) => {
-                    let exited = wait_pid_exit_briefly(
-                        pt.pid,
-                        pt.start_tvsec,
-                        Duration::from_millis(if force { 150 } else { 350 }),
-                    );
-                    if exited {
-                        outcomes.push(PortKillOutcome {
-                            port: pt.port,
-                            pid: pt.pid,
-                            process_name: pt.process_name,
-                            released: true,
-                            message: i18n_cli::ports_kill_exited(force, loc),
-                        });
-                    } else {
-                        any_err = true;
-                        outcomes.push(PortKillOutcome {
-                            port: pt.port,
-                            pid: pt.pid,
-                            process_name: pt.process_name,
-                            released: false,
-                            message: i18n_cli::ports_kill_still_running(loc),
-                        });
-                    }
-                }
-                Err(e) => {
-                    any_err = true;
-                    outcomes.push(PortKillOutcome {
-                        port: pt.port,
-                        pid: pt.pid,
-                        process_name: pt.process_name,
-                        released: false,
-                        message: e,
-                    });
-                }
-            }
-        }
-        if as_json {
-            let code = print_json(serialize_pretty_json(&outcomes));
-            return if any_err { ExitCode::FAILURE } else { code };
-        }
-        for o in &outcomes {
-            if o.released {
-                cli_println!(
-                    "{}",
-                    i18n_cli::ports_released_line(
-                        o.port,
-                        &sanitize_terminal_text(&o.process_name),
-                        o.pid,
-                        &sanitize_terminal_text(&o.message),
-                        loc
-                    )
-                );
-            } else {
-                eprintln!(
-                    "{}",
-                    i18n_cli::ports_release_failed_line(
-                        o.port,
-                        &sanitize_terminal_text(&o.process_name),
-                        o.pid,
-                        &sanitize_terminal_text(&o.message),
-                        loc
-                    )
-                );
-            }
-        }
-        return if any_err {
-            ExitCode::FAILURE
-        } else {
-            ExitCode::SUCCESS
-        };
-    }
-
-    if as_json {
-        return print_json(serialize_pretty_json(&matched));
-    }
-    if matched.is_empty() {
-        if let Some(p) = target_port {
-            cli_println!("{}", i18n_cli::ports_idle(p, loc));
-        } else {
-            cli_println!("{}", i18n_cli::ports_none_detected(loc));
-        }
-        return ExitCode::SUCCESS;
-    }
-    cli_println!("{}", i18n_cli::ports_found_header(matched.len(), loc));
-    for pt in matched {
-        let loc = pt.project_cwd.as_deref().unwrap_or(pt.exe_path.as_str());
-        cli_println!(
-            "  - :{:<6} {:<3} {:<15} PID {:<6} {:>9}  {} ({})",
-            pt.port,
-            pt.protocol.label(),
-            sanitize_terminal_text(&pt.bind_addr),
-            pt.pid,
-            format_size(pt.footprint_bytes),
-            sanitize_terminal_text(&pt.process_name),
-            sanitize_terminal_text(loc)
-        );
-    }
-    ExitCode::SUCCESS
+    cli_runtime_ext::run_cli_ports_ext(rest, as_json)
 }
 
 #[cfg(test)]
@@ -403,6 +262,8 @@ mod tests {
                 sort_cpu: true,
                 as_json: false,
                 as_markdown: true,
+                sleep_blockers: false,
+                actionable_only: false,
                 limit: 10,
             }
         );
@@ -426,5 +287,49 @@ mod tests {
             run_cli_ps(&s(&["--json", "--markdown"]), false),
             ExitCode::FAILURE
         );
+    }
+
+    #[test]
+    fn cli_ps_parses_sleep_blockers_and_rejects_invalid_combinations() {
+        let opts = parse_ps_options(
+            &s(&[
+                "--sleep-blockers",
+                "--actionable",
+                "--markdown",
+                "--limit",
+                "5",
+            ]),
+            false,
+            Locale::En,
+        )
+        .expect("sleep-blockers with actionable and markdown should parse");
+        assert_eq!(
+            opts,
+            PsCliOptions {
+                only_orphans: false,
+                sort_cpu: false,
+                as_json: false,
+                as_markdown: true,
+                sleep_blockers: true,
+                actionable_only: true,
+                limit: 5,
+            }
+        );
+
+        assert_eq!(
+            parse_ps_options(&s(&["--actionable"]), false, Locale::En)
+                .expect_err("--actionable without --sleep-blockers must fail"),
+            i18n_cli::err_ps_actionable_needs_sleep_blockers(Locale::En)
+        );
+        assert_eq!(
+            parse_ps_options(
+                &s(&["--sleep-blockers", "--orphans"]),
+                false,
+                Locale::ZhHans
+            )
+            .expect_err("--sleep-blockers with --orphans must conflict"),
+            i18n_cli::err_ps_sleep_blockers_orphans_conflict(Locale::ZhHans)
+        );
+        assert_eq!(run_cli_ps(&s(&["--actionable"]), false), ExitCode::FAILURE);
     }
 }

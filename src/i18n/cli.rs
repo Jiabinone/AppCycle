@@ -33,9 +33,11 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
   appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
-                                     查看统一内存压力、应用家族真实内存排行或孤儿后台进程
-  appcycle ports [PORT] [--kill] [--force] [--json]
-                                     零 lsof 查看本机监听端口或指定端口一键释放
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
+                                     查看统一内存压力、应用家族内存排行、孤儿进程或休眠拦截断言
+  appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
+  appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
+                                     零 lsof 审计端口暴露面、查杀单端口或安全批量释放开发端口
   appcycle large-files [--dir <PATH>] [--min-mb N] [--limit N] [--kind <KIND>] [--stale-days N] [--duplicates] [--json | --markdown]
                                      扫描个人或自定义目录超大/陈旧/重复文件（默认 >= 100 MB）
   appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
@@ -77,9 +79,11 @@ Usage:
   appcycle rollbacks [--json]        List all APFS pre-update snapshots
   appcycle defaults [--json]         Show default handlers for common file types and URL schemes
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
-                                     Inspect unified memory pressure, top app families, or orphan processes
-  appcycle ports [PORT] [--kill] [--force] [--json]
-                                     List local listening ports (no lsof) or terminate a port's process
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
+                                     Inspect memory pressure, app families, orphans, or sleep blockers
+  appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
+  appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
+                                     Audit listening port exposure (no lsof), kill a port, or safely batch-release dev ports
   appcycle large-files [--dir <PATH>] [--min-mb N] [--limit N] [--kind <KIND>] [--stale-days N] [--duplicates] [--json | --markdown]
                                      Scan personal or custom folders for large, stale, or duplicate files (default >= 100 MB)
   appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
@@ -598,6 +602,46 @@ pub fn ports_found_header(count: usize, loc: Locale) -> String {
     }
 }
 
+pub fn err_ps_actionable_needs_sleep_blockers(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选项 --actionable 仅允许与 --sleep-blockers 搭配使用",
+        "Option --actionable can only be used together with --sleep-blockers",
+    )
+}
+
+pub fn err_ps_sleep_blockers_orphans_conflict(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选项 --sleep-blockers 与 --orphans 不能同时使用",
+        "Options --sleep-blockers and --orphans cannot be used together",
+    )
+}
+
+pub fn err_ports_exposure_conflict(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选项 --exposed 与 --loopback 不能同时使用，请择一指定",
+        "Options --exposed and --loopback cannot be used together",
+    )
+}
+
+pub fn err_ports_release_dev_conflict(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "安全拦截：--release-dev 不能与单端口 <PORT> 或 --kill 同时使用",
+        "Safety check: --release-dev cannot be used with a specific <PORT> or --kill",
+    )
+}
+
+pub fn err_ports_release_dev_needs_yes(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "安全拦截：--release-dev 将批量终止非受保护监听进程。请先运行 `appcycle ports` 预览暴露清单，再追加 --yes 确认执行。",
+        "Safety check: --release-dev batch-terminates non-protected listening processes. Preview with `appcycle ports` first, then pass --yes to confirm.",
+    )
+}
+
 // ── CLI Doctor ────────────────────────────────────────────────────────────────
 
 pub fn err_doctor_unexpected_arg(arg: &str, loc: Locale) -> String {
@@ -714,5 +758,21 @@ mod tests {
         let expected = "appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]";
         assert!(help_text("0.1.0", Locale::ZhHans).contains(expected));
         assert!(help_text("0.1.0", Locale::En).contains(expected));
+    }
+
+    #[test]
+    fn help_text_includes_ports_and_sleep_blockers_in_both_locales() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let txt = help_text("0.1.0", loc);
+            for needle in [
+                "--sleep-blockers",
+                "--actionable",
+                "--exposed",
+                "--loopback",
+                "--release-dev",
+            ] {
+                assert!(txt.contains(needle), "missing {needle} for {loc:?}");
+            }
+        }
     }
 }
