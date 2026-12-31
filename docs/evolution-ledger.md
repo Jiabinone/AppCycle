@@ -1037,6 +1037,19 @@
       "touches_ui": false,
       "summary": "完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/homebrew/appstore/sparkle/toolchain）、--toolchain、--include-ignored、--skip-running、--markdown、--json 及 --apply --yes 安全批量升级与 CliUpdatesApplyReport 结构化汇报；purge 支持 --days、--dir（~ 展开与目录存在性校验）、--kind（12 类生态逗号多选与别名）、--min-mb、--markdown、--json 及既有 --apply 安全护栏。已通过 verify_guards.sh、cargo fmt --all -- --check、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings 与 cargo test --locked --bin appcycle cli（58 passed, 0 failed），提交 24a33578 并导出且验证隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "universal-slimmer-preview-and-sort-filter-01",
+      "slug": "universal-slimmer-preview-and-sort-filter",
+      "title": "Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用",
+      "commit_sha": "9fcd85ab51bfabba3553afd79685f2d055e592b2",
+      "gate": "guards+check.sh",
+      "duration": "590.7s",
+      "touches_ui": true,
+      "summary": "已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维状态快筛与 4 维排序、Markdown 明细导出及 6 组核心单测；在 src/views/universal_slim_view/ 落地筛选排序条、行尾「优雅退出 / Quit」与「明细 / Inspect」按钮及行内 Mach-O 分片明细抽屉（含占比微条、复制明细、Finder 定位与 Top 12 / 全部切换）。已通过 verify_guards.sh、cargo fmt --check、全工作区 clippy (-D warnings)、appcycle-core 全量单测（557 passed）与 universal_slim_view 定向单测（6 passed），并导出且验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -1249,7 +1262,11 @@
     "[doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.",
     "[cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。",
     "[cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。",
-    "[cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。"
+    "[cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。",
+    "[universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/actions.rs 添加了 1 行 #[cfg(test)] 于 visible_candidates 以消除 --all-targets 下的 dead_code 告警并保留现有单测。",
+    "[universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/inspect_drawer.rs 受 rustfmt 链式排版影响为 726 行（满足全仓 <=800 行硬红线，高于规格书 440 行软预估），后续可按需再拆出独立 filter_bar 子模块。",
+    "[universal-slimmer-preview-and-sort-filter-01] trigger_quit_running_slim_app 在 quit_app 返回 Ok(()) 后乐观将 view.apps 对应项 running 置为 false 并触发重扫；若个别应用退出异步延迟，后续可补一次进程存活校验。",
+    "[universal-slimmer-preview-and-sort-filter-01] 遵循隔离分支约定未执行 bundle.sh 与 peekaboo，合入主仓后需由主控执行 --nav cleanup 中英文深浅色 Zero-Hijack 视觉快检。"
   ],
   "rounds": [
     {
@@ -1470,8 +1487,22 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 1,
-  "pending_round_items": [],
+  "ui_since_last_qa": 2,
+  "pending_round_items": [
+    {
+      "id": "universal-slimmer-preview-and-sort-filter-01",
+      "slug": "universal-slimmer-preview-and-sort-filter",
+      "title": "Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用",
+      "commit_sha": "9fcd85ab51bfabba3553afd79685f2d055e592b2",
+      "gate": "guards+check.sh",
+      "duration": "590.7s",
+      "touches_ui": true,
+      "summary": "已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维状态快筛与 4 维排序、Markdown 明细导出及 6 组核心单测；在 src/views/universal_slim_view/ 落地筛选排序条、行尾「优雅退出 / Quit」与「明细 / Inspect」按钮及行内 Mach-O 分片明细抽屉（含占比微条、复制明细、Finder 定位与 Top 12 / 全部切换）。已通过 verify_guards.sh、cargo fmt --check、全工作区 clippy (-D warnings)、appcycle-core 全量单测（557 passed）与 universal_slim_view 定向单测（6 passed），并导出且验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "doctor-history-trend-and-diff-01",
@@ -1485,6 +1516,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "universal-slimmer-preview-and-sort-filter-01",
+      "slug": "universal-slimmer-preview-and-sort-filter",
+      "title": "Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用",
+      "commit_sha": "9fcd85ab51bfabba3553afd79685f2d055e592b2",
+      "gate": "guards+check.sh",
+      "duration": "590.7s",
+      "touches_ui": true,
+      "summary": "已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维状态快筛与 4 维排序、Markdown 明细导出及 6 组核心单测；在 src/views/universal_slim_view/ 落地筛选排序条、行尾「优雅退出 / Quit」与「明细 / Inspect」按钮及行内 Mach-O 分片明细抽屉（含占比微条、复制明细、Finder 定位与 Top 12 / 全部切换）。已通过 verify_guards.sh、cargo fmt --check、全工作区 clippy (-D warnings)、appcycle-core 全量单测（557 passed）与 universal_slim_view 定向单测（6 passed），并导出且验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -1495,10 +1539,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`27`
-- **已交付项数**：`81`
+- **已交付项数**：`82`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`201`
+- **待收官清零挂账数**：`205`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1584,6 +1628,7 @@ LEDGER_STATE_END -->
 | 79 | `space-lens-multi-select-and-quick-bookmarks-01` | 空间透视升级：多选批量安全清理与自定义目录快捷书签 | `2edb4cfb` | guards+check.sh | 301.7s | 完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。 |
 | 80 | `doctor-history-trend-and-diff-01` | 全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分） | `ec828d1e` | guards+check.sh | 482.8s | Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, |
 | 81 | `cli-updates-and-purge-automation-01` | 无头 CLI 更新自动化与项目清理增强（`appcycle updates` 批量升级 + `appcycle purge` 生态/目录筛选） | `ae55bb56` | guards+check.sh | 736.9s | 完成单票 cli-updates-and-purge-automation-01：将 appcycle updates 与 appcycle purge 抽离至独立子模块 src/cli_updates.rs（688 行）与 src/cli_purge.rs（492 行）并在 src/cli.rs（583 行）完成委托接线与共享参数解析辅助。updates 支持 --source（all/home |
+| 82 | `universal-slimmer-preview-and-sort-filter-01` | Universal 二进制瘦身工作台升级：行内 Mach-O 分片明细抽屉、多维排序与一键退出运行中应用 | `9fcd85ab` | guards+check.sh | 590.7s | 已完成 universal-slimmer-preview-and-sort-filter-01 端到端实现与验证：在 crates/appcycle-core/src/slimmer/inspect.rs 实现安全遍历 .app/Contents 的逐文件 Fat Mach-O 透视（跳过软链、深度<=10、节点<=12000、Top 40 截断）、4 维状态快筛与 4 维排序、Markdown |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1787,6 +1832,10 @@ LEDGER_STATE_END -->
 199. [cli-updates-and-purge-automation-01] src/cli_updates.rs 当前为 688 行（满足仓库 verify_guards.sh 的 <= 800 行硬红线，但高于规格书提及的 500 行参考上限；主因根包未直接依赖 serde 需手写字段序列化与完整单测夹具，后续可将 CliUpdatesApplyReport 下沉至 appcycle-core 并启用 #[derive(Serialize)] 以进一步瘦身）。
 200. [cli-updates-and-purge-automation-01] 按契约未修改已达 790 行的 src/i18n/cli.rs，help_text() 中 updates/purge 的新增选项文案需在后续拆分 i18n/cli 模块时同步补齐。
 201. [cli-updates-and-purge-automation-01] 真实升级执行（upgrade_homebrew_package / upgrade_toolchain_item_to）与磁盘清理（clean_purge_artifacts）属于外部副作用路径，分支内单测仅覆盖参数解析、过滤、安全拦截与规划分类，未在真实环境触发变更。
+202. [universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/actions.rs 添加了 1 行 #[cfg(test)] 于 visible_candidates 以消除 --all-targets 下的 dead_code 告警并保留现有单测。
+203. [universal-slimmer-preview-and-sort-filter-01] src/views/universal_slim_view/inspect_drawer.rs 受 rustfmt 链式排版影响为 726 行（满足全仓 <=800 行硬红线，高于规格书 440 行软预估），后续可按需再拆出独立 filter_bar 子模块。
+204. [universal-slimmer-preview-and-sort-filter-01] trigger_quit_running_slim_app 在 quit_app 返回 Ok(()) 后乐观将 view.apps 对应项 running 置为 false 并触发重扫；若个别应用退出异步延迟，后续可补一次进程存活校验。
+205. [universal-slimmer-preview-and-sort-filter-01] 遵循隔离分支约定未执行 bundle.sh 与 peekaboo，合入主仓后需由主控执行 --nav cleanup 中英文深浅色 Zero-Hijack 视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
