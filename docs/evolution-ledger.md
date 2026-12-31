@@ -862,6 +862,17 @@
         "--nav runtime",
         "--nav settings"
       ]
+    },
+    {
+      "id": "core-export-helpers-unify-and-dedup-01",
+      "slug": "core-export-helpers-unify-and-dedup",
+      "title": "核心层导出辅助收敛与全量防同秒覆写加固",
+      "commit_sha": "876d69e564b5211783e4b92ff6c42c3746d8a24e",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "257.8s",
+      "touches_ui": false,
+      "summary": "已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_path 防同秒覆写并保留目录非软链及 0o600 原子写入守卫；按 TDD 先红后绿补齐 7 个模块的同秒重复导出与软链跳过单测。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings 与 cargo test --locked -p appcycle-core（501 passed; 0 failed），并提交导出且校验隔离 bundle（cae4b1b063414aa83a8fa8e7e628c6c14cc8068f）。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -1040,7 +1051,9 @@
     "[updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。",
     "[ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。",
     "[ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。",
-    "[ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。"
+    "[ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。",
+    "[core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。",
+    "[core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。"
   ],
   "rounds": [
     {
@@ -1220,7 +1233,7 @@
       "at": "2026-12-31T23:50:23+08:00"
     }
   ],
-  "cleanup_batches_done": 6,
+  "cleanup_batches_done": 7,
   "ui_since_last_qa": 0,
   "pending_round_items": [
     {
@@ -1238,6 +1251,17 @@
         "--nav runtime",
         "--nav settings"
       ]
+    },
+    {
+      "id": "core-export-helpers-unify-and-dedup-01",
+      "slug": "core-export-helpers-unify-and-dedup",
+      "title": "核心层导出辅助收敛与全量防同秒覆写加固",
+      "commit_sha": "876d69e564b5211783e4b92ff6c42c3746d8a24e",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "257.8s",
+      "touches_ui": false,
+      "summary": "已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_path 防同秒覆写并保留目录非软链及 0o600 原子写入守卫；按 TDD 先红后绿补齐 7 个模块的同秒重复导出与软链跳过单测。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings 与 cargo test --locked -p appcycle-core（501 passed; 0 failed），并提交导出且校验隔离 bundle（cae4b1b063414aa83a8fa8e7e628c6c14cc8068f）。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": []
@@ -1249,10 +1273,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`22`
-- **已交付项数**：`67`
+- **已交付项数**：`68`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`167`
+- **待收官清零挂账数**：`169`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1324,6 +1348,7 @@ LEDGER_STATE_END -->
 | 65 | `core-guards-modularize-and-formula-fix-01` | Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固 | `3bdf2d9d` | guards+core-fmt+clippy+test | 287.9s | 完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula |
 | 66 | `updates-toolchain-inventory-drawer-01` | 软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出 | `3891f6c2` | guards+check.sh | 472.0s | 已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packages、filter_toolchain_ |
 | 67 | `ui-modularize-esc-consistency-and-palette-01` | UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐 | `ff9852b2` | guards+check.sh | 246.6s | 已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 |
+| 68 | `core-export-helpers-unify-and-dedup-01` | 核心层导出辅助收敛与全量防同秒覆写加固 | `876d69e5` | guards+core-fmt+clippy+test | 257.8s | 已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_pat |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1493,6 +1518,8 @@ LEDGER_STATE_END -->
 165. [ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。
 166. [ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。
 167. [ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。
+168. [core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。
+169. [core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
