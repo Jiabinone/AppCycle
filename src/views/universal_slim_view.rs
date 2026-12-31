@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use appcycle_core::format_size;
+use appcycle_core::slimmer::inspect::SlimFilterMode;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px, rgb,
@@ -12,9 +13,11 @@ use crate::theme::Palette;
 use crate::ui::{badge, card};
 
 mod actions;
+mod inspect_drawer;
 mod list;
 
 use actions::{default_selected_paths, selected_stats};
+use inspect_drawer::{clear_inspect_cache, current_slim_filter, set_slim_filter};
 use list::{action_btn, metric_tile, render_last_summary_banner, render_progress_banner};
 
 impl AppCycleView {
@@ -194,34 +197,40 @@ impl AppCycleView {
         let busy = st.scanning || st.running;
         let has_report = st.report.is_some();
 
+        let eligible_active = st.only_eligible && current_slim_filter() == SlimFilterMode::Eligible;
         let eligible_pill = div()
             .id("btn-uslim-eligible-only")
             .cursor_pointer()
             .px(px(10.0))
             .py(px(5.0))
             .rounded_full()
-            .bg(if st.only_eligible {
+            .bg(if eligible_active {
                 p.accent_soft
             } else {
                 p.surface
             })
             .border_1()
-            .border_color(if st.only_eligible { p.accent } else { p.border })
+            .border_color(if eligible_active { p.accent } else { p.border })
             .text_size(px(11.0))
-            .font_weight(if st.only_eligible {
+            .font_weight(if eligible_active {
                 FontWeight::MEDIUM
             } else {
                 FontWeight::NORMAL
             })
-            .text_color(if st.only_eligible {
+            .text_color(if eligible_active {
                 p.accent_text
             } else {
                 p.text_muted
             })
             .whitespace_nowrap()
             .on_click(cx.listener(|this, _, _, cx| {
-                this.roadmap.universal_slim.only_eligible =
-                    !this.roadmap.universal_slim.only_eligible;
+                let next = current_slim_filter() != SlimFilterMode::Eligible;
+                this.roadmap.universal_slim.only_eligible = next;
+                set_slim_filter(if next {
+                    SlimFilterMode::Eligible
+                } else {
+                    SlimFilterMode::All
+                });
                 cx.notify();
             }))
             .child(pick_for(loc, "仅看可瘦身", "Eligible Only"));
@@ -290,6 +299,7 @@ impl AppCycleView {
             p,
         )
         .on_click(cx.listener(|this, _, _, cx| {
+            clear_inspect_cache();
             this.trigger_universal_slim_scan(cx);
         }));
 
@@ -366,6 +376,7 @@ impl AppCycleView {
                         p,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
+                        clear_inspect_cache();
                         this.start_universal_batch_slim(cx);
                     })),
                 )

@@ -34,6 +34,7 @@ pub(crate) fn default_selected_paths(
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn visible_candidates(
     report: &UniversalSlimReport,
     only_eligible: bool,

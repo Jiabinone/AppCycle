@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod inspect;
 
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
