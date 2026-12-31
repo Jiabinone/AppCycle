@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use appcycle_core::extensions::{ExtensionItem, ExtensionKind, ExtensionStateTone};
+use appcycle_core::extensions_clean::{matches_extension_query, summarize_extensions};
 use appcycle_core::security_profile::open_privacy_settings_pane;
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
@@ -15,6 +16,9 @@ use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::theme::Palette;
 use crate::ui::{app_icon, badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
+
+#[path = "extensions_view/report_actions.rs"]
+mod report_actions;
 
 fn kind_badge_colors(kind: ExtensionKind, p: Palette) -> (gpui::Rgba, gpui::Rgba) {
     match kind {
@@ -361,22 +365,10 @@ impl AppCycleView {
         groups
     }
 
-    pub(crate) fn render_extensions_tab_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let loc = current_locale();
-        let p = self.p();
-        let all = &self.roadmap.extensions;
-        let query_tokens: Vec<String> = self
-            .roadmap
-            .extensions_search
-            .query
-            .trim()
-            .to_lowercase()
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
-        let has_query = !query_tokens.is_empty();
-
-        let filtered: Vec<_> = all
+    pub(crate) fn filtered_extensions(&self) -> Vec<ExtensionItem> {
+        let query = self.roadmap.extensions_search.query.trim();
+        self.roadmap
+            .extensions
             .iter()
             .filter(|e| {
                 if self.roadmap.extensions_filter.is_some()
@@ -384,24 +376,20 @@ impl AppCycleView {
                 {
                     return false;
                 }
-                if query_tokens.is_empty() {
-                    return true;
-                }
-                let (state_zh, _) = e.state_display();
-                let hay = format!(
-                    "{} {} {} {} {} {}",
-                    e.name,
-                    e.identifier,
-                    e.host_app.as_deref().unwrap_or(""),
-                    e.host_bundle_id.as_deref().unwrap_or(""),
-                    e.kind.label(),
-                    state_zh
-                )
-                .to_lowercase();
-                query_tokens.iter().all(|tok| hay.contains(tok.as_str()))
+                matches_extension_query(e, query)
             })
             .cloned()
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn render_extensions_tab_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
+        let p = self.p();
+        let all = &self.roadmap.extensions;
+        let summary = summarize_extensions(all);
+        let has_query = !self.roadmap.extensions_search.query.trim().is_empty();
+        let filtered = self.filtered_extensions();
+        let has_filtered = !filtered.is_empty();
         let grouped = self.roadmap.extensions_grouped;
 
         let kinds = [
@@ -604,6 +592,9 @@ impl AppCycleView {
 
         let admin_banner = self.render_ext_admin_banner(cx);
         let ext_search_box = self.render_ext_search_box(cx);
+        let report_actions = self.render_extensions_report_actions(has_filtered, cx);
+        let orphan_pill = (summary.orphan_count > 0)
+            .then(|| self.render_orphan_quick_filter_pill(summary.orphan_count, cx));
 
         div()
             .flex_1()
@@ -619,36 +610,46 @@ impl AppCycleView {
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
-                    .child(div().flex().flex_wrap().gap(px(6.0)).children(
-                        kinds.into_iter().enumerate().map(|(i, (k, label))| {
-                            let active = self.roadmap.extensions_filter == k;
-                            div()
-                                .id(("ext-filter", i))
-                                .cursor_pointer()
-                                .px(px(9.0))
-                                .py(px(4.0))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(if active { p.accent } else { p.border })
-                                .bg(if active { p.accent_soft } else { p.surface })
-                                .text_size(px(11.0))
-                                .text_color(if active { p.accent_text } else { p.text_muted })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.roadmap.extensions_filter = k;
-                                    cx.notify();
-                                }))
-                                .child(label)
-                        }),
-                    ))
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .children(kinds.into_iter().enumerate().map(|(i, (k, label))| {
+                                let active = self.roadmap.extensions_filter == k;
+                                div()
+                                    .id(("ext-filter", i))
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(4.0))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(if active { p.accent } else { p.border })
+                                    .bg(if active { p.accent_soft } else { p.surface })
+                                    .text_size(px(11.0))
+                                    .text_color(if active { p.accent_text } else { p.text_muted })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.roadmap.extensions_filter = k;
+                                        cx.notify();
+                                    }))
+                                    .child(label)
+                            }))
+                            .children(orphan_pill),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
                             .child(ext_search_box)
+                            .child(report_actions)
                             .child(
                                 div()
                                     .id("btn-ext-group-toggle")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
                                     .px(px(10.0))
                                     .py(px(5.0))
@@ -668,6 +669,8 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .id("btn-ext-sys-settings")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
                                     .px(px(10.0))
                                     .py(px(5.0))
@@ -689,6 +692,8 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .id("btn-ext-refresh")
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
                                     .px(px(10.0))
                                     .py(px(5.0))

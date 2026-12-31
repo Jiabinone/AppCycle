@@ -9,6 +9,14 @@ use crate::i18n::{current_locale, pick_for};
 use crate::i18n_core;
 use crate::models::AppEntry;
 
+#[path = "extensions_clean/report.rs"]
+mod report;
+
+pub use report::{
+    ExtensionsAuditSummary, export_extensions_json_to_dir, export_extensions_json_to_downloads,
+    format_extensions_markdown, matches_extension_query, summarize_extensions,
+};
+
 /// 排除共享托管/巨型多产品平台前缀，避免不同独立软件误认作同一宿主。
 const SHARED_VENDOR_PREFIXES: &[&str] = &[
     "com.github.",

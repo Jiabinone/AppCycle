@@ -18,7 +18,7 @@ pub mod discover_hot;
 pub mod doctor;
 pub mod electron;
 pub mod extensions;
-mod extensions_clean;
+pub mod extensions_clean;
 pub mod fs_utils;
 pub mod history;
 pub mod homebrew;
