@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 20,
+  "last_completed_round": 21,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1142,51 +1142,19 @@
       "visual_qa": "PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual_craft=3.14, exit_code=0)；",
       "delivered_total": 60,
       "at": "2026-12-31T23:29:28+08:00"
+    },
+    {
+      "round": 21,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.20, exit_code=0",
+      "delivered_total": 63,
+      "at": "2026-12-31T23:42:12+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "system-doctor-dashboard-01",
-      "slug": "system-doctor-dashboard",
-      "title": "全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理",
-      "commit_sha": "da82fc6bee53a55c0fc9a14cfde7656237af8584",
-      "gate": "guards+check.sh",
-      "duration": "415.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、`count_doctor_findings` 与 `0o600` 原子导出 `export_doctor_json_to_downloads`（并在 `doctor.rs` 挂载导出）；在桌面端新增 `SettingsSubTab::SystemDoctor` 与 `DoctorUiState`，在 `src/views/default_apps_view.rs` 和 `src/views/settings_page.rs` 完成第 4 枚设置子页签接线，并在 `src/views/doctor_view.rs` 实现异步全机体检、0–100 评分总览卡、5 维遥测指标条、严重度筛选、建议 CLI 命令一键复制、Markdown 复制、JSON 导出以及 8 类 `DoctorFixTarget` 一键跳转治理。所有文件均满足 ≤ 800 行、0 unwrap/expect/panic!/xattr 及双语对齐要求，定向单测、`clippy --workspace --all-targets --no-deps -- -D warnings`、`cargo fmt --check`、`verify_guards.sh` 全部通过，并已提交导出至已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "migration-full-stack-bundle-01",
-      "slug": "migration-full-stack-bundle",
-      "title": "换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原",
-      "commit_sha": "b6fcedfb1cab897b2727cfd1e0dbbeb5126a1ff9",
-      "gate": "guards+check.sh",
-      "duration": "407.4s",
-      "touches_ui": true,
-      "summary": "已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具链）、URL/名称幂等合并自定义源及双语 Markdown 换机手册格式化（含单元覆盖）；在 src/views/migration_bundle.rs 与 migration_modal.rs / migration_actions.rs 接入导出/导入按钮、紧凑差异摘要卡及一键还原默认应用、合并自定义源、复制换机手册操作。已通过 verify_guards.sh、cargo fmt、clippy (--workspace --no-deps -D warnings)、appcycle-core migration 定向测试（6/6 通过）及 appcycle 二进制单测（137/137 通过），并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "runtime-open-files-and-single-proc-inspector-01",
-      "slug": "runtime-open-files-and-single-proc-inspector",
-      "title": "运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视",
-      "commit_sha": "6b5c54ecc1db55040a96b7115a8d2fced6e336ac",
-      "gate": "guards+check.sh",
-      "duration": "446.4s",
-      "touches_ui": true,
-      "summary": "完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open_files_panel.rs 与 focus_freeze.rs 接入按需扫描、卷宗锁定高亮徽章、Finder 定位与清单复制；在 runtime_family_row.rs 为单进程家族补充「检视 / Inspect」按钮与底部内联检视抽屉。已完成 fmt、verify_guards、workspace clippy、bin appcycle runtime_page（7 项通过）与 appcycle-core（492 项通过）验证，并提交导出与验证隔离增量 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "runtime-open-files-and-single-proc-inspector-01",
@@ -1209,7 +1177,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`20`
+- **最近完成轮次**：`21`
 - **已交付项数**：`63`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1473,3 +1441,4 @@ LEDGER_STATE_END -->
 | R18 | 3 | PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craf | 54 | `2026-12-31T23:10:37+08:00` |
 | R19 | 3 | MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；r | 57 | `2026-12-31T23:19:26+08:00` |
 | R20 | 3 | PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual | 60 | `2026-12-31T23:29:28+08:00` |
+| R21 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 63 | `2026-12-31T23:42:12+08:00` |
