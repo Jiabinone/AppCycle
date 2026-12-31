@@ -1,5 +1,7 @@
 //! 「运行监控」子视图：孤儿与后台暗桩进程溯源闭环（联动自启动与深度清理）+ 零 `lsof` 本地端口雷达。
 
+#[path = "runtime_orphans_extra.rs"]
+mod runtime_orphans_extra;
 #[path = "runtime_ports_extra.rs"]
 mod runtime_ports_extra;
 
@@ -7,6 +9,7 @@ use std::path::Path;
 
 use appcycle_core::fs_utils::{home_dir, shorten_home};
 use appcycle_core::process::copy_to_clipboard;
+use appcycle_core::runtime::orphans_audit::filter_orphan_processes;
 use appcycle_core::runtime::{
     ListeningPortItem, OrphanProcessItem, OrphanProcessKind, format_port_endpoint,
 };
@@ -28,21 +31,12 @@ impl AppCycleView {
     pub(crate) fn render_runtime_orphans_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let loc = current_locale();
         let p = self.p();
-        let q = self.runtime.search.query.trim().to_lowercase();
-        let mut list: Vec<&OrphanProcessItem> = self
-            .runtime
-            .snapshot
-            .orphans
-            .iter()
-            .filter(|o| {
-                if q.is_empty() {
-                    return true;
-                }
-                o.name.to_lowercase().contains(&q)
-                    || o.exe_path.to_lowercase().contains(&q)
-                    || o.pid.to_string().contains(&q)
-            })
-            .collect();
+        let kind_filter = runtime_orphans_extra::current_kind_filter();
+        let mut list = filter_orphan_processes(
+            &self.runtime.snapshot.orphans,
+            kind_filter,
+            &self.runtime.search.query,
+        );
 
         if self.runtime.sort_by_cpu {
             list.sort_by(|a, b| {
@@ -58,6 +52,7 @@ impl AppCycleView {
             .overflow_hidden()
             .flex()
             .flex_col()
+            .child(self.render_orphans_toolbar(cx))
             .child(
                 div()
                     .px(px(14.0))

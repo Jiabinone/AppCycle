@@ -23,6 +23,7 @@ use crate::runtime_control::prune_dead_frozen_pids;
 pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};
 #[path = "runtime/inspector.rs"]
 pub mod inspector;
+pub mod orphans_audit;
 #[path = "runtime/report.rs"]
 mod report;
 pub use crate::runtime_control::{
