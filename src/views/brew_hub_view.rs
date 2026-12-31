@@ -1,6 +1,6 @@
 use appcycle_core::brew_manage::{
-    BrewServiceAction, control_brew_service, inspect_brew_inventory, run_brew_autoremove,
-    run_brew_cleanup, uninstall_brew_package,
+    BrewServiceAction, control_brew_service, inspect_brew_inventory, is_formula_pinned,
+    run_brew_autoremove, run_brew_cleanup, uninstall_brew_package,
 };
 use appcycle_core::{HistoryKind, format_size};
 use gpui::{
@@ -13,6 +13,8 @@ use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::{BrewHubFilter, DiscoverSubTab, PendingRoadmapConfirm};
 
+#[path = "brew_hub_view/pin_info.rs"]
+mod pin_info;
 #[path = "brew_hub_view/service_logs.rs"]
 mod service_logs;
 
@@ -318,8 +320,12 @@ impl AppCycleView {
         let kw = kw_raw.to_lowercase();
         let match_str = |s: &str| kw.is_empty() || s.to_lowercase().contains(&kw);
 
-        let filtered_leaves: Vec<&String> = inv.leaves.iter().filter(|s| match_str(s)).collect();
-        let filtered_deps: Vec<&String> = inv.auto_deps.iter().filter(|s| match_str(s)).collect();
+        let leaves_matched: Vec<&String> = inv.leaves.iter().filter(|s| match_str(s)).collect();
+        let deps_matched: Vec<&String> = inv.auto_deps.iter().filter(|s| match_str(s)).collect();
+        let filtered_leaves =
+            pin_info::filter_for_current_state(&leaves_matched, hub.filter, &inv.pinned_formulas);
+        let filtered_deps =
+            pin_info::filter_for_current_state(&deps_matched, hub.filter, &inv.pinned_formulas);
         let filtered_casks: Vec<&String> = inv.casks.iter().filter(|s| match_str(s)).collect();
         let filtered_services: Vec<&appcycle_core::brew_manage::BrewServiceEntry> = inv
             .services
@@ -339,36 +345,20 @@ impl AppCycleView {
                 .enumerate()
                 .map(|(i, pkg)| {
                     let pkg_c = (*pkg).clone();
-                    div()
-                        .id((row_pfx, i))
-                        .flex_shrink_0()
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(px(8.0))
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.border)
-                        .flex()
-                        .items_center()
-                        .justify_between()
+                    let pinned = !is_cask && is_formula_pinned(&pkg_c, &inv.pinned_formulas);
+                    pin_info::row_card((row_pfx, i), p)
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
+                            pin_info::hstack(8.0)
                                 .child(badge(tag, tag_bg, tag_fg))
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(p.text)
-                                        .child(pkg_c.clone()),
-                                ),
+                                .children(self.render_brew_pkg_pin_badge(
+                                    &pkg_c,
+                                    is_cask,
+                                    &inv.pinned_formulas,
+                                ))
+                                .child(pin_info::txt(12.0, p.text, pkg_c.clone())),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.0))
+                            pin_info::hstack(6.0)
                                 .children(self.render_brew_uses_button(
                                     "brew-pkg-uses",
                                     i,
@@ -376,10 +366,15 @@ impl AppCycleView {
                                     is_cask,
                                     cx,
                                 ))
+                                .child(self.render_brew_pkg_extra_buttons(
+                                    row_pfx, i, &pkg_c, is_cask, pinned, cx,
+                                ))
                                 .child(
                                     div()
                                         .id((rm_pfx, i))
                                         .cursor_pointer()
+                                        .flex_shrink_0()
+                                        .whitespace_nowrap()
                                         .px(px(8.0))
                                         .py(px(3.0))
                                         .rounded(px(6.0))
@@ -423,45 +418,47 @@ impl AppCycleView {
                 .iter()
                 .enumerate()
                 .map(|(i, pkg)| {
-                    let is_orphan = inv.autoremove_candidates.iter().any(|x| x == *pkg);
-                    div()
-                        .id(("brew-dep", i))
-                        .flex_shrink_0()
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(px(8.0))
-                        .bg(p.surface)
-                        .border_1()
-                        .border_color(p.border)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(if is_orphan {
-                                    badge(
-                                        pick_for(loc, "可清理孤儿依赖", "Orphan Dep"),
-                                        p.warning_soft,
-                                        p.warning,
-                                    )
-                                } else {
-                                    badge(
-                                        pick_for(loc, "自动依赖", "Auto Dep"),
-                                        p.surface_elevated,
-                                        p.text_muted,
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(p.text)
-                                        .child((*pkg).clone()),
-                                ),
+                    let pkg_s = (*pkg).clone();
+                    let orphan = inv.autoremove_candidates.iter().any(|x| x == *pkg);
+                    let pinned = is_formula_pinned(&pkg_s, &inv.pinned_formulas);
+                    let (kl, kbg, kfg) = if orphan {
+                        (
+                            pick_for(loc, "可清理孤儿依赖", "Orphan Dep"),
+                            p.warning_soft,
+                            p.warning,
                         )
-                        .children(self.render_brew_uses_button("brew-dep-uses", i, pkg, false, cx))
+                    } else {
+                        (
+                            pick_for(loc, "自动依赖", "Auto Dep"),
+                            p.surface_elevated,
+                            p.text_muted,
+                        )
+                    };
+                    pin_info::row_card(("brew-dep", i), p)
+                        .child(
+                            pin_info::hstack(8.0)
+                                .child(badge(kl, kbg, kfg))
+                                .children(self.render_brew_pkg_pin_badge(
+                                    &pkg_s,
+                                    false,
+                                    &inv.pinned_formulas,
+                                ))
+                                .child(pin_info::txt(12.0, p.text, pkg_s.clone())),
+                        )
+                        .child(
+                            pin_info::hstack(6.0)
+                                .flex_shrink_0()
+                                .children(self.render_brew_uses_button(
+                                    "brew-dep-uses",
+                                    i,
+                                    &pkg_s,
+                                    false,
+                                    cx,
+                                ))
+                                .child(self.render_brew_pkg_extra_buttons(
+                                    "brew-dep", i, &pkg_s, false, pinned, cx,
+                                )),
+                        )
                         .into_any_element()
                 })
                 .collect::<Vec<_>>(),
@@ -763,10 +760,16 @@ impl AppCycleView {
                                     f,
                                     format!("{} ({})", i18n::hub_filter_label(loc, f), cnt),
                                 )
-                            })),
+                            }))
+                            .children(self.render_brew_pinned_filter_pill(
+                                hub.filter,
+                                inv.pinned_formulas.len(),
+                                cx,
+                            )),
                     )
                     .child(search_box),
             )
+            .children(self.render_brew_info_inspector_card(cx))
             .child(
                 div()
                     .id("brew-hub-scroll")

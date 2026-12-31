@@ -12,11 +12,18 @@ use crate::release_date::local_utc_offset_secs;
 
 #[path = "brew_manage/diagnostics.rs"]
 pub mod diagnostics;
+#[path = "brew_manage/pin_info.rs"]
+pub mod pin_info;
 
 pub use diagnostics::{
     BrewServiceDiagnostics, DEFAULT_LOG_TAIL_BYTES, DEFAULT_LOG_TAIL_LINES, ParsedServicePlist,
     format_brew_service_console_blocks, format_brew_service_diagnostics_markdown,
     inspect_brew_service_diagnostics, parse_service_plist_bytes, read_log_tail_safe,
+};
+pub use pin_info::{
+    BrewPackageInfo, format_brew_package_info_markdown, inspect_brew_package_info,
+    is_formula_pinned, parse_brew_info_v2_json, parse_pinned_formulas, pin_brew_formula,
+    unpin_brew_formula,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +78,8 @@ pub struct BrewInventory {
     pub cache_dir: String,
     pub cache_bytes: u64,
     pub services: Vec<BrewServiceEntry>,
+    #[serde(default)]
+    pub pinned_formulas: Vec<String>,
 }
 
 fn run_brew_stdout(brew: &str, args: &[&str]) -> Option<String> {
@@ -156,24 +165,33 @@ pub fn inspect_brew_inventory() -> BrewInventory {
     let Some(brew) = find_brew() else {
         return BrewInventory::default();
     };
-    let (leaves_raw, all_formula_raw, casks_raw, taps_raw, autoremove_raw, services_raw) =
-        std::thread::scope(|s| {
-            let h1 = s.spawn(|| run_brew_stdout(brew, &["leaves"]).unwrap_or_default());
-            let h2 = s.spawn(|| run_brew_stdout(brew, &["list", "--formula"]).unwrap_or_default());
-            let h3 = s.spawn(|| run_brew_stdout(brew, &["list", "--cask"]).unwrap_or_default());
-            let h4 = s.spawn(|| run_brew_stdout(brew, &["tap"]).unwrap_or_default());
-            let h5 =
-                s.spawn(|| run_brew_stdout(brew, &["autoremove", "--dry-run"]).unwrap_or_default());
-            let h6 = s.spawn(|| run_brew_stdout(brew, &["services", "list"]).unwrap_or_default());
-            (
-                h1.join().unwrap_or_default(),
-                h2.join().unwrap_or_default(),
-                h3.join().unwrap_or_default(),
-                h4.join().unwrap_or_default(),
-                h5.join().unwrap_or_default(),
-                h6.join().unwrap_or_default(),
-            )
-        });
+    let (
+        leaves_raw,
+        all_formula_raw,
+        casks_raw,
+        taps_raw,
+        autoremove_raw,
+        services_raw,
+        pinned_raw,
+    ) = std::thread::scope(|s| {
+        let h1 = s.spawn(|| run_brew_stdout(brew, &["leaves"]).unwrap_or_default());
+        let h2 = s.spawn(|| run_brew_stdout(brew, &["list", "--formula"]).unwrap_or_default());
+        let h3 = s.spawn(|| run_brew_stdout(brew, &["list", "--cask"]).unwrap_or_default());
+        let h4 = s.spawn(|| run_brew_stdout(brew, &["tap"]).unwrap_or_default());
+        let h5 =
+            s.spawn(|| run_brew_stdout(brew, &["autoremove", "--dry-run"]).unwrap_or_default());
+        let h6 = s.spawn(|| run_brew_stdout(brew, &["services", "list"]).unwrap_or_default());
+        let h7 = s.spawn(|| run_brew_stdout(brew, &["list", "--pinned"]).unwrap_or_default());
+        (
+            h1.join().unwrap_or_default(),
+            h2.join().unwrap_or_default(),
+            h3.join().unwrap_or_default(),
+            h4.join().unwrap_or_default(),
+            h5.join().unwrap_or_default(),
+            h6.join().unwrap_or_default(),
+            h7.join().unwrap_or_default(),
+        )
+    });
 
     let split_sorted = |raw: &str| -> Vec<String> {
         let mut v: Vec<String> = raw
@@ -200,6 +218,7 @@ pub fn inspect_brew_inventory() -> BrewInventory {
     let taps = split_sorted(&taps_raw);
     let autoremove_candidates = parse_autoremove_preview(&autoremove_raw);
     let services = parse_brew_services(&services_raw);
+    let pinned_formulas = parse_pinned_formulas(&pinned_raw);
 
     let (cache_dir, cache_bytes) = if let Some(home) = home_dir() {
         let dir = home.join("Library/Caches/Homebrew");
@@ -223,10 +242,11 @@ pub fn inspect_brew_inventory() -> BrewInventory {
         cache_dir,
         cache_bytes,
         services,
+        pinned_formulas,
     }
 }
 
-fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, String> {
+pub(super) fn run_brew_mutation(tag: &str, args: &[&str], ok_msg: &str) -> Result<String, String> {
     let brew = find_brew().ok_or_else(|| {
         crate::i18n::pick("未检测到 Homebrew", "Homebrew not detected").to_string()
     })?;
