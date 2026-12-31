@@ -1,5 +1,6 @@
 use appcycle_core::AppEntry;
 use appcycle_core::adopt::AdoptCandidate;
+use appcycle_core::adopt::plan::{matches_adopt_filter, summarize_adopt_candidates};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -9,6 +10,9 @@ use gpui::{
 use crate::app_view::{AppCycleView, AppFilter};
 use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card, checkbox, progress_bar};
+
+#[path = "adopt_modal/plan_ui.rs"]
+mod plan_ui;
 
 impl AppCycleView {
     /// 应用详情页底部操作栏中的「接管到 Homebrew」入口按钮（或进度状态胶囊）。
@@ -419,24 +423,32 @@ impl AppCycleView {
     fn render_batch_adopt_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
         let loc = current_locale();
-        let mut rows: Vec<(&AppEntry, &AdoptCandidate)> = self
-            .apps
+        let rows = self.sorted_adopt_rows();
+        let summary = summarize_adopt_candidates(&rows);
+        let active_filter = plan_ui::current_adopt_strategy_filter();
+        let visible_rows: Vec<(&AppEntry, &AdoptCandidate)> = rows
             .iter()
-            .filter_map(|a| self.adopt.candidates.get(&a.id).map(|c| (a, c)))
+            .copied()
+            .filter(|(_, c)| matches_adopt_filter(c, active_filter))
             .collect();
-        rows.sort_by_key(|(a, c)| {
-            (
-                u8::from(c.is_downgrade),
-                u8::from(a.running),
-                a.name.to_lowercase(),
-            )
-        });
         let selected_cnt = self.adopt.batch_selected.len();
-        let lossless_cnt = rows.iter().filter(|(_, c)| c.is_same_version).count();
+        let lossless_cnt = summary.lossless;
         let rec_cnt = rows
             .iter()
             .filter(|(a, c)| !c.is_downgrade && !a.running)
             .count();
+        let (export_rows, is_selected_scope): (Vec<(&AppEntry, &AdoptCandidate)>, bool) =
+            if selected_cnt > 0 {
+                (
+                    rows.iter()
+                        .copied()
+                        .filter(|(a, _)| self.adopt.batch_selected.contains(&a.id))
+                        .collect(),
+                    true,
+                )
+            } else {
+                (visible_rows.clone(), false)
+            };
 
         div()
             .id("batch-adopt-backdrop")
@@ -450,14 +462,15 @@ impl AppCycleView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.adopt.batch_modal_open = false;
+                plan_ui::reset_adopt_strategy_filter();
                 cx.notify();
             }))
             .child(
                 div()
                     .id("batch-adopt-card")
                     .occlude()
-                    .w(px(540.0))
-                    .max_h(px(520.0))
+                    .w(px(580.0))
+                    .max_h(px(580.0))
                     .rounded(px(14.0))
                     .bg(p.surface)
                     .border_1()
@@ -465,7 +478,7 @@ impl AppCycleView {
                     .p(px(20.0))
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
+                    .gap(px(10.0))
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
@@ -504,6 +517,7 @@ impl AppCycleView {
                                 "None selected by default. Matching versions use lossless --adopt; running apps run last to avoid interrupting network proxies.",
                             )),
                     )
+                    .child(self.render_adopt_plan_filter_bar(summary, cx))
                     .child(
                         div()
                             .flex()
@@ -571,7 +585,7 @@ impl AppCycleView {
                     .child(
                         div()
                             .id("batch-adopt-scroll")
-                            .max_h(px(300.0))
+                            .max_h(px(260.0))
                             .overflow_y_scroll()
                             .p(px(8.0))
                             .rounded(px(9.0))
@@ -581,7 +595,10 @@ impl AppCycleView {
                             .flex()
                             .flex_col()
                             .gap(px(5.0))
-                            .children(rows.into_iter().map(|(app, cand)| {
+                            .when(visible_rows.is_empty(), |d| {
+                                d.child(self.render_adopt_filter_empty_state(cx))
+                            })
+                            .children(visible_rows.into_iter().map(|(app, cand)| {
                                 let aid = app.id;
                                 let checked = self.adopt.batch_selected.contains(&aid);
                                 let tag_txt = i18n::adopt_tag(
@@ -657,6 +674,7 @@ impl AppCycleView {
                                     )
                             })),
                     )
+                    .child(self.render_adopt_export_actions(&export_rows, is_selected_scope, cx))
                     .child(
                         div()
                             .flex()
@@ -676,6 +694,7 @@ impl AppCycleView {
                                     .text_color(p.text)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.adopt.batch_modal_open = false;
+                                        plan_ui::reset_adopt_strategy_filter();
                                         cx.notify();
                                     }))
                                     .child(pick_for(loc, "取消", "Cancel")),

@@ -18,6 +18,9 @@ use crate::scanner::read_app_version;
 use crate::sparkle::{is_newer_than_app, is_newer_version};
 use crate::trash::is_protected_path;
 
+#[path = "adopt/plan.rs"]
+pub mod plan;
+
 const CASK_API_URL: &str = "https://formulae.brew.sh/api/cask.json";
 
 /// 可接管至 Homebrew Cask 的本地应用匹配结果。
