@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 6,
+  "last_completed_round": 7,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -391,50 +391,19 @@
       "visual_qa": "PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）：\n1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exit_code=0；新增「复制诊断」「导出 JSON」",
       "delivered_total": 18,
       "at": "2026-12-31T21:21:20+08:00"
+    },
+    {
+      "round": 7,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: PASS (visual_craft=3.17, e",
+      "delivered_total": 21,
+      "at": "2026-12-31T21:28:34+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "storage-trend-view-modularize-and-cleanup-01",
-      "slug": "storage-trend-view-modularize-and-cleanup",
-      "title": "storage_trend_view.rs 模块化拆分与行数红线加固",
-      "commit_sha": "327b8d47820934f3a8790b9c201c5f3b6e02b10e",
-      "gate": "guards+check.sh",
-      "duration": "178.8s",
-      "touches_ui": true,
-      "summary": "完成 storage_trend_view.rs 模块化拆分与行数红线加固：将 render_trend_breakdown、render_delta_row、render_changes_card 及相关常量迁入 src/views/storage_trend_view/breakdown.rs（289 行），主模块 src/views/storage_trend_view.rs 降至 622 行并直接复用局部布局 helper，补充 3 项单元测试覆盖增长比例计算边界、高增长阈值与行数上限以及基线选择同步逻辑；verify_guards.sh、cargo fmt、locked clippy 与定向单元测试均通过，并已提交导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "startup-audit-modularize-and-calendar-trigger-01",
-      "slug": "startup-audit-modularize-and-calendar-trigger",
-      "title": "拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要",
-      "commit_sha": "79a523aa30c77271bb959756700a01df907ec644",
-      "gate": "guards+core-fmt+clippy+test",
-      "duration": "201.2s",
-      "touches_ui": false,
-      "summary": "已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspection、inspect_startup_plist 与 format_startup_plist_summary 中新增 StartCalendarInterval 解析（summarize_start_calendar_interval，支持单字典固定粒度顺序、额外标量字典序、数组最多 6 条与 (+N) 截断、空/非法值回退 None）及中英文排障卡片展示；已通过 verify_guards.sh、cargo fmt --check、appcycle-core clippy（0 warnings）与 cargo test --locked -p appcycle-core（303 passed），提交并导出校验隔离 bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "ui-cli-polish-slimmer-modal-brew-deps-and-help-01",
-      "slug": "ui-cli-polish-slimmer-modal-brew-deps-and-help",
-      "title": "UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐",
-      "commit_sha": "865d90e9322cb3ce4865af7e6554c122e205fc31",
-      "gate": "guards+check.sh",
-      "duration": "135.9s",
-      "touches_ui": true,
-      "summary": "完成单票 ui-cli-polish-slimmer-modal-brew-deps-and-help-01：1) NativeConfirmModal 支持 confirm_disabled 禁用态，在 Universal 瘦身预估阻塞（blocked_reason）或无二进制（binary_count == 0）时同步置灰确认按钮并拦截点击与 Enter 提交；2) Homebrew AutoDeps 列表行尾接入带独立 id_prefix 与 whitespace_nowrap 的只读「反查依赖 / Used By」按钮；3) 补齐 src/i18n/cli.rs 中英文 help_text 的 appcycle ps [--markdown] 说明并新增单元测试；所有格式、护栏、clippy 与 46 项 bin 单元测试全部通过，已提交并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover",
-        "--nav apps"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -443,7 +412,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`6`
+- **最近完成轮次**：`7`
 - **已交付项数**：`21`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -549,3 +518,4 @@ LEDGER_STATE_END -->
 | R4 | 3 | PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；clea | 12 | `2026-12-31T21:01:24+08:00` |
 | R5 | 3 | PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS / visual_craft=3. | 15 | `2026-12-31T21:12:51+08:00` |
 | R6 | 3 | PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）： 1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exi | 18 | `2026-12-31T21:21:20+08:00` |
+| R7 | 3 | MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: | 21 | `2026-12-31T21:28:34+08:00` |
