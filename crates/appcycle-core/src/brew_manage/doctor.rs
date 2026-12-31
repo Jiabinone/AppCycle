@@ -286,6 +286,7 @@ pub fn run_brew_doctor() -> Result<BrewDoctorReport, String> {
             }
             Err(e) => {
                 let _ = child.kill();
+                let _ = child.wait();
                 let _ = out_handle.join();
                 let _ = err_handle.join();
                 return Err(format!(

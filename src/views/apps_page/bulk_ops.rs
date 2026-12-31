@@ -37,6 +37,22 @@ pub(crate) fn is_bulk_select_active() -> bool {
     BULK_STATE.with(|s| s.borrow().active)
 }
 
+pub(crate) fn is_bulk_confirm_open() -> bool {
+    BULK_STATE.with(|s| s.borrow().confirm_open)
+}
+
+/// 若批量卸载确认弹窗处于打开且非运行态，则关闭它并返回 `true`。
+pub(crate) fn dismiss_bulk_confirm_if_idle() -> bool {
+    BULK_STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        if !st.confirm_open || st.running {
+            return false;
+        }
+        st.confirm_open = false;
+        true
+    })
+}
+
 pub(crate) fn is_app_bulk_selected(app_id: usize) -> bool {
     BULK_STATE.with(|s| s.borrow().selected_ids.contains(&app_id))
 }
@@ -633,5 +649,25 @@ mod tests {
         ];
         prune_bulk_selection(&apps);
         assert!(is_app_bulk_selected(1) && !is_app_bulk_selected(2));
+    }
+
+    #[test]
+    fn dismiss_bulk_confirm_if_idle_respects_running_state() {
+        BULK_STATE.with(|s| *s.borrow_mut() = BulkSelectUiState::default());
+        assert!(!is_bulk_confirm_open());
+        assert!(!dismiss_bulk_confirm_if_idle());
+
+        BULK_STATE.with(|s| {
+            let mut st = s.borrow_mut();
+            st.confirm_open = true;
+            st.running = true;
+        });
+        assert!(is_bulk_confirm_open());
+        assert!(!dismiss_bulk_confirm_if_idle());
+        assert!(is_bulk_confirm_open());
+
+        BULK_STATE.with(|s| s.borrow_mut().running = false);
+        assert!(dismiss_bulk_confirm_if_idle());
+        assert!(!is_bulk_confirm_open());
     }
 }

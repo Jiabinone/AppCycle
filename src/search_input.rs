@@ -55,8 +55,15 @@ impl AppCycleView {
                 || std::mem::take(&mut self.shortcuts_modal_open)
                 || self.startup_delete_confirm.take().is_some()
                 || self.roadmap.pending_confirm.take().is_some()
+                || self.adopt.dismiss_modal()
             {
                 cx.notify();
+                return;
+            }
+            if crate::views::apps_page::bulk_ops::is_bulk_confirm_open() {
+                if crate::views::apps_page::bulk_ops::dismiss_bulk_confirm_if_idle() {
+                    cx.notify();
+                }
                 return;
             }
             if self.reset_confirm_app_id.is_some() {

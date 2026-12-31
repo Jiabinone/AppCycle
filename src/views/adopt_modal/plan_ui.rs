@@ -18,6 +18,16 @@ use crate::i18n::{Locale, current_locale, pick_for};
 
 static ADOPT_STRATEGY_FILTER: AtomicU8 = AtomicU8::new(0);
 
+#[cfg(test)]
+static ADOPT_STRATEGY_FILTER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(super) fn lock_adopt_strategy_filter_for_test() -> std::sync::MutexGuard<'static, ()> {
+    ADOPT_STRATEGY_FILTER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 pub(super) fn current_adopt_strategy_filter() -> AdoptStrategyFilter {
     AdoptStrategyFilter::from_u8(ADOPT_STRATEGY_FILTER.load(Ordering::Acquire))
 }
@@ -501,6 +511,7 @@ mod tests {
 
     #[test]
     fn filter_atomic_state_transitions_and_resets() {
+        let _guard = lock_adopt_strategy_filter_for_test();
         reset_adopt_strategy_filter();
         assert_eq!(current_adopt_strategy_filter(), AdoptStrategyFilter::All);
 

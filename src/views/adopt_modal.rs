@@ -18,6 +18,24 @@ pub(crate) fn reset_adopt_strategy_filter() {
     plan_ui::reset_adopt_strategy_filter();
 }
 
+#[cfg(test)]
+pub(crate) fn current_adopt_strategy_filter_for_test()
+-> appcycle_core::adopt::plan::AdoptStrategyFilter {
+    plan_ui::current_adopt_strategy_filter()
+}
+
+#[cfg(test)]
+pub(crate) fn set_adopt_strategy_filter_for_test(
+    filter: appcycle_core::adopt::plan::AdoptStrategyFilter,
+) {
+    plan_ui::set_adopt_strategy_filter(filter);
+}
+
+#[cfg(test)]
+pub(crate) fn lock_adopt_strategy_filter_for_test() -> std::sync::MutexGuard<'static, ()> {
+    plan_ui::lock_adopt_strategy_filter_for_test()
+}
+
 impl AppCycleView {
     /// 应用详情页底部操作栏中的「接管到 Homebrew」入口按钮（或进度状态胶囊）。
     pub(crate) fn render_detail_adopt_button(

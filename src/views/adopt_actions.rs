@@ -23,6 +23,26 @@ pub(crate) struct AdoptUiState {
     pub(crate) batch_cancel_requested: bool,
 }
 
+impl AdoptUiState {
+    /// 关闭批量接管弹窗并同步重置策略筛选器与取消标记。
+    pub(crate) fn close_batch_modal(&mut self) {
+        self.batch_modal_open = false;
+        crate::views::adopt_modal::reset_adopt_strategy_filter();
+    }
+
+    /// 关闭当前打开的 Homebrew 接管弹窗（单应用或批量）；关闭批量弹窗时同步重置策略筛选器。
+    pub(crate) fn dismiss_modal(&mut self) -> bool {
+        if self.modal_app_id.take().is_some() {
+            return true;
+        }
+        if self.batch_modal_open {
+            self.close_batch_modal();
+            return true;
+        }
+        false
+    }
+}
+
 impl AppCycleView {
     /// 后台异步扫描当前可接管至 Homebrew Cask 的手动安装应用（复用本地 `brew_casks.json` 缓存）。
     pub(crate) fn refresh_adopt_candidates(&mut self, cx: &mut Context<Self>) {
@@ -236,7 +256,7 @@ impl AppCycleView {
             .collect();
         // 非运行中应用优先，运行中应用（如代理/通讯软件）排到队尾避免断网影响后续下载
         queue.sort_by_key(|(a, _)| (u8::from(a.running), a.name.to_lowercase()));
-        self.adopt.batch_modal_open = false;
+        self.adopt.close_batch_modal();
         self.adopt.batch_cancel_requested = false;
 
         let loc = current_locale();
@@ -444,5 +464,52 @@ impl AppCycleView {
             fda_granted: self.fda_granted,
         });
         self.sync_tray_status(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::adopt_modal::{
+        current_adopt_strategy_filter_for_test, lock_adopt_strategy_filter_for_test,
+        set_adopt_strategy_filter_for_test,
+    };
+    use appcycle_core::adopt::plan::AdoptStrategyFilter;
+
+    #[test]
+    fn dismiss_modal_handles_single_batch_and_resets_strategy_filter() {
+        let _guard = lock_adopt_strategy_filter_for_test();
+        let mut state = AdoptUiState::default();
+        assert!(!state.dismiss_modal());
+
+        // 单应用弹窗关闭不应影响策略筛选器
+        set_adopt_strategy_filter_for_test(AdoptStrategyFilter::Upgrade);
+        state.modal_app_id = Some(7);
+        assert!(state.dismiss_modal());
+        assert_eq!(state.modal_app_id, None);
+        assert_eq!(
+            current_adopt_strategy_filter_for_test(),
+            AdoptStrategyFilter::Upgrade
+        );
+
+        // 批量弹窗关闭应同步重置策略筛选器
+        state.batch_modal_open = true;
+        set_adopt_strategy_filter_for_test(AdoptStrategyFilter::Downgrade);
+        assert!(state.dismiss_modal());
+        assert!(!state.batch_modal_open);
+        assert_eq!(
+            current_adopt_strategy_filter_for_test(),
+            AdoptStrategyFilter::All
+        );
+
+        // close_batch_modal（start_batch_adopt 使用）也同步重置策略筛选器
+        state.batch_modal_open = true;
+        set_adopt_strategy_filter_for_test(AdoptStrategyFilter::Lossless);
+        state.close_batch_modal();
+        assert!(!state.batch_modal_open);
+        assert_eq!(
+            current_adopt_strategy_filter_for_test(),
+            AdoptStrategyFilter::All
+        );
     }
 }
