@@ -733,6 +733,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "brew-hub-tap-and-cleanup-preview-01",
+      "slug": "brew-hub-tap-and-cleanup-preview",
+      "title": "Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演",
+      "commit_sha": "cd65b1e3fb2e2aaf31233bcc0d17f74acc887cda",
+      "gate": "guards+check.sh",
+      "duration": "316.2s",
+      "touches_ui": true,
+      "summary": "完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run --prune=all 解析预演（上限 200 条并保留真实总数）；在桌面端 src/views/brew_hub_view/tap_cleanup.rs 实现官方/第三方徽章、GitHub 直达、复制 Tap 名、行内二次确认 Untap（含 HistoryKind::Uninstall 写入与刷新）以及缓存清理干跑预演按钮与内联卡片；通过 fmt、verify_guards、workspace clippy (--no-deps -D warnings)、appcycle tap_cleanup 单测与 appcycle-core 全量 460 项单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -889,7 +902,9 @@
     "[UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。",
     "[discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。",
     "[discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。",
-    "[discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。"
+    "[discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。",
+    "[brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。",
+    "[brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。"
   ],
   "rounds": [
     {
@@ -1046,8 +1061,22 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
-  "pending_round_items": [],
+  "ui_since_last_qa": 2,
+  "pending_round_items": [
+    {
+      "id": "brew-hub-tap-and-cleanup-preview-01",
+      "slug": "brew-hub-tap-and-cleanup-preview",
+      "title": "Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演",
+      "commit_sha": "cd65b1e3fb2e2aaf31233bcc0d17f74acc887cda",
+      "gate": "guards+check.sh",
+      "duration": "316.2s",
+      "touches_ui": true,
+      "summary": "完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run --prune=all 解析预演（上限 200 条并保留真实总数）；在桌面端 src/views/brew_hub_view/tap_cleanup.rs 实现官方/第三方徽章、GitHub 直达、复制 Tap 名、行内二次确认 Untap（含 HistoryKind::Uninstall 写入与刷新）以及缓存清理干跑预演按钮与内联卡片；通过 fmt、verify_guards、workspace clippy (--no-deps -D warnings)、appcycle tap_cleanup 单测与 appcycle-core 全量 460 项单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "discover-preinstall-preview-drawer-01",
@@ -1061,6 +1090,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "brew-hub-tap-and-cleanup-preview-01",
+      "slug": "brew-hub-tap-and-cleanup-preview",
+      "title": "Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演",
+      "commit_sha": "cd65b1e3fb2e2aaf31233bcc0d17f74acc887cda",
+      "gate": "guards+check.sh",
+      "duration": "316.2s",
+      "touches_ui": true,
+      "summary": "完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run --prune=all 解析预演（上限 200 条并保留真实总数）；在桌面端 src/views/brew_hub_view/tap_cleanup.rs 实现官方/第三方徽章、GitHub 直达、复制 Tap 名、行内二次确认 Untap（含 HistoryKind::Uninstall 写入与刷新）以及缓存清理干跑预演按钮与内联卡片；通过 fmt、verify_guards、workspace clippy (--no-deps -D warnings)、appcycle tap_cleanup 单测与 appcycle-core 全量 460 项单测，已提交并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ]
 }
@@ -1071,10 +1113,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`19`
-- **已交付项数**：`57`
+- **已交付项数**：`58`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`145`
+- **待收官清零挂账数**：`147`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1136,6 +1178,7 @@ LEDGER_STATE_END -->
 | 55 | `cli-large-files-and-snapshots-ops-01` | 无头 CLI 空间与 APFS 快照运维升级 | `6bd8e4de` | guards+check.sh | 923.0s | 完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 s |
 | 56 | `app-capabilities-schemes-inspector-01` | 应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型 | `f26b736f` | guards+check.sh | 289.0s | 已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundOnly、URL Schemes 去重保序 |
 | 57 | `discover-preinstall-preview-drawer-01` | 应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制 | `081bcb26` | guards+check.sh | 350.7s | 已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。 |
+| 58 | `brew-hub-tap-and-cleanup-preview-01` | Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演 | `cd65b1e3` | guards+check.sh | 316.2s | 完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run  |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1283,6 +1326,8 @@ LEDGER_STATE_END -->
 143. [discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。
 144. [discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。
 145. [discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。
+146. [brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。
+147. [brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
