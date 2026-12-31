@@ -26,6 +26,38 @@ pub fn btn_clear_baselines(loc: Locale) -> &'static str {
     pick_for(loc, "清空基线", "Clear Baselines")
 }
 
+pub fn btn_copy_report_md(loc: Locale) -> &'static str {
+    pick_for(loc, "复制报告 (MD)", "Copy Report (MD)")
+}
+
+pub fn btn_export_json(loc: Locale) -> &'static str {
+    pick_for(loc, "导出 JSON", "Export JSON")
+}
+
+pub fn timeline_title(loc: Locale) -> &'static str {
+    pick_for(loc, "基线容量时间轴", "Baseline Capacity Timeline")
+}
+
+pub fn timeline_hint(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "点击柱体切换对比基线",
+        "Click any bar to switch baseline",
+    )
+}
+
+pub fn timeline_point_summary(
+    loc: Locale,
+    label: &str,
+    apps_size: &str,
+    free_size: &str,
+) -> String {
+    match loc {
+        Locale::ZhHans => format!("{label} · 应用 {apps_size} · 可用 {free_size}"),
+        Locale::En => format!("{label} · Apps {apps_size} · Free {free_size}"),
+    }
+}
+
 pub fn btn_record_first(loc: Locale, loading: bool) -> &'static str {
     if loading {
         pick_for(loc, "正在记录…", "Recording…")
@@ -154,6 +186,46 @@ pub fn toast_recorded(loc: Locale) -> &'static str {
 
 pub fn toast_cleared(loc: Locale) -> &'static str {
     pick_for(loc, "已清空所有存储基线", "All storage baselines cleared")
+}
+
+pub fn toast_deleted_baseline(loc: Locale, label: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已删除基线：{label}"),
+        Locale::En => format!("Deleted baseline: {label}"),
+    }
+}
+
+pub fn toast_baseline_not_found(loc: Locale) -> &'static str {
+    pick_for(loc, "未找到该存储基线", "Storage baseline not found")
+}
+
+pub fn toast_copied_markdown(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "已复制 Markdown 差异报告",
+        "Copied Markdown diff report",
+    )
+}
+
+pub fn toast_copy_failed(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("复制失败：{err}"),
+        Locale::En => format!("Copy failed: {err}"),
+    }
+}
+
+pub fn toast_exported_json(loc: Locale, path: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已导出差异报告：{path}"),
+        Locale::En => format!("Exported diff report: {path}"),
+    }
+}
+
+pub fn toast_export_failed(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("导出失败：{err}"),
+        Locale::En => format!("Export failed: {err}"),
+    }
 }
 
 pub fn history_recorded_title(loc: Locale) -> &'static str {

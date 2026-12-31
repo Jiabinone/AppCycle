@@ -10,6 +10,10 @@ use crate::fs_utils::{VolumeSpace, home_dir, root_volume_space, write_file_atomi
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::{AppEntry, CleanupItem, deduped_total_bytes, format_size};
 
+#[path = "storage_trend_report.rs"]
+pub mod report;
+pub use report::*;
+
 pub const MAX_STORAGE_BASELINES: usize = 30;
 pub const DEFAULT_AUTO_RECORD_INTERVAL_SECS: u64 = 6 * 3600;
 
@@ -383,7 +387,7 @@ pub fn record_baseline_at(
     Ok(true)
 }
 
-fn require_store_path() -> Result<PathBuf, String> {
+pub(crate) fn require_store_path() -> Result<PathBuf, String> {
     trend_store_path().ok_or_else(|| {
         pick_for(
             current_locale(),
