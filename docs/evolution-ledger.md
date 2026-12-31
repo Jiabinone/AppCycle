@@ -338,7 +338,10 @@
     "[migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。",
     "[storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。",
     "[startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。",
-    "[ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。"
+    "[ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。",
+    "[UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。",
+    "[UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。",
+    "[UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。"
   ],
   "rounds": [
     {
@@ -391,7 +394,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "storage-trend-view-modularize-and-cleanup-01",
@@ -432,48 +435,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "migration-diff-report-and-checklist-01",
-      "slug": "migration-diff-report-and-checklist",
-      "title": "换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出",
-      "commit_sha": "dd7a8ccc0eaf1a7fbca38ee62998caf92f8d9fed",
-      "gate": "guards+check.sh",
-      "duration": "374.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制字符/ANSI/Markdown/shell 危险字符净化与合法 Homebrew 包名校验）以及 0o600 原子拒软链导出 export_migration_diff_markdown_to_dir / export_migration_diff_markdown_to_downloads，并通过 migration.rs 重导出；在 src/views/migration_actions.rs 新增 copy_migration_diff_markdown_action 与 export_migration_diff_markdown_action（写入 HistoryKind::Config 历史与 Toast）；在 src/views/migration_modal.rs 导入差异区新增分类差异胶囊条及「复制差异清单 / Copy Diff」「导出 Markdown / Export MD」紧凑按钮。已通过 verify_guards.sh、cargo fmt --check、workspace clippy（零警告）、appcycle-core 定向测试 3/3 与 --bin appcycle 编译测试，并已提交导出至 verified bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "storage-trend-view-modularize-and-cleanup-01",
-      "slug": "storage-trend-view-modularize-and-cleanup",
-      "title": "storage_trend_view.rs 模块化拆分与行数红线加固",
-      "commit_sha": "327b8d47820934f3a8790b9c201c5f3b6e02b10e",
-      "gate": "guards+check.sh",
-      "duration": "178.8s",
-      "touches_ui": true,
-      "summary": "完成 storage_trend_view.rs 模块化拆分与行数红线加固：将 render_trend_breakdown、render_delta_row、render_changes_card 及相关常量迁入 src/views/storage_trend_view/breakdown.rs（289 行），主模块 src/views/storage_trend_view.rs 降至 622 行并直接复用局部布局 helper，补充 3 项单元测试覆盖增长比例计算边界、高增长阈值与行数上限以及基线选择同步逻辑；verify_guards.sh、cargo fmt、locked clippy 与定向单元测试均通过，并已提交导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "ui-cli-polish-slimmer-modal-brew-deps-and-help-01",
-      "slug": "ui-cli-polish-slimmer-modal-brew-deps-and-help",
-      "title": "UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐",
-      "commit_sha": "865d90e9322cb3ce4865af7e6554c122e205fc31",
-      "gate": "guards+check.sh",
-      "duration": "135.9s",
-      "touches_ui": true,
-      "summary": "完成单票 ui-cli-polish-slimmer-modal-brew-deps-and-help-01：1) NativeConfirmModal 支持 confirm_disabled 禁用态，在 Universal 瘦身预估阻塞（blocked_reason）或无二进制（binary_count == 0）时同步置灰确认按钮并拦截点击与 Enter 提交；2) Homebrew AutoDeps 列表行尾接入带独立 id_prefix 与 whitespace_nowrap 的只读「反查依赖 / Used By」按钮；3) 补齐 src/i18n/cli.rs 中英文 help_text 的 appcycle ps [--markdown] 说明并新增单元测试；所有格式、护栏、clippy 与 46 项 bin 单元测试全部通过，已提交并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover",
-        "--nav apps"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -485,7 +447,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`21`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`53`
+- **待收官清零挂账数**：`56`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -566,6 +528,9 @@ LEDGER_STATE_END -->
 51. [storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。
 52. [startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。
 53. [ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。
+54. [UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。
+55. [UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。
+56. [UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
