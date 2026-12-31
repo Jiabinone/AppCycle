@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 15,
+  "last_completed_round": 16,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -874,49 +874,19 @@
       "visual_qa": "PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS | visual_craft=3.17 | exit_code=0\n- cleanup_en_light ",
       "delivered_total": 45,
       "at": "2026-12-31T22:42:44+08:00"
+    },
+    {
+      "round": 16,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS | visual_craft=3.17 | exit_code=0\n- cleanup_en_light ",
+      "delivered_total": 48,
+      "at": "2026-12-31T22:47:57+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "project-purge-sort-search-and-report-01",
-      "slug": "project-purge-sort-search-and-report",
-      "title": "开发者项目清理多维排序、陈旧智选与审计导出",
-      "commit_sha": "0fd26dff0c24d0580bafc6e8f9020594d028779e",
-      "gate": "guards+check.sh",
-      "duration": "248.2s",
-      "touches_ui": true,
-      "summary": "完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_purge_markdown（含 escape_markdown_cell 表格转义）及 0o600 防同秒覆写/拒软链的 export_purge_json_to_dir / export_purge_json_to_downloads，并附带完整单元测试；2) 在 src/views/purge_view/extra.rs 通过 OnceLock<Mutex<PurgeSortMode>> 持久化排序状态，提供带 whitespace_nowrap() 的排序胶囊、智选陈旧 ≥30天、复制报告与导出 JSON（记录 HistoryKind::Config）工具条，并最小化接线至 src/views/purge_view.rs；3) 全项 fmt、verify_guards.sh、workspace clippy（--no-deps -D warnings）及定向单测（appcycle-core project_purge 7/7、appcycle purge 2/2）全部通过，并已提交导出至 project-purge-sort-search-and-report-01.bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "cli-toolchain-audit-and-upgrade-01",
-      "slug": "cli-toolchain-audit-and-upgrade",
-      "title": "无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain`",
-      "commit_sha": "337dbbac0b6e06fb92c8461742a72ecad723c67a",
-      "gate": "guards+check.sh",
-      "duration": "412.1s",
-      "touches_ui": false,
-      "summary": "完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_toolchain.rs、src/cli.rs 与 src/i18n/cli.rs 接入 `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]` 子命令与双语帮助说明；完成格式、守卫、clippy 及核心/二进制定向单测并导出隔离 git bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "brew-hub-doctor-and-health-01",
-      "slug": "brew-hub-doctor-and-health",
-      "title": "Homebrew 控制台原生 brew doctor 健康诊断与修复建议",
-      "commit_sha": "ad17e8c2ee6d12985d4e635215ede2c51faeaf04",
-      "gate": "guards+check.sh",
-      "duration": "272.0s",
-      "touches_ui": true,
-      "summary": "已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew_hub_view/doctor_ui.rs 实现「环境诊断 / Brew Doctor」按钮、异步诊断触发、可折叠内联诊断卡片（健康徽标、告警分类胶囊、建议命令一键复制、报告复制、HistoryKind::Config 记录与 Toast 提示）；全部护栏、fmt、workspace clippy 及定向单元测试均已通过，并已提交导出隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "project-purge-sort-search-and-report-01",
@@ -952,7 +922,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`15`
+- **最近完成轮次**：`16`
 - **已交付项数**：`48`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1161,3 +1131,4 @@ LEDGER_STATE_END -->
 | R13 | 3 | MINOR: Batch #11 Zero-Hijack 视觉抽检共抓取 4 张截图（均已清理隔离进程，无残留）：1) discover_zh_dark.png (--nav discover --lang zh-Hans --appearance dark): verdict=UNCERTAIN, visual_cr | 39 | `2026-12-31T22:26:30+08:00` |
 | R14 | 3 | PASS: Batch #12 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：cleanup_zh_dark.png (PASS, visual_craft=3.17, exit_code=0，可见新增「二进制瘦身」子标签且单行无溢出)；runtime_en_dark.png (PASS, vi | 42 | `2026-12-31T22:34:48+08:00` |
 | R15 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 45 | `2026-12-31T22:42:44+08:00` |
+| R16 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 48 | `2026-12-31T22:47:57+08:00` |
