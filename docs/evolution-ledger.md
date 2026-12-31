@@ -32,6 +32,17 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "system-doctor-cli-01",
+      "slug": "system-doctor-cli",
+      "title": "全机健康体检引擎与 `appcycle doctor` CLI",
+      "commit_sha": "a8c5b5e86511252cbfc6c834b2fbb57ebe65e50f",
+      "gate": "guards+check.sh",
+      "duration": "694.9s",
+      "touches_ui": false,
+      "summary": "已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i18n/cli.rs` 接入 `appcycle doctor [--json] [--markdown] [--strict]` 中英双语 CLI。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings`、`appcycle-core` 6 项单测、`appcycle` 11 项 CLI 相关单测及 `doctor --json`/`--markdown` 实机冒烟，并提交导出验证 bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [],
@@ -42,7 +53,10 @@
     "[history-audit-export-01] 同一秒内连续点击「导出 JSON」会原子覆写同一秒命名文件 AppCycle-History-<YYYYMMDD-HHMMSS>.json，后续如需要可按需追加序号后缀防覆盖。",
     "[slimmer-dryrun-pure-macho-01] 在 worktree 目录运行全量 cargo test --locked -p appcycle-core 时，240 项中 239 项通过，仅既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因工作树路径不含 \"AppCycle\" 而失败（与本票无关）。",
     "[slimmer-dryrun-pure-macho-01] 当预估返回 blocked_reason（MAS/沙盒）或 binary_count == 0 时，当前仅原地更新确认弹窗 detail 文案；后续如需进一步提升体验，可考虑在 NativeConfirmModal 中联动置灰或隐藏确认按钮。",
-    "[slimmer-dryrun-pure-macho-01] 按隔离分支契约，未在本分支执行 scripts/bundle.sh 或 peekaboo --nav apps 视觉验收，合入主仓后由主控统一执行。"
+    "[slimmer-dryrun-pure-macho-01] 按隔离分支契约，未在本分支执行 scripts/bundle.sh 或 peekaboo --nav apps 视觉验收，合入主仓后由主控统一执行。",
+    "[system-doctor-cli-01] crates/appcycle-core/src/doctor.rs 当前为 797 行（<= 800 红线），后续若继续扩展诊断规则或单测，建议将 Markdown 渲染或单元测试拆分为独立子模块。",
+    "[system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。",
+    "[system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。"
   ],
   "rounds": [],
   "cleanup_batches_done": 0,
@@ -73,6 +87,17 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "system-doctor-cli-01",
+      "slug": "system-doctor-cli",
+      "title": "全机健康体检引擎与 `appcycle doctor` CLI",
+      "commit_sha": "a8c5b5e86511252cbfc6c834b2fbb57ebe65e50f",
+      "gate": "guards+check.sh",
+      "duration": "694.9s",
+      "touches_ui": false,
+      "summary": "已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i18n/cli.rs` 接入 `appcycle doctor [--json] [--markdown] [--strict]` 中英双语 CLI。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings`、`appcycle-core` 6 项单测、`appcycle` 11 项 CLI 相关单测及 `doctor --json`/`--markdown` 实机冒烟，并提交导出验证 bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": [
@@ -111,16 +136,17 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`0`
-- **已交付项数**：`2`
+- **已交付项数**：`3`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`6`
+- **待收官清零挂账数**：`9`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `history-audit-export-01` | 操作历史累计释放统计与 Markdown/JSON 审计导出 | `7236c9cf` | guards+check.sh | 232.6s | 完成票据 history-audit-export-01：加固 history.rs 原子防软链写入（0o600），新增 delta 解析、HistorySummary 历史累计释放统计、双语 Markdown/JSON 审计格式化及安全导出至 ~/Downloads；升级 history_page.rs 展示累计已释放统计与会话副文案、头部复制 Markdown/导出 JSON 按钮及单条摘要复 |
 | 2 | `slimmer-dryrun-pure-macho-01` | Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估 | `6c031411` | guards+check.sh | 267.4s | 完成 slimmer-dryrun-pure-macho-01：在 crates/appcycle-core/src/slimmer.rs 中实现纯 Rust Mach-O Fat32/Fat64 头解析（parse_fat_macho_reclaim_bytes、inspect_universal_macho_slice_bytes）并替换 /usr/bin/lipo -info 子进程探测，新 |
+| 3 | `system-doctor-cli-01` | 全机健康体检引擎与 `appcycle doctor` CLI | `a8c5b5e8` | guards+check.sh | 694.9s | 已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -129,6 +155,9 @@ LEDGER_STATE_END -->
 4. [slimmer-dryrun-pure-macho-01] 在 worktree 目录运行全量 cargo test --locked -p appcycle-core 时，240 项中 239 项通过，仅既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因工作树路径不含 "AppCycle" 而失败（与本票无关）。
 5. [slimmer-dryrun-pure-macho-01] 当预估返回 blocked_reason（MAS/沙盒）或 binary_count == 0 时，当前仅原地更新确认弹窗 detail 文案；后续如需进一步提升体验，可考虑在 NativeConfirmModal 中联动置灰或隐藏确认按钮。
 6. [slimmer-dryrun-pure-macho-01] 按隔离分支契约，未在本分支执行 scripts/bundle.sh 或 peekaboo --nav apps 视觉验收，合入主仓后由主控统一执行。
+7. [system-doctor-cli-01] crates/appcycle-core/src/doctor.rs 当前为 797 行（<= 800 红线），后续若继续扩展诊断规则或单测，建议将 Markdown 渲染或单元测试拆分为独立子模块。
+8. [system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。
+9. [system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。
 
 ## 已剥离黑名单
 （暂无）
