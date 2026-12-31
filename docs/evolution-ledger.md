@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 19,
+  "last_completed_round": 20,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1088,51 +1088,19 @@
       "visual_qa": "MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；runtime_en_light REJECT (vis",
       "delivered_total": 57,
       "at": "2026-12-31T23:19:26+08:00"
+    },
+    {
+      "round": 20,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual_craft=3.14, exit_code=0)；",
+      "delivered_total": 60,
+      "at": "2026-12-31T23:29:28+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "brew-hub-tap-and-cleanup-preview-01",
-      "slug": "brew-hub-tap-and-cleanup-preview",
-      "title": "Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演",
-      "commit_sha": "cd65b1e3fb2e2aaf31233bcc0d17f74acc887cda",
-      "gate": "guards+check.sh",
-      "duration": "316.2s",
-      "touches_ui": true,
-      "summary": "完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run --prune=all 解析预演（上限 200 条并保留真实总数）；在桌面端 src/views/brew_hub_view/tap_cleanup.rs 实现官方/第三方徽章、GitHub 直达、复制 Tap 名、行内二次确认 Untap（含 HistoryKind::Uninstall 写入与刷新）以及缓存清理干跑预演按钮与内联卡片；通过 fmt、verify_guards、workspace clippy (--no-deps -D warnings)、appcycle tap_cleanup 单测与 appcycle-core 全量 460 项单测，已提交并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "extensions-pluginkit-toggle-and-orphan-batch-01",
-      "slug": "extensions-pluginkit-toggle-and-orphan-batch",
-      "title": "系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理",
-      "commit_sha": "974e7feaa08534530ef1dde5aa3026f736756574",
-      "gate": "guards+check.sh",
-      "duration": "357.4s",
-      "touches_ui": true,
-      "summary": "完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅限 ~/Library/QuickLook、~/Library/Spotlight、~/Library/Input Methods 直接子项，复用 remove_standalone_extension 移入废纸篓）；在 src/views/extensions_view/ops_ui.rs 实现 thread_local! 状态机、AppPlugin 行尾一键启停按钮、工具栏「批量清理用户孤儿 (N)」入口与内联确认提示条（含前 5 项预览与双语文案），并在 extensions_view.rs 完成 7 行最小接线；所有单测、clippy、verify_guards.sh、fmt 检查及隔离 bundle 导出验证均已通过。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "storage-trend-forecast-and-compare-01",
-      "slug": "storage-trend-forecast-and-compare",
-      "title": "空间增长趋势消耗速率与满盘预测及双基线区间对比",
-      "commit_sha": "48ad07446c2b0d4e37fba9fa9b7c2dc610d6a158",
-      "gate": "guards+check.sh",
-      "duration": "375.8s",
-      "touches_ui": true,
-      "summary": "完成单票 storage-trend-forecast-and-compare-01：在 appcycle-core::storage_trend::forecast 实现日均消耗速率、满盘 ETA 与分级、Top 3 日均增速应用排序、双基线正向归一化对比与双语格式化；在桌面端 storage_trend_view 接线预测卡片与「对比目标（当前实时 / 历史基线 B）」切换器（含 thread_local 状态同步与复制/导出区间联动），全部单测、clippy、fmt 与仓库护栏通过，并已提交导出隔离 bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "storage-trend-forecast-and-compare-01",
@@ -1155,7 +1123,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`19`
+- **最近完成轮次**：`20`
 - **已交付项数**：`60`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1408,3 +1376,4 @@ LEDGER_STATE_END -->
 | R17 | 3 | PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_l | 51 | `2026-12-31T22:54:51+08:00` |
 | R18 | 3 | PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craf | 54 | `2026-12-31T23:10:37+08:00` |
 | R19 | 3 | MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；r | 57 | `2026-12-31T23:19:26+08:00` |
+| R20 | 3 | PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual | 60 | `2026-12-31T23:29:28+08:00` |
