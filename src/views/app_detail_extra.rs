@@ -1,5 +1,6 @@
 mod bundle_anatomy;
 mod capabilities;
+mod ecosystem;
 
 use std::path::PathBuf;
 
@@ -670,6 +671,7 @@ impl AppCycleView {
                             )
                     })),
             )
+            .child(self.render_app_ecosystem_card(app, cx))
             .child(self.render_bundle_anatomy_card(app, cx))
             .child(self.render_app_capabilities_card(app, cx))
     }

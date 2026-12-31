@@ -2,6 +2,7 @@ mod admin_helper_script;
 pub mod admin_session;
 pub mod adopt;
 pub mod apfs_snapshots;
+pub mod app_ecosystem;
 mod app_replace;
 pub mod appstore;
 pub mod autostart;
