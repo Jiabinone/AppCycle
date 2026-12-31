@@ -594,6 +594,17 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "cli-toolchain-audit-and-upgrade-01",
+      "slug": "cli-toolchain-audit-and-upgrade",
+      "title": "无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain`",
+      "commit_sha": "337dbbac0b6e06fb92c8461742a72ecad723c67a",
+      "gate": "guards+check.sh",
+      "duration": "412.1s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_toolchain.rs、src/cli.rs 与 src/i18n/cli.rs 接入 `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]` 子命令与双语帮助说明；完成格式、守卫、clippy 及核心/二进制定向单测并导出隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -724,7 +735,9 @@
     "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。",
     "[apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。",
     "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。",
-    "[project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。"
+    "[project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。",
+    "[cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。",
+    "[cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。"
   ],
   "rounds": [
     {
@@ -863,6 +876,17 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "cli-toolchain-audit-and-upgrade-01",
+      "slug": "cli-toolchain-audit-and-upgrade",
+      "title": "无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain`",
+      "commit_sha": "337dbbac0b6e06fb92c8461742a72ecad723c67a",
+      "gate": "guards+check.sh",
+      "duration": "412.1s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_toolchain.rs、src/cli.rs 与 src/i18n/cli.rs 接入 `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]` 子命令与双语帮助说明；完成格式、守卫、clippy 及核心/二进制定向单测并导出隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": [
@@ -888,10 +912,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`15`
-- **已交付项数**：`46`
+- **已交付项数**：`47`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`119`
+- **待收官清零挂账数**：`121`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -942,6 +966,7 @@ LEDGER_STATE_END -->
 | 44 | `apps-bulk-select-and-batch-uninstall-01` | 应用管理页多选模式：批量安全卸载队列与选中清单导出 | `b8ffd783` | guards+check.sh | 626.8s | 已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps |
 | 45 | `apfs-snapshots-retention-prune-01` | APFS 本地快照保留策略批量裁剪工作台 | `575bc51b` | guards+check.sh | 279.3s | 已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、wo |
 | 46 | `project-purge-sort-search-and-report-01` | 开发者项目清理多维排序、陈旧智选与审计导出 | `0fd26dff` | guards+check.sh | 248.2s | 完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_p |
+| 47 | `cli-toolchain-audit-and-upgrade-01` | 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain` | `337dbbac` | guards+check.sh | 412.1s | 完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_to |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1063,6 +1088,8 @@ LEDGER_STATE_END -->
 117. [apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。
 118. [apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。
 119. [project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。
+120. [cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。
+121. [cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
