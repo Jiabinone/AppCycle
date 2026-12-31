@@ -18,6 +18,9 @@ use crate::theme::Palette;
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
+#[path = "apfs_snapshots_view/retention_ui.rs"]
+mod retention_ui;
+
 impl AppCycleView {
     pub(crate) fn trigger_apfs_snapshots_scan(&mut self, cx: &mut Context<Self>) {
         if self.roadmap.apfs_snapshots.loading {
@@ -186,6 +189,8 @@ impl AppCycleView {
             (can_refresh, can_thin, can_export, st.loading, st.busy),
             cx,
         );
+        let retention_card = (report.is_some() && !snapshots.is_empty())
+            .then(|| self.render_apfs_retention_card(p, loc, snapshots, st.busy || st.loading, cx));
         let list_card = self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx);
 
         div()
@@ -197,6 +202,7 @@ impl AppCycleView {
             .child(hero_card)
             .children(warning_banner)
             .children(busy_notice)
+            .children(retention_card)
             .child(list_card)
     }
 

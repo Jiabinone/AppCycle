@@ -12,6 +12,7 @@ use crate::i18n::{Locale, current_locale, pick_for};
 
 #[path = "apfs_snapshots_report.rs"]
 mod report;
+pub mod retention;
 pub use report::{
     ApfsSnapshotCreateOutput, export_apfs_snapshots_json, format_apfs_snapshots_markdown,
 };
