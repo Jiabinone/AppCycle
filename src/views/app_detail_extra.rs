@@ -1,10 +1,12 @@
 use std::path::PathBuf;
 
 use appcycle_core::extensions::count_extensions_for_app;
+use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::rollback::{
     RollbackSnapshot, create_apfs_snapshot, delete_rollback_snapshot, list_rollbacks_for_bundle,
     restore_rollback_snapshot,
 };
+use appcycle_core::scanner::report::format_app_diagnostics_markdown;
 use appcycle_core::security_profile::{
     TccService, inspect_app_security_profile, open_privacy_settings_pane, reset_tcc_permission,
 };
@@ -228,6 +230,17 @@ impl AppCycleView {
         .detach();
     }
 
+    pub(crate) fn copy_app_diagnostics_action(&mut self, app: &AppEntry, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        let profile = self.roadmap.security_profiles.get(&app.bundle_id);
+        let ext_count = count_extensions_for_app(&self.roadmap.extensions, &app.bundle_id);
+        let md = format_app_diagnostics_markdown(app, profile, ext_count, loc);
+        match copy_to_clipboard(&md) {
+            Ok(()) => self.set_toast(t::diagnostics_copied_toast(loc, &app.name), cx),
+            Err(e) => self.set_toast(t::diagnostics_copy_err_toast(loc, &e), cx),
+        }
+    }
+
     /// 渲染应用详情底部的「安全画像 / TCC 隐私排障 / APFS 版本快照回滚」增强区。
     pub(crate) fn render_app_detail_extra(
         &self,
@@ -250,6 +263,7 @@ impl AppCycleView {
         let bid_snap_refresh = bid.clone();
         let ext_count = count_extensions_for_app(&self.roadmap.extensions, &bid);
         let app_clone_1 = app.clone();
+        let app_clone_diag = app.clone();
         let app_clone_2 = app.clone();
         let busy = self.roadmap.rollback_busy.clone();
 
@@ -273,9 +287,13 @@ impl AppCycleView {
                             .flex()
                             .items_center()
                             .justify_between()
+                            .gap(px(8.0))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
                                     .flex()
+                                    .flex_wrap()
                                     .items_center()
                                     .gap(px(8.0))
                                     .child(
@@ -295,24 +313,62 @@ impl AppCycleView {
                             )
                             .child(
                                 div()
-                                    .id("btn-inspect-security-profile")
-                                    .cursor_pointer()
-                                    .px(px(9.0))
-                                    .py(px(4.0))
-                                    .rounded(px(7.0))
-                                    .bg(p.surface)
-                                    .border_1()
-                                    .border_color(p.border_strong)
-                                    .text_size(px(11.0))
-                                    .text_color(p.text)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.trigger_load_security_profile(&app_clone_1, cx);
-                                    }))
-                                    .child(t::security_inspect_btn(
-                                        loc,
-                                        loading_prof,
-                                        profile.is_some(),
-                                    )),
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(
+                                        div()
+                                            .id("btn-copy-app-diagnostics")
+                                            .cursor_pointer()
+                                            .px(px(8.0))
+                                            .py(px(4.0))
+                                            .rounded(px(7.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .whitespace_nowrap()
+                                            .hover(|s| {
+                                                s.bg(p.surface_hover)
+                                                    .border_color(p.accent)
+                                                    .text_color(p.text)
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.copy_app_diagnostics_action(
+                                                    &app_clone_diag,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(t::btn_copy_diagnostics(loc)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-inspect-security-profile")
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(4.0))
+                                            .rounded(px(7.0))
+                                            .bg(p.surface)
+                                            .border_1()
+                                            .border_color(p.border_strong)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text)
+                                            .whitespace_nowrap()
+                                            .hover(|s| s.bg(p.surface_hover))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.trigger_load_security_profile(
+                                                    &app_clone_1,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(t::security_inspect_btn(
+                                                loc,
+                                                loading_prof,
+                                                profile.is_some(),
+                                            )),
+                                    ),
                             ),
                     )
                     .children(profile.map(|prof| {

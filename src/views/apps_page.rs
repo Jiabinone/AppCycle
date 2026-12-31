@@ -1,3 +1,9 @@
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::i18n::Locale;
+use appcycle_core::process::copy_to_clipboard;
+use appcycle_core::scanner::report::{
+    export_apps_inventory_csv_to_downloads, format_apps_inventory_markdown,
+};
 use appcycle_core::{AppEntry, Arch, deduped_total_bytes, format_size};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -12,6 +18,85 @@ use crate::text_input_ui::TextSurfaceConfig;
 use crate::ui::{card, section_header};
 
 impl AppCycleView {
+    fn current_inventory_scope_label(&self, loc: Locale) -> String {
+        let filter_label: String = match self.app_filter {
+            AppFilter::All => t::filter_all(loc).into(),
+            AppFilter::Running => t::filter_running(loc).into(),
+            AppFilter::Updatable => t::filter_updatable(loc).into(),
+            AppFilter::IntelOnly => t::filter_intel_only(loc).into(),
+            AppFilter::Universal => "Universal".into(),
+            AppFilter::Large => t::filter_large(loc).into(),
+            AppFilter::Unused => t::filter_unused(loc).into(),
+            AppFilter::WebApps => t::filter_web_apps(loc).into(),
+            AppFilter::Adoptable => t::filter_adoptable(loc, self.adopt.candidates.len()),
+        };
+        let sort_label = match self.app_sort {
+            AppSort::SizeDesc => t::sort_size_desc(loc),
+            AppSort::MemoryDesc => t::sort_memory_desc(loc),
+            AppSort::NameAsc => t::sort_name_asc(loc),
+            AppSort::LastOpened => t::sort_last_opened(loc),
+        };
+        let q = self.search_query.trim();
+        if q.is_empty() {
+            format!("{} · {}", filter_label, sort_label)
+        } else {
+            format!("{} · \"{}\" · {}", filter_label, q, sort_label)
+        }
+    }
+
+    fn copy_apps_inventory_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        if self.loading {
+            self.set_toast(t::inventory_loading_toast(loc), cx);
+            return;
+        }
+        let filtered = self.filtered_apps();
+        if filtered.is_empty() {
+            self.set_toast(t::inventory_empty_toast(loc), cx);
+            return;
+        }
+        let refs: Vec<&AppEntry> = filtered.iter().collect();
+        let scope = self.current_inventory_scope_label(loc);
+        let md = format_apps_inventory_markdown(&refs, &scope, loc);
+        match copy_to_clipboard(&md) {
+            Ok(()) => self.set_toast(t::inventory_copied_md_toast(loc, refs.len()), cx),
+            Err(e) => self.set_toast(t::inventory_action_err_toast(loc, &e), cx),
+        }
+    }
+
+    fn export_apps_inventory_csv_action(&mut self, cx: &mut Context<Self>) {
+        let loc = current_locale();
+        if self.loading {
+            self.set_toast(t::inventory_loading_toast(loc), cx);
+            return;
+        }
+        let filtered = self.filtered_apps();
+        if filtered.is_empty() {
+            self.set_toast(t::inventory_empty_toast(loc), cx);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let refs: Vec<&AppEntry> = filtered.iter().collect();
+                    export_apps_inventory_csv_to_downloads(&refs, loc)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let toast_loc = current_locale();
+                match res {
+                    Ok(path) => {
+                        let disp = shorten_home(&path);
+                        view.set_toast(t::inventory_exported_csv_toast(toast_loc, &disp), cx);
+                    }
+                    Err(e) => view.set_toast(t::inventory_action_err_toast(toast_loc, &e), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn render_apps_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
         let loc = current_locale();
@@ -41,6 +126,7 @@ impl AppCycleView {
             ));
         }
 
+        let export_ready = !self.loading && !filtered.is_empty();
         let sort_label = match self.app_sort {
             AppSort::SizeDesc => t::sort_size_desc(loc),
             AppSort::MemoryDesc => t::sort_memory_desc(loc),
@@ -441,6 +527,72 @@ impl AppCycleView {
                                         cx.notify();
                                     }))
                                     .child(sort_label),
+                            )
+                            .child(
+                                div()
+                                    .id("apps-copy-md-btn")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(12.0))
+                                    .text_color(if export_ready {
+                                        p.text_muted
+                                    } else {
+                                        p.text_subtle
+                                    })
+                                    .whitespace_nowrap()
+                                    .when(!export_ready, |d| d.opacity(0.6))
+                                    .hover(|s| {
+                                        if export_ready {
+                                            s.bg(p.surface_hover)
+                                                .border_color(p.accent)
+                                                .text_color(p.text)
+                                        } else {
+                                            s.bg(p.surface_hover)
+                                        }
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.copy_apps_inventory_markdown_action(cx);
+                                    }))
+                                    .child(t::btn_copy_inventory_md(loc)),
+                            )
+                            .child(
+                                div()
+                                    .id("apps-export-csv-btn")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(12.0))
+                                    .text_color(if export_ready {
+                                        p.text_muted
+                                    } else {
+                                        p.text_subtle
+                                    })
+                                    .whitespace_nowrap()
+                                    .when(!export_ready, |d| d.opacity(0.6))
+                                    .hover(|s| {
+                                        if export_ready {
+                                            s.bg(p.surface_hover)
+                                                .border_color(p.accent)
+                                                .text_color(p.text)
+                                        } else {
+                                            s.bg(p.surface_hover)
+                                        }
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.export_apps_inventory_csv_action(cx);
+                                    }))
+                                    .child(t::btn_export_inventory_csv(loc)),
                             ),
                     ),
             )

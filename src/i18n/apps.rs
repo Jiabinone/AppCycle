@@ -101,6 +101,43 @@ tr_bool!(
     "Switched back to standard scan mode"
 );
 tr!(list_empty, "没有匹配的应用", "No matching apps");
+tr!(btn_copy_inventory_md, "复制清单", "Copy MD");
+tr!(btn_export_inventory_csv, "导出 CSV", "Export CSV");
+tr!(
+    inventory_loading_toast,
+    "应用扫描加载中，请稍候再导出",
+    "Apps are still loading; please wait a moment"
+);
+tr!(
+    inventory_empty_toast,
+    "当前筛选条件下没有可导出的应用",
+    "No matching apps in current view to export"
+);
+
+pub fn inventory_copied_md_toast(loc: Locale, count: usize) -> String {
+    match loc {
+        Locale::ZhHans => format!("已复制 {} 款应用资产清单 (Markdown) 到剪贴板", count),
+        Locale::En => format!(
+            "Copied Markdown inventory ({} {}) to clipboard",
+            count,
+            if count == 1 { "app" } else { "apps" }
+        ),
+    }
+}
+
+pub fn inventory_exported_csv_toast(loc: Locale, path: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已导出应用清单 CSV 至 {}", path),
+        Locale::En => format!("Exported apps CSV to {}", path),
+    }
+}
+
+pub fn inventory_action_err_toast(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("导出应用清单失败：{}", err),
+        Locale::En => format!("Failed to export inventory: {}", err),
+    }
+}
 
 pub fn filter_adoptable(loc: Locale, count: usize) -> String {
     match loc {
@@ -367,6 +404,21 @@ tr!(
     "安全画像与隐私排障",
     "Security Profile & Privacy"
 );
+tr!(btn_copy_diagnostics, "复制诊断", "Copy Diagnostics");
+
+pub fn diagnostics_copied_toast(loc: Locale, name: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已复制 {} 的排障诊断卡片到剪贴板", name),
+        Locale::En => format!("Copied diagnostics for {} to clipboard", name),
+    }
+}
+
+pub fn diagnostics_copy_err_toast(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("复制诊断信息失败：{}", err),
+        Locale::En => format!("Failed to copy diagnostics: {}", err),
+    }
+}
 tr!(
     no_hardened_runtime,
     "无 Hardened Runtime",

@@ -1,3 +1,5 @@
+pub mod report;
+
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
