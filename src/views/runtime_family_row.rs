@@ -403,94 +403,147 @@ impl AppCycleView {
                             exe_path: mem.exe_path.clone(),
                             proc_name: mem.name.clone(),
                         };
+                        let insp_pid = mem.pid;
+                        let insp_exe = mem.exe_path.clone();
+                        let insp_active =
+                            crate::views::runtime_page::focus_freeze::is_process_inspected(mem.pid);
                         div()
-                            .px(px(8.0))
-                            .py(px(3.0))
-                            .rounded(px(5.0))
                             .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .text_size(px(11.0))
+                            .flex_col()
+                            .gap(px(3.0))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
+                                    .px(px(8.0))
+                                    .py(px(3.0))
+                                    .rounded(px(5.0))
                                     .flex()
                                     .items_center()
-                                    .gap(px(7.0))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .w(px(62.0))
-                                            .flex_shrink_0()
-                                            .text_color(p.text_subtle)
-                                            .child(format!("PID {}", mem.pid)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_color(p.text_muted)
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .child(mem.name.clone()),
-                                    )
-                                    .when(mem.is_rosetta, |d| {
-                                        d.child(badge("Intel", p.warning_soft, p.warning))
-                                    })
-                                    .when(mem.is_frozen, |d| {
-                                        d.child(badge(
-                                            pick_for(loc, "冻结", "Frozen"),
-                                            p.warning_soft,
-                                            p.warning,
-                                        ))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
+                                    .justify_between()
                                     .gap(px(8.0))
+                                    .text_size(px(11.0))
                                     .child(
                                         div()
-                                            .text_color(p.text_subtle)
-                                            .child(format!("CPU {:.1}%", mem.cpu_pct)),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(64.0))
+                                            .flex_1()
+                                            .min_w(px(0.0))
                                             .flex()
-                                            .justify_end()
-                                            .text_color(p.text_muted)
-                                            .child(format_size(mem.footprint_bytes)),
+                                            .items_center()
+                                            .gap(px(7.0))
+                                            .overflow_hidden()
+                                            .child(
+                                                div()
+                                                    .w(px(62.0))
+                                                    .flex_shrink_0()
+                                                    .text_color(p.text_subtle)
+                                                    .child(format!("PID {}", mem.pid)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_color(p.text_muted)
+                                                    .overflow_hidden()
+                                                    .whitespace_nowrap()
+                                                    .child(mem.name.clone()),
+                                            )
+                                            .when(mem.is_rosetta, |d| {
+                                                d.child(badge("Intel", p.warning_soft, p.warning))
+                                            })
+                                            .when(mem.is_frozen, |d| {
+                                                d.child(badge(
+                                                    pick_for(loc, "冻结", "Frozen"),
+                                                    p.warning_soft,
+                                                    p.warning,
+                                                ))
+                                            }),
                                     )
-                                    .when(sub_can_kill, |d| {
-                                        d.child(
-                                            div()
-                                                .id(("rt-sub-kill", m_pid_id))
-                                                .cursor_pointer()
-                                                .px(px(6.0))
-                                                .py(px(1.5))
-                                                .rounded(px(4.0))
-                                                .bg(p.surface)
-                                                .border_1()
-                                                .border_color(p.border)
-                                                .hover(|s| {
-                                                    s.bg(p.danger_soft).border_color(p.danger)
-                                                })
-                                                .text_size(px(10.0))
-                                                .text_color(p.text_subtle)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.action_terminate_single_pid(
-                                                        m_target.clone(),
-                                                        false,
-                                                        SingleKillFollowUp::None,
-                                                        cx,
-                                                    );
-                                                }))
-                                                .child(pick_for(loc, "结束", "End")),
-                                        )
-                                    }),
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .child(
+                                                div()
+                                                    .text_color(p.text_subtle)
+                                                    .child(format!("CPU {:.1}%", mem.cpu_pct)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(64.0))
+                                                    .flex()
+                                                    .justify_end()
+                                                    .text_color(p.text_muted)
+                                                    .child(format_size(mem.footprint_bytes)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("rt-sub-inspect", m_pid_id))
+                                                    .cursor_pointer()
+                                                    .px(px(6.0))
+                                                    .py(px(1.5))
+                                                    .rounded(px(4.0))
+                                                    .bg(if insp_active {
+                                                        p.accent_soft
+                                                    } else {
+                                                        p.surface
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if insp_active {
+                                                        p.accent
+                                                    } else {
+                                                        p.border
+                                                    })
+                                                    .hover(|s| {
+                                                        s.bg(p.surface_hover).border_color(p.accent)
+                                                    })
+                                                    .text_size(px(10.0))
+                                                    .text_color(if insp_active {
+                                                        p.accent_text
+                                                    } else {
+                                                        p.text_subtle
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.trigger_inspect_process_pid(
+                                                            insp_pid,
+                                                            insp_exe.clone(),
+                                                            cx,
+                                                        );
+                                                    }))
+                                                    .child(pick_for(loc, "参数", "Inspect")),
+                                            )
+                                            .when(sub_can_kill, |d| {
+                                                d.child(
+                                                    div()
+                                                        .id(("rt-sub-kill", m_pid_id))
+                                                        .cursor_pointer()
+                                                        .px(px(6.0))
+                                                        .py(px(1.5))
+                                                        .rounded(px(4.0))
+                                                        .bg(p.surface)
+                                                        .border_1()
+                                                        .border_color(p.border)
+                                                        .hover(|s| {
+                                                            s.bg(p.danger_soft)
+                                                                .border_color(p.danger)
+                                                        })
+                                                        .text_size(px(10.0))
+                                                        .text_color(p.text_subtle)
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.action_terminate_single_pid(
+                                                                    m_target.clone(),
+                                                                    false,
+                                                                    SingleKillFollowUp::None,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                        .child(pick_for(loc, "结束", "End")),
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .when_some(
+                                self.render_inline_process_inspector(mem.pid, cx),
+                                |d, panel| d.child(panel),
                             )
                     }))
                     .when(extra > 0, |d| {

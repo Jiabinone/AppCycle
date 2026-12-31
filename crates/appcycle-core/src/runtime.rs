@@ -21,12 +21,18 @@ use crate::proc_protect::{is_standard_cli_or_system_binary, startup_program_matc
 use crate::runtime_control::prune_dead_frozen_pids;
 
 pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};
+#[path = "runtime/inspector.rs"]
+pub mod inspector;
 #[path = "runtime/report.rs"]
 mod report;
 pub use crate::runtime_control::{
     force_kill_family, format_port_endpoint, freeze_app_family, quit_family_graceful,
     recover_stale_frozen_processes_on_startup, registered_frozen_count, terminate_single_process,
     thaw_all_frozen_processes, thaw_app_family,
+};
+pub use inspector::{
+    HeavyFreezeCandidate, HeavyFreezePlan, ProcessInspectDetail, format_process_inspect_markdown,
+    inspect_process_detail, parse_ps_inspect_line, select_heavy_freeze_candidates,
 };
 pub use report::{
     RuntimeExportReport, RuntimeReportSummary, export_runtime_json_to_dir,

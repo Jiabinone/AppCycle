@@ -14,6 +14,8 @@ use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::RuntimeSubTab;
 use crate::ui::{badge, card, progress_bar, section_header};
 
+#[path = "runtime_page/focus_freeze.rs"]
+pub(crate) mod focus_freeze;
 #[path = "runtime_page/report_actions.rs"]
 mod report_actions;
 
@@ -424,6 +426,9 @@ impl AppCycleView {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
+                        .when(cur == RuntimeSubTab::Families, |d| {
+                            d.child(self.render_focus_freeze_button(cx))
+                        })
                         .child(self.render_runtime_report_actions(cx))
                         .child(
                             div()
