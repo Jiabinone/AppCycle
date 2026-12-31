@@ -648,7 +648,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "cleanup-item-peek-and-report-01",
@@ -677,47 +677,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "settings-profile-backup-and-restore-01",
-      "slug": "settings-profile-backup-and-restore",
-      "title": "配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环",
-      "commit_sha": "f3c22ff8c58428eacc22ae394bb8ff29f8d9ed7f",
-      "gate": "guards+check.sh",
-      "duration": "339.6s",
-      "touches_ui": true,
-      "summary": "完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清洗（拒高版本 schema_version、拒软链与 >1 MiB 文件、过滤 .. 与空白并去重小写、超长裁剪与数值/快捷键钳位），并在设置页新增中英文配置档案备份与恢复卡片（导出配置、导入配置完整应用同步与持久化、Finder 定位配置文件）。已通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量 348 个单测与 appcycle 二进制 settings_profile 单测，并生成已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "cleanup-item-peek-and-report-01",
-      "slug": "cleanup-item-peek-and-report",
-      "title": "系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出",
-      "commit_sha": "d281469f756397703206d8bf04ae2c70cdffa553",
-      "gate": "guards+check.sh",
-      "duration": "205.1s",
-      "touches_ui": true,
-      "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "discover-batch-install-queue-01",
-      "slug": "discover-batch-install-queue",
-      "title": "应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile",
-      "commit_sha": "1bba3504b53d0529e5ba3820d749cec80241fdb3",
-      "gate": "guards+check.sh",
-      "duration": "227.8s",
-      "touches_ui": true,
-      "summary": "完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views/discover_page.rs 与 src/views/discover_page/batch_queue.rs 实现跨搜索词卡片勾选、底部装机清单栏（清空、复制 Brewfile、串行静默批量安装、实时进度条与随时取消），通过 cargo fmt、scripts/verify_guards.sh、workspace clippy 及全部相关单元测试并导出已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
