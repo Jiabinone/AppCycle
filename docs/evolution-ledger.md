@@ -798,6 +798,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "runtime-open-files-and-single-proc-inspector-01",
+      "slug": "runtime-open-files-and-single-proc-inspector",
+      "title": "运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视",
+      "commit_sha": "6b5c54ecc1db55040a96b7115a8d2fced6e336ac",
+      "gate": "guards+check.sh",
+      "duration": "446.4s",
+      "touches_ui": true,
+      "summary": "完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open_files_panel.rs 与 focus_freeze.rs 接入按需扫描、卷宗锁定高亮徽章、Finder 定位与清单复制；在 runtime_family_row.rs 为单进程家族补充「检视 / Inspect」按钮与底部内联检视抽屉。已完成 fmt、verify_guards、workspace clippy、bin appcycle runtime_page（7 项通过）与 appcycle-core（492 项通过）验证，并提交导出与验证隔离增量 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -965,7 +978,9 @@
     "[system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。",
     "[migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。",
     "[migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。",
-    "[migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。"
+    "[migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。",
+    "[runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行",
+    "[runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进"
   ],
   "rounds": [
     {
@@ -1130,7 +1145,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "system-doctor-dashboard-01",
@@ -1157,9 +1172,36 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "runtime-open-files-and-single-proc-inspector-01",
+      "slug": "runtime-open-files-and-single-proc-inspector",
+      "title": "运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视",
+      "commit_sha": "6b5c54ecc1db55040a96b7115a8d2fced6e336ac",
+      "gate": "guards+check.sh",
+      "duration": "446.4s",
+      "touches_ui": true,
+      "summary": "完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open_files_panel.rs 与 focus_freeze.rs 接入按需扫描、卷宗锁定高亮徽章、Finder 定位与清单复制；在 runtime_family_row.rs 为单进程家族补充「检视 / Inspect」按钮与底部内联检视抽屉。已完成 fmt、verify_guards、workspace clippy、bin appcycle runtime_page（7 项通过）与 appcycle-core（492 项通过）验证，并提交导出与验证隔离增量 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "runtime-open-files-and-single-proc-inspector-01",
+      "slug": "runtime-open-files-and-single-proc-inspector",
+      "title": "运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视",
+      "commit_sha": "6b5c54ecc1db55040a96b7115a8d2fced6e336ac",
+      "gate": "guards+check.sh",
+      "duration": "446.4s",
+      "touches_ui": true,
+      "summary": "完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open_files_panel.rs 与 focus_freeze.rs 接入按需扫描、卷宗锁定高亮徽章、Finder 定位与清单复制；在 runtime_family_row.rs 为单进程家族补充「检视 / Inspect」按钮与底部内联检视抽屉。已完成 fmt、verify_guards、workspace clippy、bin appcycle runtime_page（7 项通过）与 appcycle-core（492 项通过）验证，并提交导出与验证隔离增量 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1168,10 +1210,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`20`
-- **已交付项数**：`62`
+- **已交付项数**：`63`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`156`
+- **待收官清零挂账数**：`158`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1238,6 +1280,7 @@ LEDGER_STATE_END -->
 | 60 | `storage-trend-forecast-and-compare-01` | 空间增长趋势消耗速率与满盘预测及双基线区间对比 | `48ad0744` | guards+check.sh | 375.8s | 完成单票 storage-trend-forecast-and-compare-01：在 appcycle-core::storage_trend::forecast 实现日均消耗速率、满盘 ETA 与分级、Top 3 日均增速应用排序、双基线正向归一化对比与双语格式化；在桌面端 storage_trend_view 接线预测卡片与「对比目标（当前实时 / 历史基线 B）」切换器（含 thread |
 | 61 | `system-doctor-dashboard-01` | 全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理 | `da82fc6b` | guards+check.sh | 415.8s | 已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、`count_doctor_findin |
 | 62 | `migration-full-stack-bundle-01` | 换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原 | `b6fcedfb` | guards+check.sh | 407.4s | 已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具 |
+| 63 | `runtime-open-files-and-single-proc-inspector-01` | 运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视 | `6b5c54ec` | guards+check.sh | 446.4s | 完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1396,6 +1439,8 @@ LEDGER_STATE_END -->
 154. [migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。
 155. [migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。
 156. [migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。
+157. [runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行
+158. [runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
