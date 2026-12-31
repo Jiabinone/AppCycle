@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 5,
+  "last_completed_round": 6,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -342,49 +342,19 @@
       "visual_qa": "PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS | visual_craft=3.18 | exit_code=0\n- cleanup",
       "delivered_total": 15,
       "at": "2026-12-31T21:12:51+08:00"
+    },
+    {
+      "round": 6,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）：\n1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exit_code=0；新增「复制诊断」「导出 JSON」",
+      "delivered_total": 18,
+      "at": "2026-12-31T21:21:20+08:00"
     }
   ],
   "cleanup_batches_done": 1,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "core-test-stability-and-export-helpers-cleanup-01",
-      "slug": "core-test-stability-and-export-helpers-cleanup",
-      "title": "Core 单测稳定性修复、导出辅助函数收敛与 doctor.rs 拆分",
-      "commit_sha": "f988d3aabc9202c4799a9c8b1b08600594ee2322",
-      "gate": "guards+core-fmt+clippy+test",
-      "duration": "247.5s",
-      "touches_ui": false,
-      "summary": "完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 escape_markdown_cell、format_compact_local_timestamp、compact_local_timestamp_now 与 unique_export_path 并收敛 history.rs、default_apps.rs、space_lens.rs、large_files/report.rs 的重复实现，同时为 history.rs 与 default_apps.rs 接入同秒连续导出防覆写机制与单测；所有护栏、rustfmt、clippy 及 appcycle-core 298 项单测全绿，已提交并导出验证隔离 bundle。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "extensions-orphan-audit-and-export-01",
-      "slug": "extensions-orphan-audit-and-export",
-      "title": "系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出",
-      "commit_sha": "679578f7f6539b3f63fd005b231f296ad8379403",
-      "gate": "guards+check.sh",
-      "duration": "349.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKind::Config 操作历史；完成 TDD 单元测试、clippy、fmt 与仓库护栏校验并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "migration-diff-report-and-checklist-01",
-      "slug": "migration-diff-report-and-checklist",
-      "title": "换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出",
-      "commit_sha": "dd7a8ccc0eaf1a7fbca38ee62998caf92f8d9fed",
-      "gate": "guards+check.sh",
-      "duration": "374.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制字符/ANSI/Markdown/shell 危险字符净化与合法 Homebrew 包名校验）以及 0o600 原子拒软链导出 export_migration_diff_markdown_to_dir / export_migration_diff_markdown_to_downloads，并通过 migration.rs 重导出；在 src/views/migration_actions.rs 新增 copy_migration_diff_markdown_action 与 export_migration_diff_markdown_action（写入 HistoryKind::Config 历史与 Toast）；在 src/views/migration_modal.rs 导入差异区新增分类差异胶囊条及「复制差异清单 / Copy Diff」「导出 Markdown / Export MD」紧凑按钮。已通过 verify_guards.sh、cargo fmt --check、workspace clippy（零警告）、appcycle-core 定向测试 3/3 与 --bin appcycle 编译测试，并已提交导出至 verified bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "migration-diff-report-and-checklist-01",
@@ -407,7 +377,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`5`
+- **最近完成轮次**：`6`
 - **已交付项数**：`18`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -506,3 +476,4 @@ LEDGER_STATE_END -->
 | R3 | 3 | PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）： 1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exi | 9 | `2026-12-31T20:53:33+08:00` |
 | R4 | 3 | PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；clea | 12 | `2026-12-31T21:01:24+08:00` |
 | R5 | 3 | PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS / visual_craft=3. | 15 | `2026-12-31T21:12:51+08:00` |
+| R6 | 3 | PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）： 1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exi | 18 | `2026-12-31T21:21:20+08:00` |
