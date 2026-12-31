@@ -581,6 +581,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "project-purge-sort-search-and-report-01",
+      "slug": "project-purge-sort-search-and-report",
+      "title": "开发者项目清理多维排序、陈旧智选与审计导出",
+      "commit_sha": "0fd26dff0c24d0580bafc6e8f9020594d028779e",
+      "gate": "guards+check.sh",
+      "duration": "248.2s",
+      "touches_ui": true,
+      "summary": "完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_purge_markdown（含 escape_markdown_cell 表格转义）及 0o600 防同秒覆写/拒软链的 export_purge_json_to_dir / export_purge_json_to_downloads，并附带完整单元测试；2) 在 src/views/purge_view/extra.rs 通过 OnceLock<Mutex<PurgeSortMode>> 持久化排序状态，提供带 whitespace_nowrap() 的排序胶囊、智选陈旧 ≥30天、复制报告与导出 JSON（记录 HistoryKind::Config）工具条，并最小化接线至 src/views/purge_view.rs；3) 全项 fmt、verify_guards.sh、workspace clippy（--no-deps -D warnings）及定向单测（appcycle-core project_purge 7/7、appcycle purge 2/2）全部通过，并已提交导出至 project-purge-sort-search-and-report-01.bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -710,7 +723,8 @@
     "[apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。",
     "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。",
     "[apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。",
-    "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。"
+    "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。",
+    "[project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。"
   ],
   "rounds": [
     {
@@ -835,9 +849,37 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "project-purge-sort-search-and-report-01",
+      "slug": "project-purge-sort-search-and-report",
+      "title": "开发者项目清理多维排序、陈旧智选与审计导出",
+      "commit_sha": "0fd26dff0c24d0580bafc6e8f9020594d028779e",
+      "gate": "guards+check.sh",
+      "duration": "248.2s",
+      "touches_ui": true,
+      "summary": "完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_purge_markdown（含 escape_markdown_cell 表格转义）及 0o600 防同秒覆写/拒软链的 export_purge_json_to_dir / export_purge_json_to_downloads，并附带完整单元测试；2) 在 src/views/purge_view/extra.rs 通过 OnceLock<Mutex<PurgeSortMode>> 持久化排序状态，提供带 whitespace_nowrap() 的排序胶囊、智选陈旧 ≥30天、复制报告与导出 JSON（记录 HistoryKind::Config）工具条，并最小化接线至 src/views/purge_view.rs；3) 全项 fmt、verify_guards.sh、workspace clippy（--no-deps -D warnings）及定向单测（appcycle-core project_purge 7/7、appcycle purge 2/2）全部通过，并已提交导出至 project-purge-sort-search-and-report-01.bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "project-purge-sort-search-and-report-01",
+      "slug": "project-purge-sort-search-and-report",
+      "title": "开发者项目清理多维排序、陈旧智选与审计导出",
+      "commit_sha": "0fd26dff0c24d0580bafc6e8f9020594d028779e",
+      "gate": "guards+check.sh",
+      "duration": "248.2s",
+      "touches_ui": true,
+      "summary": "完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_purge_markdown（含 escape_markdown_cell 表格转义）及 0o600 防同秒覆写/拒软链的 export_purge_json_to_dir / export_purge_json_to_downloads，并附带完整单元测试；2) 在 src/views/purge_view/extra.rs 通过 OnceLock<Mutex<PurgeSortMode>> 持久化排序状态，提供带 whitespace_nowrap() 的排序胶囊、智选陈旧 ≥30天、复制报告与导出 JSON（记录 HistoryKind::Config）工具条，并最小化接线至 src/views/purge_view.rs；3) 全项 fmt、verify_guards.sh、workspace clippy（--no-deps -D warnings）及定向单测（appcycle-core project_purge 7/7、appcycle purge 2/2）全部通过，并已提交导出至 project-purge-sort-search-and-report-01.bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -846,10 +888,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`15`
-- **已交付项数**：`45`
+- **已交付项数**：`46`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`118`
+- **待收官清零挂账数**：`119`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -899,6 +941,7 @@ LEDGER_STATE_END -->
 | 43 | `space-lens-breakdown-and-top-files-01` | 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视 | `c289a1b5` | guards+check.sh | 319.0s | 完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files  |
 | 44 | `apps-bulk-select-and-batch-uninstall-01` | 应用管理页多选模式：批量安全卸载队列与选中清单导出 | `b8ffd783` | guards+check.sh | 626.8s | 已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps |
 | 45 | `apfs-snapshots-retention-prune-01` | APFS 本地快照保留策略批量裁剪工作台 | `575bc51b` | guards+check.sh | 279.3s | 已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、wo |
+| 46 | `project-purge-sort-search-and-report-01` | 开发者项目清理多维排序、陈旧智选与审计导出 | `0fd26dff` | guards+check.sh | 248.2s | 完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_p |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1019,6 +1062,7 @@ LEDGER_STATE_END -->
 116. [apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。
 117. [apfs-snapshots-retention-prune-01] 合入主仓后可统一执行全量 ./scripts/check.sh 及 Zero-Hijack 后台视觉验收（检查深浅色主题与中英文下策略胶囊、预览文案与内联确认条渲染）。
 118. [apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。
+119. [project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
