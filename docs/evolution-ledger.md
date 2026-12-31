@@ -330,7 +330,7 @@
     }
   ],
   "cleanup_batches_done": 1,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "core-test-stability-and-export-helpers-cleanup-01",
@@ -357,47 +357,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "runtime-snapshot-report-and-cli-export-01",
-      "slug": "runtime-snapshot-report-and-cli-export",
-      "title": "运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持",
-      "commit_sha": "25aea3d02caa8f6c291b7bc8598487a414c0bd02",
-      "gate": "guards+check.sh",
-      "duration": "405.2s",
-      "touches_ui": true,
-      "summary": "完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o600 防软链原子 JSON 导出；在桌面端 runtime_page/report_actions.rs 与 runtime_page.rs 接入「复制诊断」和「导出 JSON」按钮（含操作历史与双语 Toast）；在 cli_runtime.rs 接入 `--markdown` 与 `--json` 互斥校验及单元测试。已提交 (0cf8bff5b3a3dde6f518aa0d252d6fe491570338) 并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "apps-inventory-report-and-diagnostics-01",
-      "slug": "apps-inventory-report-and-diagnostics",
-      "title": "应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制",
-      "commit_sha": "7380542a72bc7b11e0d96bc6153dbde00835a942",
-      "gate": "guards+check.sh",
-      "duration": "548.9s",
-      "touches_ui": true,
-      "summary": "Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and formula injection defense, export_apps_inventory_csv_to_dir/to_downloads with 0o600 atomic nofollow writes and symlink rejection, format_app_diagnostics_markdown with/without AppSecurityProfile), wired bilingual UI and actions in src/i18n/apps.rs, src/views/apps_page.rs, and src/views/app_detail_extra.rs. Verified cargo fmt --all -- --check, scripts/verify_guards.sh, workspace clippy --no-deps -- -D warnings, appcycle-core scanner::report (4/4) and full core suite (283/284, 1 unrelated worktree cwd test), --bin appcycle (40/40), and created/verified git bundle at /Users/jiabinfeng/.gemini/antigravity/brain/5bb40c99-564a-49d1-b097-dff91c287d23/scratch/bundles/apps-inventory-report-and-diagnostics-01.bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "extensions-orphan-audit-and-export-01",
-      "slug": "extensions-orphan-audit-and-export",
-      "title": "系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出",
-      "commit_sha": "679578f7f6539b3f63fd005b231f296ad8379403",
-      "gate": "guards+check.sh",
-      "duration": "349.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKind::Config 操作历史；完成 TDD 单元测试、clippy、fmt 与仓库护栏校验并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
