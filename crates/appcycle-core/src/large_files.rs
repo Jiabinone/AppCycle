@@ -14,6 +14,7 @@ use crate::trash::move_to_trash;
 
 pub mod duplicates;
 pub mod filter;
+pub mod folders;
 pub mod report;
 
 const MAX_SCAN_DEPTH: usize = 10;

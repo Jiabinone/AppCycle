@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use appcycle_core::fs_utils::expand_home;
+use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::{
     LargeFileItem, LargeFileKind, default_large_file_roots, remove_large_files, scan_large_files,
     scan_large_files_in_custom_dir,
@@ -20,10 +21,15 @@ use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 mod actions;
 mod duplicates;
+mod hotspots;
 use actions::{STALE_FILE_MIN_DAYS, visible_large_file_items, visible_large_file_paths_for_remove};
 use duplicates::{
     DuplicateLookup, build_duplicate_lookup, render_duplicate_row_badge,
     render_duplicate_summary_banner,
+};
+use hotspots::{
+    active_folder_filter, count_duplicate_items, duplicate_path_set, is_duplicates_only,
+    reconcile_filters_for_report, render_duplicates_only_pill, render_folder_hotspots_bar,
 };
 
 const ALL_KINDS: &[LargeFileKind] = &[
@@ -67,7 +73,11 @@ fn kind_colors(kind: LargeFileKind, p: Palette) -> (Rgba, Rgba) {
     }
 }
 
-fn filter_pill_shell(id: impl Into<gpui::ElementId>, active: bool, p: Palette) -> Stateful<Div> {
+pub(super) fn filter_pill_shell(
+    id: impl Into<gpui::ElementId>,
+    active: bool,
+    p: Palette,
+) -> Stateful<Div> {
     div()
         .id(id)
         .cursor_pointer()
@@ -84,6 +94,7 @@ fn filter_pill_shell(id: impl Into<gpui::ElementId>, active: bool, p: Palette) -
             FontWeight::NORMAL
         })
         .text_color(if active { p.accent_text } else { p.text_muted })
+        .whitespace_nowrap()
 }
 
 fn secondary_btn_shell(id: &'static str, enabled: bool, p: Palette) -> Stateful<Div> {
@@ -141,6 +152,7 @@ impl AppCycleView {
                         {
                             view.roadmap.large_files.kind_filter = None;
                         }
+                        reconcile_filters_for_report(&report);
                         view.roadmap.large_files.report = Some(report);
                         view.roadmap.large_files.scanned_once = true;
                     }
@@ -371,15 +383,36 @@ impl AppCycleView {
         let all_visible_selected = !visible_paths.is_empty()
             && visible_paths.iter().all(|x| st.selected_paths.contains(x));
 
+        let active_folder = active_folder_filter();
+        let dup_only = is_duplicates_only();
+        let dup_groups = st
+            .report
+            .as_ref()
+            .map(|r| r.duplicate_groups.as_slice())
+            .unwrap_or(&[]);
+        let dup_paths = duplicate_path_set(dup_groups);
+        let dup_total = count_duplicate_items(all_items, &dup_paths);
+
         let stale_total = all_items
             .iter()
-            .filter(|i| i.age_days >= STALE_FILE_MIN_DAYS)
+            .filter(|i| {
+                i.age_days >= STALE_FILE_MIN_DAYS
+                    && active_folder
+                        .as_deref()
+                        .is_none_or(|f| item_matches_folder(i, f))
+                    && (!dup_only || dup_paths.contains(&i.abs_path))
+            })
             .count();
-        let base_count = if st.stale_only {
-            stale_total
-        } else {
-            all_items.len()
-        };
+        let base_count = all_items
+            .iter()
+            .filter(|i| {
+                (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
+                    && active_folder
+                        .as_deref()
+                        .is_none_or(|f| item_matches_folder(i, f))
+                    && (!dup_only || dup_paths.contains(&i.abs_path))
+            })
+            .count();
         let kind_counts: Vec<(LargeFileKind, usize)> = ALL_KINDS
             .iter()
             .copied()
@@ -387,7 +420,12 @@ impl AppCycleView {
                 let cnt = all_items
                     .iter()
                     .filter(|i| {
-                        i.kind == kind && (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
+                        i.kind == kind
+                            && (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
+                            && active_folder
+                                .as_deref()
+                                .is_none_or(|f| item_matches_folder(i, f))
+                            && (!dup_only || dup_paths.contains(&i.abs_path))
                     })
                     .count();
                 (cnt > 0).then_some((kind, cnt))
@@ -631,6 +669,10 @@ impl AppCycleView {
                     .child(i18n::filter_stale(loc, stale_total)),
             )
             .children(
+                (!dup_groups.is_empty())
+                    .then(|| render_duplicates_only_pill(dup_total, dup_only, loc, p, cx)),
+            )
+            .children(
                 kind_counts
                     .into_iter()
                     .enumerate()
@@ -644,12 +686,10 @@ impl AppCycleView {
                     }),
             );
 
-        let dup_groups = st
-            .report
-            .as_ref()
-            .map(|r| r.duplicate_groups.as_slice())
-            .unwrap_or(&[]);
         let dup_lookup = build_duplicate_lookup(dup_groups);
+        let hotspots_bar = (!st.loading)
+            .then(|| render_folder_hotspots_bar(all_items, active_folder.as_deref(), loc, p, cx))
+            .flatten();
         let dup_banner = (!st.loading && !dup_groups.is_empty())
             .then(|| render_duplicate_summary_banner(dup_groups, loc, p, cx));
 
@@ -660,7 +700,10 @@ impl AppCycleView {
                 i18n::empty_state(
                     loc,
                     st.scanned_once,
-                    st.kind_filter.is_some() || st.stale_only,
+                    st.kind_filter.is_some()
+                        || st.stale_only
+                        || active_folder.is_some()
+                        || dup_only,
                     min_mb,
                 )
             };
@@ -697,6 +740,7 @@ impl AppCycleView {
             .gap(px(10.0))
             .child(control_card)
             .child(filter_bar)
+            .children(hotspots_bar)
             .children(dup_banner)
             .child(
                 div()

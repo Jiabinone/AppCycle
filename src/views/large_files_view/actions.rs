@@ -1,5 +1,6 @@
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::large_files::LargeFileItem;
+use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::report::{
     export_large_files_markdown_to_downloads, format_large_files_markdown,
 };
@@ -7,23 +8,41 @@ use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::project_purge::pick_directory_path;
 use gpui::Context;
 
+use super::hotspots::{
+    active_folder_filter, duplicate_path_set, is_duplicates_only, reset_hotspot_filters,
+};
 use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, large_files as i18n};
 use crate::views::roadmap_state::LargeFilesUiState;
 
 pub(super) const STALE_FILE_MIN_DAYS: u32 = 180;
 
-pub(super) fn visible_large_file_items(st: &LargeFilesUiState) -> Vec<LargeFileItem> {
+pub(super) fn filter_large_file_items(
+    st: &LargeFilesUiState,
+    folder_filter: Option<&str>,
+    duplicates_only: bool,
+) -> Vec<LargeFileItem> {
     let all_items = st
         .report
         .as_ref()
         .map(|r| r.items.as_slice())
         .unwrap_or(&[]);
+    let dup_paths = if duplicates_only {
+        st.report
+            .as_ref()
+            .map(|r| duplicate_path_set(&r.duplicate_groups))
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
+
     let mut visible: Vec<LargeFileItem> = all_items
         .iter()
         .filter(|i| {
             st.kind_filter.is_none_or(|k| i.kind == k)
                 && (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
+                && folder_filter.is_none_or(|folder| item_matches_folder(i, folder))
+                && (!duplicates_only || dup_paths.contains(&i.abs_path))
         })
         .cloned()
         .collect();
@@ -40,6 +59,11 @@ pub(super) fn visible_large_file_items(st: &LargeFilesUiState) -> Vec<LargeFileI
         .then_with(|| a.abs_path.cmp(&b.abs_path))
     });
     visible
+}
+
+pub(super) fn visible_large_file_items(st: &LargeFilesUiState) -> Vec<LargeFileItem> {
+    let folder = active_folder_filter();
+    filter_large_file_items(st, folder.as_deref(), is_duplicates_only())
 }
 
 pub(super) fn visible_large_file_paths_for_remove(st: &LargeFilesUiState) -> Vec<String> {
@@ -69,6 +93,7 @@ impl AppCycleView {
                 view.roadmap.large_files.custom_root = Some(short);
                 view.roadmap.large_files.selected_paths.clear();
                 view.roadmap.large_files.kind_filter = None;
+                reset_hotspot_filters();
                 view.trigger_large_files_scan(cx);
             });
         })
@@ -82,6 +107,7 @@ impl AppCycleView {
         self.roadmap.large_files.custom_root = None;
         self.roadmap.large_files.selected_paths.clear();
         self.roadmap.large_files.kind_filter = None;
+        reset_hotspot_filters();
         self.trigger_large_files_scan(cx);
     }
 
@@ -131,14 +157,22 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::large_files_view::hotspots::{set_folder_filter, toggle_duplicates_only};
+    use appcycle_core::large_files::duplicates::DuplicateFileGroup;
     use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 
-    fn make_item(name: &str, kind: LargeFileKind, size_bytes: u64, age_days: u32) -> LargeFileItem {
+    fn make_item_in(
+        folder: &str,
+        name: &str,
+        kind: LargeFileKind,
+        size_bytes: u64,
+        age_days: u32,
+    ) -> LargeFileItem {
         LargeFileItem {
             id: 1,
             name: name.into(),
-            path: format!("~/Models/{name}"),
-            abs_path: format!("/Users/demo/Models/{name}"),
+            path: format!("{folder}/{name}"),
+            abs_path: format!("{folder}/{name}"),
             kind,
             size_bytes,
             age_days,
@@ -147,8 +181,13 @@ mod tests {
         }
     }
 
+    fn make_item(name: &str, kind: LargeFileKind, size_bytes: u64, age_days: u32) -> LargeFileItem {
+        make_item_in("/Users/demo/Models", name, kind, size_bytes, age_days)
+    }
+
     #[test]
     fn visible_items_and_remove_paths_respect_stale_and_kind_filters() {
+        reset_hotspot_filters();
         let fresh_ai = make_item("fresh.gguf", LargeFileKind::AiModel, 500, 179);
         let stale_ai = make_item("stale.gguf", LargeFileKind::AiModel, 300, 180);
         let stale_vid = make_item("old.mp4", LargeFileKind::Video, 900, 240);
@@ -191,5 +230,119 @@ mod tests {
             visible_large_file_paths_for_remove(&st),
             vec![stale_ai.abs_path.clone()]
         );
+    }
+
+    #[test]
+    fn visible_items_and_remove_paths_combine_folder_duplicates_kind_and_stale() {
+        reset_hotspot_filters();
+        let dl_dup_stale = make_item_in(
+            "/Users/demo/Downloads",
+            "dup.gguf",
+            LargeFileKind::AiModel,
+            800,
+            200,
+        );
+        let dl_dup_fresh = make_item_in(
+            "/Users/demo/Downloads",
+            "dup-fresh.gguf",
+            LargeFileKind::AiModel,
+            700,
+            10,
+        );
+        let dl_unique_stale = make_item_in(
+            "/Users/demo/Downloads",
+            "unique.gguf",
+            LargeFileKind::AiModel,
+            950,
+            220,
+        );
+        let mv_dup_stale = make_item_in(
+            "/Users/demo/Movies",
+            "dup-copy.gguf",
+            LargeFileKind::AiModel,
+            800,
+            250,
+        );
+        let dl_dup_vid = make_item_in(
+            "/Users/demo/Downloads",
+            "clip.mp4",
+            LargeFileKind::Video,
+            600,
+            210,
+        );
+        let mv_dup_vid = make_item_in(
+            "/Users/demo/Movies",
+            "clip-copy.mp4",
+            LargeFileKind::Video,
+            600,
+            210,
+        );
+
+        let mut st = LargeFilesUiState {
+            min_mb: 100,
+            stale_only: false,
+            report: Some(LargeFilesReport {
+                roots: vec!["~/Downloads".into(), "~/Movies".into()],
+                min_bytes: 100 * 1024 * 1024,
+                scanned_files: 6,
+                truncated: false,
+                total_bytes: 4450,
+                items: vec![
+                    dl_dup_stale.clone(),
+                    dl_dup_fresh.clone(),
+                    dl_unique_stale.clone(),
+                    mv_dup_stale.clone(),
+                    dl_dup_vid.clone(),
+                    mv_dup_vid.clone(),
+                ],
+                duplicate_groups: vec![
+                    DuplicateFileGroup {
+                        group_id: 1,
+                        size_bytes: 800,
+                        paths: vec![dl_dup_stale.abs_path.clone(), mv_dup_stale.abs_path.clone()],
+                        keep_path: dl_dup_stale.abs_path.clone(),
+                        redundant_paths: vec![mv_dup_stale.abs_path.clone()],
+                        reclaimable_bytes: 800,
+                    },
+                    DuplicateFileGroup {
+                        group_id: 2,
+                        size_bytes: 700,
+                        paths: vec![dl_dup_fresh.abs_path.clone()],
+                        keep_path: dl_dup_fresh.abs_path.clone(),
+                        redundant_paths: Vec::new(),
+                        reclaimable_bytes: 0,
+                    },
+                    DuplicateFileGroup {
+                        group_id: 3,
+                        size_bytes: 600,
+                        paths: vec![dl_dup_vid.abs_path.clone(), mv_dup_vid.abs_path.clone()],
+                        keep_path: dl_dup_vid.abs_path.clone(),
+                        redundant_paths: vec![mv_dup_vid.abs_path.clone()],
+                        reclaimable_bytes: 600,
+                    },
+                ],
+            }),
+            ..Default::default()
+        };
+
+        for item in st.report.as_ref().expect("report").items.iter() {
+            st.selected_paths.insert(item.abs_path.clone());
+        }
+
+        // Folder = Downloads + duplicates_only + kind = AiModel + stale_only
+        set_folder_filter(Some("/Users/demo/Downloads".into()));
+        toggle_duplicates_only();
+        st.kind_filter = Some(LargeFileKind::AiModel);
+        st.stale_only = true;
+
+        let visible = visible_large_file_items(&st);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].abs_path, dl_dup_stale.abs_path);
+        assert_eq!(
+            visible_large_file_paths_for_remove(&st),
+            vec![dl_dup_stale.abs_path.clone()]
+        );
+
+        reset_hotspot_filters();
     }
 }
