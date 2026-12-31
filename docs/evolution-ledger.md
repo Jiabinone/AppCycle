@@ -846,6 +846,22 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "ui-modularize-esc-consistency-and-palette-01",
+      "slug": "ui-modularize-esc-consistency-and-palette",
+      "title": "UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐",
+      "commit_sha": "ff9852b2a52a4299d438c45bb1b7dfeb125b7f60",
+      "gate": "guards+check.sh",
+      "duration": "246.6s",
+      "touches_ui": true,
+      "summary": "已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 clear_bundle_import_state()）的状态一致性，并在 adopt_actions.rs 重开批量接管弹窗时调用 adopt_modal::reset_adopt_strategy_filter()；在 command_palette.rs 与 command_palette_actions.rs 补齐 UniversalSlim、SleepBlockers 与 SystemDoctor 三枚中英文双语直达命令及单测，已通过仓库护栏、fmt、workspace clippy 及全部 153 项 appcycle 单元测试，并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps",
+        "--nav startup",
+        "--nav runtime",
+        "--nav settings"
+      ]
     }
   ],
   "blacklist": [
@@ -1021,7 +1037,10 @@
     "[core-guards-modularize-and-formula-fix-01] scripts/verify_guards.sh 的第 3 项检查仅按文件名 starts_with(\"tests\") 跳过单测文件，本票通过给 *_tests.rs 顶部保留 #[cfg(test)] 保持兼容；后续若需统一支持 *_tests.rs 命名约定，可在专门护栏票中扩展 verify_guards.sh。",
     "[updates-toolchain-inventory-drawer-01] 若用户先展开抽屉再等待后台在线检查更新完成，需点击抽屉右上角「刷新」以同步最新的 target_version；后续可考虑在 updates 变更时自动触发一次轻量化重关联。",
     "[updates-toolchain-inventory-drawer-01] Rustup 由 inspect_installed_toolchains 单独计数，而 collect_all_installed_tools 仅探测各语言包清单，因此点击 Rustup 徽章时会显示空筛选提示并提供「全部」复位按钮。",
-    "[updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。"
+    "[updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。",
+    "[ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。",
+    "[ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。",
+    "[ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。"
   ],
   "rounds": [
     {
@@ -1201,9 +1220,26 @@
       "at": "2026-12-31T23:50:23+08:00"
     }
   ],
-  "cleanup_batches_done": 5,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "cleanup_batches_done": 6,
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "ui-modularize-esc-consistency-and-palette-01",
+      "slug": "ui-modularize-esc-consistency-and-palette",
+      "title": "UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐",
+      "commit_sha": "ff9852b2a52a4299d438c45bb1b7dfeb125b7f60",
+      "gate": "guards+check.sh",
+      "duration": "246.6s",
+      "touches_ui": true,
+      "summary": "已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 clear_bundle_import_state()）的状态一致性，并在 adopt_actions.rs 重开批量接管弹窗时调用 adopt_modal::reset_adopt_strategy_filter()；在 command_palette.rs 与 command_palette_actions.rs 补齐 UniversalSlim、SleepBlockers 与 SystemDoctor 三枚中英文双语直达命令及单测，已通过仓库护栏、fmt、workspace clippy 及全部 153 项 appcycle 单元测试，并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps",
+        "--nav startup",
+        "--nav runtime",
+        "--nav settings"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "runtime-open-files-and-single-proc-inspector-01",
@@ -1230,6 +1266,22 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "ui-modularize-esc-consistency-and-palette-01",
+      "slug": "ui-modularize-esc-consistency-and-palette",
+      "title": "UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐",
+      "commit_sha": "ff9852b2a52a4299d438c45bb1b7dfeb125b7f60",
+      "gate": "guards+check.sh",
+      "duration": "246.6s",
+      "touches_ui": true,
+      "summary": "已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 clear_bundle_import_state()）的状态一致性，并在 adopt_actions.rs 重开批量接管弹窗时调用 adopt_modal::reset_adopt_strategy_filter()；在 command_palette.rs 与 command_palette_actions.rs 补齐 UniversalSlim、SleepBlockers 与 SystemDoctor 三枚中英文双语直达命令及单测，已通过仓库护栏、fmt、workspace clippy 及全部 153 项 appcycle 单元测试，并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav apps",
+        "--nav startup",
+        "--nav runtime",
+        "--nav settings"
+      ]
     }
   ]
 }
@@ -1240,10 +1292,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`22`
-- **已交付项数**：`66`
+- **已交付项数**：`67`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`164`
+- **待收官清零挂账数**：`167`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1314,6 +1366,7 @@ LEDGER_STATE_END -->
 | 64 | `cli-ports-exposure-and-sleep-blockers-01` | 无头 CLI 运行态深度运维：端口暴露审计/批量释放与休眠拦截排查 | `a7988cf6` | guards+check.sh | 355.0s | 已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出： 1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep-blockers [--actionab |
 | 65 | `core-guards-modularize-and-formula-fix-01` | Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固 | `3bdf2d9d` | guards+core-fmt+clippy+test | 287.9s | 完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula |
 | 66 | `updates-toolchain-inventory-drawer-01` | 软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出 | `3891f6c2` | guards+check.sh | 472.0s | 已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packages、filter_toolchain_ |
+| 67 | `ui-modularize-esc-consistency-and-palette-01` | UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐 | `ff9852b2` | guards+check.sh | 246.6s | 已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1480,6 +1533,9 @@ LEDGER_STATE_END -->
 162. [updates-toolchain-inventory-drawer-01] 若用户先展开抽屉再等待后台在线检查更新完成，需点击抽屉右上角「刷新」以同步最新的 target_version；后续可考虑在 updates 变更时自动触发一次轻量化重关联。
 163. [updates-toolchain-inventory-drawer-01] Rustup 由 inspect_installed_toolchains 单独计数，而 collect_all_installed_tools 仅探测各语言包清单，因此点击 Rustup 徽章时会显示空筛选提示并提供「全部」复位按钮。
 164. [updates-toolchain-inventory-drawer-01] 本隔离分支按契约未执行打包与 Zero-Hijack 截图，合入主仓后需通过 --nav updates 验收中英文与深浅色排版。
+165. [ui-modularize-esc-consistency-and-palette-01] src/views/command_palette_actions.rs 当前为 788 行（已满足 <= 800 行红线），后续若继续扩展命令表或单测，建议将 #[cfg(test)] 拆至独立测试文件。
+166. [ui-modularize-esc-consistency-and-palette-01] src/views/runtime_page/sleep_blockers.rs 做了 1 行最小接线改动（将 trigger_refresh_sleep_blockers 可见性从 pub(super) 调整为 pub(crate)），供 command_palette.rs 调用。
+167. [ui-modularize-esc-consistency-and-palette-01] 换机迁移弹窗 Esc 清理与真实窗口交互渲染（Zero-Hijack / Peekaboo）按契约留待合入主仓后统一视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
