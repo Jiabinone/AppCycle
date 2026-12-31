@@ -20,6 +20,8 @@ pub(crate) mod focus_freeze;
 mod report_actions;
 #[path = "runtime_page/sleep_blockers.rs"]
 mod sleep_blockers;
+#[path = "runtime_page/telemetry_sparkline.rs"]
+pub(crate) mod telemetry_sparkline;
 
 impl AppCycleView {
     pub(crate) fn render_runtime_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -232,7 +234,8 @@ impl AppCycleView {
                         &format_size(mem.wired_bytes),
                         &format_size(mem.compressed_bytes),
                     )),
-            );
+            )
+            .child(telemetry_sparkline::render_mem_sparkline_footer(p, loc));
 
         let swap_color = if mem.swap_used_bytes >= 4 * 1024 * 1024 * 1024 {
             p.danger
@@ -284,7 +287,8 @@ impl AppCycleView {
                         loc,
                         &format_size(mem.cached_files_bytes),
                     )),
-            );
+            )
+            .child(telemetry_sparkline::render_swap_sparkline_footer(p, loc));
 
         let reg_frozen = appcycle_core::runtime::registered_frozen_count();
         let frozen_cnt = snap.frozen_family_count.max(usize::from(reg_frozen > 0));
@@ -323,35 +327,51 @@ impl AppCycleView {
                     .items_center()
                     .justify_between()
                     .gap(px(6.0))
-                    .child(div().text_size(px(11.0)).text_color(p.text_subtle).child(
-                        i18n_rt::card_topo_sub(
-                            loc,
-                            snap.orphans.len(),
-                            self.runtime.ports_scanned,
-                            snap.ports.len(),
-                        ),
-                    ))
-                    .when(frozen_cnt > 0, |d| {
-                        d.child(
-                            div()
-                                .id("btn-thaw-all-runtime")
-                                .cursor_pointer()
-                                .px(px(8.0))
-                                .py(px(3.0))
-                                .rounded(px(6.0))
-                                .bg(p.warning_soft)
-                                .border_1()
-                                .border_color(p.warning)
-                                .text_size(px(10.0))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.warning)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.action_thaw_all_families(cx);
-                                }))
-                                .child(i18n_rt::btn_thaw_all(loc, frozen_cnt)),
-                        )
-                    }),
-            );
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(10.0))
+                            .text_color(p.text_subtle)
+                            .child(i18n_rt::card_topo_sub(
+                                loc,
+                                snap.orphans.len(),
+                                self.runtime.ports_scanned,
+                                snap.ports.len(),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .when(frozen_cnt > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id("btn-thaw-all-runtime")
+                                        .cursor_pointer()
+                                        .px(px(8.0))
+                                        .py(px(3.0))
+                                        .rounded(px(6.0))
+                                        .bg(p.warning_soft)
+                                        .border_1()
+                                        .border_color(p.warning)
+                                        .text_size(px(10.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.warning)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.action_thaw_all_families(cx);
+                                        }))
+                                        .child(i18n_rt::btn_thaw_all(loc, frozen_cnt)),
+                                )
+                            })
+                            .child(self.render_copy_trend_button(cx)),
+                    ),
+            )
+            .child(telemetry_sparkline::render_cpu_sparkline_footer(p, loc));
 
         div()
             .grid()

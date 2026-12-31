@@ -271,6 +271,7 @@ impl AppCycleView {
 
                 let _ = this.update(cx, |view, cx| {
                     view.runtime.snapshot.memory = mem;
+                    crate::views::runtime_page::telemetry_sparkline::record_memory_probe(mem);
                     view.sync_tray_status(cx);
                     if !view.settings.notify_memory_pressure
                         || mem.pressure != MemoryPressure::Critical
@@ -365,6 +366,7 @@ impl AppCycleView {
                     }
                 }
 
+                crate::views::runtime_page::telemetry_sparkline::record_runtime_snapshot(&s);
                 view.apply_runtime_snapshot(s, cx);
                 if let Some(queued_ports) = view.runtime.pending_refresh_ports.take() {
                     view.refresh_runtime_now(queued_ports, cx);
