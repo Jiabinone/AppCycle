@@ -13,12 +13,14 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
+mod batch_bookmarks;
 mod breakdown_ui;
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, cleanup as i18n, current_locale, pick_for};
 use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
+use batch_bookmarks::{retain_existing_entries, sync_batch_root};
 use breakdown_ui::{current_space_filter, invalidate_top_files_cache, sync_top_files_root};
 
 impl AppCycleView {
@@ -27,6 +29,7 @@ impl AppCycleView {
             return;
         }
         sync_top_files_root(&root_path);
+        sync_batch_root(&root_path);
         self.roadmap.space.loading = true;
         self.roadmap.space.current_root = root_path.clone();
         self.roadmap.space.error = None;
@@ -42,6 +45,8 @@ impl AppCycleView {
                 match res {
                     Ok(snap) => {
                         sync_top_files_root(&snap.root_path);
+                        sync_batch_root(&snap.root_path);
+                        retain_existing_entries(&snap.entries);
                         view.roadmap.space.current_root = snap.root_path.clone();
                         view.roadmap.space.snapshot = Some(snap);
                     }
@@ -191,6 +196,7 @@ impl AppCycleView {
         let p = self.p();
         let st = &self.roadmap.space;
         let presets = preset_space_roots();
+        let preset_paths: Vec<String> = presets.iter().map(|(_, rp)| rp.clone()).collect();
         let cur_root = if st.current_root.is_empty() {
             "~".to_string()
         } else {
@@ -305,6 +311,11 @@ impl AppCycleView {
                                             }))
                                             .child(lbl)
                                     }))
+                                    .children(self.render_space_bookmarks_pills(
+                                        &cur_root,
+                                        &preset_paths,
+                                        cx,
+                                    ))
                                     .child(
                                         div()
                                             .id("btn-space-pick-dir")
@@ -499,6 +510,12 @@ impl AppCycleView {
                     .filter(|_| !st.loading && st.error.is_none())
                     .map(|snap| self.render_space_breakdown_and_toolbar(snap, cx)),
             )
+            .children(
+                st.snapshot
+                    .as_ref()
+                    .filter(|_| !st.loading && st.error.is_none())
+                    .and_then(|snap| self.render_space_batch_bar(snap, cx)),
+            )
             .child(
                 div()
                     .id("space-list-scroll")
@@ -582,6 +599,7 @@ impl AppCycleView {
                                             .items_center()
                                             .justify_between()
                                             .gap(px(10.0))
+                                            .child(self.render_space_row_checkbox(i, &e, cx))
                                             .child(
                                                 div()
                                                     .id(("space-open", i))

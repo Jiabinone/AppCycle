@@ -2,8 +2,15 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod batch_ops;
 pub mod breakdown;
 
+pub use batch_ops::{
+    MAX_SPACE_BOOKMARKS, SpaceBatchDeleteReport, SpaceBatchPlan, SpaceBookmark, add_space_bookmark,
+    delete_space_entries_batch, load_space_bookmarks, load_space_bookmarks_from,
+    normalize_space_bookmark_path, plan_space_batch_delete, remove_space_bookmark,
+    save_space_bookmarks, save_space_bookmarks_to, space_bookmarks_path,
+};
 pub use breakdown::{
     SpaceBreakdown, SpaceCategory, SpaceCategoryBucket, SpaceEntryFilter, SpaceTopFile,
     analyze_space_breakdown, filter_space_entries, scan_dir_top_files,
