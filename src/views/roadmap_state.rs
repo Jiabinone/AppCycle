@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use appcycle_core::apfs_snapshots::ApfsSnapshotsReport;
 use appcycle_core::brew_manage::BrewInventory;
 use appcycle_core::default_apps::DefaultAppSlot;
+use appcycle_core::discover::queue::DiscoverQueueEntry;
 use appcycle_core::extensions::{ExtensionItem, ExtensionKind};
 use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
@@ -76,6 +77,14 @@ pub(crate) enum BtmFilter {
     Allowed,
     Disabled,
     Zombies,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DiscoverQueueState {
+    pub(crate) entries: Vec<DiscoverQueueEntry>,
+    pub(crate) running: bool,
+    pub(crate) cancel_flag: Option<Arc<AtomicBool>>,
+    pub(crate) progress: Option<(usize, usize, String)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -285,6 +294,7 @@ pub(crate) struct RoadmapUiState {
     pub(crate) console_open: bool,
 
     pub(crate) migration: MigrationUiState,
+    pub(crate) discover_queue: DiscoverQueueState,
     pub(crate) brew_hub: BrewHubUiState,
 
     pub(crate) rollbacks: HashMap<String, Vec<RollbackSnapshot>>,

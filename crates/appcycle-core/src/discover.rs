@@ -1,3 +1,5 @@
+pub mod queue;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;

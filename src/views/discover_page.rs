@@ -1,6 +1,9 @@
+mod batch_queue;
+
 use std::collections::HashSet;
 
 use appcycle_core::brew_api::refresh_brew_catalog_caches;
+use appcycle_core::discover::queue::{is_batch_installable, queue_key_for_item};
 use appcycle_core::discover::{
     DiscoverSource, count_by_source, install_discover_item, search_discover_items,
 };
@@ -18,7 +21,7 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, updates as i18n};
 use crate::search_ime::ActiveTextSlot;
 use crate::text_input_ui::TextSurfaceConfig;
-use crate::ui::{app_icon_badge, badge, card, section_header};
+use crate::ui::{app_icon_badge, badge, card, checkbox, section_header};
 use crate::views::roadmap_state::DiscoverSubTab;
 
 fn format_stars(n: u64) -> String {
@@ -452,12 +455,22 @@ impl AppCycleView {
                         |d| d.child(self.render_formula_cask_hint(cx)),
                     )
                     .children(self.discover_results.iter().enumerate().map(|(idx, item)| {
-                        let key = format!("{:?}:{}", item.source, item.id);
+                        let key = queue_key_for_item(item);
                         let key_done = key.clone();
                         let item_bg = item.clone();
+                        let item_toggle = item.clone();
                         let name_bg = item.name.clone();
                         let homepage = item.homepage.clone();
                         let installing = self.discover_installing.contains(&key);
+                        let can_queue = is_batch_installable(item);
+                        let queued = can_queue
+                            && self
+                                .roadmap
+                                .discover_queue
+                                .entries
+                                .iter()
+                                .any(|e| e.key == key);
+                        let queue_locked = self.roadmap.discover_queue.running;
                         let (icon_bg, src_badge_bg, src_badge_fg) = match item.source {
                             DiscoverSource::Cask => (icon_color_for_name(&item.name), p.accent_soft, p.accent_text),
                             DiscoverSource::Formula => (0x059669, p.success_soft, p.success),
@@ -484,6 +497,21 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .gap(px(12.0))
+                                    .when(can_queue, |d| {
+                                        d.child(
+                                            div()
+                                                .id(("discover-q-chk", idx))
+                                                .cursor_pointer()
+                                                .opacity(if queue_locked { 0.5 } else { 1.0 })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.toggle_discover_queue_item(
+                                                        &item_toggle,
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child(checkbox(queued, p)),
+                                        )
+                                    })
                                     .child(app_icon_badge(icon_fallback_text(&item.name), icon_bg, 36.0))
                                     .child(
                                         div()
@@ -641,6 +669,10 @@ impl AppCycleView {
                                                         view.discover_installing.remove(&k_done);
                                                         match res {
                                                             Ok(msg) => {
+                                                                view.roadmap
+                                                                    .discover_queue
+                                                                    .entries
+                                                                    .retain(|e| e.key != k_done);
                                                                 if matches!(
                                                                     item_src_done,
                                                                     DiscoverSource::Cask
@@ -685,6 +717,7 @@ impl AppCycleView {
                             )
                     })),
             )
+            .when_some(self.render_discover_queue_bar(cx), |d, bar| d.child(bar))
             .into_any_element()
     }
 }
