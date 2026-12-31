@@ -1219,7 +1219,8 @@
     "[security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。",
     "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。",
     "[space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。",
-    "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。"
+    "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。",
+    "[UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`\n   |     |                        |\n   |     |                        no `remove_space_bookmark` in `space_lens`\n   |     no `plan_space_batch_delete` in `space_lens`\n\nFor more information about this error, try `rustc --explain E0432`.\nerror: could not compile `appcycle` (bin \"appcycle\") due to 3 previous errors\n"
   ],
   "rounds": [
     {
@@ -1432,7 +1433,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "space-lens-multi-select-and-quick-bookmarks-01",
@@ -1448,47 +1449,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "uninstall-modal-residual-picker-and-backup-01",
-      "slug": "uninstall-modal-residual-picker-and-backup",
-      "title": "卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份",
-      "commit_sha": "0d579cc154475e4bb5a68cf41b57c7b01043dc7f",
-      "gate": "guards+check.sh",
-      "duration": "480.8s",
-      "touches_ui": true,
-      "summary": "完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新增预设胶囊、180px 紧凑滚动残留明细（含分类短徽标、shorten_home 单行截断与共享锁定）及卸载前配置备份开关与中止保护，中英文双语文案完整对齐；通过 verify_guards.sh、cargo fmt --check、workspace clippy (-D warnings)、appcycle uninstall_modal (4/4) 与 appcycle-core residuals::uninstall_plan (4/4) 单元测试，并导出已验证的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "security-audit-duplicate-prune-and-detail-drawer-01",
-      "slug": "security-audit-duplicate-prune-and-detail-drawer",
-      "title": "安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重",
-      "commit_sha": "a17babf50255eb25d0ccbe99543c051a97185348",
-      "gate": "guards+check.sh",
-      "duration": "411.7s",
-      "touches_ui": true,
-      "summary": "完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 triage_ui 子模块中实现行内安全取证抽屉（路径/Finder/证书/Team ID/安全护栏状态/敏感权限解读/一键复制摘要）以及重复副本推荐保留徽标和两步确认移入废纸篓闭环。所有护栏、clippy 与定向单测均已通过，隔离分支已提交并导出验证 Bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "space-lens-multi-select-and-quick-bookmarks-01",
-      "slug": "space-lens-multi-select-and-quick-bookmarks",
-      "title": "空间透视升级：多选批量安全清理与自定义目录快捷书签",
-      "commit_sha": "2edb4cfb146e678c58dcb2008056a1e4ec31e160",
-      "gate": "guards+check.sh",
-      "duration": "301.7s",
-      "touches_ui": true,
-      "summary": "完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -1500,7 +1461,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`79`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`195`
+- **待收官清零挂账数**：`196`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1781,6 +1742,7 @@ LEDGER_STATE_END -->
 193. [security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。
 194. [space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。
 195. [space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。
+196. [UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`    /     /                        /    /     /                        no `remove_space_bookmark` in `space_lens`    /     no `plan_space_batch_delete` in `space_lens`  For more information about this error, try `rustc --explain E0432`. error: could not compile `appcycle` (bin "appcycle") due to 3 previous errors
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
