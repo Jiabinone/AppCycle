@@ -1000,6 +1000,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "space-lens-multi-select-and-quick-bookmarks-01",
+      "slug": "space-lens-multi-select-and-quick-bookmarks",
+      "title": "空间透视升级：多选批量安全清理与自定义目录快捷书签",
+      "commit_sha": "2edb4cfb146e678c58dcb2008056a1e4ec31e160",
+      "gate": "guards+check.sh",
+      "duration": "301.7s",
+      "touches_ui": true,
+      "summary": "完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -1204,7 +1217,9 @@
     "[uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。",
     "[security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。",
     "[security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。",
-    "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。"
+    "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。",
+    "[space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。",
+    "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。"
   ],
   "rounds": [
     {
@@ -1417,8 +1432,22 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "space-lens-multi-select-and-quick-bookmarks-01",
+      "slug": "space-lens-multi-select-and-quick-bookmarks",
+      "title": "空间透视升级：多选批量安全清理与自定义目录快捷书签",
+      "commit_sha": "2edb4cfb146e678c58dcb2008056a1e4ec31e160",
+      "gate": "guards+check.sh",
+      "duration": "301.7s",
+      "touches_ui": true,
+      "summary": "完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "uninstall-modal-residual-picker-and-backup-01",
@@ -1445,6 +1474,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "space-lens-multi-select-and-quick-bookmarks-01",
+      "slug": "space-lens-multi-select-and-quick-bookmarks",
+      "title": "空间透视升级：多选批量安全清理与自定义目录快捷书签",
+      "commit_sha": "2edb4cfb146e678c58dcb2008056a1e4ec31e160",
+      "gate": "guards+check.sh",
+      "duration": "301.7s",
+      "touches_ui": true,
+      "summary": "完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -1455,10 +1497,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`26`
-- **已交付项数**：`78`
+- **已交付项数**：`79`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`193`
+- **待收官清零挂账数**：`195`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1541,6 +1583,7 @@ LEDGER_STATE_END -->
 | 76 | `default-apps-uti-inspector-and-category-filter-01` | 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑 | `ed67e3ae` | guards+check.sh | 479.1s | 已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_ap |
 | 77 | `uninstall-modal-residual-picker-and-backup-01` | 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份 | `0d579cc1` | guards+check.sh | 480.8s | 完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新 |
 | 78 | `security-audit-duplicate-prune-and-detail-drawer-01` | 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重 | `a17babf5` | guards+check.sh | 411.7s | 完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 tri |
+| 79 | `space-lens-multi-select-and-quick-bookmarks-01` | 空间透视升级：多选批量安全清理与自定义目录快捷书签 | `2edb4cfb` | guards+check.sh | 301.7s | 完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1736,6 +1779,8 @@ LEDGER_STATE_END -->
 191. [security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。
 192. [security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。
 193. [security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。
+194. [space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。
+195. [space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
