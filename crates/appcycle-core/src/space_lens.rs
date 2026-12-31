@@ -1,10 +1,13 @@
 use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::fs_utils::{
     allocated_file_bytes, dir_size_bounded, expand_home, home_dir, shorten_home,
+    write_file_atomic_nofollow,
 };
+use crate::i18n::{Locale, pick_for};
 use crate::trash::{is_protected_path, move_to_trash, remove_permanently};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -228,6 +231,18 @@ pub fn scan_space_directory(root_spec: &str) -> Result<SpaceSnapshot, String> {
     })
 }
 
+/// 解析当前空间透视根目录的上一级路径（根目录 `/` 或空路径返回 `None`），返回经 `shorten_home` 缩短的字符串。
+pub fn parent_space_root(current_root: &str) -> Option<String> {
+    let trimmed = current_root.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let full = expand_home(trimmed);
+    full.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(shorten_home)
+}
+
 /// 返回空间透视的面包屑路径段 `Vec<(显示名, 路径)>`。
 pub fn space_breadcrumbs(root_spec: &str) -> Vec<(String, String)> {
     let full = expand_home(root_spec);
@@ -301,5 +316,342 @@ pub fn delete_space_entry(path_spec: &str, use_trash: bool) -> Result<(), String
         move_to_trash(&canon_str)
     } else {
         remove_permanently(&canon_str)
+    }
+}
+
+fn escape_md_cell(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_space = false;
+    for ch in raw.chars() {
+        match ch {
+            '\r' | '\n' => {
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            }
+            '|' => {
+                out.push_str("\\|");
+                prev_space = false;
+            }
+            _ => {
+                out.push(ch);
+                prev_space = ch == ' ';
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// 生成规范的双语 Markdown 目录占用报告（含目录路径、物理总占用、条目总数及 Top 50 子项表）。
+pub fn format_space_snapshot_markdown(snapshot: &SpaceSnapshot, loc: Locale) -> String {
+    let mut out = String::new();
+    out.push_str(pick_for(
+        loc,
+        "# AppCycle 空间透视目录占用报告\n\n",
+        "# AppCycle Space Lens Disk Usage Report\n\n",
+    ));
+    let root_display = escape_md_cell(&snapshot.root_path);
+    let total_display = crate::format_size(snapshot.total_bytes);
+    let total_items = snapshot.entries.len();
+    match loc {
+        Locale::ZhHans => {
+            out.push_str(&format!(
+                "- 目录路径：`{root_display}`\n- 物理总占用：{total_display}\n- 条目总数：{total_items}\n\n"
+            ));
+        }
+        Locale::En => {
+            out.push_str(&format!(
+                "- Directory: `{root_display}`\n- Total physical size: {total_display}\n- Total items: {total_items}\n\n"
+            ));
+        }
+    }
+    if snapshot.entries.is_empty() {
+        out.push_str(pick_for(
+            loc,
+            "当前目录下暂无非空子项。\n",
+            "No non-empty items in this directory.\n",
+        ));
+        return out;
+    }
+
+    out.push_str(pick_for(
+        loc,
+        "| # | 名称 | 类型 | 物理大小 | 占比 |\n| --- | --- | --- | --- | --- |\n",
+        "| # | Name | Type | Physical Size | Share |\n| --- | --- | --- | --- | --- |\n",
+    ));
+    for (idx, entry) in snapshot.entries.iter().take(50).enumerate() {
+        let kind = if entry.is_dir {
+            pick_for(loc, "目录", "Folder")
+        } else {
+            pick_for(loc, "文件", "File")
+        };
+        let pct = if snapshot.total_bytes > 0 {
+            (entry.size_bytes as f64 / snapshot.total_bytes as f64) * 100.0
+        } else {
+            (entry.ratio as f64).clamp(0.0, 1.0) * 100.0
+        };
+        out.push_str(&format!(
+            "| {} | {} | {} | {} | {:.1}% |\n",
+            idx + 1,
+            escape_md_cell(&entry.name),
+            kind,
+            crate::format_size(entry.size_bytes),
+            pct,
+        ));
+    }
+    out
+}
+
+fn compact_local_timestamp() -> String {
+    let unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
+    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (
+        doy - (153 * mp + 2) / 5 + 1,
+        if mp < 10 { mp + 3 } else { mp - 9 },
+    );
+    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        year,
+        month,
+        day,
+        sec_of_day / 3600,
+        (sec_of_day % 3600) / 60,
+        sec_of_day % 60
+    )
+}
+
+fn export_space_snapshot_markdown_to_dir_at(
+    snapshot: &SpaceSnapshot,
+    dir: &Path,
+    loc: Locale,
+    stamp: &str,
+) -> Result<PathBuf, String> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                loc,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    } else {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick_for(loc, "创建导出目录失败", "Failed to create export directory"),
+                e
+            )
+        })?;
+        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick_for(
+                    loc,
+                    "校验导出目录失败",
+                    "Failed to inspect export directory"
+                ),
+                e
+            )
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                loc,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    }
+    let content = format_space_snapshot_markdown(snapshot, loc);
+    let path = dir.join(format!("AppCycle-SpaceLens-{stamp}.md"));
+    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
+    Ok(path)
+}
+
+/// 将空间透视 Markdown 清单原子导出至指定目录（`0o600` 权限，拒绝符号链接）。
+pub fn export_space_snapshot_markdown_to_dir(
+    snapshot: &SpaceSnapshot,
+    dir: &Path,
+    loc: Locale,
+) -> Result<PathBuf, String> {
+    let stamp = compact_local_timestamp();
+    export_space_snapshot_markdown_to_dir_at(snapshot, dir, loc, &stamp)
+}
+
+/// 将空间透视 Markdown 清单导出至用户 `~/Downloads` 目录。
+pub fn export_space_snapshot_markdown(
+    snapshot: &SpaceSnapshot,
+    loc: Locale,
+) -> Result<PathBuf, String> {
+    let downloads = home_dir()
+        .map(|h| h.join("Downloads"))
+        .ok_or_else(|| crate::i18n_core::err_no_home_dir(loc))?;
+    export_space_snapshot_markdown_to_dir(snapshot, &downloads, loc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parent_space_root_resolves_home_absolute_root_and_empty_paths() {
+        assert_eq!(parent_space_root("~/Downloads").as_deref(), Some("~"));
+        assert_eq!(parent_space_root("~/Downloads/").as_deref(), Some("~"));
+        assert_eq!(parent_space_root("/Applications").as_deref(), Some("/"));
+        assert_eq!(parent_space_root("/"), None);
+        assert_eq!(parent_space_root(""), None);
+        assert_eq!(parent_space_root("   "), None);
+        if let Some(home) = home_dir()
+            && let Some(home_parent) = home.parent()
+        {
+            assert_eq!(parent_space_root("~"), Some(shorten_home(home_parent)));
+        }
+    }
+
+    #[test]
+    fn format_space_snapshot_markdown_renders_bilingual_table_and_empty_state() {
+        let empty = SpaceSnapshot {
+            root_path: "~/EmptyDir".into(),
+            root_label: "EmptyDir".into(),
+            total_bytes: 0,
+            entries: Vec::new(),
+        };
+        let zh_empty = format_space_snapshot_markdown(&empty, crate::i18n::Locale::ZhHans);
+        assert!(zh_empty.contains("~/EmptyDir"));
+        assert!(zh_empty.contains("0 B"));
+        assert!(zh_empty.contains("条目总数：0"));
+        assert!(zh_empty.contains("暂无"));
+        assert!(!zh_empty.contains("| # | 名称 |"));
+
+        let en_empty = format_space_snapshot_markdown(&empty, crate::i18n::Locale::En);
+        assert!(en_empty.contains("~/EmptyDir"));
+        assert!(en_empty.contains("Total items: 0"));
+        assert!(!en_empty.contains("| # | Name |"));
+
+        let mut entries = Vec::new();
+        for i in 0..55 {
+            entries.push(SpaceEntry {
+                name: if i == 0 {
+                    "cache|dir".into()
+                } else {
+                    format!("item-{i:02}")
+                },
+                path: format!("~/Downloads/item-{i:02}"),
+                is_dir: i % 2 == 0,
+                size_bytes: if i == 0 { 500 } else { 10 },
+                ratio: if i == 0 { 0.5 } else { 0.01 },
+                protected: i == 1,
+                color: 0x2563eb,
+            });
+        }
+        let snap = SpaceSnapshot {
+            root_path: "~/Downloads".into(),
+            root_label: "Downloads".into(),
+            total_bytes: 1000,
+            entries,
+        };
+
+        let zh = format_space_snapshot_markdown(&snap, crate::i18n::Locale::ZhHans);
+        assert!(zh.contains("| # | 名称 | 类型 | 物理大小 | 占比 |"));
+        assert!(zh.contains("| 1 | cache\\|dir | 目录 | 500 B | 50.0% |"));
+        assert!(zh.contains("| 2 | item-01 | 文件 | 10 B | 1.0% |"));
+        assert!(zh.contains("条目总数：55"));
+        assert!(zh.contains("| 50 |"));
+        assert!(!zh.contains("| 51 |"));
+
+        let en = format_space_snapshot_markdown(&snap, crate::i18n::Locale::En);
+        assert!(en.contains("| # | Name | Type | Physical Size | Share |"));
+        assert!(en.contains("| 1 | cache\\|dir | Folder | 500 B | 50.0% |"));
+        assert!(en.contains("| 2 | item-01 | File | 10 B | 1.0% |"));
+        assert!(en.contains("Total items: 55"));
+        assert!(en.contains("| 50 |"));
+        assert!(!en.contains("| 51 |"));
+    }
+
+    #[test]
+    fn export_space_snapshot_markdown_to_dir_round_trips_and_rejects_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let base = crate::update_verify::create_secure_temp_dir("appcycle-space-export")
+            .expect("create temp dir");
+        let export_dir = base.join("out");
+        let snap = SpaceSnapshot {
+            root_path: "~/Downloads".into(),
+            root_label: "Downloads".into(),
+            total_bytes: 2048,
+            entries: vec![SpaceEntry {
+                name: "archive.zip".into(),
+                path: "~/Downloads/archive.zip".into(),
+                is_dir: false,
+                size_bytes: 2048,
+                ratio: 1.0,
+                protected: false,
+                color: 0x2563eb,
+            }],
+        };
+
+        let out_path = export_space_snapshot_markdown_to_dir(&snap, &export_dir, Locale::ZhHans)
+            .expect("export markdown to dir");
+        let fname = out_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("filename");
+        assert!(fname.starts_with("AppCycle-SpaceLens-"));
+        assert!(fname.ends_with(".md"));
+        assert_eq!(fname.len(), "AppCycle-SpaceLens-YYYYMMDD-HHMMSS.md".len());
+        let content = std::fs::read_to_string(&out_path).expect("read exported markdown");
+        assert!(content.contains("archive.zip"));
+        assert!(content.contains("100.0%"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&out_path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Reject symlink directory
+        let real_dir = base.join("real-dir");
+        std::fs::create_dir_all(&real_dir).expect("create real dir");
+        let sym_dir = base.join("sym-dir");
+        symlink(&real_dir, &sym_dir).expect("create symlink dir");
+        assert!(export_space_snapshot_markdown_to_dir(&snap, &sym_dir, Locale::En).is_err());
+
+        // Reject symlink target file
+        let target_file = base.join("victim.md");
+        std::fs::write(&target_file, "untouched").expect("write victim");
+        let sym_file = export_dir.join("AppCycle-SpaceLens-20261231-120000.md");
+        symlink(&target_file, &sym_file).expect("create symlink file");
+        assert!(
+            export_space_snapshot_markdown_to_dir_at(
+                &snap,
+                &export_dir,
+                Locale::En,
+                "20261231-120000"
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target_file).expect("read victim"),
+            "untouched"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

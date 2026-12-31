@@ -1,5 +1,9 @@
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::process::copy_to_clipboard;
+use appcycle_core::project_purge::pick_directory_path;
 use appcycle_core::space_lens::{
-    delete_space_entry, preset_space_roots, scan_space_directory, space_breadcrumbs,
+    delete_space_entry, export_space_snapshot_markdown, format_space_snapshot_markdown,
+    parent_space_root, preset_space_roots, scan_space_directory, space_breadcrumbs,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -9,7 +13,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{cleanup as i18n, current_locale};
+use crate::i18n::{Locale, cleanup as i18n, current_locale, pick_for};
 use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
@@ -86,6 +90,92 @@ impl AppCycleView {
         .detach();
     }
 
+    pub(crate) fn pick_space_root_action(&mut self, cx: &mut Context<Self>) {
+        if self.roadmap.space.loading {
+            return;
+        }
+        let prompt = pick_for(
+            current_locale(),
+            "选择要透视分析的目录",
+            "Choose a folder to analyze disk usage",
+        );
+        cx.spawn(async move |this, cx| {
+            let picked = cx
+                .background_executor()
+                .spawn(async move { pick_directory_path(prompt) })
+                .await;
+            let Some(dir) = picked else {
+                return;
+            };
+            let short = shorten_home(&dir);
+            let _ = this.update(cx, |view, cx| {
+                view.trigger_space_scan(short, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn copy_space_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let Some(snap) = self.roadmap.space.snapshot.as_ref() else {
+            return;
+        };
+        let loc = current_locale();
+        let md = format_space_snapshot_markdown(snap, loc);
+        match copy_to_clipboard(&md) {
+            Ok(()) => self.set_toast(
+                pick_for(
+                    loc,
+                    "已复制目录占用清单 (Markdown) 到剪贴板",
+                    "Copied disk usage Markdown report to clipboard",
+                ),
+                cx,
+            ),
+            Err(e) => self.set_toast(
+                match loc {
+                    Locale::ZhHans => format!("复制目录占用清单失败：{}", e),
+                    Locale::En => format!("Failed to copy disk usage report: {}", e),
+                },
+                cx,
+            ),
+        }
+    }
+
+    pub(crate) fn export_space_markdown_action(&mut self, cx: &mut Context<Self>) {
+        let Some(snap) = self.roadmap.space.snapshot.clone() else {
+            return;
+        };
+        let loc = current_locale();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { export_space_snapshot_markdown(&snap, loc) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                match res {
+                    Ok(path) => {
+                        let disp = shorten_home(&path);
+                        view.set_toast(
+                            match loc {
+                                Locale::ZhHans => format!("已导出目录占用清单至 {}", disp),
+                                Locale::En => format!("Exported disk usage report to {}", disp),
+                            },
+                            cx,
+                        );
+                    }
+                    Err(e) => view.set_toast(
+                        match loc {
+                            Locale::ZhHans => format!("导出目录占用清单失败：{}", e),
+                            Locale::En => format!("Failed to export disk usage report: {}", e),
+                        },
+                        cx,
+                    ),
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn render_space_lens_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = current_locale();
         let p = self.p();
@@ -96,6 +186,9 @@ impl AppCycleView {
         } else {
             st.current_root.clone()
         };
+        let parent_root = parent_space_root(&cur_root);
+        let cur_finder = cur_root.clone();
+        let has_snapshot = st.snapshot.is_some();
         let crumbs = space_breadcrumbs(&cur_root);
 
         let treemap_blocks = st.snapshot.as_ref().map(|snap| {
@@ -169,8 +262,10 @@ impl AppCycleView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_between()
+                            .gap(px(8.0))
                             .child(
                                 div()
                                     .flex()
@@ -199,29 +294,98 @@ impl AppCycleView {
                                                 this.trigger_space_scan(rp_c.clone(), cx);
                                             }))
                                             .child(lbl)
-                                    })),
+                                    }))
+                                    .child(
+                                        div()
+                                            .id("btn-space-pick-dir")
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(4.0))
+                                            .rounded_full()
+                                            .border_1()
+                                            .border_color(p.border_strong)
+                                            .bg(p.surface_elevated)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text)
+                                            .hover(|s| s.border_color(p.accent))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.pick_space_root_action(cx);
+                                            }))
+                                            .child(pick_for(
+                                                loc,
+                                                "选择目录…",
+                                                "Choose Folder…",
+                                            )),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .id("btn-space-refresh")
-                                    .cursor_pointer()
-                                    .px(px(10.0))
-                                    .py(px(5.0))
-                                    .rounded(px(8.0))
-                                    .bg(p.surface_elevated)
-                                    .border_1()
-                                    .border_color(p.border_strong)
-                                    .text_size(px(11.0))
-                                    .text_color(p.text)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let r = if this.roadmap.space.current_root.is_empty() {
-                                            "~".into()
-                                        } else {
-                                            this.roadmap.space.current_root.clone()
-                                        };
-                                        this.trigger_space_scan(r, cx);
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .children(has_snapshot.then(|| {
+                                        div()
+                                            .id("btn-space-copy-md")
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(5.0))
+                                            .rounded(px(8.0))
+                                            .bg(p.surface_elevated)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .hover(|s| s.border_color(p.accent).text_color(p.text))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.copy_space_markdown_action(cx);
+                                            }))
+                                            .child(pick_for(
+                                                loc,
+                                                "复制清单 (MD)",
+                                                "Copy Report (MD)",
+                                            ))
                                     }))
-                                    .child(i18n::space_btn_refresh(loc, st.loading)),
+                                    .children(has_snapshot.then(|| {
+                                        div()
+                                            .id("btn-space-export-md")
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(5.0))
+                                            .rounded(px(8.0))
+                                            .bg(p.surface_elevated)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text)
+                                            .hover(|s| s.border_color(p.accent))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.export_space_markdown_action(cx);
+                                            }))
+                                            .child(pick_for(loc, "导出 MD", "Export MD"))
+                                    }))
+                                    .child(
+                                        div()
+                                            .id("btn-space-refresh")
+                                            .cursor_pointer()
+                                            .px(px(10.0))
+                                            .py(px(5.0))
+                                            .rounded(px(8.0))
+                                            .bg(p.surface_elevated)
+                                            .border_1()
+                                            .border_color(p.border_strong)
+                                            .text_size(px(11.0))
+                                            .text_color(p.text)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let r = if this.roadmap.space.current_root.is_empty() {
+                                                    "~".into()
+                                                } else {
+                                                    this.roadmap.space.current_root.clone()
+                                                };
+                                                this.trigger_space_scan(r, cx);
+                                            }))
+                                            .child(i18n::space_btn_refresh(loc, st.loading)),
+                                    ),
                             ),
                     )
                     .child(
@@ -229,46 +393,93 @@ impl AppCycleView {
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .gap(px(4.0))
-                            .children(crumbs.into_iter().enumerate().map(|(i, (name, path))| {
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
                                 div()
                                     .flex()
+                                    .flex_wrap()
                                     .items_center()
                                     .gap(px(4.0))
-                                    .children((i > 0).then(|| {
+                                    .children(parent_root.map(|parent| {
                                         div()
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_subtle)
-                                            .child("/")
-                                    }))
-                                    .child(
-                                        div()
-                                            .id(("space-crumb", i))
+                                            .id("btn-space-up")
                                             .cursor_pointer()
-                                            .px(px(6.0))
+                                            .px(px(7.0))
                                             .py(px(2.0))
                                             .rounded(px(5.0))
+                                            .border_1()
+                                            .border_color(p.border)
                                             .bg(p.surface_elevated)
                                             .text_size(px(11.0))
                                             .text_color(p.text)
+                                            .hover(|s| s.border_color(p.accent))
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.trigger_space_scan(path.clone(), cx);
+                                                this.trigger_space_scan(parent.clone(), cx);
                                             }))
-                                            .child(name),
-                                    )
-                            }))
-                            .children(st.snapshot.as_ref().map(|snap| {
+                                            .child(pick_for(loc, "↑ 上级", "↑ Up"))
+                                    }))
+                                    .children(crumbs.into_iter().enumerate().map(|(i, (name, path))| {
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(4.0))
+                                            .children((i > 0).then(|| {
+                                                div()
+                                                    .text_size(px(11.0))
+                                                    .text_color(p.text_subtle)
+                                                    .child("/")
+                                            }))
+                                            .child(
+                                                div()
+                                                    .id(("space-crumb", i))
+                                                    .cursor_pointer()
+                                                    .px(px(6.0))
+                                                    .py(px(2.0))
+                                                    .rounded(px(5.0))
+                                                    .bg(p.surface_elevated)
+                                                    .text_size(px(11.0))
+                                                    .text_color(p.text)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.trigger_space_scan(path.clone(), cx);
+                                                    }))
+                                                    .child(name),
+                                            )
+                                    }))
+                                    .children(st.snapshot.as_ref().map(|snap| {
+                                        div()
+                                            .ml(px(8.0))
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.accent_text)
+                                            .child(i18n::space_total_summary(
+                                                loc,
+                                                &format_size(snap.total_bytes),
+                                                snap.entries.len(),
+                                            ))
+                                    })),
+                            )
+                            .child(
                                 div()
-                                    .ml(px(8.0))
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.accent_text)
-                                    .child(i18n::space_total_summary(
-                                        loc,
-                                        &format_size(snap.total_bytes),
-                                        snap.entries.len(),
-                                    ))
-                            })),
+                                    .id("btn-space-cur-finder")
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .px(px(7.0))
+                                    .py(px(2.0))
+                                    .rounded(px(5.0))
+                                    .bg(p.surface_elevated)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .text_size(px(10.0))
+                                    .text_color(p.text_muted)
+                                    .hover(|s| s.border_color(p.accent).text_color(p.text))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Err(err) = reveal_in_finder(&cur_finder) {
+                                            this.set_toast(err, cx);
+                                        }
+                                    }))
+                                    .child("Finder"),
+                            ),
                     )
                     .children(treemap_blocks),
             )
