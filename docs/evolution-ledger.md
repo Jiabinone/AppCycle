@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 17,
+  "last_completed_round": 18,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -982,51 +982,19 @@
       "visual_qa": "PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_light=PASS(3.29, exit=0). Z",
       "delivered_total": 51,
       "at": "2026-12-31T22:54:51+08:00"
+    },
+    {
+      "round": 18,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craft=3.18, exit_code=0，二级筛选栏与",
+      "delivered_total": 54,
+      "at": "2026-12-31T23:10:37+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "updates-selective-batch-and-skip-running-01",
-      "slug": "updates-selective-batch-and-skip-running",
-      "title": "软件更新中心多选定向批量升级与跳过运行中应用",
-      "commit_sha": "b1c1a77cdfeaf8f6a7eead5ce50a474e7bc99e20",
-      "gate": "guards+check.sh",
-      "duration": "491.9s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect_safe_selectable_keys 并补充 7 项核心单测；在 src/views/updates_page/batch_bar.rs 与 src/views/updates_page.rs 实现「跳过运行中」与「多选」胶囊、卡片左侧原生 checkbox 与运行中徽标、顶部批量工具条（勾选安全可升级、串行升级选中、批量忽略选中、清空），并已提交（6ba647522868ac0e40603abb6c03d923e25f802e）及导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    },
-    {
-      "id": "startup-launchd-inspector-and-logs-01",
-      "slug": "startup-launchd-inspector-and-logs",
-      "title": "launchd 自启动深度检视器与日志尾部直览",
-      "commit_sha": "d1d8e5f72e2448f8f4fb01a38658c93d7b27efdb",
-      "gate": "guards+check.sh",
-      "duration": "981.1s",
-      "touches_ui": true,
-      "summary": "端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_drawer.rs 与 src/views/startup_page.rs 实现行尾「检视/收起」按钮及行内抽屉（触发策略胶囊、启动命令行与复制、stdout/stderr 切换与只读等宽滚动预览、刷新/定位/复制排障单，2 项单测通过）；已通过 verify_guards.sh、cargo fmt --check、workspace clippy 及相关单元测试，并已提交导出至隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "runtime-sleep-blockers-inspector-01",
-      "slug": "runtime-sleep-blockers-inspector",
-      "title": "运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出",
-      "commit_sha": "e5792e3428d5903d84800a66836e40e3a8fbb76e",
-      "gate": "guards+check.sh",
-      "duration": "405.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及表格转义的中英双语 Markdown 报告导出；在 GUI 运行监控页接入第 4 枚「休眠拦截 / Sleep Blockers」子页签、态势横幅、筛选胶囊、安全校验终止按钮与复制报告按钮。全部文件严格 <= 800 行且生产代码零 unwrap/expect/panic/xattr；verify_guards.sh、cargo fmt --check、workspace clippy、appcycle-core 全量单测（443 passed）与 appcycle 定向单测（2 passed）均通过，并已提交导出至已验证的 git bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "startup-launchd-inspector-and-logs-01",
@@ -1062,7 +1030,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`17`
+- **最近完成轮次**：`18`
 - **已交付项数**：`54`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1293,3 +1261,4 @@ LEDGER_STATE_END -->
 | R15 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 45 | `2026-12-31T22:42:44+08:00` |
 | R16 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 48 | `2026-12-31T22:47:57+08:00` |
 | R17 | 3 | PASS: 4/4 PASS (mean visual_craft=3.21): cleanup_zh_dark=PASS(3.12, exit=0), discover_en_dark=PASS(3.17, exit=0), apps_zh_light=PASS(3.26, exit=0), cleanup_en_l | 51 | `2026-12-31T22:54:51+08:00` |
+| R18 | 3 | PASS: Batch #15 Zero-Hijack 视觉快检全部 PASS（4/4，exit_code=0，无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.04, exit_code=0)；history_zh_dark.png PASS (visual_craf | 54 | `2026-12-31T23:10:37+08:00` |
