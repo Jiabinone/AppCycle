@@ -13,6 +13,8 @@ use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::{BrewHubFilter, DiscoverSubTab, PendingRoadmapConfirm};
 
+#[path = "brew_hub_view/doctor_ui.rs"]
+mod doctor_ui;
 #[path = "brew_hub_view/pin_info.rs"]
 mod pin_info;
 #[path = "brew_hub_view/service_logs.rs"]
@@ -594,6 +596,8 @@ impl AppCycleView {
             list_body.push(self.render_brew_hub_empty_state(kw_raw, other_hits, cx));
         }
         let export_actions = self.render_brewfile_export_actions(inv, cx);
+        let doctor_btn = self.render_brew_doctor_button(cx);
+        let doctor_card = self.render_brew_doctor_card(cx);
         let search_box = self.render_brew_hub_search_box(cx);
         let filter_pill = |id: &'static str, f: BrewHubFilter, label: String| {
             let active = hub.filter == f;
@@ -666,6 +670,7 @@ impl AppCycleView {
                             .items_center()
                             .gap(px(8.0))
                             .child(export_actions)
+                            .child(doctor_btn)
                             .child(
                                 div()
                                     .id("btn-brew-autoremove")
@@ -769,6 +774,7 @@ impl AppCycleView {
                     )
                     .child(search_box),
             )
+            .children(doctor_card)
             .children(self.render_brew_info_inspector_card(cx))
             .child(
                 div()

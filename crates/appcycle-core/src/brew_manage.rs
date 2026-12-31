@@ -12,6 +12,8 @@ use crate::release_date::local_utc_offset_secs;
 
 #[path = "brew_manage/diagnostics.rs"]
 pub mod diagnostics;
+#[path = "brew_manage/doctor.rs"]
+pub mod doctor;
 #[path = "brew_manage/pin_info.rs"]
 pub mod pin_info;
 
