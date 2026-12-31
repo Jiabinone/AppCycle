@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 21,
+  "last_completed_round": 22,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1191,47 +1191,19 @@
       "visual_qa": "PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.20, exit_code=0",
       "delivered_total": 63,
       "at": "2026-12-31T23:42:12+08:00"
+    },
+    {
+      "round": 22,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.20, exit_code=0",
+      "delivered_total": 66,
+      "at": "2026-12-31T23:50:23+08:00"
     }
   ],
   "cleanup_batches_done": 5,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "cli-ports-exposure-and-sleep-blockers-01",
-      "slug": "cli-ports-exposure-and-sleep-blockers",
-      "title": "无头 CLI 运行态深度运维：端口暴露审计/批量释放与休眠拦截排查",
-      "commit_sha": "a7988cf659e272af135a3540e9c543f57c91d9c1",
-      "gate": "guards+check.sh",
-      "duration": "355.0s",
-      "touches_ui": false,
-      "summary": "已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出：\n1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]，拦截 --actionable 单独传入与 --sleep-blockers --orphans 互斥冲突。\n2. 新建 src/cli_runtime_ext.rs 实现 appcycle ports 暴露面审计（--exposed / --loopback 互斥过滤、--markdown / --json 互斥输出、终端文本 Loopback / LAN 0.0.0.0 / LAN Bind 标签与暴露面汇总）、--release-dev --yes [--force] 安全批量释放（拦截缺 --yes 及与 <PORT>/--kill 冲突，复用 select_batch_release_targets 与 terminate_single_process + 退出确认），以及 run_cli_ps_sleep_blockers 终端表格/Markdown/JSON 输出。\n3. 在 src/i18n/cli.rs 更新中英文帮助文案与参数冲突/安全拦截提示并补全双语测试。\n4. 验证通过：cargo fmt --all -- --check、bash scripts/verify_guards.sh、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings（零警告）、cargo test --locked --bin appcycle cli（39 passed, 0 failed），并已提交 a8f941591f6541237b199253b6106557314f446a 且导出并通过 git bundle verify。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "core-guards-modularize-and-formula-fix-01",
-      "slug": "core-guards-modularize-and-formula-fix",
-      "title": "Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固",
-      "commit_sha": "3bdf2d9d73636fda5f25ba6e4dbec041ffa7f721",
-      "gate": "guards+core-fmt+clippy+test",
-      "duration": "287.9s",
-      "touches_ui": false,
-      "summary": "完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula 安装校验复用 queue::is_valid_formula_token 并补充单测 (796 行)；在 scripts/with-build-lock.sh 中加固跨 worktree 共享 CARGO_TARGET_DIR 时的入口源码 mtime 指纹刷新逻辑。已完成 verify_guards、cargo fmt、clippy、496 项 appcycle-core 单测、with-build-lock.sh 隔离目录验证及 bundle 导出校验。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "updates-toolchain-inventory-drawer-01",
-      "slug": "updates-toolchain-inventory-drawer",
-      "title": "软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出",
-      "commit_sha": "3891f6c225495fa2deca71d2cd7d51c802dbc0fa",
-      "gate": "guards+check.sh",
-      "duration": "472.0s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packages、filter_toolchain_package_entries、format_toolchain_packages_markdown 与 0o600 原子导出 export_toolchain_inventory_json_to_downloads，并在 toolchain.rs 挂载重导出；在 src/views/updates_page/toolchain_drawer.rs 与 src/views/updates_banners.rs 实现可展开工具链全景盘点抽屉、顶部可点击生态筛选胶囊、仅看待更新过滤、后台异步探测与序列防竞态、Markdown 复制及 JSON 导出，补充全部核心与 UI 状态单测并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "runtime-open-files-and-single-proc-inspector-01",
@@ -1267,7 +1239,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`21`
+- **最近完成轮次**：`22`
 - **已交付项数**：`66`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1541,3 +1513,4 @@ LEDGER_STATE_END -->
 | R19 | 3 | MINOR: Batch #16 Zero-Hijack 视觉快检（4 张截图，隔离进程已全部清理）：startup_zh_dark PASS (visual_craft=3.19, exit_code=0)；runtime_zh_dark PASS (visual_craft=3.18, exit_code=0)；r | 57 | `2026-12-31T23:19:26+08:00` |
 | R20 | 3 | PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual | 60 | `2026-12-31T23:29:28+08:00` |
 | R21 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 63 | `2026-12-31T23:42:12+08:00` |
+| R22 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 66 | `2026-12-31T23:50:23+08:00` |
