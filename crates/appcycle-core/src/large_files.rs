@@ -13,6 +13,7 @@ use crate::space_lens::is_space_protected_path;
 use crate::trash::move_to_trash;
 
 pub mod duplicates;
+pub mod filter;
 pub mod report;
 
 const MAX_SCAN_DEPTH: usize = 10;
