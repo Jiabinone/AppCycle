@@ -77,6 +77,20 @@ pub(super) fn finish_peek_load(path: &str, res: Result<CleanupPeekSnapshot, Stri
     });
 }
 
+pub(crate) fn invalidate_peek_cache_for_paths(paths: &[String]) {
+    if paths.is_empty() {
+        return;
+    }
+    PEEK_STATE.with(|s| {
+        let mut guard = s.borrow_mut();
+        for path in paths {
+            guard.cache.remove(path);
+            guard.expanded_paths.remove(path);
+            guard.loading_paths.remove(path);
+        }
+    });
+}
+
 pub(super) fn cleanup_scope_label(filter: Option<CleanupKind>, loc: Locale) -> &'static str {
     match filter {
         None => pick_for(loc, "全部清理项", "All Cleanup Items"),
@@ -602,5 +616,57 @@ mod tests {
         assert!(en_sum.contains("10 direct"));
         assert!(en_sum.contains("3 dirs"));
         assert!(en_sum.contains("7 files"));
+    }
+
+    #[test]
+    fn invalidate_peek_cache_for_paths_clears_only_target_entries() {
+        let target_cached = "~/Library/Caches/com.appcycle.invalidate-cached";
+        let target_loading = "~/Library/Caches/com.appcycle.invalidate-loading";
+        let untouched = "~/Library/Caches/com.appcycle.keep-intact";
+
+        let mk_snap = |p: &str| CleanupPeekSnapshot {
+            target_path: p.into(),
+            exists: true,
+            is_dir: true,
+            total_bytes: 1024,
+            direct_entries: 1,
+            file_count: 1,
+            dir_count: 0,
+            truncated: false,
+            top_children: Vec::new(),
+        };
+
+        assert!(toggle_peek_expanded(target_cached));
+        assert!(begin_peek_load(target_cached, false));
+        finish_peek_load(target_cached, Ok(mk_snap(target_cached)));
+
+        assert!(toggle_peek_expanded(target_loading));
+        assert!(begin_peek_load(target_loading, false));
+
+        assert!(toggle_peek_expanded(untouched));
+        assert!(begin_peek_load(untouched, false));
+        finish_peek_load(untouched, Ok(mk_snap(untouched)));
+
+        // 空切片不应影响已有状态
+        invalidate_peek_cache_for_paths(&[]);
+        assert!(is_peek_expanded(target_cached));
+        assert!(peek_cached_result(target_cached).is_some());
+
+        invalidate_peek_cache_for_paths(&[target_cached.to_string(), target_loading.to_string()]);
+
+        assert!(!is_peek_expanded(target_cached));
+        assert!(!is_peek_loading(target_cached));
+        assert!(peek_cached_result(target_cached).is_none());
+
+        assert!(!is_peek_expanded(target_loading));
+        assert!(!is_peek_loading(target_loading));
+        assert!(peek_cached_result(target_loading).is_none());
+
+        assert!(is_peek_expanded(untouched));
+        assert!(!is_peek_loading(untouched));
+        assert!(peek_cached_result(untouched).is_some());
+
+        // 清理测试痕迹
+        invalidate_peek_cache_for_paths(&[untouched.to_string()]);
     }
 }

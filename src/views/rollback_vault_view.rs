@@ -222,6 +222,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn trigger_load_rollback_vault(&mut self, cx: &mut Context<Self>) {
+        self.trigger_preload_reset_backups(cx);
         if self.roadmap.rollback_vault.loading {
             return;
         }

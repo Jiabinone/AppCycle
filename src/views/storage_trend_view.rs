@@ -112,7 +112,15 @@ fn bind_focus_app(
     }
 }
 
-fn render_kpi_row(diff: &StorageDiffReport, loc: Locale, p: Palette) -> Div {
+pub(super) fn kpi_fourth_title(is_comparing: bool, loc: Locale) -> &'static str {
+    if is_comparing {
+        i18n::kpi_compare_span(loc)
+    } else {
+        i18n::kpi_elapsed(loc)
+    }
+}
+
+fn render_kpi_row(diff: &StorageDiffReport, is_comparing: bool, loc: Locale, p: Palette) -> Div {
     let free_c = if diff.volume_available_delta_bytes >= 0 {
         p.success
     } else {
@@ -159,7 +167,7 @@ fn render_kpi_row(diff: &StorageDiffReport, loc: Locale, p: Palette) -> Div {
             None,
         ))
         .child(tile(
-            i18n::kpi_elapsed(loc),
+            kpi_fourth_title(is_comparing, loc),
             format_elapsed_for(diff.elapsed_secs, loc),
             p.accent_text,
             Some(sub),
@@ -251,7 +259,7 @@ fn render_timeline_bar(
 }
 
 impl AppCycleView {
-    fn current_storage_diff(&self) -> Option<StorageDiffReport> {
+    fn current_storage_diff(&self) -> Option<(StorageDiffReport, bool)> {
         let st = &self.roadmap.storage_trend;
         let selected = st
             .selected_baseline_id
@@ -383,7 +391,7 @@ impl AppCycleView {
     }
 
     fn copy_storage_trend_markdown(&mut self, cx: &mut Context<Self>) {
-        let Some(diff) = self.current_storage_diff() else {
+        let Some((diff, _)) = self.current_storage_diff() else {
             return;
         };
         let loc = current_locale();
@@ -394,7 +402,7 @@ impl AppCycleView {
     }
 
     fn trigger_export_storage_trend_json(&mut self, cx: &mut Context<Self>) {
-        let Some(diff) = self.current_storage_diff() else {
+        let Some((diff, _)) = self.current_storage_diff() else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -422,8 +430,10 @@ impl AppCycleView {
             .as_deref()
             .filter(|id| st.baselines.iter().any(|b| b.id == *id))
             .or_else(|| st.baselines.first().map(|b| b.id.as_str()));
-        let diff_report = self.current_storage_diff();
-        let body: AnyElement = match &diff_report {
+        let diff_state = self.current_storage_diff();
+        let diff_report = diff_state.as_ref().map(|(diff, _)| diff);
+        let is_comparing = diff_state.as_ref().is_some_and(|(_, comparing)| *comparing);
+        let body: AnyElement = match diff_report {
             Some(diff) => self
                 .render_trend_breakdown(diff, loc, p, cx)
                 .into_any_element(),
@@ -436,9 +446,9 @@ impl AppCycleView {
             .flex_1()
             .min_h(px(0.0))
             .overflow_hidden()
-            .child(self.render_trend_controls(loc, p, sel_id, diff_report.as_ref(), cx))
-            .when_some(diff_report.as_ref(), |d, diff| {
-                d.child(render_kpi_row(diff, loc, p))
+            .child(self.render_trend_controls(loc, p, sel_id, diff_report, cx))
+            .when_some(diff_report, |d, diff| {
+                d.child(render_kpi_row(diff, is_comparing, loc, p))
             })
             .child(body)
     }
@@ -630,5 +640,18 @@ impl AppCycleView {
                 )
                 .child(rec_btn)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kpi_fourth_title_switches_between_live_and_compare_modes() {
+        assert_eq!(kpi_fourth_title(false, Locale::ZhHans), "距基线时长");
+        assert_eq!(kpi_fourth_title(false, Locale::En), "Since Baseline");
+        assert_eq!(kpi_fourth_title(true, Locale::ZhHans), "对比区间时长");
+        assert_eq!(kpi_fourth_title(true, Locale::En), "Comparison Span");
     }
 }

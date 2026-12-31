@@ -99,6 +99,10 @@ pub fn kpi_elapsed(loc: Locale) -> &'static str {
     pick_for(loc, "距基线时长", "Since Baseline")
 }
 
+pub fn kpi_compare_span(loc: Locale) -> &'static str {
+    pick_for(loc, "对比区间时长", "Comparison Span")
+}
+
 pub fn elapsed_app_changes(loc: Locale, added: usize, removed: usize) -> String {
     match loc {
         Locale::ZhHans => format!("新增 {added} · 移除 {removed}"),
@@ -277,3 +281,16 @@ pub const EVOLUTION_CMD_TEXTS: [crate::i18n::runtime::GlobalCmdText; 4] = [
         "security privacy audit codesign notarize sandbox duplicate tcc 安全 隐私 审计 公证 重复",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kpi_elapsed_and_compare_span_are_bilingual() {
+        assert_eq!(kpi_elapsed(Locale::ZhHans), "距基线时长");
+        assert_eq!(kpi_elapsed(Locale::En), "Since Baseline");
+        assert_eq!(kpi_compare_span(Locale::ZhHans), "对比区间时长");
+        assert_eq!(kpi_compare_span(Locale::En), "Comparison Span");
+    }
+}

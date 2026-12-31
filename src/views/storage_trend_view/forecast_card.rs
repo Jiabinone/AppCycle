@@ -74,14 +74,17 @@ pub(super) fn resolve_storage_diff(
     apps: &[AppEntry],
     cleanup_items: &[CleanupItem],
     volume_space: Option<VolumeSpace>,
-) -> StorageDiffReport {
+) -> (StorageDiffReport, bool) {
     if let Some(tid) = sync_compare_target_id(baselines, Some(selected.id.as_str()))
         && let Some(target) = baselines.iter().find(|b| b.id == tid)
         && let Some(diff) = diff_between_baselines(selected, target)
     {
-        return diff;
+        return (diff, true);
     }
-    diff_current_against_baseline(selected, apps, cleanup_items, volume_space)
+    (
+        diff_current_against_baseline(selected, apps, cleanup_items, volume_space),
+        false,
+    )
 }
 
 pub(super) fn severity_colors(severity: StorageBurnSeverity, p: Palette) -> (Rgba, Rgba) {
@@ -376,6 +379,14 @@ mod tests {
         assert_eq!(sync_compare_target_id(&list, Some("b2")), None);
         // 再次同步仍保持 None
         assert_eq!(sync_compare_target_id(&list, Some("b1")), None);
+
+        set_compare_target_id(Some("b2".into()));
+        let (_, is_comparing) = resolve_storage_diff(&list[0], &list, &[], &[], None);
+        assert!(is_comparing);
+
+        set_compare_target_id(None);
+        let (_, is_comparing_live) = resolve_storage_diff(&list[0], &list, &[], &[], None);
+        assert!(!is_comparing_live);
     }
 
     #[test]

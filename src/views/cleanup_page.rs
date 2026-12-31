@@ -16,7 +16,7 @@ use crate::ui::{badge, card, checkbox, progress_bar, section_header};
 use crate::views::roadmap_state::CleanupSubTab;
 
 #[path = "cleanup_page/peek_drawer.rs"]
-mod peek_drawer;
+pub(crate) mod peek_drawer;
 
 impl AppCycleView {
     pub(crate) fn render_cleanup_page(&self, cx: &mut Context<Self>) -> impl IntoElement {

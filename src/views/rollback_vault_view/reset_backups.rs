@@ -55,6 +55,9 @@ impl ResetBackupVaultUiState {
     pub(crate) fn clear_pending(&mut self) {
         (self.pending_restore, self.pending_delete) = (None, None);
     }
+    pub(crate) fn should_preload(&self) -> bool {
+        !self.loaded_once && !self.loading && !self.busy
+    }
     pub(crate) fn finish_load(&mut self, fresh: Vec<ResetBackupSnapshot>) {
         (self.loading, self.busy, self.loaded_once, self.backups) = (false, false, true, fresh);
     }
@@ -92,20 +95,13 @@ fn framed_row(bg: Rgba, border: Rgba, radius: f32) -> Div {
         .gap(px(12.0))
 }
 fn mode_switcher_labels(loc: Locale, app_cnt: usize, reset_cnt: usize) -> (String, String) {
-    (
-        format!(
-            "{} ({app_cnt})",
-            pick_for(loc, "应用版本快照", "App Version Snapshots")
-        ),
-        format!(
-            "{} ({reset_cnt})",
-            pick_for(loc, "重置配置备份", "Reset Config Backups")
-        ),
-    )
+    let a = pick_for(loc, "应用版本快照", "App Version Snapshots");
+    let r = pick_for(loc, "重置配置备份", "Reset Config Backups");
+    (format!("{a} ({app_cnt})"), format!("{r} ({reset_cnt})"))
 }
 fn backup_meta_line(loc: Locale, snap: &ResetBackupSnapshot) -> String {
-    let (ts, sz, n, path) = (
-        relocalize_timestamp_label(&snap.created_at, loc),
+    let ts = relocalize_timestamp_label(&snap.created_at, loc);
+    let (sz, n, path) = (
         format_size(snap.total_bytes),
         snap.items.len(),
         shorten_home(Path::new(&snap.backup_dir)),
@@ -120,13 +116,13 @@ fn confirm_copy(
     snap: &ResetBackupSnapshot,
     del: bool,
 ) -> (String, String, &'static str) {
-    let (sz, ts, n, name) = (
+    let ts = relocalize_timestamp_label(&snap.created_at, loc);
+    let (sz, n, name, w) = (
         format_size(snap.total_bytes),
-        relocalize_timestamp_label(&snap.created_at, loc),
         snap.items.len(),
         &snap.app_name,
+        noun(snap.items.len(), "item", "items"),
     );
-    let w = noun(n, "item", "items");
     match (loc, del) {
         (Locale::ZhHans, false) => (
             format!("确认还原「{name}」的配置备份？"),
@@ -301,14 +297,15 @@ fn render_inline_confirm_bar(
             }
         }))
     });
-    let body = vstack(4.0)
-        .flex_1()
-        .min_w(px(0.0))
-        .child(txt(title, 13.0, tone).font_weight(FontWeight::SEMIBOLD))
-        .child(txt(detail, 12.0, p.text));
     Some(
         framed_row(bg, tone, 10.0)
-            .child(body)
+            .child(
+                vstack(4.0)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(txt(title, 13.0, tone).font_weight(FontWeight::SEMIBOLD))
+                    .child(txt(detail, 12.0, p.text)),
+            )
             .child(hstack(8.0).flex_shrink_0().child(cancel).child(confirm)),
     )
 }
@@ -377,23 +374,32 @@ fn render_vault_toolbar(
         "重置配置备份仅包含勾选重置前自动保存的 Preferences / Application Support 等目录，还原前将尝试关闭运行中的应用",
         "Reset config backups hold Preferences & App Support archived before app reset; restores quit running target apps first",
     );
-    let b1 = toolbar_btn("btn-reset-vault-refresh", r_lbl.into(), can_act, false, p)
-        .when(can_act, |el| {
-            el.on_click(cx.listener(|t, _, _, cx| t.trigger_load_reset_backups(cx)))
-        });
-    let b2 = toolbar_btn(
-        "btn-reset-vault-reveal-root",
-        pick_for(loc, "打开备份目录", "Reveal Folder").into(),
-        true,
-        false,
-        p,
-    )
-    .on_click(cx.listener(|t, _, _, cx| t.reveal_reset_backups_root(cx)));
     framed_row(p.surface, p.border, 12.0)
         .px(px(14.0))
         .py(px(10.0))
         .child(txt(hint, 12.0, p.text_muted).flex_1().min_w(px(0.0)))
-        .child(hstack(8.0).flex_shrink_0().child(b1).child(b2))
+        .child(
+            hstack(8.0)
+                .flex_shrink_0()
+                .child(
+                    toolbar_btn("btn-reset-vault-refresh", r_lbl.into(), can_act, false, p).when(
+                        can_act,
+                        |el| {
+                            el.on_click(cx.listener(|t, _, _, cx| t.trigger_load_reset_backups(cx)))
+                        },
+                    ),
+                )
+                .child(
+                    toolbar_btn(
+                        "btn-reset-vault-reveal-root",
+                        pick_for(loc, "打开备份目录", "Reveal Folder").into(),
+                        true,
+                        false,
+                        p,
+                    )
+                    .on_click(cx.listener(|t, _, _, cx| t.reveal_reset_backups_root(cx))),
+                ),
+        )
 }
 impl AppCycleView {
     pub(crate) fn render_vault_mode_switcher(&self, app_cnt: usize, cx: &mut Context<Self>) -> Div {
@@ -436,6 +442,11 @@ impl AppCycleView {
                 VaultViewMode::ResetBackups,
                 reset_lbl,
             ))
+    }
+    pub(super) fn trigger_preload_reset_backups(&mut self, cx: &mut Context<Self>) {
+        if read_state(|s| s.should_preload()) {
+            self.trigger_load_reset_backups(cx);
+        }
     }
     pub(crate) fn trigger_load_reset_backups(&mut self, cx: &mut Context<Self>) {
         if read_state(|s| s.loading || s.busy) {
@@ -526,23 +537,20 @@ impl AppCycleView {
     }
     pub(crate) fn render_reset_backups_vault_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let (loc, p, st) = (current_locale(), self.p(), read_state(|s| s.clone()));
-        let busy_msg = pick_for(
-            loc,
-            "正在执行配置还原或备份清理，请稍候…",
-            "Processing config restore or backup cleanup…",
-        );
         let busy_banner = st.busy.then(|| {
             framed_box(p.accent_soft, p.accent, 9.0)
                 .px(px(12.0))
                 .py(px(8.0))
-                .child(txt(busy_msg, 12.0, p.accent_text))
+                .child(txt(
+                    pick_for(
+                        loc,
+                        "正在执行配置还原或备份清理，请稍候…",
+                        "Processing config restore or backup cleanup…",
+                    ),
+                    12.0,
+                    p.accent_text,
+                ))
         });
-        let scan_msg = pick_for(
-            loc,
-            "正在扫描重置配置备份…",
-            "Scanning reset config backups…",
-        );
-        let empty = render_empty_reset_backups_guide(loc, p);
         let scroll = vstack(8.0)
             .id("reset-backups-vault-scroll")
             .flex_1()
@@ -551,12 +559,18 @@ impl AppCycleView {
             .children(render_inline_confirm_bar(&st, loc, p, cx))
             .when(st.loading && st.backups.is_empty(), |d| {
                 d.child(div().py(px(48.0)).flex().justify_center().child(txt(
-                    scan_msg,
+                    pick_for(
+                        loc,
+                        "正在扫描重置配置备份…",
+                        "Scanning reset config backups…",
+                    ),
                     13.0,
                     p.text_subtle,
                 )))
             })
-            .when(!st.loading && st.backups.is_empty(), |d| d.child(empty))
+            .when(!st.loading && st.backups.is_empty(), |d| {
+                d.child(render_empty_reset_backups_guide(loc, p))
+            })
             .children(
                 st.backups
                     .iter()
@@ -564,20 +578,21 @@ impl AppCycleView {
                     .enumerate()
                     .map(|(i, snap)| render_reset_backup_row(i, snap, st.busy, loc, p, cx)),
             );
-        let list = card(p)
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(scroll);
         vstack(12.0)
             .flex_1()
             .min_h(px(0.0))
             .child(render_kpi_row(loc, &st, p))
             .child(render_vault_toolbar(loc, &st, p, cx))
             .children(busy_banner)
-            .child(list)
+            .child(
+                card(p)
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .child(scroll),
+            )
             .into_any_element()
     }
 }
@@ -607,6 +622,48 @@ fn row_action(
             .on_click(cx.listener(move |v, _, _, cx| on_click(v, cx)))
     })
 }
+fn pending_row_action(
+    idx: usize,
+    snap: &ResetBackupSnapshot,
+    is_delete: bool,
+    busy: bool,
+    loc: Locale,
+    p: Palette,
+    cx: &mut Context<AppCycleView>,
+) -> Stateful<Div> {
+    let s_btn = snap.clone();
+    let (id, label, hover) = if is_delete {
+        (
+            ("btn-reset-vault-delete", idx),
+            pick_for(loc, "删除", "Delete"),
+            Some(p.danger),
+        )
+    } else {
+        (
+            ("btn-reset-vault-restore", idx),
+            pick_for(loc, "还原配置", "Restore"),
+            None,
+        )
+    };
+    row_action(
+        id,
+        label,
+        hover,
+        busy,
+        p,
+        move |_, cx| {
+            mutate_state(|s| {
+                if is_delete {
+                    s.request_delete(s_btn.clone())
+                } else {
+                    s.request_restore(s_btn.clone())
+                }
+            });
+            cx.notify();
+        },
+        cx,
+    )
+}
 fn render_reset_backup_row(
     idx: usize,
     snap: ResetBackupSnapshot,
@@ -616,7 +673,7 @@ fn render_reset_backup_row(
     cx: &mut Context<AppCycleView>,
 ) -> Stateful<Div> {
     let meta = backup_meta_line(loc, &snap);
-    let (sr, sd, dir) = (snap.clone(), snap.clone(), snap.backup_dir.clone());
+    let dir = snap.backup_dir.clone();
     let skip_lbl = match loc {
         Locale::ZhHans => format!("跳过 {} 个超大项", snap.skipped_large_count),
         Locale::En => format!("Skipped {} large", snap.skipped_large_count),
@@ -634,30 +691,9 @@ fn render_reset_backup_row(
         },
         cx,
     );
-    let rst = row_action(
-        ("btn-reset-vault-restore", idx),
-        pick_for(loc, "还原配置", "Restore"),
-        None,
-        busy,
-        p,
-        move |_, cx| {
-            mutate_state(|s| s.request_restore(sr.clone()));
-            cx.notify();
-        },
-        cx,
-    );
-    let del = row_action(
-        ("btn-reset-vault-delete", idx),
-        pick_for(loc, "删除", "Delete"),
-        Some(p.danger),
-        busy,
-        p,
-        move |_, cx| {
-            mutate_state(|s| s.request_delete(sd.clone()));
-            cx.notify();
-        },
-        cx,
-    );
+    let rst = pending_row_action(idx, &snap, false, busy, loc, p, cx);
+    let del = pending_row_action(idx, &snap, true, busy, loc, p, cx);
+    let btns = hstack(6.0).flex_shrink_0().child(rev).child(rst).child(del);
     let tags = hstack(6.0)
         .flex_wrap()
         .child(txt(snap.app_name, 13.0, p.text).font_weight(FontWeight::SEMIBOLD))
@@ -672,23 +708,18 @@ fn render_reset_backup_row(
         .when(snap.skipped_large_count > 0, |d| {
             d.child(badge(skip_lbl, p.warning_soft, p.warning))
         });
-    let info = vstack(5.0)
-        .flex_1()
-        .min_w(px(0.0))
-        .child(tags)
-        .child(txt(meta, 11.0, p.text_subtle).min_w(px(0.0)).truncate());
     framed_row(p.surface_elevated, p.border, 9.0)
         .id(("reset-backup-row", idx))
-        .child(info)
-        .child(hstack(6.0).flex_shrink_0().child(rev).child(rst).child(del))
+        .child(
+            vstack(5.0)
+                .flex_1()
+                .min_w(px(0.0))
+                .child(tags)
+                .child(txt(meta, 11.0, p.text_subtle).min_w(px(0.0)).truncate()),
+        )
+        .child(btns)
 }
 fn render_empty_reset_backups_guide(loc: Locale, p: Palette) -> Div {
-    let title = pick_for(loc, "暂无重置配置备份", "No Reset Config Backups Yet");
-    let body = pick_for(
-        loc,
-        "在应用详情中点击「重置应用」并勾选「重置前备份配置与数据」后，系统会将 Preferences、Application Support 等配置自动归档至此保险箱，支持随时一键原子还原或删除释放空间。",
-        "When resetting an app with \"Back up config & data before reset\" checked, Preferences and Application Support files are archived here for one-click atomic restore or cleanup.",
-    );
     vstack(8.0)
         .py(px(40.0))
         .px(px(24.0))
@@ -697,96 +728,13 @@ fn render_empty_reset_backups_guide(loc: Locale, p: Palette) -> Div {
         .border_1()
         .border_color(p.border)
         .items_center()
-        .child(txt(title, 14.0, p.text).font_weight(FontWeight::SEMIBOLD))
-        .child(txt(body, 12.0, p.text_muted).max_w(px(500.0)))
+        .child(txt(pick_for(loc, "暂无重置配置备份", "No Reset Config Backups Yet"), 14.0, p.text).font_weight(FontWeight::SEMIBOLD))
+        .child(txt(pick_for(
+            loc,
+            "在应用详情中点击「重置应用」并勾选「重置前备份配置与数据」后，系统会将 Preferences、Application Support 等配置自动归档至此保险箱，支持随时一键原子还原或删除释放空间。",
+            "When resetting an app with \"Back up config & data before reset\" checked, Preferences and Application Support files are archived here for one-click atomic restore or cleanup.",
+        ), 12.0, p.text_muted).max_w(px(500.0)))
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use appcycle_core::residuals::reset::{ResetBackupManifestItem, ResetCategory};
-    fn mk_backup(count: usize, total_bytes: u64) -> ResetBackupSnapshot {
-        let items = (0..count)
-            .map(|i| ResetBackupManifestItem {
-                category: ResetCategory::Preferences,
-                original_path: format!("~/Library/Preferences/com.demo.{i}.plist"),
-                backup_rel_path: format!("items/{i:03}_plist"),
-                bytes: 512,
-            })
-            .collect();
-        ResetBackupSnapshot {
-            id: "com.demo.app-20261231-210000".into(),
-            backup_dir: "/tmp/rb/com.demo.app-20261231-210000".into(),
-            app_name: "Demo".into(),
-            bundle_id: "com.demo.app".into(),
-            created_at: "2026-12-31 21:00".into(),
-            created_ts: 1_700_000_000,
-            total_bytes,
-            skipped_large_count: 1,
-            categories: vec![ResetCategory::Preferences],
-            items,
-        }
-    }
-    #[test]
-    fn bilingual_labels_outcomes_and_state_work_cleanly() {
-        assert_eq!(
-            mode_switcher_labels(Locale::ZhHans, 3, 2),
-            ("应用版本快照 (3)".into(), "重置配置备份 (2)".into())
-        );
-        assert_eq!(
-            mode_switcher_labels(Locale::En, 3, 2),
-            (
-                "App Version Snapshots (3)".into(),
-                "Reset Config Backups (2)".into()
-            )
-        );
-        let (s1, s3) = (mk_backup(1, 1024), mk_backup(3, 2048));
-        assert!(
-            backup_meta_line(Locale::En, &s1).contains("1 item")
-                && backup_meta_line(Locale::ZhHans, &s1).contains("1 项")
-                && backup_meta_line(Locale::En, &s3).contains("3 items")
-        );
-        assert_eq!(
-            (
-                confirm_copy(Locale::ZhHans, &s3, false).2,
-                confirm_copy(Locale::En, &s3, false).2,
-                confirm_copy(Locale::ZhHans, &s1, true).2,
-                confirm_copy(Locale::En, &s1, true).2
-            ),
-            ("确认还原", "Confirm Restore", "确认删除", "Confirm Delete")
-        );
-        assert!(confirm_copy(Locale::En, &s3, false).1.contains("3 items"));
-        let rep = |ok, fail| ResetRestoreReport {
-            restored_count: ok,
-            restored_bytes: 1024 * ok as u64,
-            failed_count: fail,
-            last_error: None,
-            quit_attempted: true,
-        };
-        assert!(
-            restore_outcome_copy(Locale::En, &s3, &rep(2, 0))
-                .2
-                .contains("2 config items")
-        );
-        assert!(
-            restore_outcome_copy(Locale::ZhHans, &s3, &rep(1, 1))
-                .1
-                .contains("另有 1 项")
-        );
-        let (dt, _, dto) = delete_outcome_copy(Locale::En, &s3, 4096);
-        assert!(dt.contains("Demo") && dto.contains("4 KB"));
-        let mut st = ResetBackupVaultUiState::default();
-        st.request_restore(s1.clone());
-        assert!(st.pending_restore.is_some() && st.pending_delete.is_none());
-        st.request_delete(s1.clone());
-        assert!(st.pending_delete.is_some() && st.pending_restore.is_none());
-        st.set_mode(VaultViewMode::ResetBackups);
-        assert!(
-            st.active_mode == VaultViewMode::ResetBackups
-                && st.pending_delete.is_none()
-                && st.pending_restore.is_none()
-        );
-        (st.loading, st.busy) = (true, true);
-        st.finish_load(vec![s1]);
-        assert!(st.loaded_once && !st.loading && !st.busy && st.backups.len() == 1);
-    }
-}
+#[path = "reset_backups_tests.rs"]
+mod tests;

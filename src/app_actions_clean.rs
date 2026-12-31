@@ -77,6 +77,7 @@ impl AppCycleView {
             .collect();
         let mut freed = 0u64;
         let mut removed_ids = Vec::new();
+        let mut removed_paths = Vec::new();
         let mut skipped_running = 0usize;
         let mut skipped_unsafe = 0usize;
         let mut skipped_failed = 0usize;
@@ -98,6 +99,7 @@ impl AppCycleView {
                 Ok(()) => {
                     freed = freed.saturating_add(item.size_bytes);
                     removed_ids.push(item.id);
+                    removed_paths.push(item.path);
                 }
                 Err(e) => {
                     skipped_failed += 1;
@@ -108,6 +110,11 @@ impl AppCycleView {
             }
         }
         self.cleanup_items.retain(|i| !removed_ids.contains(&i.id));
+        if !removed_paths.is_empty() {
+            crate::views::cleanup_page::peek_drawer::invalidate_peek_cache_for_paths(
+                &removed_paths,
+            );
+        }
         if freed > 0 {
             self.reclaimed_total_bytes = self.reclaimed_total_bytes.saturating_add(freed);
             self.volume_space = appcycle_core::fs_utils::root_volume_space();
