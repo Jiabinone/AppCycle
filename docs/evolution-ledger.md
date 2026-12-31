@@ -210,6 +210,19 @@
       "touches_ui": false,
       "summary": "完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 escape_markdown_cell、format_compact_local_timestamp、compact_local_timestamp_now 与 unique_export_path 并收敛 history.rs、default_apps.rs、space_lens.rs、large_files/report.rs 的重复实现，同时为 history.rs 与 default_apps.rs 接入同秒连续导出防覆写机制与单测；所有护栏、rustfmt、clippy 及 appcycle-core 298 项单测全绿，已提交并导出验证隔离 bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "extensions-orphan-audit-and-export-01",
+      "slug": "extensions-orphan-audit-and-export",
+      "title": "系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出",
+      "commit_sha": "679578f7f6539b3f63fd005b231f296ad8379403",
+      "gate": "guards+check.sh",
+      "duration": "349.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKind::Config 操作历史；完成 TDD 单元测试、clippy、fmt 与仓库护栏校验并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ],
   "blacklist": [
@@ -269,7 +282,10 @@
     "[apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.",
     "[core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。",
     "[core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。",
-    "[core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。"
+    "[core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。",
+    "[extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。",
+    "[extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。",
+    "[extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。"
   ],
   "rounds": [
     {
@@ -314,7 +330,7 @@
     }
   ],
   "cleanup_batches_done": 1,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "core-test-stability-and-export-helpers-cleanup-01",
@@ -326,6 +342,19 @@
       "touches_ui": false,
       "summary": "完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 escape_markdown_cell、format_compact_local_timestamp、compact_local_timestamp_now 与 unique_export_path 并收敛 history.rs、default_apps.rs、space_lens.rs、large_files/report.rs 的重复实现，同时为 history.rs 与 default_apps.rs 接入同秒连续导出防覆写机制与单测；所有护栏、rustfmt、clippy 及 appcycle-core 298 项单测全绿，已提交并导出验证隔离 bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "extensions-orphan-audit-and-export-01",
+      "slug": "extensions-orphan-audit-and-export",
+      "title": "系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出",
+      "commit_sha": "679578f7f6539b3f63fd005b231f296ad8379403",
+      "gate": "guards+check.sh",
+      "duration": "349.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKind::Config 操作历史；完成 TDD 单元测试、clippy、fmt 与仓库护栏校验并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -354,6 +383,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "extensions-orphan-audit-and-export-01",
+      "slug": "extensions-orphan-audit-and-export",
+      "title": "系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出",
+      "commit_sha": "679578f7f6539b3f63fd005b231f296ad8379403",
+      "gate": "guards+check.sh",
+      "duration": "349.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKind::Config 操作历史；完成 TDD 单元测试、clippy、fmt 与仓库护栏校验并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ]
 }
@@ -364,10 +406,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`5`
-- **已交付项数**：`16`
+- **已交付项数**：`17`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`48`
+- **待收官清零挂账数**：`51`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -388,6 +430,7 @@ LEDGER_STATE_END -->
 | 14 | `runtime-snapshot-report-and-cli-export-01` | 运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持 | `25aea3d0` | guards+check.sh | 405.2s | 完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o6 |
 | 15 | `apps-inventory-report-and-diagnostics-01` | 应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制 | `7380542a` | guards+check.sh | 548.9s | Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and |
 | 16 | `core-test-stability-and-export-helpers-cleanup-01` | Core 单测稳定性修复、导出辅助函数收敛与 doctor.rs 拆分 | `f988d3aa` | guards+core-fmt+clippy+test | 247.5s | 完成单票 core-test-stability-and-export-helpers-cleanup-01：修复 tests_runtime.rs 在隔离 worktree 下的 cwd 路径断言；将 doctor.rs 单元测试拆分为独立子模块 doctor/tests.rs（doctor.rs 降至 651 行）；在 fs_utils.rs 抽离 escape_markdown_cell、f |
+| 17 | `extensions-orphan-audit-and-export-01` | 系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出 | `679578f7` | guards+check.sh | 349.8s | 已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKi |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -438,6 +481,9 @@ LEDGER_STATE_END -->
 46. [core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。
 47. [core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。
 48. [core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。
+49. [extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。
+50. [extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。
+51. [extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
