@@ -1,3 +1,4 @@
+pub mod bundle_anatomy;
 pub mod report;
 
 use std::collections::HashSet;

@@ -1,3 +1,5 @@
+mod bundle_anatomy;
+
 use std::path::PathBuf;
 
 use appcycle_core::extensions::count_extensions_for_app;
@@ -667,5 +669,6 @@ impl AppCycleView {
                             )
                     })),
             )
+            .child(self.render_bundle_anatomy_card(app, cx))
     }
 }
