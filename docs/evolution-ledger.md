@@ -363,6 +363,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "app-selective-reset-and-backup-01",
+      "slug": "app-selective-reset-and-backup",
+      "title": "应用精准分类重置与重置前配置一键备份",
+      "commit_sha": "55f16fdedc43d043d9a212ce8048ec1b2d4a9ba5",
+      "gate": "guards+check.sh",
+      "duration": "579.5s",
+      "touches_ui": true,
+      "summary": "Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a9161233123fe784 and exported to a verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -448,7 +461,11 @@
     "[large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。",
     "[large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。",
     "[UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。",
-    "[UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。"
+    "[UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。",
+    "[app-selective-reset-and-backup-01] crates/appcycle-core/src/residuals/reset.rs is currently 799 lines (within the 800-line guard); future additions should split its unit tests or backup helpers into a submodule.",
+    "[app-selective-reset-and-backup-01] Pressed Esc in search_input.rs clears reset_confirm_app_id without resetting roadmap.reset_modal (opening another app re-initializes cleanly; Cancel/backdrop/completion clear reset_modal explicitly).",
+    "[app-selective-reset-and-backup-01] Visual QA via scripts/bundle.sh and peekaboo was intentionally skipped in the isolated worker branch and should be run by the coordinator after merge.",
+    "[app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots."
   ],
   "rounds": [
     {
@@ -525,7 +542,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "large-files-duplicate-radar-01",
@@ -539,9 +556,36 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "app-selective-reset-and-backup-01",
+      "slug": "app-selective-reset-and-backup",
+      "title": "应用精准分类重置与重置前配置一键备份",
+      "commit_sha": "55f16fdedc43d043d9a212ce8048ec1b2d4a9ba5",
+      "gate": "guards+check.sh",
+      "duration": "579.5s",
+      "touches_ui": true,
+      "summary": "Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a9161233123fe784 and exported to a verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "app-selective-reset-and-backup-01",
+      "slug": "app-selective-reset-and-backup",
+      "title": "应用精准分类重置与重置前配置一键备份",
+      "commit_sha": "55f16fdedc43d043d9a212ce8048ec1b2d4a9ba5",
+      "gate": "guards+check.sh",
+      "duration": "579.5s",
+      "touches_ui": true,
+      "summary": "Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a9161233123fe784 and exported to a verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -550,10 +594,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`9`
-- **已交付项数**：`28`
+- **已交付项数**：`29`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`74`
+- **待收官清零挂账数**：`78`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -586,6 +630,7 @@ LEDGER_STATE_END -->
 | 26 | `cli-clean-automation-01` | 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环 | `5d1df89d` | guards+check.sh | 337.4s | 已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cle |
 | 27 | `runtime-focus-freeze-and-process-inspector-01` | 运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器 | `b6163a85` | guards+check.sh | 311.7s | 完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 |
 | 28 | `large-files-duplicate-radar-01` | 大文件雷达精确重复副本侦测与一键保留最新去重 | `ca3d7ebb` | guards+check.sh | 315.9s | 完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。 |
+| 29 | `app-selective-reset-and-backup-01` | 应用精准分类重置与重置前配置一键备份 | `55f16fde` | guards+check.sh | 579.5s | Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a916123 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -662,6 +707,10 @@ LEDGER_STATE_END -->
 72. [large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。
 73. [UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。
 74. [UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。
+75. [app-selective-reset-and-backup-01] crates/appcycle-core/src/residuals/reset.rs is currently 799 lines (within the 800-line guard); future additions should split its unit tests or backup helpers into a submodule.
+76. [app-selective-reset-and-backup-01] Pressed Esc in search_input.rs clears reset_confirm_app_id without resetting roadmap.reset_modal (opening another app re-initializes cleanly; Cancel/backdrop/completion clear reset_modal explicitly).
+77. [app-selective-reset-and-backup-01] Visual QA via scripts/bundle.sh and peekaboo was intentionally skipped in the isolated worker branch and should be run by the coordinator after merge.
+78. [app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots.
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
