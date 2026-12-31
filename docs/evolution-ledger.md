@@ -961,6 +961,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "default-apps-uti-inspector-and-category-filter-01",
+      "slug": "default-apps-uti-inspector-and-category-filter",
+      "title": "默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑",
+      "commit_sha": "ed67e3ae65340a516b626deba6ba920ffdf0bb7e",
+      "gate": "guards+check.sh",
+      "duration": "479.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_apps_view::probe_bar 中实现槽位分类快筛（全部/浏览器与邮件/代码与文档/媒体与归档）、开发者快捷探测胶囊、剪贴板探测及探测结果一键改绑卡片，并接入 default_apps_view.rs。所有定向检查、clippy、core 全量单测及 binary 单测均通过，改动已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
   "blacklist": [
@@ -1157,7 +1170,9 @@
     "[large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。",
     "[apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。",
     "[apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。",
-    "[apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。"
+    "[apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。",
+    "[default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。",
+    "[default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。"
   ],
   "rounds": [
     {
@@ -1362,8 +1377,22 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "default-apps-uti-inspector-and-category-filter-01",
+      "slug": "default-apps-uti-inspector-and-category-filter",
+      "title": "默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑",
+      "commit_sha": "ed67e3ae65340a516b626deba6ba920ffdf0bb7e",
+      "gate": "guards+check.sh",
+      "duration": "479.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_apps_view::probe_bar 中实现槽位分类快筛（全部/浏览器与邮件/代码与文档/媒体与归档）、开发者快捷探测胶囊、剪贴板探测及探测结果一键改绑卡片，并接入 default_apps_view.rs。所有定向检查、clippy、core 全量单测及 binary 单测均通过，改动已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "large-files-folder-hotspots-and-dup-filter-01",
@@ -1390,6 +1419,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "default-apps-uti-inspector-and-category-filter-01",
+      "slug": "default-apps-uti-inspector-and-category-filter",
+      "title": "默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑",
+      "commit_sha": "ed67e3ae65340a516b626deba6ba920ffdf0bb7e",
+      "gate": "guards+check.sh",
+      "duration": "479.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_apps_view::probe_bar 中实现槽位分类快筛（全部/浏览器与邮件/代码与文档/媒体与归档）、开发者快捷探测胶囊、剪贴板探测及探测结果一键改绑卡片，并接入 default_apps_view.rs。所有定向检查、clippy、core 全量单测及 binary 单测均通过，改动已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ]
 }
@@ -1400,10 +1442,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`25`
-- **已交付项数**：`75`
+- **已交付项数**：`76`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`185`
+- **待收官清零挂账数**：`187`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1483,6 +1525,7 @@ LEDGER_STATE_END -->
 | 73 | `cli-brew-ops-and-diagnostics-01` | 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`) | `0238ac70` | guards+check.sh | 535.7s | 已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremov |
 | 74 | `large-files-folder-hotspots-and-dup-filter-01` | 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达 | `f6134cfe` | guards+check.sh | 512.3s | 已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_fil |
 | 75 | `apps-linked-ecosystem-lens-01` | 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理） | `cbe0c413` | guards+check.sh | 978.8s | 已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、 |
+| 76 | `default-apps-uti-inspector-and-category-filter-01` | 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑 | `ed67e3ae` | guards+check.sh | 479.1s | 已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_ap |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1670,6 +1713,8 @@ LEDGER_STATE_END -->
 183. [apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。
 184. [apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。
 185. [apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。
+186. [default-apps-uti-inspector-and-category-filter-01] src/views/default_apps_view/probe_bar.rs 当前 654 行（含约 115 行单元测试），严格满足 <= 800 行硬红线，但略高于规格书建议的 460 行（主要由 rustfmt 垂直展开 GPUI 链式布局引起），后续可按需再提布局 helper。
+187. [default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
