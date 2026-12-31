@@ -1,5 +1,7 @@
 use appcycle_core::admin_session::admin_session_remaining_secs;
-use appcycle_core::security_profile::{BtmEntry, open_privacy_settings_pane};
+use appcycle_core::security_profile::{
+    BtmEntry, btm_report::collect_cleanable_user_zombies, open_privacy_settings_pane,
+};
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -10,7 +12,7 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::ui::{app_icon, badge, card};
-use crate::views::btm_actions::btm_fallback_icon;
+use crate::views::btm_actions::{btm_fallback_icon, format_btm_scope_label};
 use crate::views::roadmap_state::{BtmFilter, PendingRoadmapConfirm};
 
 impl AppCycleView {
@@ -600,6 +602,11 @@ impl AppCycleView {
         };
 
         let btm_search_box = self.render_btm_search_box(cx);
+        let scope_label =
+            format_btm_scope_label(self.roadmap.btm_filter, &self.roadmap.btm_search.query, loc);
+        let cleanable_zombies = collect_cleanable_user_zombies(all).len();
+        let audit_toolbar =
+            self.render_btm_audit_toolbar_buttons(&filtered, scope_label, cleanable_zombies, cx);
 
         div()
             .flex_1()
@@ -664,6 +671,7 @@ impl AppCycleView {
                             .items_center()
                             .gap(px(6.0))
                             .child(btm_search_box)
+                            .child(audit_toolbar)
                             .child(
                                 div()
                                     .id("btn-btm-group-toggle")

@@ -1,3 +1,5 @@
+pub mod btm_report;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
