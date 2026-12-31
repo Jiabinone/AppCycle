@@ -9,14 +9,10 @@ use appcycle_core::homebrew::export_apps_json;
 use appcycle_core::icon::run_isolated_icon_extract_worker;
 use appcycle_core::migration::build_migration_preview;
 use appcycle_core::plist_safe::sanitize_terminal_text;
-use appcycle_core::project_purge::{
-    PurgeApplyReport, clean_purge_artifacts, default_purge_roots, scan_project_artifacts,
-};
 use appcycle_core::rollback::list_all_rollbacks;
 use appcycle_core::space_lens::scan_space_directory;
 use appcycle_core::{
-    AppSettings, deduped_total_bytes, format_size, scan_local_full,
-    scan_updates_for_apps_full_with_progress, serialize_pretty_json,
+    AppSettings, deduped_total_bytes, format_size, scan_local_full, serialize_pretty_json,
 };
 
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
@@ -29,12 +25,16 @@ mod cli_brew;
 mod cli_clean;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
+#[path = "cli_purge.rs"]
+mod cli_purge;
 #[path = "cli_slim.rs"]
 mod cli_slim;
 #[path = "cli_startup.rs"]
 mod cli_startup;
 #[path = "cli_toolchain.rs"]
 mod cli_toolchain;
+#[path = "cli_updates.rs"]
+mod cli_updates;
 
 /// 向标准输出安全写入一行：当下游管道提前关闭（`BrokenPipe` / `EPIPE`，例如 `| head -n 5`）时，
 /// 干净返回 `Err(ExitCode::SUCCESS)` 终止输出，绝不触发 `println!` 的主线程 Panic。
@@ -82,6 +82,73 @@ fn print_help() -> ExitCode {
 
 pub(crate) fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
+}
+
+pub(crate) fn reject_unexpected_positionals(
+    args: &[String],
+    value_flags: &[&str],
+    subcommand: &str,
+    loc: Locale,
+) -> Result<(), String> {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if let Some((prefix, _)) = arg.split_once('=')
+            && value_flags.contains(&prefix)
+        {
+            i += 1;
+            continue;
+        }
+        if value_flags.contains(&arg) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        let safe = sanitize_terminal_text(arg);
+        return Err(match loc {
+            Locale::ZhHans => format!("{} 子命令不接受位置参数：{}", subcommand, safe),
+            Locale::En => format!(
+                "The `{}` subcommand does not accept positional arguments: {}",
+                subcommand, safe
+            ),
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn find_single_value_flag<'a>(
+    args: &'a [String],
+    flag: &str,
+    value_flags: &[&str],
+    loc: Locale,
+) -> Result<Option<&'a str>, String> {
+    let eq_prefix = format!("{flag}=");
+    let (mut found, mut i) = (None, 0);
+    while i < args.len() {
+        let cur = args[i].as_str();
+        if cur == flag {
+            let val = args
+                .get(i + 1)
+                .ok_or_else(|| i18n_cli::err_flag_missing_value(flag, loc))?;
+            if found.is_some() {
+                return Err(i18n_cli::err_flag_duplicate(flag, loc));
+            }
+            found = Some(val.as_str());
+            i += 2;
+        } else if let Some(raw) = cur.strip_prefix(&eq_prefix) {
+            if found.is_some() {
+                return Err(i18n_cli::err_flag_duplicate(flag, loc));
+            }
+            found = Some(raw);
+            i += 1;
+        } else {
+            i += if value_flags.contains(&cur) { 2 } else { 1 };
+        }
+    }
+    Ok(found)
 }
 
 fn is_macos_psn_arg(arg: &str) -> bool {
@@ -228,46 +295,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             );
             Some(ExitCode::SUCCESS)
         }
-        "updates" => {
-            if let Err(e) = validate_flags(rest, &["--json", "--toolchain"], &[]) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let settings = AppSettings::load();
-            if settings.offline_mode {
-                eprintln!("{}", i18n_cli::err_offline_mode(current_locale()));
-                return Some(ExitCode::FAILURE);
-            }
-            let snap = scan_local_full(&settings);
-            let check_tc = has_flag(rest, "--toolchain") || settings.check_toolchain_updates;
-            let (updates, _) = scan_updates_for_apps_full_with_progress(
-                snap.apps,
-                settings.check_homebrew_updates,
-                check_tc,
-                |_, _| {},
-            );
-            if as_json {
-                return Some(print_json(serialize_pretty_json(&updates)));
-            }
-            if updates.is_empty() {
-                cli_some_println!("{}", i18n_cli::updates_all_latest(current_locale()));
-            } else {
-                cli_some_println!(
-                    "{}",
-                    i18n_cli::updates_found_header(updates.len(), current_locale())
-                );
-                for u in updates {
-                    cli_some_println!(
-                        "  - [{}] {} : {} -> {}",
-                        u.source.label(),
-                        sanitize_terminal_text(&u.name),
-                        sanitize_terminal_text(&u.from_version),
-                        sanitize_terminal_text(&u.to_version)
-                    );
-                }
-            }
-            Some(ExitCode::SUCCESS)
-        }
+        "updates" => Some(cli_updates::run_cli_updates(rest, as_json)),
         "adopt" => {
             if let Err(e) = validate_flags(rest, &["--json"], &[]) {
                 eprintln!("{}", e);
@@ -300,91 +328,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
             Some(ExitCode::SUCCESS)
         }
-        "purge" => {
-            if let Err(e) = validate_flags(rest, &["--apply", "--yes", "--json"], &["--days"]) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let days = match parse_u32_flag(rest, "--days", 14) {
-                Ok(v) => v,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return Some(ExitCode::FAILURE);
-                }
-            };
-            let settings = AppSettings::load();
-            let roots = if settings.purge_roots.is_empty() {
-                default_purge_roots()
-            } else {
-                settings.purge_roots
-            };
-            let items = scan_project_artifacts(&roots, days);
-            if has_flag(rest, "--apply") {
-                if (days == 0 || !settings.use_trash) && !has_flag(rest, "--yes") {
-                    eprintln!(
-                        "{}",
-                        i18n_cli::err_purge_safety_block(!settings.use_trash, current_locale())
-                    );
-                    return Some(ExitCode::FAILURE);
-                }
-                let (cleaned, reclaimed, errors) =
-                    clean_purge_artifacts(&items, &roots, settings.use_trash);
-                if as_json {
-                    let payload = PurgeApplyReport {
-                        cleaned,
-                        reclaimed_bytes: reclaimed,
-                        errors: errors.clone(),
-                    };
-                    let code = print_json(serialize_pretty_json(&payload));
-                    return Some(if !errors.is_empty() {
-                        ExitCode::FAILURE
-                    } else {
-                        code
-                    });
-                }
-                cli_some_println!(
-                    "{}",
-                    i18n_cli::purge_applied_summary(
-                        cleaned,
-                        &format_size(reclaimed),
-                        errors.len(),
-                        current_locale()
-                    )
-                );
-                for err in &errors {
-                    eprintln!("  ! {}", sanitize_terminal_text(err));
-                }
-                return Some(if errors.is_empty() {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::FAILURE
-                });
-            }
-            if as_json {
-                return Some(print_json(serialize_pretty_json(&items)));
-            }
-            let total: u64 = items.iter().map(|i| i.size_bytes).sum();
-            cli_some_println!(
-                "{}",
-                i18n_cli::purge_preview_header(
-                    &roots,
-                    items.len(),
-                    days,
-                    &format_size(total),
-                    current_locale()
-                )
-            );
-            for item in items.iter().take(25) {
-                cli_some_println!(
-                    "  - {:>9}  [{}]  {}  ({})",
-                    format_size(item.size_bytes),
-                    item.kind.label(),
-                    sanitize_terminal_text(&item.artifact_path),
-                    sanitize_terminal_text(&item.age_label)
-                );
-            }
-            Some(ExitCode::SUCCESS)
-        }
+        "purge" => Some(cli_purge::run_cli_purge(rest, as_json)),
         "export" => {
             if let Err(e) = validate_flags(rest, &[], &[]) {
                 eprintln!("{}", e);
