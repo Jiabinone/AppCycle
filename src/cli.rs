@@ -579,5 +579,17 @@ mod tests {
             assert!(zh.contains(cmd), "zh help missing {}", cmd);
             assert!(en.contains(cmd), "en help missing {}", cmd);
         }
+        for flag in [
+            "--source <all|homebrew|appstore|sparkle|toolchain>",
+            "--include-ignored",
+            "--skip-running",
+            "--dir <PATH>",
+            "--kind <KIND>",
+            "--min-mb N",
+            "--markdown",
+        ] {
+            assert!(zh.contains(flag), "zh help missing {}", flag);
+            assert!(en.contains(flag), "en help missing {}", flag);
+        }
     }
 }

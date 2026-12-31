@@ -19,7 +19,23 @@ use crate::app_view::{AppCycleView, UninstallModal};
 use crate::i18n::{current_locale, modals as tm};
 use crate::ui::checkbox;
 
+pub(crate) fn dismiss_uninstall_modal_state(
+    modal: &mut Option<UninstallModal>,
+    modal_related_selected: &mut HashSet<usize>,
+) -> bool {
+    if modal.take().is_none() {
+        return false;
+    }
+    modal_related_selected.clear();
+    residual_picker::reset_uninstall_modal_extra_state();
+    true
+}
+
 impl AppCycleView {
+    pub(crate) fn dismiss_uninstall_modal(&mut self) -> bool {
+        dismiss_uninstall_modal_state(&mut self.modal, &mut self.modal_related_selected)
+    }
+
     pub(crate) fn confirm_uninstall(&mut self, cx: &mut Context<Self>) {
         let Some(modal_ref) = self.modal.as_ref() else {
             return;
@@ -62,11 +78,9 @@ impl AppCycleView {
             }
         }
 
-        let Some(modal) = self.modal.take() else {
+        if !self.dismiss_uninstall_modal() {
             return;
-        };
-        self.modal_related_selected.clear();
-        residual_picker::reset_uninstall_modal_extra_state();
+        }
 
         let mut total_freed = 0u64;
         let mut total_removed_res = 0usize;
@@ -127,7 +141,6 @@ impl AppCycleView {
         }
 
         if removed_names.is_empty() {
-            let _ = modal;
             return;
         }
         mark_shared_residuals(&mut self.apps);
@@ -269,9 +282,7 @@ impl AppCycleView {
                 cx.stop_propagation();
             })
             .on_click(cx.listener(|this, _, _, cx| {
-                this.modal = None;
-                this.modal_related_selected.clear();
-                residual_picker::reset_uninstall_modal_extra_state();
+                this.dismiss_uninstall_modal();
                 cx.notify();
             }))
             .child(
@@ -418,9 +429,7 @@ impl AppCycleView {
                                     .text_color(p.text)
                                     .hover(|s| s.bg(p.surface_hover))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.modal = None;
-                                        this.modal_related_selected.clear();
-                                        residual_picker::reset_uninstall_modal_extra_state();
+                                        this.dismiss_uninstall_modal();
                                         cx.notify();
                                     }))
                                     .child(tm::btn_cancel(loc)),
@@ -443,5 +452,45 @@ impl AppCycleView {
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::residuals::uninstall_plan::UninstallResidualPreset;
+
+    fn sample_modal(app_id: usize) -> UninstallModal {
+        UninstallModal {
+            app_id,
+            app_name: "DemoApp".to_string(),
+            bundle_id: "com.example.demo".to_string(),
+            binary_bytes: 1024,
+            residual_count: 2,
+            residual_bytes: 512,
+            related_apps: vec![(99, "HelperApp".to_string(), 256)],
+        }
+    }
+
+    #[test]
+    fn dismiss_uninstall_modal_state_resets_related_and_picker_state() {
+        residual_picker::reset_uninstall_modal_extra_state();
+        let mut modal = Some(sample_modal(7));
+        let mut related = HashSet::from([99usize]);
+        residual_picker::sync_modal_extra_state(7);
+        residual_picker::toggle_backup_before_uninstall(7);
+        residual_picker::set_active_preset(7, Some(UninstallResidualPreset::CleanAll));
+        assert!(residual_picker::is_backup_enabled_for_app(7));
+        assert_eq!(
+            residual_picker::current_extra_state(7).active_preset,
+            Some(UninstallResidualPreset::CleanAll)
+        );
+
+        assert!(dismiss_uninstall_modal_state(&mut modal, &mut related));
+        assert!(modal.is_none());
+        assert!(related.is_empty());
+        assert!(!residual_picker::is_backup_enabled_for_app(7));
+        assert_eq!(residual_picker::current_extra_state(7).active_preset, None);
+        assert!(!dismiss_uninstall_modal_state(&mut modal, &mut related));
     }
 }

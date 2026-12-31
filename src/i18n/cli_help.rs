@@ -1,0 +1,106 @@
+//! CLI 帮助文案（从 `src/i18n/cli.rs` 拆出以保持单文件简洁）。
+
+use crate::i18n::Locale;
+
+pub fn help_text(version: &str, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!(
+            "\
+AppCycle v{} — macOS 原生应用全生命周期管理 CLI
+
+用法:
+  appcycle                           启动图形界面
+  appcycle scan [--json]             扫描本机应用、清理项与自启动状态
+  appcycle updates [--source <all|homebrew|appstore|sparkle|toolchain>] [--toolchain] [--include-ignored] [--skip-running] [--apply --yes] [--json | --markdown]
+                                     检测或按来源筛选可用更新，或安全批量升级 Homebrew/工具链（--apply 需加 --yes）
+  appcycle adopt [--json]            检测可安全接管到 Homebrew 的手动应用
+  appcycle purge [--days N] [--dir <PATH>] [--kind <KIND>] [--min-mb N] [--apply] [--yes] [--json | --markdown]
+                                     扫描项目构建产物（支持按目录、生态、体积筛选；默认仅预览，加 --apply 清理；--days 0 或永久模式需加 --yes）
+  appcycle export [brewfile|json]    导出换机 Brewfile 或完整应用清单 JSON
+  appcycle apps [--search <q>] [--arch ...] [--source ...] [--running] [--min-mb N] [--unused-days N] [--sort ...] [--limit N] [--json | --markdown | --csv]
+  appcycle apps inspect <name-or-bundle-id> [--security] [--json | --markdown]
+                                     多维筛选盘点已安装应用，或深度检视单个应用元数据与安全配置
+  appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
+                                     Homebrew 全景盘点、环境诊断、服务清单、包详情、清理预演与 Brewfile 导出
+  appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
+  appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
+  appcycle rollbacks [--json]        列出所有 APFS 更新前快照
+  appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
+                                     查看统一内存压力、应用家族内存排行、孤儿进程或休眠拦截断言
+  appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
+  appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
+                                     零 lsof 审计端口暴露面、查杀单端口或安全批量释放开发端口
+  appcycle large-files [--dir <PATH>] [--min-mb N] [--limit N] [--kind <KIND>] [--stale-days N] [--duplicates] [--json | --markdown]
+                                     扫描个人或自定义目录超大/陈旧/重复文件（默认 >= 100 MB）
+  appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
+                                     列出、创建 APFS 本地快照，或按保留策略预演与安全批量裁剪
+  appcycle trend [--record] [--json] 对比历史磁盘空间增长趋势或记录当前基线
+  appcycle audit [--duplicates-only] [--include-system] [--json]
+                                     审计全机应用签名、公证、隐私权限与重复安装副本
+  appcycle doctor [--json] [--markdown] [--strict]
+                                     执行全机健康体检（评分、诊断清单与修复建议；--strict 遇严重项返回非零）
+  appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
+                                     安全清理应用缓存、孤儿残留、安装包、Xcode 与 AI 模型缓存
+  appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
+                                     盘点并批量瘦身 Universal (arm64 + x86_64) 应用冗余 Intel 切片
+  appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
+  appcycle startup (--enable | --disable) <label> [--json]
+                                     审计 launchd 自启动项与 BTM 后台任务，或安全启停用户级 LaunchAgent
+  appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]
+                                     离线盘点开发工具链生态、按生态检查过期更新或安全批量升级
+  appcycle --version                 输出版本号",
+            version
+        ),
+        Locale::En => format!(
+            "\
+AppCycle v{} — Native macOS App Lifecycle Management CLI
+
+Usage:
+  appcycle                           Launch the desktop app
+  appcycle scan [--json]             Scan installed apps, cleanup items, and startup items
+  appcycle updates [--source <all|homebrew|appstore|sparkle|toolchain>] [--toolchain] [--include-ignored] [--skip-running] [--apply --yes] [--json | --markdown]
+                                     Check/filter updates by source, or safely batch-upgrade Homebrew/toolchains (--apply requires --yes)
+  appcycle adopt [--json]            Find manually installed apps adoptable by Homebrew
+  appcycle purge [--days N] [--dir <PATH>] [--kind <KIND>] [--min-mb N] [--apply] [--yes] [--json | --markdown]
+                                     Scan stale build artifacts (filter by dir, kind, or size; dry-run by default; pass --apply to clean; --days 0 or permanent delete requires --yes)
+  appcycle export [brewfile|json]    Export a migration Brewfile or full app inventory JSON
+  appcycle apps [--search <q>] [--arch ...] [--source ...] [--running] [--min-mb N] [--unused-days N] [--sort ...] [--limit N] [--json | --markdown | --csv]
+  appcycle apps inspect <name-or-bundle-id> [--security] [--json | --markdown]
+                                     Filter/inventory installed apps, or deep-inspect app metadata and security
+  appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
+                                     Homebrew inventory, doctor diagnostics, services, package info, cleanup/dry-run, and Brewfile
+  appcycle extensions [--json]       List system extensions, app plugins, and browser extensions
+  appcycle space [PATH] [--json]     Analyze physical disk usage for a directory (default: ~)
+  appcycle rollbacks [--json]        List all APFS pre-update snapshots
+  appcycle defaults [--json]         Show default handlers for common file types and URL schemes
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
+                                     Inspect memory pressure, app families, orphans, or sleep blockers
+  appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
+  appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
+                                     Audit listening port exposure (no lsof), kill a port, or safely batch-release dev ports
+  appcycle large-files [--dir <PATH>] [--min-mb N] [--limit N] [--kind <KIND>] [--stale-days N] [--duplicates] [--json | --markdown]
+                                     Scan personal or custom folders for large, stale, or duplicate files (default >= 100 MB)
+  appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
+                                     List/create local APFS snapshots, or dry-run and safely prune by retention policy
+  appcycle trend [--record] [--json] Compare storage growth against baseline or record a baseline
+  appcycle audit [--duplicates-only] [--include-system] [--json]
+                                     Audit app signatures, notarization, entitlements, and duplicate installs
+  appcycle doctor [--json] [--markdown] [--strict]
+                                     Run full system health check (score, findings, fixes; --strict exits non-zero on critical)
+  appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
+                                     Safely clean app caches, orphans, installers, Xcode, and AI model caches
+  appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
+                                     Inspect and batch-thin redundant x86_64 slices from Universal apps
+  appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
+  appcycle startup (--enable | --disable) <label> [--json]
+                                     Audit launchd startup items & BTM tasks, or safely toggle user LaunchAgents
+  appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]
+                                     Audit installed dev toolchains offline, check outdated tools, or safely batch-upgrade
+  appcycle --version                 Print version",
+            version
+        ),
+    }
+}

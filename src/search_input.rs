@@ -49,7 +49,7 @@ impl AppCycleView {
         }
 
         if key == "escape" {
-            if self.modal.take().is_some()
+            if self.dismiss_uninstall_modal()
                 || std::mem::take(&mut self.cleanup_modal_open)
                 || std::mem::take(&mut self.confirm_disable_trash_open)
                 || std::mem::take(&mut self.shortcuts_modal_open)
