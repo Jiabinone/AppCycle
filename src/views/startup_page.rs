@@ -1,4 +1,5 @@
 mod audit_actions;
+mod inspector_drawer;
 
 use appcycle_core::startup::{remove_startup_item, toggle_startup_item};
 use appcycle_core::trash::reveal_in_finder;
@@ -242,6 +243,7 @@ impl AppCycleView {
                         let running_pid = item.running_pid;
                         let item_path = item.path.clone();
                         let item_path_finder = item.path.clone();
+                        let item_path_drawer = item.path.clone();
                         let item_for_delete = item.clone();
                         let linked_app = find_linked_app(item, &self.apps);
                         let linked_app_id = linked_app.map(|a| a.id);
@@ -266,7 +268,12 @@ impl AppCycleView {
                         };
                         let dim_text = !item.enabled && !missing && running_pid.is_none();
 
-                        card(p)
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                card(p)
                             .when(missing, |d| d.border_color(p.danger))
                             .px(px(12.0))
                             .py(px(10.0))
@@ -425,6 +432,7 @@ impl AppCycleView {
                                                 .child(i18n::btn_app(loc)),
                                         )
                                     })
+                                    .child(self.render_startup_inspect_btn(id, &item.path, p, cx))
                                     .child(self.render_startup_copy_plist_btn(id, item, p, cx))
                                     .child(
                                         div()
@@ -565,6 +573,10 @@ impl AppCycleView {
                                             .child(toggle_switch(item.enabled, protected, p)),
                                     ),
                             )
+                            )
+                            .when(inspector_drawer::is_inspector_expanded(&item_path_drawer), |d| {
+                                d.child(self.render_startup_inspector_drawer(&item_path_drawer, cx))
+                            })
                     })),
             )
             .into_any_element()

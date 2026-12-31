@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod logs;
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
