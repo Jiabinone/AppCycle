@@ -1221,7 +1221,7 @@
     }
   ],
   "cleanup_batches_done": 6,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "ui-modularize-esc-consistency-and-palette-01",
@@ -1240,50 +1240,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "runtime-open-files-and-single-proc-inspector-01",
-      "slug": "runtime-open-files-and-single-proc-inspector",
-      "title": "运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视",
-      "commit_sha": "6b5c54ecc1db55040a96b7115a8d2fced6e336ac",
-      "gate": "guards+check.sh",
-      "duration": "446.4s",
-      "touches_ui": true,
-      "summary": "完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open_files_panel.rs 与 focus_freeze.rs 接入按需扫描、卷宗锁定高亮徽章、Finder 定位与清单复制；在 runtime_family_row.rs 为单进程家族补充「检视 / Inspect」按钮与底部内联检视抽屉。已完成 fmt、verify_guards、workspace clippy、bin appcycle runtime_page（7 项通过）与 appcycle-core（492 项通过）验证，并提交导出与验证隔离增量 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "updates-toolchain-inventory-drawer-01",
-      "slug": "updates-toolchain-inventory-drawer",
-      "title": "软件更新中心本机开发工具链全景盘点抽屉与环境诊断导出",
-      "commit_sha": "3891f6c225495fa2deca71d2cd7d51c802dbc0fa",
-      "gate": "guards+check.sh",
-      "duration": "472.0s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-toolchain-inventory-drawer-01：在 crates/appcycle-core/src/toolchain/inventory_view.rs 实现 ToolchainPackageEntry、build_toolchain_package_entries、inspect_toolchain_packages、filter_toolchain_package_entries、format_toolchain_packages_markdown 与 0o600 原子导出 export_toolchain_inventory_json_to_downloads，并在 toolchain.rs 挂载重导出；在 src/views/updates_page/toolchain_drawer.rs 与 src/views/updates_banners.rs 实现可展开工具链全景盘点抽屉、顶部可点击生态筛选胶囊、仅看待更新过滤、后台异步探测与序列防竞态、Markdown 复制及 JSON 导出，补充全部核心与 UI 状态单测并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    },
-    {
-      "id": "ui-modularize-esc-consistency-and-palette-01",
-      "slug": "ui-modularize-esc-consistency-and-palette",
-      "title": "UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐",
-      "commit_sha": "ff9852b2a52a4299d438c45bb1b7dfeb125b7f60",
-      "gate": "guards+check.sh",
-      "duration": "246.6s",
-      "touches_ui": true,
-      "summary": "已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 clear_bundle_import_state()）的状态一致性，并在 adopt_actions.rs 重开批量接管弹窗时调用 adopt_modal::reset_adopt_strategy_filter()；在 command_palette.rs 与 command_palette_actions.rs 补齐 UniversalSlim、SleepBlockers 与 SystemDoctor 三枚中英文双语直达命令及单测，已通过仓库护栏、fmt、workspace clippy 及全部 153 项 appcycle 单元测试，并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav apps",
-        "--nav startup",
-        "--nav runtime",
-        "--nav settings"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
