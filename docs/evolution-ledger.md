@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 11,
+  "last_completed_round": 12,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -660,51 +660,19 @@
       "visual_qa": "PASS: Batch #9 Zero-Hijack 视觉快检完成（共 4 张截图，均正常渲染且隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.83, exit_code=2, fail_reasons=[]); startup_zh_dark: PASS (visual_craft=3.15, exit_code=",
       "delivered_total": 33,
       "at": "2026-12-31T21:56:57+08:00"
+    },
+    {
+      "round": 12,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #10 Zero-Hijack UI QA 4/4 PASS (all exit_code=0, isolated processes verified cleaned): settings_zh_dark=PASS (visual_craft=3.24), cleanup_zh_dark=PASS (visual_craft=3.23, 「复制",
+      "delivered_total": 36,
+      "at": "2026-12-31T22:08:21+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [
-    {
-      "id": "cleanup-item-peek-and-report-01",
-      "slug": "cleanup-item-peek-and-report",
-      "title": "系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出",
-      "commit_sha": "d281469f756397703206d8bf04ae2c70cdffa553",
-      "gate": "guards+check.sh",
-      "duration": "205.1s",
-      "touches_ui": true,
-      "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "discover-batch-install-queue-01",
-      "slug": "discover-batch-install-queue",
-      "title": "应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile",
-      "commit_sha": "1bba3504b53d0529e5ba3820d749cec80241fdb3",
-      "gate": "guards+check.sh",
-      "duration": "227.8s",
-      "touches_ui": true,
-      "summary": "完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views/discover_page.rs 与 src/views/discover_page/batch_queue.rs 实现跨搜索词卡片勾选、底部装机清单栏（清空、复制 Brewfile、串行静默批量安装、实时进度条与随时取消），通过 cargo fmt、scripts/verify_guards.sh、workspace clippy 及全部相关单元测试并导出已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "brew-formula-pin-and-info-01",
-      "slug": "brew-formula-pin-and-info",
-      "title": "Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器",
-      "commit_sha": "cf0c67f355f9b3c6f3e54a2e7e0d2dba12ca8361",
-      "gate": "guards+check.sh",
-      "duration": "748.4s",
-      "touches_ui": true,
-      "summary": "已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formula、parse_brew_info_v2_json、inspect_brew_package_info 与 format_brew_package_info_markdown，并在 brew_manage.rs 为 BrewInventory 增加 #[serde(default)] pinned_formulas 与并发 brew list --pinned 采集；2) UI 层在 src/views/brew_hub_view/pin_info.rs 实现「仅看已锁定 (N)」快筛胶囊、已锁定琥珀徽章、Leaves/AutoDeps 行尾「详情 / 锁定·解锁」与 Casks 行尾「详情」按钮，以及列表顶部可关闭内联包详情与琥珀色 Caveats 检视卡片（支持安全 https/http 主页跳转与 Markdown 剪贴板复制）；3) 已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (-D warnings)、appcycle-core (352 passed) 与 appcycle (75 passed) 全量单测，并提交 c0eb0cb67d4eb29d3eebb61f7ab156a124e00dde 且导出验证 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "brew-formula-pin-and-info-01",
@@ -727,7 +695,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`11`
+- **最近完成轮次**：`12`
 - **已交付项数**：`36`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -890,3 +858,4 @@ LEDGER_STATE_END -->
 | R9 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 27 | `2026-12-31T21:43:21+08:00` |
 | R10 | 3 | MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.72 | 30 | `2026-12-31T21:50:39+08:00` |
 | R11 | 3 | PASS: Batch #9 Zero-Hijack 视觉快检完成（共 4 张截图，均正常渲染且隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.83, exit_code=2, fail_reasons=[]); startup_zh_dark: PASS (vis | 33 | `2026-12-31T21:56:57+08:00` |
+| R12 | 3 | PASS: Batch #10 Zero-Hijack UI QA 4/4 PASS (all exit_code=0, isolated processes verified cleaned): settings_zh_dark=PASS (visual_craft=3.24), cleanup_zh_dark=PA | 36 | `2026-12-31T22:08:21+08:00` |
