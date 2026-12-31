@@ -186,16 +186,14 @@ impl AppCycleView {
 
         let source_row = div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
+            .flex_col()
             .gap(px(8.0))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(8.0))
                     .children(sources.into_iter().enumerate().map(|(i, src)| {
                         let active = self.discover_source == src;
                         let cnt = match src {
@@ -213,8 +211,8 @@ impl AppCycleView {
                         div()
                             .id(("discover-src", i))
                             .cursor_pointer()
-                            .px(px(11.0))
-                            .py(px(4.0))
+                            .px(px(12.0))
+                            .py(px(5.0))
                             .rounded_full()
                             .border_1()
                             .border_color(if active { p.accent } else { p.border })
@@ -239,11 +237,11 @@ impl AppCycleView {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(px(6.0))
                     .child(
                         div()
-                            .text_size(px(10.0))
-                            .text_color(p.text_subtle)
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
                             .child(i18n::label_hot_keywords(loc)),
                     )
                     .children(get_hot_keyword_chips(6).into_iter().enumerate().map(
@@ -252,17 +250,23 @@ impl AppCycleView {
                             div()
                                 .id(("discover-hot", i))
                                 .cursor_pointer()
-                                .px(px(8.0))
-                                .py(px(2.0))
+                                .px(px(9.0))
+                                .py(px(3.0))
                                 .rounded(px(6.0))
-                                .bg(if is_history { p.accent_soft } else { p.track })
-                                .text_size(px(10.0))
+                                .bg(if is_history {
+                                    p.accent_soft
+                                } else {
+                                    p.surface_elevated
+                                })
+                                .border_1()
+                                .border_color(if is_history { p.accent } else { p.border })
+                                .text_size(px(11.0))
                                 .text_color(if is_history {
                                     p.accent_text
                                 } else {
                                     p.text_muted
                                 })
-                                .hover(|s| s.text_color(p.accent_text))
+                                .hover(|s| s.border_color(p.accent).text_color(p.accent_text))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.discover_query = kw_click.clone();
                                     this.discover_cursor = this.discover_query.len();
@@ -369,7 +373,10 @@ impl AppCycleView {
                     .when(self.discover_loading && self.discover_results.is_empty(), |d| {
                         d.child(
                             card(p)
-                                .p(px(36.0))
+                                .bg(p.surface_elevated)
+                                .border_color(p.border_strong)
+                                .py(px(40.0))
+                                .px(px(24.0))
                                 .flex()
                                 .flex_col()
                                 .items_center()
@@ -377,7 +384,7 @@ impl AppCycleView {
                                 .child(
                                     div()
                                         .text_size(px(13.0))
-                                        .text_color(p.text_subtle)
+                                        .text_color(p.text_muted)
                                         .child(i18n::discover_loading(loc)),
                                 ),
                         )
@@ -385,16 +392,19 @@ impl AppCycleView {
                     .when(self.discover_results.is_empty() && !self.discover_loading, |d| {
                         d.child(
                             card(p)
-                                .p(px(36.0))
+                                .bg(p.surface_elevated)
+                                .border_color(p.border_strong)
+                                .py(px(40.0))
+                                .px(px(24.0))
                                 .flex()
                                 .flex_col()
                                 .items_center()
                                 .justify_center()
-                                .gap(px(10.0))
+                                .gap(px(14.0))
                                 .child(
                                     div()
                                         .text_size(px(13.0))
-                                        .text_color(p.text_subtle)
+                                        .text_color(p.text_muted)
                                         .child(i18n::discover_empty(
                                             loc,
                                             self.discover_source,
@@ -406,8 +416,8 @@ impl AppCycleView {
                                         div()
                                             .id("discover-load-featured")
                                             .cursor_pointer()
-                                            .px(px(14.0))
-                                            .py(px(6.0))
+                                            .px(px(16.0))
+                                            .py(px(7.0))
                                             .rounded(px(8.0))
                                             .bg(p.accent_soft)
                                             .border_1()
@@ -415,6 +425,7 @@ impl AppCycleView {
                                             .text_size(px(12.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.accent_text)
+                                            .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.trigger_discover_search(cx);
                                             }))
