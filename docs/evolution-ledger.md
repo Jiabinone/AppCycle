@@ -987,6 +987,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "security-audit-duplicate-prune-and-detail-drawer-01",
+      "slug": "security-audit-duplicate-prune-and-detail-drawer",
+      "title": "安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重",
+      "commit_sha": "a17babf50255eb25d0ccbe99543c051a97185348",
+      "gate": "guards+check.sh",
+      "duration": "411.7s",
+      "touches_ui": true,
+      "summary": "完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 triage_ui 子模块中实现行内安全取证抽屉（路径/Finder/证书/Team ID/安全护栏状态/敏感权限解读/一键复制摘要）以及重复副本推荐保留徽标和两步确认移入废纸篓闭环。所有护栏、clippy 与定向单测均已通过，隔离分支已提交并导出验证 Bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
   "blacklist": [
@@ -1188,7 +1201,10 @@
     "[default-apps-uti-inspector-and-category-filter-01] 按隔离分支契约未运行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需执行全量门禁 ./scripts/check.sh 及深浅色/中英文 Zero-Hijack 视觉快检。",
     "[uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。",
     "[uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。",
-    "[uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。"
+    "[uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。",
+    "[security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。",
+    "[security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。",
+    "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。"
   ],
   "rounds": [
     {
@@ -1393,7 +1409,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "default-apps-uti-inspector-and-category-filter-01",
@@ -1420,6 +1436,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "security-audit-duplicate-prune-and-detail-drawer-01",
+      "slug": "security-audit-duplicate-prune-and-detail-drawer",
+      "title": "安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重",
+      "commit_sha": "a17babf50255eb25d0ccbe99543c051a97185348",
+      "gate": "guards+check.sh",
+      "duration": "411.7s",
+      "touches_ui": true,
+      "summary": "完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 triage_ui 子模块中实现行内安全取证抽屉（路径/Finder/证书/Team ID/安全护栏状态/敏感权限解读/一键复制摘要）以及重复副本推荐保留徽标和两步确认移入废纸篓闭环。所有护栏、clippy 与定向单测均已通过，隔离分支已提交并导出验证 Bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -1435,6 +1464,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "security-audit-duplicate-prune-and-detail-drawer-01",
+      "slug": "security-audit-duplicate-prune-and-detail-drawer",
+      "title": "安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重",
+      "commit_sha": "a17babf50255eb25d0ccbe99543c051a97185348",
+      "gate": "guards+check.sh",
+      "duration": "411.7s",
+      "touches_ui": true,
+      "summary": "完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 triage_ui 子模块中实现行内安全取证抽屉（路径/Finder/证书/Team ID/安全护栏状态/敏感权限解读/一键复制摘要）以及重复副本推荐保留徽标和两步确认移入废纸篓闭环。所有护栏、clippy 与定向单测均已通过，隔离分支已提交并导出验证 Bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ]
 }
@@ -1445,10 +1487,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`25`
-- **已交付项数**：`77`
+- **已交付项数**：`78`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`190`
+- **待收官清零挂账数**：`193`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1530,6 +1572,7 @@ LEDGER_STATE_END -->
 | 75 | `apps-linked-ecosystem-lens-01` | 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理） | `cbe0c413` | guards+check.sh | 978.8s | 已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、 |
 | 76 | `default-apps-uti-inspector-and-category-filter-01` | 默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑 | `ed67e3ae` | guards+check.sh | 479.1s | 已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_ap |
 | 77 | `uninstall-modal-residual-picker-and-backup-01` | 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份 | `0d579cc1` | guards+check.sh | 480.8s | 完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新 |
+| 78 | `security-audit-duplicate-prune-and-detail-drawer-01` | 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重 | `a17babf5` | guards+check.sh | 411.7s | 完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 tri |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1722,6 +1765,9 @@ LEDGER_STATE_END -->
 188. [uninstall-modal-residual-picker-and-backup-01] Esc 键关闭弹窗路径（src/search_input.rs）未在 owned_paths 内改动；若用户按 Esc 关闭后立即再次打开同一 app_id 的卸载弹窗，thread_local! 状态将沿用上次勾选状态（跨应用打开或通过取消/遮罩/确认关闭均会自动重置），后续可在主仓合入时按需补接重置钩子。
 189. [uninstall-modal-residual-picker-and-backup-01] 主控合入后可在共享热缓存上执行 scripts/bundle.sh 与 Zero-Hijack 视觉验收（中英文、深浅色弹窗 520px 排版与滚动列表截断检查）。
 190. [uninstall-modal-residual-picker-and-backup-01] 当用户在弹窗同时勾选多个关联应用并开启卸载前备份时，当前按主目标应用（modal.app_id）的已选非共享配置执行备份（可覆盖主应用与被勾选关联应用独占的共享配置），后续可按需扩展为对所有被勾选关联应用逐一备份。
+191. [security-audit-duplicate-prune-and-detail-drawer-01] UI 视觉截图（Zero-Hijack + peekaboo）留待合入主仓后统一验收。
+192. [security-audit-duplicate-prune-and-detail-drawer-01] `crates/appcycle-core/src/security_audit/triage.rs` 当前为 798 行（符合 <= 800 行护栏），后续若继续扩展更多 Entitlements 规则或单测建议拆出独立子模块。
+193. [security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
