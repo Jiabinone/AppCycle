@@ -263,7 +263,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "startup-launchd-plist-audit-and-export-01",
@@ -279,47 +279,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "storage-trend-timeline-and-export-01",
-      "slug": "storage-trend-timeline-and-export",
-      "title": "空间趋势升级：交互式多基线容量柱状时间轴、单条基线删除与差异报告导出",
-      "commit_sha": "c6e7186e1dc06b3741567337ca298b928d0739f2",
-      "gate": "guards+check.sh",
-      "duration": "909.0s",
-      "touches_ui": true,
-      "summary": "完成单票 `storage-trend-timeline-and-export-01`：新增核心子模块 `crates/appcycle-core/src/storage_trend_report.rs`（时间轴归一化 `build_timeline_points`、单条基线原子删除 `delete_baseline_from`/`delete_baseline_by_id`、中英 Markdown 差异报告 `format_storage_diff_markdown` 与 `0o600` 防软链原子导出 `export_storage_diff_json_to_dir`/`export_storage_diff_json_to_downloads` 及单元测试），升级 `src/i18n/storage_trend.rs` 中英双语文案与 `src/views/storage_trend_view.rs` 交互视图（头部「复制报告 (MD)」/「导出 JSON」按钮、`>= 2` 基线交互式容量柱状时间轴、选中基线胶囊 `×` 单条删除与智能回退），并通过仓库护栏、`cargo fmt --check`、工作区 `cargo clippy --no-deps`、定向单元测试与隔离 Git Bundle 导出验证。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "large-files-custom-folder-and-ai-radar-01",
-      "slug": "large-files-custom-folder-and-ai-radar",
-      "title": "大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出",
-      "commit_sha": "a30a05dae8133a4d69f7a1d71dd43b18f451cdd2",
-      "gate": "guards+check.sh",
-      "duration": "393.3s",
-      "touches_ui": true,
-      "summary": "端到端完成大文件雷达升级（custom folder / AI 模型权重识别 / 180天+陈旧筛选 / Markdown 复制与原子导出）：1) core 层 large_files.rs 新增 LargeFileKind::AiModel（覆盖 .gguf/.safetensors/.onnx/.ckpt/.pt/.pth/.mlmodel/.mlx/.ggml 及双语标签）与 scan_large_files_in_custom_dir（支持隐藏根目录如 ~/.ollama，拒绝不存在、非目录、符号链接与受保护路径）；2) 新增 large_files/report.rs 实现双语 Top 100 Markdown 格式化与防软链 0o600 原子导出至 ~/Downloads/AppCycle-LargeFiles-<stamp>.md；3) 桌面端 roadmap_state.rs、large_files_view.rs、large_files_view/actions.rs 与 i18n/large_files.rs 完成自定义目录选择/恢复默认、自定义范围删除越界约束、仅看陈旧 (180天+) 联动列表/删除/导出与双语文案；4) 通过 cargo fmt --all -- --check、verify_guards.sh、clippy --workspace --all-targets --no-deps -- -D warnings、appcycle-core large_files 定向单测（10 passed）与 appcycle bin large_files_view 单测（1 passed），并提交及导出验证 isolated bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "startup-launchd-plist-audit-and-export-01",
-      "slug": "startup-launchd-plist-audit-and-export",
-      "title": "launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出",
-      "commit_sha": "4472f69430ecb82741f175ebc8a7866140b67e60",
-      "gate": "guards+check.sh",
-      "duration": "529.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 startup-launchd-plist-audit-and-export-01：新增 crates/appcycle-core/src/startup/audit.rs（纯 Rust 安全解析 XML/Binary .plist 启动命令、RunAtLoad/KeepAlive/StartInterval、目录/日志路径与可读 XML 片段，生成单条排障卡片及全量筛选视图 Markdown 审计报告并支持 0o600 原子防软链导出至 ~/Downloads）；新增 src/i18n/startup/audit.rs 与 src/views/startup_page/audit_actions.rs 并在 startup_page.rs 接入页头「复制报告 / 导出 Markdown / 刷新状态」及行尾「复制配置 / Copy Plist」按钮；全部 6 个定向单测（5 个 startup::audit + 1 个 i18n）、workspace clippy（0 警告）、cargo fmt 与 verify_guards.sh 均已通过，已提交并导出验证通过的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
