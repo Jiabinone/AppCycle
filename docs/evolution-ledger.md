@@ -872,7 +872,8 @@
     "[cli-large-files-and-snapshots-ops-01] appcycle large-files 在传入 --kind/--stale-days/--duplicates 且同时传入 --limit 时，目前按规格先通过 scan_large_files/scan_large_files_in_custom_dir 取前 limit 项再过滤；若后续需要先过滤后截断，可在 core 层新增带过滤条件的扫描入口。",
     "[cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。",
     "[app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。",
-    "[app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。"
+    "[app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。",
+    "[UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。"
   ],
   "rounds": [
     {
@@ -1021,7 +1022,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "cli-large-files-and-snapshots-ops-01",
@@ -1048,47 +1049,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "startup-launchd-inspector-and-logs-01",
-      "slug": "startup-launchd-inspector-and-logs",
-      "title": "launchd 自启动深度检视器与日志尾部直览",
-      "commit_sha": "d1d8e5f72e2448f8f4fb01a38658c93d7b27efdb",
-      "gate": "guards+check.sh",
-      "duration": "981.1s",
-      "touches_ui": true,
-      "summary": "端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_drawer.rs 与 src/views/startup_page.rs 实现行尾「检视/收起」按钮及行内抽屉（触发策略胶囊、启动命令行与复制、stdout/stderr 切换与只读等宽滚动预览、刷新/定位/复制排障单，2 项单测通过）；已通过 verify_guards.sh、cargo fmt --check、workspace clippy 及相关单元测试，并已提交导出至隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "runtime-sleep-blockers-inspector-01",
-      "slug": "runtime-sleep-blockers-inspector",
-      "title": "运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出",
-      "commit_sha": "e5792e3428d5903d84800a66836e40e3a8fbb76e",
-      "gate": "guards+check.sh",
-      "duration": "405.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及表格转义的中英双语 Markdown 报告导出；在 GUI 运行监控页接入第 4 枚「休眠拦截 / Sleep Blockers」子页签、态势横幅、筛选胶囊、安全校验终止按钮与复制报告按钮。全部文件严格 <= 800 行且生产代码零 unwrap/expect/panic/xattr；verify_guards.sh、cargo fmt --check、workspace clippy、appcycle-core 全量单测（443 passed）与 appcycle 定向单测（2 passed）均通过，并已提交导出至已验证的 git bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "app-capabilities-schemes-inspector-01",
-      "slug": "app-capabilities-schemes-inspector",
-      "title": "应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型",
-      "commit_sha": "f26b736f05c0e9ddbb0efaf5409d5cb6b2ae6b7c",
-      "gate": "guards+check.sh",
-      "duration": "289.0s",
-      "touches_ui": true,
-      "summary": "已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundOnly、URL Schemes 去重保序、扩展名归一化与通配符过滤、UTI 去重排序、8 MiB 大小限制、应用分类双语映射与 Markdown 报告生成），并在 src/views/app_detail_extra/capabilities.rs 及 app_detail_extra.rs 接入默认折叠、按需异步加载缓存、URL Scheme 一键复制、18 枚扩展名折叠/展开与报告复制 UI 卡片。已完成 verify_guards.sh、cargo fmt、workspace clippy --no-deps、appcycle UI capabilities 单元测试（3/3）及 appcycle-core 全部单元测试（450/450），并提交生成且校验通过隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -1100,7 +1061,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`56`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`141`
+- **待收官清零挂账数**：`142`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1304,6 +1265,7 @@ LEDGER_STATE_END -->
 139. [cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。
 140. [app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。
 141. [app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。
+142. [UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
