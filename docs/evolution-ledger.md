@@ -614,7 +614,11 @@
     "[app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).",
     "[app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.",
     "[reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。",
-    "[reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。"
+    "[reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
+    "[UI QA #11] 历史记录条目中的 title/detail 为持久化存储的写入时语言文本（时间戳与分类徽章已随当前语言实时本地化），如需历史条目正文跨语言动态切换，需后续演进改为结构化事件模板存储。",
+    "[UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。",
+    "[UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值",
+    "[UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）"
   ],
   "rounds": [
     {
@@ -715,7 +719,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "cli-startup-and-btm-audit-01",
@@ -755,47 +759,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "brew-formula-pin-and-info-01",
-      "slug": "brew-formula-pin-and-info",
-      "title": "Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器",
-      "commit_sha": "cf0c67f355f9b3c6f3e54a2e7e0d2dba12ca8361",
-      "gate": "guards+check.sh",
-      "duration": "748.4s",
-      "touches_ui": true,
-      "summary": "已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formula、parse_brew_info_v2_json、inspect_brew_package_info 与 format_brew_package_info_markdown，并在 brew_manage.rs 为 BrewInventory 增加 #[serde(default)] pinned_formulas 与并发 brew list --pinned 采集；2) UI 层在 src/views/brew_hub_view/pin_info.rs 实现「仅看已锁定 (N)」快筛胶囊、已锁定琥珀徽章、Leaves/AutoDeps 行尾「详情 / 锁定·解锁」与 Casks 行尾「详情」按钮，以及列表顶部可关闭内联包详情与琥珀色 Caveats 检视卡片（支持安全 https/http 主页跳转与 Markdown 剪贴板复制）；3) 已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (-D warnings)、appcycle-core (352 passed) 与 appcycle (75 passed) 全量单测，并提交 c0eb0cb67d4eb29d3eebb61f7ab156a124e00dde 且导出验证 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "app-bundle-anatomy-lens-01",
-      "slug": "app-bundle-anatomy-lens",
-      "title": "应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告",
-      "commit_sha": "3a2676345df7c25e30bc05b3744cfe9b46c762de",
-      "gate": "guards+check.sh",
-      "duration": "441.7s",
-      "touches_ui": true,
-      "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "reset-backup-vault-and-restore-01",
-      "slug": "reset-backup-vault-and-restore",
-      "title": "应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）",
-      "commit_sha": "0825835ea3e07c471d799949a73682ac7793bfe6",
-      "gate": "guards+check.sh",
-      "duration": "1487.9s",
-      "touches_ui": true,
-      "summary": "完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间联动；已完成 guards、fmt、workspace clippy 与 core/bin 单测并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -807,7 +771,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`39`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`100`
+- **待收官清零挂账数**：`104`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -953,6 +917,10 @@ LEDGER_STATE_END -->
 98. [app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.
 99. [reset-backup-vault-and-restore-01] 「重置配置备份」按规格在首次切换至该分段时异步加载 list_reset_backups()，切换前分段角标显示为 (0)；如需进入回滚快照页即显示真实计数，可在主控合入后于 trigger_load_rollback_vault 联动触发预加载。
 100. [reset-backup-vault-and-restore-01] 隔离分支内按契约未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后统一跑全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
+101. [UI QA #11] 历史记录条目中的 title/detail 为持久化存储的写入时语言文本（时间戳与分类徽章已随当前语言实时本地化），如需历史条目正文跨语言动态切换，需后续演进改为结构化事件模板存储。
+102. [UI QA #11] 本次改动已通过 verify_guards.sh 与完整 check.sh 验证，未重复打包运行新一轮 Zero-Hijack 截图抽检，待主控下一批次视觉快检复核 visual_craft 得分。
+103. [UI QA #11] discover_zh_dark.png 在 --no-scan 初始空状态下 visual_craft=2.9565 (UNCERTAIN, exit_code=2)，无红线问题，空状态卡片留白较多导致视觉完成度略低于 3.0 阈值
+104. [UI QA #11] history_en_light.png 浅色模式下 visual_craft=2.9717 (UNCERTAIN, exit_code=2)，无红线问题、无裁切或遮挡，浅色卡片层次与对比度略逊于深色模式（且历史记录条目内容保留写入时语言）
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
