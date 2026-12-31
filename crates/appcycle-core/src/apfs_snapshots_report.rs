@@ -1,24 +1,22 @@
 //! APFS 本地快照审计报告格式化（Markdown）与原子 JSON 导出。
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::apfs_snapshots::ApfsSnapshotsReport;
-use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
+    write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::format_size;
-use crate::{i18n_core, release_date, serialize_pretty_json};
+use crate::{i18n_core, serialize_pretty_json};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ApfsSnapshotCreateOutput {
     pub created_message: String,
     pub report: ApfsSnapshotsReport,
-}
-
-fn md_cell(s: &str) -> String {
-    s.replace('|', "\\|").replace(['\r', '\n'], " ")
 }
 
 fn format_source_label(source: &str, loc: Locale) -> &str {
@@ -29,35 +27,6 @@ fn format_source_label(source: &str, loc: Locale) -> &str {
     } else {
         source
     }
-}
-
-fn local_compact_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = secs.saturating_add(release_date::local_utc_offset_secs());
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = y + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
 }
 
 /// 将 `ApfsSnapshotsReport` 渲染为中英双语 Markdown 审计清单。
@@ -82,13 +51,13 @@ pub fn format_apfs_snapshots_markdown(report: &ApfsSnapshotsReport, loc: Locale)
     let summary = match loc {
         Locale::ZhHans => format!(
             "- 卷路径：`{}`\n- 根卷可用空间：{}\n- 快照总数：{} 个",
-            md_cell(volume),
+            escape_markdown_cell(volume),
             avail,
             count
         ),
         Locale::En => format!(
             "- Volume: `{}`\n- Root Volume Available: {}\n- Total Snapshots: {}",
-            md_cell(volume),
+            escape_markdown_cell(volume),
             avail,
             count
         ),
@@ -132,10 +101,10 @@ pub fn format_apfs_snapshots_markdown(report: &ApfsSnapshotsReport, loc: Locale)
         let src = format_source_label(&snap.source, loc);
         lines.push(format!(
             "| {} | {} | {} | `{}` |",
-            md_cell(&snap.display_time),
-            md_cell(age),
-            md_cell(src),
-            md_cell(&snap.id),
+            escape_markdown_cell(&snap.display_time),
+            escape_markdown_cell(age),
+            escape_markdown_cell(src),
+            escape_markdown_cell(&snap.id),
         ));
     }
 
@@ -183,19 +152,25 @@ fn ensure_export_dir(dir: &Path, loc: Locale) -> Result<(), String> {
     Ok(())
 }
 
-fn export_apfs_snapshots_json_to_dir(
+fn export_apfs_snapshots_json_to_dir_at(
     report: &ApfsSnapshotsReport,
     dir: &Path,
+    stamp: &str,
 ) -> Result<PathBuf, String> {
     let loc = current_locale();
     ensure_export_dir(dir, loc)?;
     let json = serialize_pretty_json(report)?;
-    let path = dir.join(format!(
-        "AppCycle-APFS-Snapshots-{}.json",
-        local_compact_timestamp()
-    ));
+    let path = unique_export_path(dir, &format!("AppCycle-APFS-Snapshots-{stamp}"), "json");
     write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
     Ok(path)
+}
+
+fn export_apfs_snapshots_json_to_dir(
+    report: &ApfsSnapshotsReport,
+    dir: &Path,
+) -> Result<PathBuf, String> {
+    let stamp = compact_local_timestamp_now();
+    export_apfs_snapshots_json_to_dir_at(report, dir, &stamp)
 }
 
 /// 将 `ApfsSnapshotsReport` 以格式化 JSON 原子写入 `~/Downloads/AppCycle-APFS-Snapshots-<YYYYMMDD-HHMMSS>.json`（`0o600` 权限）。
@@ -293,6 +268,29 @@ mod tests {
             parsed.snapshots[0].id,
             "com.apple.TimeMachine.2026-12-31-204500.local"
         );
+
+        let first = export_apfs_snapshots_json_to_dir_at(&report, &temp_dir, "20261231-210000")
+            .expect("first export");
+        let empty_report = sample_report(Vec::new());
+        let second =
+            export_apfs_snapshots_json_to_dir_at(&empty_report, &temp_dir, "20261231-210000")
+                .expect("second export");
+        assert_eq!(
+            first.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-APFS-Snapshots-20261231-210000.json")
+        );
+        assert_eq!(
+            second.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-APFS-Snapshots-20261231-210000-2.json")
+        );
+        let parsed_first: ApfsSnapshotsReport =
+            serde_json::from_str(&std::fs::read_to_string(&first).expect("read first"))
+                .expect("parse first");
+        let parsed_second: ApfsSnapshotsReport =
+            serde_json::from_str(&std::fs::read_to_string(&second).expect("read second"))
+                .expect("parse second");
+        assert_eq!(parsed_first.snapshots.len(), 1);
+        assert_eq!(parsed_second.snapshots.len(), 0);
 
         #[cfg(unix)]
         {

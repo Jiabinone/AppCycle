@@ -4,11 +4,13 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::fs_utils::{VolumeSpace, home_dir, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    VolumeSpace, compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
+    write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
 use crate::models::{AppEntry, CleanupItem, format_size};
-use crate::release_date::local_utc_offset_secs;
 
 use super::{
     AppStorageDelta, AppStoragePoint, StorageBaseline, StorageDiffReport, build_storage_baseline,
@@ -129,30 +131,6 @@ pub fn find_matching_app_id(apps: &[AppEntry], bundle_id: &str, name: &str) -> O
         .map(|a| a.id)
 }
 
-fn escape_md_cell(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        match ch {
-            '\r' | '\n' => {
-                if !prev_space {
-                    out.push(' ');
-                    prev_space = true;
-                }
-            }
-            '|' => {
-                out.push_str("\\|");
-                prev_space = false;
-            }
-            _ => {
-                out.push(ch);
-                prev_space = ch == ' ';
-            }
-        }
-    }
-    out.trim().to_string()
-}
-
 fn append_delta_table(out: &mut String, heading: String, items: &[AppStorageDelta], loc: Locale) {
     let _ = writeln!(out, "## {heading}\n");
     if items.is_empty() {
@@ -173,8 +151,8 @@ fn append_delta_table(out: &mut String, heading: String, items: &[AppStorageDelt
         let _ = writeln!(
             out,
             "| {} | {} | {} | {} | {} | {} | {} |",
-            escape_md_cell(&d.name),
-            escape_md_cell(bid),
+            escape_markdown_cell(&d.name),
+            escape_markdown_cell(bid),
             format_size(d.baseline_total_bytes),
             format_size(d.current_total_bytes),
             format_signed_bytes(d.binary_delta_bytes),
@@ -191,12 +169,12 @@ fn append_point_list(out: &mut String, heading: String, items: &[AppStoragePoint
     }
     let _ = writeln!(out, "## {heading}\n");
     for item in items.iter().take(MAX_MD_ROWS) {
-        let name = escape_md_cell(&item.name);
+        let name = escape_markdown_cell(&item.name);
         let size = format_size(item.total_bytes());
         if item.bundle_id.trim().is_empty() {
             let _ = writeln!(out, "- {prefix} {name} — {size}");
         } else {
-            let bid = escape_md_cell(item.bundle_id.trim());
+            let bid = escape_markdown_cell(item.bundle_id.trim());
             let _ = writeln!(out, "- {prefix} {name} (`{bid}`) — {size}");
         }
     }
@@ -260,35 +238,10 @@ pub fn format_storage_diff_markdown(diff: &StorageDiffReport, loc: Locale) -> St
     out
 }
 
-fn format_compact_local_stamp(unix_secs: i64, offset_secs: i64) -> String {
-    let local = unix_secs.saturating_add(offset_secs);
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let base_year = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = base_year + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
-}
-
-/// 将 `StorageDiffReport` 以 `0o600` 权限原子写入指定目录（拒绝符号链接）。
-pub fn export_storage_diff_json_to_dir(
+fn export_storage_diff_json_to_dir_at(
     diff: &StorageDiffReport,
     dir: &Path,
+    stamp: &str,
 ) -> Result<PathBuf, String> {
     let loc = current_locale();
     if let Ok(meta) = std::fs::symlink_metadata(dir) {
@@ -318,14 +271,18 @@ pub fn export_storage_diff_json_to_dir(
             e,
         )
     })?;
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let stamp = format_compact_local_stamp(now_secs, local_utc_offset_secs());
-    let path = dir.join(format!("AppCycle-StorageTrend-{stamp}.json"));
+    let path = unique_export_path(dir, &format!("AppCycle-StorageTrend-{stamp}"), "json");
     write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
     Ok(path)
+}
+
+/// 将 `StorageDiffReport` 以 `0o600` 权限原子写入指定目录（拒绝符号链接）。
+pub fn export_storage_diff_json_to_dir(
+    diff: &StorageDiffReport,
+    dir: &Path,
+) -> Result<PathBuf, String> {
+    let stamp = compact_local_timestamp_now();
+    export_storage_diff_json_to_dir_at(diff, dir, &stamp)
 }
 
 /// 将 `StorageDiffReport` 原子导出到 `~/Downloads/AppCycle-StorageTrend-<YYYYMMDD-HHMMSS>.json`。
@@ -539,6 +496,26 @@ mod tests {
         let raw = std::fs::read_to_string(&exported).unwrap();
         let decoded: StorageDiffReport = serde_json::from_str(&raw).unwrap();
         assert_eq!(decoded, diff);
+
+        // 同秒二次导出应生成 -2.json 且保留首份文件
+        let first = export_storage_diff_json_to_dir_at(&diff, &dir, "20261231-210000").unwrap();
+        let mut diff2 = diff.clone();
+        diff2.baseline_id = "1700000999".into();
+        let second = export_storage_diff_json_to_dir_at(&diff2, &dir, "20261231-210000").unwrap();
+        assert_eq!(
+            first.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-StorageTrend-20261231-210000.json")
+        );
+        assert_eq!(
+            second.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-StorageTrend-20261231-210000-2.json")
+        );
+        let parsed_first: StorageDiffReport =
+            serde_json::from_str(&std::fs::read_to_string(&first).unwrap()).unwrap();
+        let parsed_second: StorageDiffReport =
+            serde_json::from_str(&std::fs::read_to_string(&second).unwrap()).unwrap();
+        assert_eq!(parsed_first.baseline_id, "1700000000");
+        assert_eq!(parsed_second.baseline_id, "1700000999");
 
         // 符号链接目录应被拒绝
         let sym_dir = path.parent().unwrap().join("sym_exports");

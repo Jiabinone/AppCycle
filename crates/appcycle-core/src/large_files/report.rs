@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::fs_utils::{
-    compact_local_timestamp_now, escape_markdown_cell, home_dir, write_file_atomic_nofollow,
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
+    write_file_atomic_nofollow,
 };
 use crate::i18n::{Locale, pick_for};
 use crate::large_files::{LargeFileItem, LargeFilesReport};
@@ -126,7 +127,7 @@ fn export_large_files_markdown_to_dir_at(
         }
     }
     let content = format_large_files_markdown(report, visible_items, loc);
-    let path = dir.join(format!("AppCycle-LargeFiles-{stamp}.md"));
+    let path = unique_export_path(dir, &format!("AppCycle-LargeFiles-{stamp}"), "md");
     write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
     Ok(path)
 }
@@ -282,24 +283,63 @@ mod tests {
             .is_err()
         );
 
-        // Reject symlink target file
+        // Existing symlink target file is skipped to -2.md without touching victim
         let victim = base.join("victim.md");
         std::fs::write(&victim, "untouched").expect("write victim");
         let sym_file = export_dir.join("AppCycle-LargeFiles-20261231-120000.md");
         symlink(&victim, &sym_file).expect("symlink file");
-        assert!(
-            export_large_files_markdown_to_dir_at(
-                &report,
-                std::slice::from_ref(&item),
-                &export_dir,
-                Locale::En,
-                "20261231-120000",
-            )
-            .is_err()
+        let dedup_path = export_large_files_markdown_to_dir_at(
+            &report,
+            std::slice::from_ref(&item),
+            &export_dir,
+            Locale::En,
+            "20261231-120000",
+        )
+        .expect("export skips symlink and writes -2.md");
+        assert_eq!(
+            dedup_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-LargeFiles-20261231-120000-2.md")
         );
         assert_eq!(
             std::fs::read_to_string(&victim).expect("read victim"),
             "untouched"
+        );
+
+        // Same-second repeated export creates -2.md without overwriting first file
+        let first_path = export_large_files_markdown_to_dir_at(
+            &report,
+            std::slice::from_ref(&item),
+            &export_dir,
+            Locale::ZhHans,
+            "20261231-120001",
+        )
+        .expect("first export");
+        assert_eq!(
+            first_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-LargeFiles-20261231-120001.md")
+        );
+        let second_item = sample_item(1, "mistral.gguf", LargeFileKind::AiModel, 8192);
+        let second_path = export_large_files_markdown_to_dir_at(
+            &report,
+            std::slice::from_ref(&second_item),
+            &export_dir,
+            Locale::En,
+            "20261231-120001",
+        )
+        .expect("second same-second export");
+        assert_eq!(
+            second_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-LargeFiles-20261231-120001-2.md")
+        );
+        assert!(
+            std::fs::read_to_string(&first_path)
+                .expect("read first")
+                .contains("llama3.gguf")
+        );
+        assert!(
+            std::fs::read_to_string(&second_path)
+                .expect("read second")
+                .contains("mistral.gguf")
         );
 
         let _ = std::fs::remove_dir_all(&base);

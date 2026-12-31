@@ -1,11 +1,13 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
 use crate::extensions::{ExtensionItem, ExtensionKind, ExtensionStateTone};
-use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, home_dir, now_timestamp_label, unique_export_path,
+    write_file_atomic_nofollow,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
 
@@ -341,35 +343,6 @@ pub fn format_extensions_markdown(items: &[ExtensionItem], locale: Locale) -> St
     out
 }
 
-fn compact_local_timestamp() -> String {
-    let unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
-}
-
 fn ensure_real_export_dir(dir: &Path, loc: Locale) -> Result<(), String> {
     if std::fs::symlink_metadata(dir).is_err() {
         std::fs::create_dir_all(dir).map_err(|e| {
@@ -400,10 +373,10 @@ fn ensure_real_export_dir(dir: &Path, loc: Locale) -> Result<(), String> {
     Ok(())
 }
 
-/// 将扩展审计清单原子写入指定目录（`AppCycle-Extensions-<YYYYMMDD-HHMMSS>.json`，权限 `0o600`，拒绝符号链接）。
-pub fn export_extensions_json_to_dir(
+fn export_extensions_json_to_dir_at(
     items: &[ExtensionItem],
     dir: &Path,
+    stamp: &str,
 ) -> Result<PathBuf, String> {
     let loc = current_locale();
     ensure_real_export_dir(dir, loc)?;
@@ -420,10 +393,18 @@ pub fn export_extensions_json_to_dir(
             e,
         )
     })?;
-    let stamp = compact_local_timestamp();
-    let path = dir.join(format!("AppCycle-Extensions-{stamp}.json"));
+    let path = unique_export_path(dir, &format!("AppCycle-Extensions-{stamp}"), "json");
     write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
     Ok(path)
+}
+
+/// 将扩展审计清单原子写入指定目录（`AppCycle-Extensions-<YYYYMMDD-HHMMSS>.json`，权限 `0o600`，拒绝符号链接）。
+pub fn export_extensions_json_to_dir(
+    items: &[ExtensionItem],
+    dir: &Path,
+) -> Result<PathBuf, String> {
+    let stamp = compact_local_timestamp_now();
+    export_extensions_json_to_dir_at(items, dir, &stamp)
 }
 
 /// 将扩展审计清单原子写入 `~/Downloads/AppCycle-Extensions-<YYYYMMDD-HHMMSS>.json`（`0o600` 权限）。
@@ -660,6 +641,27 @@ mod tests {
         assert_eq!(parsed["summary"]["total_count"], 1);
         assert_eq!(parsed["summary"]["orphan_count"], 1);
         assert_eq!(parsed["extensions"][0]["identifier"], "com.dead.ql");
+
+        let first =
+            export_extensions_json_to_dir_at(&items, &dir, "20261231-210000").expect("first");
+        let second =
+            export_extensions_json_to_dir_at(&[], &dir, "20261231-210000").expect("second");
+        assert_eq!(
+            first.file_name().and_then(|s| s.to_str()),
+            Some("AppCycle-Extensions-20261231-210000.json")
+        );
+        assert_eq!(
+            second.file_name().and_then(|s| s.to_str()),
+            Some("AppCycle-Extensions-20261231-210000-2.json")
+        );
+        let parsed_first: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&first).expect("read first"))
+                .expect("json first");
+        let parsed_second: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&second).expect("read second"))
+                .expect("json second");
+        assert_eq!(parsed_first["summary"]["total_count"], 1);
+        assert_eq!(parsed_second["summary"]["total_count"], 0);
 
         let real_target = temp_dir("sym_target");
         std::fs::create_dir_all(&real_target).expect("mkdir");

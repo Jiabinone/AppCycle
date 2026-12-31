@@ -1,11 +1,12 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
 use super::{BrewfileEntry, BrewfileEntryKind};
-use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, home_dir, unique_export_path, write_file_atomic_nofollow,
+};
 use crate::homebrew::is_valid_brew_package_name;
 use crate::i18n::{Locale, pick_for};
 use crate::plist_safe::sanitize_terminal_text;
@@ -329,35 +330,6 @@ pub fn format_migration_diff_markdown(entries: &[BrewfileEntry], locale: Locale)
     out
 }
 
-fn compact_local_timestamp() -> String {
-    let unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
-}
-
 fn ensure_export_dir(dir: &Path, locale: Locale) -> Result<(), String> {
     if let Ok(meta) = std::fs::symlink_metadata(dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
@@ -401,20 +373,27 @@ fn ensure_export_dir(dir: &Path, locale: Locale) -> Result<(), String> {
     Ok(())
 }
 
+fn export_migration_diff_markdown_to_dir_at(
+    entries: &[BrewfileEntry],
+    dir: &Path,
+    locale: Locale,
+    stamp: &str,
+) -> Result<PathBuf, String> {
+    ensure_export_dir(dir, locale)?;
+    let content = format_migration_diff_markdown(entries, locale);
+    let path = unique_export_path(dir, &format!("AppCycle-Migration-Diff-{stamp}"), "md");
+    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
+    Ok(path)
+}
+
 /// 将换机迁移差异 Markdown 待办清单原子导出至指定目录（`0o600` 权限，拒绝符号链接）。
 pub fn export_migration_diff_markdown_to_dir(
     entries: &[BrewfileEntry],
     dir: &Path,
     locale: Locale,
 ) -> Result<PathBuf, String> {
-    ensure_export_dir(dir, locale)?;
-    let content = format_migration_diff_markdown(entries, locale);
-    let path = dir.join(format!(
-        "AppCycle-Migration-Diff-{}.md",
-        compact_local_timestamp()
-    ));
-    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
-    Ok(path)
+    let stamp = compact_local_timestamp_now();
+    export_migration_diff_markdown_to_dir_at(entries, dir, locale, &stamp)
 }
 
 /// 将换机迁移差异 Markdown 待办清单原子导出至 `~/Downloads/AppCycle-Migration-Diff-<YYYYMMDD-HHMMSS>.md`。
@@ -578,6 +557,40 @@ mod tests {
 
         let content = std::fs::read_to_string(&path).expect("read exported md");
         assert!(content.contains("brew install --cask ghostty"));
+
+        let first = export_migration_diff_markdown_to_dir_at(
+            &entries,
+            &out_dir,
+            Locale::En,
+            "20261231-210000",
+        )
+        .expect("first export");
+        let second_entries = vec![entry(BrewfileEntryKind::Formula, "ripgrep", None, false)];
+        let second = export_migration_diff_markdown_to_dir_at(
+            &second_entries,
+            &out_dir,
+            Locale::En,
+            "20261231-210000",
+        )
+        .expect("second export");
+        assert_eq!(
+            first.file_name().and_then(|s| s.to_str()),
+            Some("AppCycle-Migration-Diff-20261231-210000.md")
+        );
+        assert_eq!(
+            second.file_name().and_then(|s| s.to_str()),
+            Some("AppCycle-Migration-Diff-20261231-210000-2.md")
+        );
+        assert!(
+            std::fs::read_to_string(&first)
+                .expect("read first")
+                .contains("ghostty")
+        );
+        assert!(
+            std::fs::read_to_string(&second)
+                .expect("read second")
+                .contains("ripgrep")
+        );
 
         let link_dir = base.join("link_out");
         symlink(&out_dir, &link_dir).expect("create symlink dir");

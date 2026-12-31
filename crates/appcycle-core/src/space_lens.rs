@@ -11,7 +11,7 @@ pub use breakdown::{
 
 use crate::fs_utils::{
     allocated_file_bytes, compact_local_timestamp_now, dir_size_bounded, escape_markdown_cell,
-    expand_home, home_dir, shorten_home, write_file_atomic_nofollow,
+    expand_home, home_dir, shorten_home, unique_export_path, write_file_atomic_nofollow,
 };
 use crate::i18n::{Locale, pick_for};
 use crate::trash::{is_protected_path, move_to_trash, remove_permanently};
@@ -429,7 +429,7 @@ fn export_space_snapshot_markdown_to_dir_at(
         }
     }
     let content = format_space_snapshot_markdown(snapshot, loc);
-    let path = dir.join(format!("AppCycle-SpaceLens-{stamp}.md"));
+    let path = unique_export_path(dir, &format!("AppCycle-SpaceLens-{stamp}"), "md");
     write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
     Ok(path)
 }
@@ -586,23 +586,65 @@ mod tests {
         symlink(&real_dir, &sym_dir).expect("create symlink dir");
         assert!(export_space_snapshot_markdown_to_dir(&snap, &sym_dir, Locale::En).is_err());
 
-        // Reject symlink target file
+        // Existing symlink target file is skipped to -2.md without touching victim
         let target_file = base.join("victim.md");
         std::fs::write(&target_file, "untouched").expect("write victim");
         let sym_file = export_dir.join("AppCycle-SpaceLens-20261231-120000.md");
         symlink(&target_file, &sym_file).expect("create symlink file");
-        assert!(
-            export_space_snapshot_markdown_to_dir_at(
-                &snap,
-                &export_dir,
-                Locale::En,
-                "20261231-120000"
-            )
-            .is_err()
+        let dedup_path = export_space_snapshot_markdown_to_dir_at(
+            &snap,
+            &export_dir,
+            Locale::En,
+            "20261231-120000",
+        )
+        .expect("export skips symlink and writes -2.md");
+        assert_eq!(
+            dedup_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-SpaceLens-20261231-120000-2.md")
         );
         assert_eq!(
             std::fs::read_to_string(&target_file).expect("read victim"),
             "untouched"
+        );
+
+        // Same-second repeated export creates -2.md without overwriting first file
+        let first_path = export_space_snapshot_markdown_to_dir_at(
+            &snap,
+            &export_dir,
+            Locale::ZhHans,
+            "20261231-120001",
+        )
+        .expect("first export");
+        assert_eq!(
+            first_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-SpaceLens-20261231-120001.md")
+        );
+        let second_snap = SpaceSnapshot {
+            root_path: "~/Documents".into(),
+            root_label: "Documents".into(),
+            total_bytes: 512,
+            entries: Vec::new(),
+        };
+        let second_path = export_space_snapshot_markdown_to_dir_at(
+            &second_snap,
+            &export_dir,
+            Locale::En,
+            "20261231-120001",
+        )
+        .expect("second same-second export");
+        assert_eq!(
+            second_path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-SpaceLens-20261231-120001-2.md")
+        );
+        assert!(
+            std::fs::read_to_string(&first_path)
+                .expect("read first")
+                .contains("archive.zip")
+        );
+        assert!(
+            std::fs::read_to_string(&second_path)
+                .expect("read second")
+                .contains("~/Documents")
         );
 
         let _ = std::fs::remove_dir_all(&base);
