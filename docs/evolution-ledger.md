@@ -466,6 +466,17 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "cli-startup-and-btm-audit-01",
+      "slug": "cli-startup-and-btm-audit",
+      "title": "无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出",
+      "commit_sha": "96dd9160e6c0ff99277155170a61789035f9501c",
+      "gate": "guards+check.sh",
+      "duration": "425.4s",
+      "touches_ui": false,
+      "summary": "已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 Apple 用户级 `LaunchAgent` 的幂等 `--enable`/`--disable` 安全启停，并在 `src/cli.rs`（703 行）与 `src/i18n/cli.rs`（714 行）完成分发、帮助文档与测试接线。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings` 及 `cargo test --locked --bin appcycle cli`（24 passed），已提交并导出校验通过的增量 bundle（`cli-startup-and-btm-audit-01.bundle`）。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -570,7 +581,10 @@
     "[discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。",
     "[discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。",
     "[brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）",
-    "[brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）"
+    "[brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）",
+    "[cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。",
+    "[cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。",
+    "[cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。"
   ],
   "rounds": [
     {
@@ -672,7 +686,19 @@
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 1,
-  "pending_round_items": [],
+  "pending_round_items": [
+    {
+      "id": "cli-startup-and-btm-audit-01",
+      "slug": "cli-startup-and-btm-audit",
+      "title": "无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出",
+      "commit_sha": "96dd9160e6c0ff99277155170a61789035f9501c",
+      "gate": "guards+check.sh",
+      "duration": "425.4s",
+      "touches_ui": false,
+      "summary": "已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 Apple 用户级 `LaunchAgent` 的幂等 `--enable`/`--disable` 安全启停，并在 `src/cli.rs`（703 行）与 `src/i18n/cli.rs`（714 行）完成分发、帮助文档与测试接线。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings` 及 `cargo test --locked --bin appcycle cli`（24 passed），已提交并导出校验通过的增量 bundle（`cli-startup-and-btm-audit-01.bundle`）。",
+      "ui_qa_views": []
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "brew-formula-pin-and-info-01",
@@ -696,10 +722,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`12`
-- **已交付项数**：`36`
+- **已交付项数**：`37`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`93`
+- **待收官清零挂账数**：`96`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -740,6 +766,7 @@ LEDGER_STATE_END -->
 | 34 | `cleanup-item-peek-and-report-01` | 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出 | `d281469f` | guards+check.sh | 205.1s | 已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链 |
 | 35 | `discover-batch-install-queue-01` | 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile | `1bba3504` | guards+check.sh | 227.8s | 完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views |
 | 36 | `brew-formula-pin-and-info-01` | Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器 | `cf0c67f3` | guards+check.sh | 748.4s | 已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formul |
+| 37 | `cli-startup-and-btm-audit-01` | 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出 | `96dd9160` | guards+check.sh | 425.4s | 已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -835,6 +862,9 @@ LEDGER_STATE_END -->
 91. [discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。
 92. [brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）
 93. [brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）
+94. [cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。
+95. [cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。
+96. [cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
