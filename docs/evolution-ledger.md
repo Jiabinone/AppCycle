@@ -56,6 +56,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "brew-hub-brewfile-uses-01",
+      "slug": "brew-hub-brewfile-uses",
+      "title": "Homebrew 控制台一键导出 Brewfile 与反向依赖洞察",
+      "commit_sha": "e0d6402cd82a6e92a18cca84a644d8a3ff9c3e54",
+      "gate": "guards+check.sh",
+      "duration": "387.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formula 反向依赖解析/查询 (parse_brew_uses_output / inspect_brew_reverse_deps) 并补齐 4 项单元测试；在 src/views/brew_hub_extra.rs 与 src/views/brew_hub_view.rs 完成顶部「复制 Brewfile / 导出 Brewfile」与 Leaves 行尾「反查依赖 / Used By」双语交互接线。已通过 verify_guards.sh、cargo fmt --check、workspace clippy --no-deps -- -D warnings、brew_manage 4 项单测与 appcycle 35 项二进制单测，并提交至 3eb984b22264eef37f2744fc2b9e38c550247d1e 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [],
@@ -74,7 +87,10 @@
     "[default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。",
     "[UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。",
     "[UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。",
-    "[UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。"
+    "[UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。",
+    "[brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。",
+    "[brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。",
+    "[brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains(\"AppCycle\")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。"
   ],
   "rounds": [
     {
@@ -87,7 +103,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "default-apps-batch-export-01",
@@ -101,9 +117,36 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "brew-hub-brewfile-uses-01",
+      "slug": "brew-hub-brewfile-uses",
+      "title": "Homebrew 控制台一键导出 Brewfile 与反向依赖洞察",
+      "commit_sha": "e0d6402cd82a6e92a18cca84a644d8a3ff9c3e54",
+      "gate": "guards+check.sh",
+      "duration": "387.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formula 反向依赖解析/查询 (parse_brew_uses_output / inspect_brew_reverse_deps) 并补齐 4 项单元测试；在 src/views/brew_hub_extra.rs 与 src/views/brew_hub_view.rs 完成顶部「复制 Brewfile / 导出 Brewfile」与 Leaves 行尾「反查依赖 / Used By」双语交互接线。已通过 verify_guards.sh、cargo fmt --check、workspace clippy --no-deps -- -D warnings、brew_manage 4 项单测与 appcycle 35 项二进制单测，并提交至 3eb984b22264eef37f2744fc2b9e38c550247d1e 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "brew-hub-brewfile-uses-01",
+      "slug": "brew-hub-brewfile-uses",
+      "title": "Homebrew 控制台一键导出 Brewfile 与反向依赖洞察",
+      "commit_sha": "e0d6402cd82a6e92a18cca84a644d8a3ff9c3e54",
+      "gate": "guards+check.sh",
+      "duration": "387.9s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formula 反向依赖解析/查询 (parse_brew_uses_output / inspect_brew_reverse_deps) 并补齐 4 项单元测试；在 src/views/brew_hub_extra.rs 与 src/views/brew_hub_view.rs 完成顶部「复制 Brewfile / 导出 Brewfile」与 Leaves 行尾「反查依赖 / Used By」双语交互接线。已通过 verify_guards.sh、cargo fmt --check、workspace clippy --no-deps -- -D warnings、brew_manage 4 项单测与 appcycle 35 项二进制单测，并提交至 3eb984b22264eef37f2744fc2b9e38c550247d1e 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -112,10 +155,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`1`
-- **已交付项数**：`4`
+- **已交付项数**：`5`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`14`
+- **待收官清零挂账数**：`17`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -124,6 +167,7 @@ LEDGER_STATE_END -->
 | 2 | `slimmer-dryrun-pure-macho-01` | Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估 | `6c031411` | guards+check.sh | 267.4s | 完成 slimmer-dryrun-pure-macho-01：在 crates/appcycle-core/src/slimmer.rs 中实现纯 Rust Mach-O Fat32/Fat64 头解析（parse_fat_macho_reclaim_bytes、inspect_universal_macho_slice_bytes）并替换 /usr/bin/lipo -info 子进程探测，新 |
 | 3 | `system-doctor-cli-01` | 全机健康体检引擎与 `appcycle doctor` CLI | `a8c5b5e8` | guards+check.sh | 694.9s | 已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i |
 | 4 | `default-apps-batch-export-01` | 默认应用开发者类型扩展、一键批量设编辑器与方案导出 | `31931e43` | guards+check.sh | 242.0s | 完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates、BatchDefaultResult/ |
+| 5 | `brew-hub-brewfile-uses-01` | Homebrew 控制台一键导出 Brewfile 与反向依赖洞察 | `e0d6402c` | guards+check.sh | 387.9s | 已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formul |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -140,6 +184,9 @@ LEDGER_STATE_END -->
 12. [UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。
 13. [UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。
 14. [UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。
+15. [brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。
+16. [brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。
+17. [brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains("AppCycle")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。
 
 ## 已剥离黑名单
 （暂无）
