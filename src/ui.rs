@@ -1,6 +1,10 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use gpui::{AnyElement, Div, IntoElement, ParentElement, Rgba, Styled, div, img, px, rgb};
+use gpui::{
+    AnyElement, Div, ImageCacheError, ImageSource, ImgResourceLoader, IntoElement, ParentElement,
+    Resource, Rgba, SharedString, Styled, StyledImage, div, img, px, rgb,
+};
 
 use crate::theme::Palette;
 
@@ -28,12 +32,28 @@ pub fn app_icon(
     size_px: f32,
 ) -> AnyElement {
     if let Some(path) = png_path
-        && path.exists()
+        && path.is_file()
     {
-        return img(path)
+        let resource = Resource::Path(Arc::<Path>::from(path));
+        let source = ImageSource::Custom(Arc::new(move |window, cx| {
+            match window.use_asset::<ImgResourceLoader>(&resource, cx) {
+                Some(Ok(data)) => Some(Ok(data)),
+                Some(Err(err)) => Some(Err(err)),
+                // While the PNG decodes asynchronously, immediately show the monogram
+                // fallback instead of leaving an empty box during GPUI's LOADING_DELAY.
+                // `use_asset` still triggers a repaint once decoding finishes.
+                None => Some(Err(ImageCacheError::Asset(SharedString::new_static(
+                    "icon loading",
+                )))),
+            }
+        }));
+        return img(source)
             .w(px(size_px))
             .h(px(size_px))
             .flex_shrink_0()
+            .with_fallback(move || {
+                app_icon_badge(fallback_text.clone(), color_hex, size_px).into_any_element()
+            })
             .into_any_element();
     }
     app_icon_badge(fallback_text, color_hex, size_px).into_any_element()
