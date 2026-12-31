@@ -4,6 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "updates_report/notes.rs"]
 pub mod notes;
+#[path = "updates_report/plan.rs"]
+pub mod plan;
 
 use serde::Serialize;
 

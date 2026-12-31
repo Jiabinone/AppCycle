@@ -9,6 +9,8 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar, section_header};
 
+#[path = "updates_page/batch_bar.rs"]
+mod batch_bar;
 #[path = "updates_page/notes_drawer.rs"]
 mod notes_drawer;
 
@@ -25,7 +27,7 @@ impl AppCycleView {
         ];
         let visible_all = self.visible_updates();
         let ignored_total = self.settings.ignored_count();
-        let items: Vec<UpdateItem> = visible_all
+        let source_items: Vec<UpdateItem> = visible_all
             .iter()
             .filter(|u| {
                 self.update_source_filter == UpdateSource::All
@@ -33,6 +35,8 @@ impl AppCycleView {
             })
             .cloned()
             .collect();
+        let (items, hidden_running_count) =
+            batch_bar::filter_visible_items(&source_items, &self.apps);
 
         let brew_count = visible_all
             .iter()
@@ -203,63 +207,69 @@ impl AppCycleView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
-                    .children(sources.into_iter().enumerate().map(|(i, s)| {
-                        let active = !self.show_ignored_updates && self.update_source_filter == s;
-                        div()
-                            .id(("upd-src", i))
-                            .cursor_pointer()
-                            .px(px(10.0))
-                            .py(px(5.0))
-                            .rounded(px(999.0))
-                            .bg(if active { p.accent_soft } else { p.surface })
-                            .border_1()
-                            .border_color(if active { p.accent } else { p.border })
-                            .text_size(px(12.0))
-                            .text_color(if active { p.accent_text } else { p.text_muted })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.show_ignored_updates = false;
-                                this.update_source_filter = s;
-                                cx.notify();
-                            }))
-                            .child(s.label())
-                    }))
+                    .justify_between()
+                    .gap(px(8.0))
                     .child(
                         div()
-                            .id("upd-ignored-tab")
-                            .cursor_pointer()
-                            .px(px(10.0))
-                            .py(px(5.0))
-                            .rounded(px(999.0))
-                            .bg(if self.show_ignored_updates {
-                                p.warning_soft
-                            } else {
-                                p.surface
-                            })
-                            .border_1()
-                            .border_color(if self.show_ignored_updates {
-                                p.warning
-                            } else {
-                                p.border
-                            })
-                            .text_size(px(12.0))
-                            .text_color(if self.show_ignored_updates {
-                                p.warning
-                            } else {
-                                p.text_muted
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_ignored_updates = !this.show_ignored_updates;
-                                cx.notify();
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .flex_wrap()
+                            .children(sources.into_iter().enumerate().map(|(i, s)| {
+                                let active =
+                                    !self.show_ignored_updates && self.update_source_filter == s;
+                                div()
+                                    .id(("upd-src", i))
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(999.0))
+                                    .bg(if active { p.accent_soft } else { p.surface })
+                                    .border_1()
+                                    .border_color(if active { p.accent } else { p.border })
+                                    .text_size(px(12.0))
+                                    .whitespace_nowrap()
+                                    .text_color(if active { p.accent_text } else { p.text_muted })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.show_ignored_updates = false;
+                                        this.update_source_filter = s;
+                                        cx.notify();
+                                    }))
+                                    .child(s.label())
                             }))
-                            .child(i18n::tab_ignored(loc, ignored_total)),
-                    ),
+                            .child(
+                                div()
+                                    .id("upd-ignored-tab")
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(999.0))
+                                    .bg(if self.show_ignored_updates { p.warning_soft } else { p.surface })
+                                    .border_1()
+                                    .border_color(if self.show_ignored_updates { p.warning } else { p.border })
+                                    .text_size(px(12.0))
+                                    .whitespace_nowrap()
+                                    .text_color(if self.show_ignored_updates { p.warning } else { p.text_muted })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_ignored_updates = !this.show_ignored_updates;
+                                        cx.notify();
+                                    }))
+                                    .child(i18n::tab_ignored(loc, ignored_total)),
+                            ),
+                    )
+                    .when(!self.show_ignored_updates, |d| {
+                        d.child(self.render_batch_filter_pills(hidden_running_count, cx))
+                    }),
             )
             .when_some(
                 self.batch_upgrade_progress.clone(),
                 |d, (cur, total, ratio, label)| {
                     d.child(self.render_batch_upgrade_banner(cur, total, ratio, label))
                 },
+            )
+            .when(
+                !self.show_ignored_updates && batch_bar::is_select_mode(),
+                |d| d.child(self.render_batch_action_bar(&source_items, &items, cx)),
             )
             .when(
                 !self.show_ignored_updates
@@ -430,6 +440,11 @@ impl AppCycleView {
                         let ignore_ver = item.to_version.clone();
                         let row_progress = self.active_updates.get(&ukey).cloned();
                         let is_row_updating = row_progress.is_some();
+                        let select_mode = batch_bar::is_select_mode();
+                        let is_running =
+                            appcycle_core::updates_report::plan::is_update_app_running(
+                                &item, &self.apps,
+                            );
                         let item_for_click = item.clone();
                         card(p)
                             .p(px(14.0))
@@ -449,6 +464,9 @@ impl AppCycleView {
                                     .items_center()
                                     .gap(px(12.0))
                                     .min_w(px(0.0))
+                                    .when(select_mode, |d| {
+                                        d.child(self.render_item_checkbox(&item, cx))
+                                    })
                                     .child(app_icon(
                                         real_icon_path,
                                         item.icon_text.clone(),
@@ -485,6 +503,11 @@ impl AppCycleView {
                                                         p.track,
                                                         p.text_muted,
                                                     ))
+                                                    .when(is_running, |d| {
+                                                        d.child(
+                                                            self.render_running_badge(select_mode),
+                                                        )
+                                                    })
                                                     .when_some(item.published_at, |d, ts| {
                                                         d.child(
                                                             div()
