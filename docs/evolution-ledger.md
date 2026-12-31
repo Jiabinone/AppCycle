@@ -142,7 +142,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "space-lens-custom-folder-export-01",
@@ -158,47 +158,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "brew-hub-brewfile-uses-01",
-      "slug": "brew-hub-brewfile-uses",
-      "title": "Homebrew 控制台一键导出 Brewfile 与反向依赖洞察",
-      "commit_sha": "e0d6402cd82a6e92a18cca84a644d8a3ff9c3e54",
-      "gate": "guards+check.sh",
-      "duration": "387.9s",
-      "touches_ui": true,
-      "summary": "已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formula 反向依赖解析/查询 (parse_brew_uses_output / inspect_brew_reverse_deps) 并补齐 4 项单元测试；在 src/views/brew_hub_extra.rs 与 src/views/brew_hub_view.rs 完成顶部「复制 Brewfile / 导出 Brewfile」与 Leaves 行尾「反查依赖 / Used By」双语交互接线。已通过 verify_guards.sh、cargo fmt --check、workspace clippy --no-deps -- -D warnings、brew_manage 4 项单测与 appcycle 35 项二进制单测，并提交至 3eb984b22264eef37f2744fc2b9e38c550247d1e 且导出验证 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "project-purge-modern-ecosystems-filter-01",
-      "slug": "project-purge-modern-ecosystems-filter",
-      "title": "开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选",
-      "commit_sha": "db6016538c98bd51a4f103ab9099bd1fa3ef02e5",
-      "gate": "guards+check.sh",
-      "duration": "218.1s",
-      "touches_ui": true,
-      "summary": "完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数；在 src/views/roadmap_state.rs 与 src/views/purge_view.rs 实现按类型筛选芯片（含占用聚合）、当前视图「全选当前 / 清空勾选」与中英双语文案，并导出已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "space-lens-custom-folder-export-01",
-      "slug": "space-lens-custom-folder-export",
-      "title": "空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出",
-      "commit_sha": "b0e376d5470e243acab210ce90e57ee7d6768946",
-      "gate": "guards+check.sh",
-      "duration": "254.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapshot_markdown（0o600 原子写入并拒绝符号链接目录/文件）及对应单测；在 src/views/space_lens_view.rs（668 行）接入原生目录选择、↑ 上级导航、当前根目录 Finder 定位、复制清单 (MD) 与导出 MD 按钮（中英双语对齐）。已完成 verify_guards.sh、cargo fmt、workspace clippy、space_lens 核心单测与 appcycle 二进制单测，并提交导出增量 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
