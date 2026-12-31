@@ -5,7 +5,9 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
-use crate::i18n::{Locale, current_locale, pick_for, runtime as i18n_rt};
+#[cfg(test)]
+use crate::i18n::runtime as i18n_rt;
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::runtime_actions::{RuntimeSubTab, SingleKillFollowUp, SingleProcTarget};
 use crate::search_ime::ActiveTextSlot;
 use crate::text_input_ui::TextSurfaceConfig;
@@ -15,6 +17,10 @@ use crate::views::roadmap_state::{
     CleanupSubTab, DiscoverSubTab, HistorySubTab, SettingsSubTab, StartupSubTab,
 };
 use crate::views::shortcuts_modal::keycap;
+
+#[path = "command_palette_actions.rs"]
+mod actions;
+pub(crate) use actions::match_global_commands;
 
 #[derive(Clone)]
 pub(crate) enum PaletteAction {
@@ -28,6 +34,15 @@ pub(crate) enum PaletteAction {
         proc_name: String,
         force: bool,
     },
+    ToggleFreezeFamily {
+        family_key: String,
+    },
+    RevealAppInFinder {
+        path: String,
+        name: String,
+    },
+    RunDoctorCopyReport,
+    CheckUpdatesNow,
     OpenTrayPopover,
     OpenMigration,
     OpenBrewHub,
@@ -55,62 +70,6 @@ pub(crate) struct PaletteItem {
     pub(crate) action: PaletteAction,
 }
 
-fn global_command_actions() -> [PaletteAction; 20] {
-    [
-        PaletteAction::Rescan,
-        PaletteAction::Navigate(NavSection::Discover),
-        PaletteAction::Navigate(NavSection::Updates),
-        PaletteAction::Navigate(NavSection::Cleanup),
-        PaletteAction::Navigate(NavSection::Startup),
-        PaletteAction::Navigate(NavSection::Runtime),
-        PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
-        PaletteAction::OpenRuntimeTab(RuntimeSubTab::Orphans, None),
-        PaletteAction::OpenTrayPopover,
-        PaletteAction::Navigate(NavSection::History),
-        PaletteAction::Navigate(NavSection::Settings),
-        PaletteAction::ToggleTheme,
-        PaletteAction::OpenMigration,
-        PaletteAction::OpenBrewHub,
-        PaletteAction::OpenPurge,
-        PaletteAction::OpenSpaceLens,
-        PaletteAction::OpenExtensions,
-        PaletteAction::OpenDefaultApps,
-        PaletteAction::ToggleConsole,
-        PaletteAction::OpenShortcuts,
-    ]
-}
-
-fn evolution_command_actions() -> [PaletteAction; 4] {
-    [
-        PaletteAction::OpenLargeFiles,
-        PaletteAction::OpenApfsSnapshots,
-        PaletteAction::OpenStorageTrend,
-        PaletteAction::OpenSecurityAudit,
-    ]
-}
-
-/// 纯函数：按中英双语关键词检索内置全局命令，并依据 `loc` 渲染标题、副标题与分类标签。
-pub(crate) fn match_global_commands(loc: Locale, query: &str) -> Vec<PaletteItem> {
-    let q = query.trim().to_lowercase();
-    i18n_rt::GLOBAL_CMD_TEXTS
-        .iter()
-        .zip(global_command_actions())
-        .chain(
-            crate::i18n::storage_trend::EVOLUTION_CMD_TEXTS
-                .iter()
-                .zip(evolution_command_actions()),
-        )
-        .filter(|(spec, _)| spec.matches_query(&q))
-        .map(|(spec, action)| PaletteItem {
-            title: spec.title(loc).to_string(),
-            subtitle: spec.subtitle(loc).to_string(),
-            tag: spec.tag(loc),
-            icon: None,
-            action,
-        })
-        .collect()
-}
-
 impl AppCycleView {
     pub(crate) fn command_palette_items(&self) -> Vec<PaletteItem> {
         let loc = current_locale();
@@ -118,99 +77,65 @@ impl AppCycleView {
         let q = q_raw.to_lowercase();
         let mut items = Vec::new();
 
-        // `:3000` / `port 3000` / `端口 3000` / 纯端口号秒查杀：按需毫秒级直读内核监听 Socket FD
-        let port_needle = q
-            .strip_prefix(':')
-            .or_else(|| q.strip_prefix("port "))
-            .or_else(|| q.strip_prefix("端口 "))
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
-            .or_else(|| {
-                (q.len() >= 2 && q.len() <= 5 && q.chars().all(|c| c.is_ascii_digit()))
-                    .then_some(q.as_str())
-            });
-        if let Some(p_digits) = port_needle {
-            let mut hit_any = false;
-            for pt in self
-                .runtime
-                .snapshot
-                .ports
-                .iter()
-                .filter(|pt| pt.port.to_string().contains(p_digits))
-                .take(6)
-            {
-                hit_any = true;
-                let addr_loc = pt
-                    .project_cwd
-                    .clone()
-                    .unwrap_or_else(|| pt.bind_addr.clone());
-                if !pt.is_protected {
-                    items.push(PaletteItem {
-                        title: i18n_rt::palette_release_port_title(
+        if let Some(intent) = actions::parse_prefix_intent(q_raw) {
+            match intent {
+                actions::PalettePrefixIntent::Freeze(needle) => {
+                    if self.runtime.snapshot.families.is_empty() {
+                        items.push(actions::empty_runtime_snapshot_item(
                             loc,
-                            pt.port,
-                            &pt.process_name,
-                            pt.pid,
-                        ),
-                        subtitle: format!(
-                            "{} {} · {}",
-                            pt.protocol.label(),
-                            pt.bind_addr,
-                            addr_loc
-                        ),
-                        tag: pick_for(loc, "端口查杀", "Kill Port"),
-                        icon: None,
-                        action: PaletteAction::ReleasePort {
-                            port: pt.port,
-                            pid: pt.pid,
-                            start_tvsec: pt.start_tvsec,
-                            exe_path: pt.exe_path.clone(),
-                            proc_name: pt.process_name.clone(),
-                            force: false,
-                        },
-                    });
+                            self.runtime.sampling,
+                            false,
+                        ));
+                    } else {
+                        items.extend(actions::build_freeze_or_resume_items(
+                            &self.runtime.snapshot.families,
+                            &needle,
+                            false,
+                            loc,
+                        ));
+                    }
                 }
-                items.push(PaletteItem {
-                    title: i18n_rt::palette_inspect_port_title(loc, pt.port, &pt.process_name),
-                    subtitle: i18n_rt::palette_inspect_port_sub(loc, pt.port),
-                    tag: pick_for(loc, "端口", "Port"),
-                    icon: None,
-                    action: PaletteAction::OpenRuntimeTab(
-                        RuntimeSubTab::Ports,
-                        Some(pt.port.to_string()),
-                    ),
-                });
-            }
-            if !hit_any && q_raw.starts_with(':') {
-                items.push(PaletteItem {
-                    title: i18n_rt::palette_port_idle_title(loc, p_digits),
-                    subtitle: pick_for(
-                        loc,
-                        "回车前往「运行监控 -> 本地端口雷达」查看本机全部活跃端口",
-                        "Press Enter to view all active ports in Runtime -> Port Inspector",
-                    )
-                    .into(),
-                    tag: pick_for(loc, "空闲", "Idle"),
-                    icon: None,
-                    action: PaletteAction::OpenRuntimeTab(RuntimeSubTab::Ports, None),
-                });
+                actions::PalettePrefixIntent::Resume(needle) => {
+                    if self.runtime.snapshot.families.is_empty() {
+                        items.push(actions::empty_runtime_snapshot_item(
+                            loc,
+                            self.runtime.sampling,
+                            true,
+                        ));
+                    } else {
+                        items.extend(actions::build_freeze_or_resume_items(
+                            &self.runtime.snapshot.families,
+                            &needle,
+                            true,
+                            loc,
+                        ));
+                    }
+                }
+                actions::PalettePrefixIntent::RevealApp(needle) => {
+                    items.extend(actions::build_reveal_app_items(&self.apps, &needle, loc));
+                }
             }
         }
 
+        items.extend(actions::build_port_items(
+            &self.runtime.snapshot.ports,
+            q_raw,
+            loc,
+        ));
+        items.extend(actions::match_power_global_commands(loc, q_raw));
         items.extend(match_global_commands(loc, q_raw));
 
         let app_limit = if q.is_empty() { 5 } else { 10 };
-        let mut matched_apps = 0usize;
-        for app in &self.apps {
-            if matched_apps >= app_limit {
-                break;
-            }
-            if !q.is_empty()
-                && !app.name.to_lowercase().contains(&q)
-                && !app.bundle_id.to_lowercase().contains(&q)
-            {
-                continue;
-            }
+        for app in self
+            .apps
+            .iter()
+            .filter(|a| {
+                q.is_empty()
+                    || a.name.to_lowercase().contains(&q)
+                    || a.bundle_id.to_lowercase().contains(&q)
+            })
+            .take(app_limit)
+        {
             items.push(PaletteItem {
                 title: app.name.clone(),
                 subtitle: format!("{} · v{}", app.bundle_id, app.version),
@@ -222,7 +147,6 @@ impl AppCycleView {
                 )),
                 action: PaletteAction::OpenApp(app.id),
             });
-            matched_apps += 1;
         }
 
         items
@@ -271,6 +195,80 @@ impl AppCycleView {
                     SingleKillFollowUp::ReleasePort(port),
                     cx,
                 );
+            }
+            PaletteAction::ToggleFreezeFamily { family_key } => {
+                self.action_toggle_freeze_family(family_key, cx);
+            }
+            PaletteAction::RevealAppInFinder { path, name } => {
+                let loc = current_locale();
+                match appcycle_core::trash::reveal_in_finder(&path) {
+                    Ok(()) => self.set_toast(
+                        match loc {
+                            Locale::ZhHans => format!("已在 Finder 中定位 {}（{}）", name, path),
+                            Locale::En => format!("Revealed {} in Finder ({})", name, path),
+                        },
+                        cx,
+                    ),
+                    Err(e) => self.set_toast(e, cx),
+                }
+            }
+            PaletteAction::RunDoctorCopyReport => {
+                let loc = current_locale();
+                self.set_toast(
+                    pick_for(
+                        loc,
+                        "正在后台运行全机健康体检…",
+                        "Running system health check in background…",
+                    ),
+                    cx,
+                );
+                let settings = self.settings.clone();
+                cx.spawn(async move |this, cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let report = appcycle_core::doctor::run_system_doctor(&settings);
+                            let md = appcycle_core::doctor::render_doctor_markdown(&report, loc);
+                            let copy_res = appcycle_core::console_log::copy_text_to_clipboard(&md);
+                            (report.score, report.findings.len(), copy_res)
+                        })
+                        .await;
+                    let _ = this.update(cx, |view, cx| {
+                        let loc = current_locale();
+                        let (score, issues, copy_res) = res;
+                        let msg = match copy_res {
+                            Ok(()) => match loc {
+                                Locale::ZhHans => format!(
+                                    "全机体检完成：健康分 {}/100（发现 {} 项）· Markdown 报告已复制到剪贴板",
+                                    score, issues
+                                ),
+                                Locale::En => format!(
+                                    "System Doctor complete: {}/100 ({} {}) · Markdown report copied",
+                                    score,
+                                    issues,
+                                    if issues == 1 { "finding" } else { "findings" }
+                                ),
+                            },
+                            Err(e) => match loc {
+                                Locale::ZhHans => format!(
+                                    "全机体检完成（{}/100，{} 项），但复制剪贴板失败：{}",
+                                    score, issues, e
+                                ),
+                                Locale::En => format!(
+                                    "Doctor complete ({}/100, {} findings), clipboard copy failed: {}",
+                                    score, issues, e
+                                ),
+                            },
+                        };
+                        view.set_toast(msg, cx);
+                    });
+                })
+                .detach();
+            }
+            PaletteAction::CheckUpdatesNow => {
+                self.nav = NavSection::Updates;
+                self.trigger_manual_update_check(cx);
+                cx.notify();
             }
             PaletteAction::OpenTrayPopover => {
                 cx.defer(|cx| {
@@ -429,8 +427,8 @@ impl AppCycleView {
                                 text: self.command_query.clone(),
                                 placeholder: pick_for(
                                     loc,
-                                    "输入动作、应用名或 :端口号（如 :3000）…",
-                                    "Type a command, app name, or :port (e.g. :3000)…",
+                                    "输入动作、应用名，或 :3000 · freeze · reveal · doctor…",
+                                    "Type a command, app, or :3000 · freeze · reveal · doctor…",
                                 )
                                 .to_string(),
                                 font_size: 14.0,
@@ -557,14 +555,27 @@ impl AppCycleView {
                             .flex()
                             .items_center()
                             .justify_between()
+                            .gap(px(10.0))
                             .text_size(px(11.0))
                             .text_color(p.text_subtle)
-                            .child(pick_for(
-                                loc,
-                                "↑↓ 选择 · Enter 执行 · Backspace 删除",
-                                "↑↓ Select · Enter Run · Backspace Delete",
-                            ))
-                            .child(pick_for(loc, "⌘ K 切换", "⌘ K Toggle")),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .child(pick_for(
+                                        loc,
+                                        "↑↓ 选择 · Enter 执行 · :3000 端口 · freeze/resume · reveal · doctor",
+                                        "↑↓ Select · Enter Run · :3000 port · freeze/resume · reveal · doctor",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .child(pick_for(loc, "⌘ K 切换", "⌘ K Toggle")),
+                            ),
                     ),
             )
     }
