@@ -555,6 +555,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "apps-bulk-select-and-batch-uninstall-01",
+      "slug": "apps-bulk-select-and-batch-uninstall",
+      "title": "应用管理页多选模式：批量安全卸载队列与选中清单导出",
+      "commit_sha": "b8ffd783c5919a41ddb6c1f19bb0b60b58fe03d0",
+      "gate": "guards+check.sh",
+      "duration": "626.8s",
+      "touches_ui": true,
+      "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -679,7 +692,10 @@
     "[default-apps-plan-import-and-restore-01] pick_import_json_path 目前沿用 discover.rs 中的既定文件选择器提示语；若需为默认应用方案定制专属提示语，可在后续单独票据中参数化 pick_import_json_path。",
     "[default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。",
     "[space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。",
-    "[space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。"
+    "[space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。",
+    "[apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。",
+    "[apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。",
+    "[apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。"
   ],
   "rounds": [
     {
@@ -796,7 +812,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "space-lens-breakdown-and-top-files-01",
@@ -809,6 +825,19 @@
       "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
       "ui_qa_views": [
         "--nav cleanup"
+      ]
+    },
+    {
+      "id": "apps-bulk-select-and-batch-uninstall-01",
+      "slug": "apps-bulk-select-and-batch-uninstall",
+      "title": "应用管理页多选模式：批量安全卸载队列与选中清单导出",
+      "commit_sha": "b8ffd783c5919a41ddb6c1f19bb0b60b58fe03d0",
+      "gate": "guards+check.sh",
+      "duration": "626.8s",
+      "touches_ui": true,
+      "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
       ]
     }
   ],
@@ -825,6 +854,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "apps-bulk-select-and-batch-uninstall-01",
+      "slug": "apps-bulk-select-and-batch-uninstall",
+      "title": "应用管理页多选模式：批量安全卸载队列与选中清单导出",
+      "commit_sha": "b8ffd783c5919a41ddb6c1f19bb0b60b58fe03d0",
+      "gate": "guards+check.sh",
+      "duration": "626.8s",
+      "touches_ui": true,
+      "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -835,10 +877,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`14`
-- **已交付项数**：`43`
+- **已交付项数**：`44`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`113`
+- **待收官清零挂账数**：`116`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -886,6 +928,7 @@ LEDGER_STATE_END -->
 | 41 | `runtime-orphans-triage-and-report-01` | 运行监控孤儿/暗桩进程智能分流、一键批量清理与审计导出 | `4f1df454` | guards+check.sh | 488.0s | 完成单票 runtime-orphans-triage-and-report-01：在 crates/appcycle-core/src/runtime/orphans_audit.rs 实现孤儿与后台暗桩进程分类筛选（支持名称/路径/PID/启动项标签）、汇总指标、严格安全批量白名单（仅非受保护且 pid > 1 的 UninstalledResidual）、防注入双语 Markdown 审计格 |
 | 42 | `default-apps-plan-import-and-restore-01` | 默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原 | `9b507039` | guards+check.sh | 232.4s | 完成 default-apps-plan-import-and-restore-01：在 appcycle-core/default_apps/plan_import.rs 实现安全 JSON 读取（拒软链/O_NOFOLLOW/<=2MiB/<=128 槽位/is_valid_bundle_id 校验）、五态差异规划引擎与仅对 WillChange 项执行的批量还原函数；在 src/views/ |
 | 43 | `space-lens-breakdown-and-top-files-01` | 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视 | `c289a1b5` | guards+check.sh | 319.0s | 完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files  |
+| 44 | `apps-bulk-select-and-batch-uninstall-01` | 应用管理页多选模式：批量安全卸载队列与选中清单导出 | `b8ffd783` | guards+check.sh | 626.8s | 已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1001,6 +1044,9 @@ LEDGER_STATE_END -->
 111. [default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。
 112. [space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。
 113. [space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。
+114. [apps-bulk-select-and-batch-uninstall-01] src/views/apps_page/bulk_ops.rs 当前 637 行（满足 <=800 行仓库护栏，略高于任务单中 <=550 行建议），后续如有需要可将弹窗子组件拆出。
+115. [apps-bulk-select-and-batch-uninstall-01] crates/appcycle-core/src/batch_uninstall.rs 当前 790 行（满足 <=800 行仓库护栏），后续若继续扩充单测可考虑将 #[cfg(test)] 拆入独立 tests_batch_uninstall.rs。
+116. [apps-bulk-select-and-batch-uninstall-01] 按隔离分支交付契约未在工人分支内打包 .app 或运行 peekaboo 视觉截图，需合入主仓后统一进行 --nav apps 中英文深浅色模式视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
