@@ -95,6 +95,39 @@ except OSError:
 env = os.environ.copy()
 env["APPCYCLE_BUILD_LOCK_HELD"] = "1"
 
+# 跨 worktree 共享热 CARGO_TARGET_DIR 时，若本次构建切换了 worktree，主动刷新本地 crate
+# 入口源码 mtime，避免 Cargo 误判旧 worktree 产物为 Fresh 并链接过期符号。
+target_dir = env.get("CARGO_TARGET_DIR", "").strip()
+uses_cargo = any(
+    arg == "cargo"
+    or arg.endswith("/cargo")
+    or arg == "scripts/check.sh"
+    or arg.endswith("/scripts/check.sh")
+    for arg in cmd
+)
+if target_dir and uses_cargo:
+    try:
+        cwd = os.getcwd()
+        stamp_path = os.path.join(target_dir, ".appcycle-last-worktree")
+        prev_cwd = None
+        try:
+            with open(stamp_path, "r", encoding="utf-8") as fh:
+                prev_cwd = fh.read().strip()
+        except OSError:
+            pass
+        if prev_cwd != cwd:
+            for entry in ("crates/appcycle-core/src/lib.rs", "src/main.rs"):
+                if os.path.exists(entry):
+                    try:
+                        os.utime(entry, None)
+                    except OSError:
+                        pass
+            os.makedirs(target_dir, exist_ok=True)
+            with open(stamp_path, "w", encoding="utf-8") as fh:
+                fh.write(cwd)
+    except OSError:
+        pass
+
 if (
     env.get("APPCYCLE_STRICT_BG_QOS") == "1"
     and env.get("APPCYCLE_BG_QOS_APPLIED") != "1"

@@ -10,11 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::brew_api::{is_valid_cask_token, load_or_fetch_cached_json_array, search_casks};
 use crate::fs_utils::{escape_applescript_string, home_dir};
 use crate::homebrew::find_brew;
+use crate::i18n_err::err_cn_colon;
 
 const FORMULA_API_URL: &str = "https://formulae.brew.sh/api/formula.json";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DiscoverSource {
+    #[default]
     All,
     Cask,
     Formula,
@@ -34,7 +36,7 @@ impl DiscoverSource {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscoverItem {
     pub id: String,
     pub source: DiscoverSource,
@@ -710,6 +712,12 @@ pub fn search_discover_items(
     out
 }
 
+fn validate_formula_install_id(id: &str) -> Result<(), String> {
+    queue::is_valid_formula_token(id)
+        .then_some(())
+        .ok_or_else(|| err_cn_colon("非法的 Formula 名称", "Invalid Formula name", id))
+}
+
 /// 统一多源安装/获取入口。
 pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
     match item.source {
@@ -717,16 +725,8 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
             crate::brew_api::install_cask_app(&item.id, item.download_url.as_deref())
         }
         DiscoverSource::Formula => {
-            if !is_valid_cask_token(&item.id) {
-                return Err(crate::i18n_err::err_cn_colon(
-                    "非法的 Formula 名称",
-                    "Invalid Formula name",
-                    &item.id,
-                ));
-            }
-            let Some(brew) = find_brew() else {
-                return Err(crate::i18n_verify::disc_err("no_brew"));
-            };
+            validate_formula_install_id(&item.id)?;
+            let brew = find_brew().ok_or_else(|| crate::i18n_verify::disc_err("no_brew"))?;
             let out = Command::new(brew)
                 .args(["install", "--", &item.id])
                 .env("HOMEBREW_NO_AUTO_UPDATE", "1")
@@ -769,5 +769,28 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
             Err(crate::i18n_verify::disc_err("custom_empty"))
         }
         DiscoverSource::All => Err(crate::i18n_verify::disc_err("all")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formula_install_id_validation_and_guard() {
+        assert!(validate_formula_install_id("gtk+3").is_ok());
+        assert!(validate_formula_install_id("python@3.13").is_ok());
+        assert!(validate_formula_install_id("oven-sh/bun/bun").is_ok());
+        assert!(validate_formula_install_id("MyOrg/tap/Tool_2").is_ok());
+        let mut item = DiscoverItem {
+            source: DiscoverSource::Formula,
+            ..Default::default()
+        };
+        for bad in ["-flag", "foo;bar", "a/../b", ""] {
+            assert!(validate_formula_install_id(bad).is_err());
+            item.id = bad.into();
+            let err = install_discover_item(&item).unwrap_err();
+            assert!(err.contains("Formula"));
+        }
     }
 }
