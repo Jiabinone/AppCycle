@@ -13,8 +13,14 @@ use crate::toolchain_probe::{
     RegistryKind, collect_all_installed_tools, enriched_dev_path, find_tool, run_tool_with_timeout,
 };
 
+pub mod inventory_view;
 pub mod report;
 
+pub use inventory_view::{
+    ToolchainPackageEntry, build_toolchain_package_entries,
+    export_toolchain_inventory_json_to_downloads, filter_toolchain_package_entries,
+    format_toolchain_packages_markdown, inspect_toolchain_packages,
+};
 pub use report::{
     SUPPORTED_TOOLCHAIN_ECOSYSTEMS, ToolchainAuditPayload, ToolchainBatchUpgradeReport,
     ToolchainEcosystemStat, ToolchainInventorySummary, ToolchainUpgradeOutcome,

@@ -8,6 +8,9 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, pick_for, updates as i18n};
 use crate::ui::{badge, card};
 
+#[path = "updates_page/toolchain_drawer.rs"]
+mod toolchain_drawer;
+
 impl AppCycleView {
     /// 未安装 `mas` CLI 时在「软件更新」页展示的可选增强引导横幅。
     pub(crate) fn render_mas_guide_banner(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -189,6 +192,7 @@ impl AppCycleView {
         let inv = &self.toolchain_inventory;
         let eco_count = inv.ecosystems.len();
         let pkg_total = inv.total_packages;
+        let drawer = toolchain_drawer::drawer_snapshot();
 
         card(p)
             .p(px(14.0))
@@ -200,34 +204,165 @@ impl AppCycleView {
             .child(
                 div()
                     .flex()
-                    .items_center()
+                    .items_start()
                     .justify_between()
                     .gap(px(10.0))
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap(px(8.0))
+                            .flex_col()
+                            .gap(px(3.0))
+                            .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(i18n::toolchain_overview_title(
-                                        loc, eco_count, pkg_total,
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .flex_wrap()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child(i18n::toolchain_overview_title(
+                                                loc, eco_count, pkg_total,
+                                            )),
+                                    )
+                                    .child(badge(
+                                        pick_for(loc, "多源直读", "Multi-Source"),
+                                        p.success_soft,
+                                        p.success,
                                     )),
                             )
-                            .child(badge(
-                                pick_for(loc, "多源直读", "Multi-Source"),
-                                p.success_soft,
-                                p.success,
-                            )),
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_subtle)
+                                    .child("crates.io · npmjs · PyPI · proxy.golang.org · GitHub"),
+                            ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child("crates.io · npmjs · PyPI · proxy.golang.org · GitHub"),
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .flex_wrap()
+                            .when(drawer.expanded, |d| {
+                                let refreshing = drawer.loading;
+                                d.child(
+                                    div()
+                                        .id("tc-drawer-refresh")
+                                        .px(px(9.0))
+                                        .py(px(5.0))
+                                        .rounded(px(7.0))
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .whitespace_nowrap()
+                                        .text_color(if refreshing {
+                                            p.text_subtle
+                                        } else {
+                                            p.text_muted
+                                        })
+                                        .when(!refreshing, |b| {
+                                            b.cursor_pointer()
+                                                .hover(|s| s.bg(p.surface_hover))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.trigger_load_toolchain_packages(true, cx);
+                                                }))
+                                        })
+                                        .child(if refreshing {
+                                            pick_for(loc, "刷新中…", "Refreshing…")
+                                        } else {
+                                            pick_for(loc, "刷新", "Refresh")
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .id("tc-drawer-copy-md")
+                                        .cursor_pointer()
+                                        .px(px(9.0))
+                                        .py(px(5.0))
+                                        .rounded(px(7.0))
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .whitespace_nowrap()
+                                        .text_color(p.text_muted)
+                                        .hover(|s| s.bg(p.surface_hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.copy_toolchain_inventory_markdown_action(cx);
+                                        }))
+                                        .child(pick_for(loc, "复制 Markdown", "Copy MD")),
+                                )
+                                .child(
+                                    div()
+                                        .id("tc-drawer-export-json")
+                                        .cursor_pointer()
+                                        .px(px(9.0))
+                                        .py(px(5.0))
+                                        .rounded(px(7.0))
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .whitespace_nowrap()
+                                        .text_color(p.text_muted)
+                                        .hover(|s| s.bg(p.surface_hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.export_toolchain_inventory_json_action(cx);
+                                        }))
+                                        .child(pick_for(loc, "导出 JSON", "Export JSON")),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("tc-drawer-toggle")
+                                    .cursor_pointer()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(7.0))
+                                    .bg(if drawer.expanded {
+                                        p.accent_soft
+                                    } else {
+                                        p.surface
+                                    })
+                                    .border_1()
+                                    .border_color(if drawer.expanded {
+                                        p.accent
+                                    } else {
+                                        p.border_strong
+                                    })
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .whitespace_nowrap()
+                                    .text_color(if drawer.expanded {
+                                        p.accent_text
+                                    } else {
+                                        p.text
+                                    })
+                                    .hover(|s| {
+                                        if drawer.expanded {
+                                            s
+                                        } else {
+                                            s.bg(p.surface_hover)
+                                        }
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_toolchain_drawer_action(cx);
+                                    }))
+                                    .child(if drawer.expanded {
+                                        pick_for(loc, "收起清单", "Collapse")
+                                    } else {
+                                        pick_for(loc, "展开清单", "Inspect")
+                                    }),
+                            ),
                     ),
             )
             .when(!inv.ecosystems.is_empty(), |d| {
@@ -237,10 +372,35 @@ impl AppCycleView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(6.0))
-                        .children(inv.ecosystems.iter().map(|(eco, cnt)| {
-                            badge(format!("{} · {}", eco, cnt), p.track, p.text_muted)
+                        .children(inv.ecosystems.iter().enumerate().map(|(idx, (eco, cnt))| {
+                            let eco_name = eco.clone();
+                            let active = drawer.expanded
+                                && drawer
+                                    .selected_eco
+                                    .as_deref()
+                                    .is_some_and(|s| s.eq_ignore_ascii_case(&eco_name));
+                            div()
+                                .id(("tc-eco-pill", idx))
+                                .cursor_pointer()
+                                .px(px(8.0))
+                                .py(px(2.5))
+                                .rounded(px(6.0))
+                                .bg(if active { p.accent_soft } else { p.track })
+                                .border_1()
+                                .border_color(if active { p.accent } else { p.border })
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if active { p.accent_text } else { p.text_muted })
+                                .hover(|s| if active { s } else { s.bg(p.surface_hover) })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_toolchain_eco_pill(eco_name.clone(), cx);
+                                }))
+                                .child(format!("{eco} · {cnt}"))
                         })),
                 )
+            })
+            .when(drawer.expanded, |d| {
+                d.child(self.render_toolchain_inventory_drawer(cx))
             })
             .into_any_element()
     }
