@@ -1,15 +1,83 @@
-use appcycle_core::history::clear_history;
+use appcycle_core::console_log::copy_text_to_clipboard;
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::history::{
+    clear_history, export_history_report_to_downloads, format_history_entry_summary,
+    format_history_markdown, summarize_history,
+};
 use appcycle_core::{HistoryEntry, HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, div, px,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
+use crate::theme::Palette;
 use crate::ui::{badge, card, section_header};
 use crate::views::roadmap_state::HistorySubTab;
+
+fn matches_history_filter(kind: HistoryKind, filter: Option<HistoryKind>) -> bool {
+    match filter {
+        None => true,
+        Some(HistoryKind::Config) => matches!(kind, HistoryKind::Config | HistoryKind::Install),
+        Some(target) => kind == target,
+    }
+}
+
+fn filtered_history(entries: &[HistoryEntry], filter: Option<HistoryKind>) -> Vec<HistoryEntry> {
+    entries
+        .iter()
+        .filter(|e| matches_history_filter(e.kind, filter))
+        .cloned()
+        .collect()
+}
+
+fn history_header_btn(id: &'static str, label: &'static str, p: Palette) -> Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .px(px(10.0))
+        .py(px(6.0))
+        .rounded(px(8.0))
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border_strong)
+        .text_size(px(12.0))
+        .text_color(p.text_muted)
+        .hover(|s| s.bg(p.surface_hover))
+        .child(label)
+}
+
+fn compact_row_btn(
+    id: (&'static str, usize),
+    label: &'static str,
+    p: Palette,
+) -> Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .px(px(8.0))
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .text_size(px(11.0))
+        .text_color(p.text_muted)
+        .hover(|s| s.border_color(p.accent))
+        .child(label)
+}
+
+fn format_copy_error(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("复制失败：{err}"),
+        Locale::En => format!("Copy failed: {err}"),
+    }
+}
 
 impl AppCycleView {
     pub(crate) fn render_history_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -87,113 +155,163 @@ impl AppCycleView {
                 .into_any_element();
         }
 
-        let update_cnt = self
-            .history
-            .iter()
-            .filter(|e| e.kind == HistoryKind::Update)
-            .count();
-        let uninstall_cnt = self
-            .history
-            .iter()
-            .filter(|e| e.kind == HistoryKind::Uninstall)
-            .count();
-        let clean_cnt = self
-            .history
-            .iter()
-            .filter(|e| e.kind == HistoryKind::Clean)
-            .count();
-
+        let summary = summarize_history(&self.history);
         let filtered: Vec<&HistoryEntry> = self
             .history
             .iter()
-            .filter(|e| match self.history_filter {
-                None => true,
-                Some(HistoryKind::Config) => {
-                    matches!(e.kind, HistoryKind::Config | HistoryKind::Install)
-                }
-                Some(k) => e.kind == k,
-            })
+            .filter(|e| matches_history_filter(e.kind, self.history_filter))
             .collect();
 
-        let other_cnt = self
-            .history
-            .iter()
-            .filter(|e| matches!(e.kind, HistoryKind::Config | HistoryKind::Install))
-            .count();
         let tab_label = |zh: &str, en: &str, cnt: usize| match loc {
             Locale::ZhHans => format!("{zh} ({cnt})"),
             Locale::En => format!("{en} ({cnt})"),
         };
         let tabs = [
-            (None, tab_label("全部", "All", self.history.len())),
+            (None, tab_label("全部", "All", summary.total_entries)),
             (
                 Some(HistoryKind::Update),
-                tab_label("升级", "Updates", update_cnt),
+                tab_label("升级", "Updates", summary.update_count),
             ),
             (
                 Some(HistoryKind::Uninstall),
-                tab_label("卸载", "Uninstalls", uninstall_cnt),
+                tab_label("卸载", "Uninstalls", summary.uninstall_count),
             ),
             (
                 Some(HistoryKind::Clean),
-                tab_label("清理", "Cleanups", clean_cnt),
+                tab_label("清理", "Cleanups", summary.clean_count),
             ),
             (
                 Some(HistoryKind::Config),
-                tab_label("其他", "Other", other_cnt),
+                tab_label("其他", "Other", summary.other_count),
             ),
         ];
 
-        let clear_action = (!self.history.is_empty()).then(|| {
+        let has_filtered = !filtered.is_empty();
+        let header_actions = (!self.history.is_empty()).then(|| {
             div()
-                .id("clear-history")
-                .cursor_pointer()
-                .px(px(12.0))
-                .py(px(7.0))
-                .rounded(px(8.0))
-                .bg(p.surface)
-                .border_1()
-                .border_color(p.border_strong)
-                .text_size(px(12.0))
-                .text_color(p.text_muted)
-                .hover(|s| s.bg(p.surface_hover))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.history.clear();
-                    let _ = clear_history();
-                    this.set_toast(
-                        pick_for(
-                            current_locale(),
-                            "已清空操作记录",
-                            "Activity history cleared",
-                        ),
-                        cx,
-                    );
-                }))
-                .child(pick_for(loc, "清空记录", "Clear History"))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .when(has_filtered, |d| {
+                    d.child(
+                        history_header_btn(
+                            "copy-history-md",
+                            pick_for(loc, "复制 Markdown", "Copy Markdown"),
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let loc = current_locale();
+                            let entries = filtered_history(&this.history, this.history_filter);
+                            let md = format_history_markdown(&entries, loc);
+                            match copy_text_to_clipboard(&md) {
+                                Ok(()) => this.set_toast(
+                                    pick_for(
+                                        loc,
+                                        "已复制 Markdown 审计报告",
+                                        "Copied Markdown audit report",
+                                    ),
+                                    cx,
+                                ),
+                                Err(err) => this.set_toast(format_copy_error(loc, &err), cx),
+                            }
+                        })),
+                    )
+                    .child(
+                        history_header_btn(
+                            "export-history-json",
+                            pick_for(loc, "导出 JSON", "Export JSON"),
+                            p,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let loc = current_locale();
+                            let entries = filtered_history(&this.history, this.history_filter);
+                            match export_history_report_to_downloads(&entries, true, loc) {
+                                Ok(path) => {
+                                    let short = shorten_home(&path);
+                                    this.set_toast(
+                                        match loc {
+                                            Locale::ZhHans => {
+                                                format!("已导出审计 JSON：{short}")
+                                            }
+                                            Locale::En => {
+                                                format!("Exported audit JSON: {short}")
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                }
+                                Err(err) => this.set_toast(
+                                    match loc {
+                                        Locale::ZhHans => format!("导出失败：{err}"),
+                                        Locale::En => format!("Export failed: {err}"),
+                                    },
+                                    cx,
+                                ),
+                            }
+                        })),
+                    )
+                })
+                .child(
+                    history_header_btn(
+                        "clear-history",
+                        pick_for(loc, "清空记录", "Clear History"),
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.history.clear();
+                        let _ = clear_history();
+                        this.set_toast(
+                            pick_for(
+                                current_locale(),
+                                "已清空操作记录",
+                                "Activity history cleared",
+                            ),
+                            cx,
+                        );
+                    })),
+                )
                 .into_any_element()
         });
 
-        let stat_tile = |label: &'static str, val: String, color: gpui::Rgba| {
-            card(p)
-                .flex_1()
-                .p(px(12.0))
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(p.text_subtle)
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_size(px(20.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(color)
-                        .child(val),
-                )
-        };
+        let stat_tile =
+            |label: &'static str, val: String, sub: Option<String>, color: gpui::Rgba| {
+                card(p)
+                    .flex_1()
+                    .p(px(12.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_subtle)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(color)
+                            .child(val),
+                    )
+                    .when_some(sub, |d, note| {
+                        d.child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(p.text_subtle)
+                                .child(note),
+                        )
+                    })
+            };
+
+        let total_reclaimed = summary
+            .total_reclaimed_bytes
+            .max(self.reclaimed_total_bytes);
+        let session_sub = (self.reclaimed_total_bytes > 0).then(|| match loc {
+            Locale::ZhHans => format!("本次 +{}", format_size(self.reclaimed_total_bytes)),
+            Locale::En => format!("Session +{}", format_size(self.reclaimed_total_bytes)),
+        });
 
         div()
             .flex_1()
@@ -210,7 +328,7 @@ impl AppCycleView {
                     "Records real changes such as updates, uninstalls, and cleanups — routine scans are excluded",
                 )
                 .into(),
-                clear_action,
+                header_actions,
                 p,
             ))
             .child(self.render_history_sub_tabs(cx))
@@ -220,22 +338,26 @@ impl AppCycleView {
                     .gap(px(10.0))
                     .child(stat_tile(
                         pick_for(loc, "升级次数", "Updates"),
-                        update_cnt.to_string(),
+                        summary.update_count.to_string(),
+                        None,
                         p.success,
                     ))
                     .child(stat_tile(
                         pick_for(loc, "卸载次数", "Uninstalls"),
-                        uninstall_cnt.to_string(),
+                        summary.uninstall_count.to_string(),
+                        None,
                         p.danger,
                     ))
                     .child(stat_tile(
                         pick_for(loc, "清理次数", "Cleanups"),
-                        clean_cnt.to_string(),
+                        summary.clean_count.to_string(),
+                        None,
                         p.warning,
                     ))
                     .child(stat_tile(
-                        pick_for(loc, "本次已释放", "Reclaimed (Session)"),
-                        format_size(self.reclaimed_total_bytes),
+                        pick_for(loc, "累计已释放", "Total Reclaimed"),
+                        format_size(total_reclaimed),
+                        session_sub,
                         p.accent_text,
                     )),
             )
@@ -245,6 +367,7 @@ impl AppCycleView {
                     div()
                         .id(("hist-tab", i))
                         .cursor_pointer()
+                        .whitespace_nowrap()
                         .px(px(10.0))
                         .py(px(5.0))
                         .rounded(px(999.0))
@@ -309,6 +432,7 @@ impl AppCycleView {
                                     HistoryKind::Clean | HistoryKind::Uninstall
                                 ) && has_trash
                                     && !is_perm;
+                                let copy_summary = format_history_entry_summary(entry);
                                 div()
                                     .p(px(12.0))
                                     .rounded(px(9.0))
@@ -321,12 +445,16 @@ impl AppCycleView {
                                     .gap(px(12.0))
                                     .child(
                                         div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
                                             .flex()
                                             .items_center()
                                             .gap(px(10.0))
                                             .child(badge(entry.kind.label(), bg, fg))
                                             .child(
                                                 div()
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
                                                     .flex()
                                                     .flex_col()
                                                     .gap(px(2.0))
@@ -361,44 +489,61 @@ impl AppCycleView {
                                             })
                                             .when(can_open_trash, |d| {
                                                 d.child(
-                                                    div()
-                                                        .id(("hist-trash", idx))
-                                                        .cursor_pointer()
-                                                        .px(px(8.0))
-                                                        .py(px(3.0))
-                                                        .rounded(px(6.0))
-                                                        .bg(p.surface)
-                                                        .border_1()
-                                                        .border_color(p.border)
-                                                        .text_size(px(11.0))
-                                                        .text_color(p.text_muted)
-                                                        .hover(|s| s.border_color(p.accent))
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            if let Some(home) =
-                                                                appcycle_core::fs_utils::home_dir()
-                                                            {
-                                                                let _ = std::process::Command::new(
-                                                                    "/usr/bin/open",
-                                                                )
-                                                                .arg("--")
-                                                                .arg(home.join(".Trash"))
-                                                                .status();
-                                                            } else {
-                                                                this.set_toast(
-                                                                    pick_for(
-                                                                        current_locale(),
-                                                                        "无法打开废纸篓",
-                                                                        "Unable to open Trash",
-                                                                    ),
-                                                                    cx,
-                                                                );
-                                                            }
-                                                        }))
-                                                        .child(pick_for(loc, "废纸篓", "Trash")),
+                                                    compact_row_btn(
+                                                        ("hist-trash", idx),
+                                                        pick_for(loc, "废纸篓", "Trash"),
+                                                        p,
+                                                    )
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Some(home) =
+                                                            appcycle_core::fs_utils::home_dir()
+                                                        {
+                                                            let _ = std::process::Command::new(
+                                                                "/usr/bin/open",
+                                                            )
+                                                            .arg("--")
+                                                            .arg(home.join(".Trash"))
+                                                            .status();
+                                                        } else {
+                                                            this.set_toast(
+                                                                pick_for(
+                                                                    current_locale(),
+                                                                    "无法打开废纸篓",
+                                                                    "Unable to open Trash",
+                                                                ),
+                                                                cx,
+                                                            );
+                                                        }
+                                                    })),
                                                 )
                                             })
                                             .child(
+                                                compact_row_btn(
+                                                    ("hist-copy", idx),
+                                                    pick_for(loc, "复制", "Copy"),
+                                                    p,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let loc = current_locale();
+                                                    match copy_text_to_clipboard(&copy_summary) {
+                                                        Ok(()) => this.set_toast(
+                                                            pick_for(
+                                                                loc,
+                                                                "已复制操作摘要",
+                                                                "Copied entry summary",
+                                                            ),
+                                                            cx,
+                                                        ),
+                                                        Err(err) => this.set_toast(
+                                                            format_copy_error(loc, &err),
+                                                            cx,
+                                                        ),
+                                                    }
+                                                })),
+                                            )
+                                            .child(
                                                 div()
+                                                    .whitespace_nowrap()
                                                     .text_size(px(11.0))
                                                     .text_color(p.text_subtle)
                                                     .child(entry.timestamp.clone()),
@@ -408,5 +553,46 @@ impl AppCycleView {
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_entry(kind: HistoryKind, title: &str) -> HistoryEntry {
+        HistoryEntry {
+            kind,
+            title: title.to_string(),
+            detail: "detail".to_string(),
+            timestamp: "2026-12-31 12:00".to_string(),
+            delta_label: None,
+        }
+    }
+
+    #[test]
+    fn test_history_filter_groups_config_and_install_under_other() {
+        let entries = vec![
+            mk_entry(HistoryKind::Update, "u"),
+            mk_entry(HistoryKind::Uninstall, "x"),
+            mk_entry(HistoryKind::Clean, "c"),
+            mk_entry(HistoryKind::Config, "cfg"),
+            mk_entry(HistoryKind::Install, "ins"),
+        ];
+        assert_eq!(filtered_history(&entries, None).len(), 5);
+        assert_eq!(
+            filtered_history(&entries, Some(HistoryKind::Clean))
+                .into_iter()
+                .map(|e| e.title)
+                .collect::<Vec<_>>(),
+            vec!["c"]
+        );
+        assert_eq!(
+            filtered_history(&entries, Some(HistoryKind::Config))
+                .into_iter()
+                .map(|e| e.title)
+                .collect::<Vec<_>>(),
+            vec!["cfg", "ins"]
+        );
     }
 }
