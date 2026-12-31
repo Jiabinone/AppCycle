@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 14,
+  "last_completed_round": 15,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -824,51 +824,19 @@
       "visual_qa": "PASS: Batch #12 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：cleanup_zh_dark.png (PASS, visual_craft=3.17, exit_code=0，可见新增「二进制瘦身」子标签且单行无溢出)；runtime_en_dark.png (PASS, visual_craft=3.13, exit_code",
       "delivered_total": 42,
       "at": "2026-12-31T22:34:48+08:00"
+    },
+    {
+      "round": 15,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）：\n- cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS | visual_craft=3.17 | exit_code=0\n- cleanup_en_light ",
+      "delivered_total": 45,
+      "at": "2026-12-31T22:42:44+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "space-lens-breakdown-and-top-files-01",
-      "slug": "space-lens-breakdown-and-top-files",
-      "title": "空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视",
-      "commit_sha": "c289a1b52c59ff27647b43b146e8158bc472fda2",
-      "gate": "guards+check.sh",
-      "duration": "319.0s",
-      "touches_ui": true,
-      "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "apps-bulk-select-and-batch-uninstall-01",
-      "slug": "apps-bulk-select-and-batch-uninstall",
-      "title": "应用管理页多选模式：批量安全卸载队列与选中清单导出",
-      "commit_sha": "b8ffd783c5919a41ddb6c1f19bb0b60b58fe03d0",
-      "gate": "guards+check.sh",
-      "duration": "626.8s",
-      "touches_ui": true,
-      "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "apfs-snapshots-retention-prune-01",
-      "slug": "apfs-snapshots-retention-prune",
-      "title": "APFS 本地快照保留策略批量裁剪工作台",
-      "commit_sha": "575bc51bb8ae305329bca856380af5f4c958e254",
-      "gate": "guards+check.sh",
-      "duration": "279.3s",
-      "touches_ui": true,
-      "summary": "已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、workspace clippy 与定向单元测试均已通过，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -877,7 +845,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`14`
+- **最近完成轮次**：`15`
 - **已交付项数**：`45`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1077,3 +1045,4 @@ LEDGER_STATE_END -->
 | R12 | 3 | PASS: Batch #10 Zero-Hijack UI QA 4/4 PASS (all exit_code=0, isolated processes verified cleaned): settings_zh_dark=PASS (visual_craft=3.24), cleanup_zh_dark=PA | 36 | `2026-12-31T22:08:21+08:00` |
 | R13 | 3 | MINOR: Batch #11 Zero-Hijack 视觉抽检共抓取 4 张截图（均已清理隔离进程，无残留）：1) discover_zh_dark.png (--nav discover --lang zh-Hans --appearance dark): verdict=UNCERTAIN, visual_cr | 39 | `2026-12-31T22:26:30+08:00` |
 | R14 | 3 | PASS: Batch #12 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：cleanup_zh_dark.png (PASS, visual_craft=3.17, exit_code=0，可见新增「二进制瘦身」子标签且单行无溢出)；runtime_en_dark.png (PASS, vi | 42 | `2026-12-31T22:34:48+08:00` |
+| R15 | 3 | PASS: Batch #13 Zero-Hijack 视觉快检全部通过（4/4 PASS，所有隔离进程已彻底清理）： - cleanup_zh_dark (--nav cleanup --lang zh-Hans --appearance dark): PASS / visual_craft=3.17 / exit_ | 45 | `2026-12-31T22:42:44+08:00` |
