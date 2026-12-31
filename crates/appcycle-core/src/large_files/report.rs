@@ -182,6 +182,7 @@ mod tests {
             truncated: false,
             total_bytes: 999,
             items: Vec::new(),
+            ..Default::default()
         };
 
         let zh_empty = format_large_files_markdown(&report, &[], Locale::ZhHans);
@@ -234,6 +235,7 @@ mod tests {
             truncated: false,
             total_bytes: 4096,
             items: vec![item.clone()],
+            ..Default::default()
         };
 
         let out_path = export_large_files_markdown_to_dir(

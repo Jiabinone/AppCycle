@@ -163,6 +163,7 @@ mod tests {
                 truncated: false,
                 total_bytes: 1700,
                 items: vec![fresh_ai.clone(), stale_ai.clone(), stale_vid.clone()],
+                ..Default::default()
             }),
             ..Default::default()
         };

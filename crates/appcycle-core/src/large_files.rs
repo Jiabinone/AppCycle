@@ -12,6 +12,7 @@ use crate::i18n::{Locale, current_locale, pick_for};
 use crate::space_lens::is_space_protected_path;
 use crate::trash::move_to_trash;
 
+pub mod duplicates;
 pub mod report;
 
 const MAX_SCAN_DEPTH: usize = 10;
@@ -149,6 +150,8 @@ pub struct LargeFilesReport {
     pub truncated: bool,
     pub total_bytes: u64,
     pub items: Vec<LargeFileItem>,
+    #[serde(default)]
+    pub duplicate_groups: Vec<duplicates::DuplicateFileGroup>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -340,6 +343,8 @@ pub fn scan_large_files_in_roots(
         total_bytes = total_bytes.saturating_add(item.size_bytes);
     }
 
+    let duplicate_groups = duplicates::detect_duplicate_large_files(&items);
+
     LargeFilesReport {
         roots: report_roots,
         min_bytes,
@@ -347,6 +352,7 @@ pub fn scan_large_files_in_roots(
         truncated,
         total_bytes,
         items,
+        duplicate_groups,
     }
 }
 

@@ -19,7 +19,12 @@ use crate::ui::{badge, card, checkbox};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 mod actions;
+mod duplicates;
 use actions::{STALE_FILE_MIN_DAYS, visible_large_file_items, visible_large_file_paths_for_remove};
+use duplicates::{
+    DuplicateLookup, build_duplicate_lookup, render_duplicate_row_badge,
+    render_duplicate_summary_banner,
+};
 
 const ALL_KINDS: &[LargeFileKind] = &[
     LargeFileKind::AiModel,
@@ -218,6 +223,7 @@ impl AppCycleView {
         &self,
         item: LargeFileItem,
         is_selected: bool,
+        dup_info: Option<DuplicateLookup>,
         loc: Locale,
         p: Palette,
         cx: &mut Context<Self>,
@@ -231,20 +237,29 @@ impl AppCycleView {
             (p.surface, p.text_subtle)
         };
 
-        let info_col = div()
-            .flex_1()
-            .min_w(px(0.0))
+        let name_row = div()
             .flex()
-            .flex_col()
-            .gap(px(1.0))
+            .items_center()
+            .gap(px(6.0))
+            .min_w(px(0.0))
             .child(
                 div()
+                    .min_w(px(0.0))
                     .text_size(px(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .truncate()
                     .child(item.name),
             )
+            .children(dup_info.map(|info| render_duplicate_row_badge(info, loc, p)));
+
+        let info_col = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .child(name_row)
             .child(
                 div()
                     .text_size(px(11.0))
@@ -629,6 +644,15 @@ impl AppCycleView {
                     }),
             );
 
+        let dup_groups = st
+            .report
+            .as_ref()
+            .map(|r| r.duplicate_groups.as_slice())
+            .unwrap_or(&[]);
+        let dup_lookup = build_duplicate_lookup(dup_groups);
+        let dup_banner = (!st.loading && !dup_groups.is_empty())
+            .then(|| render_duplicate_summary_banner(dup_groups, loc, p, cx));
+
         let list_body = if st.loading || visible.is_empty() {
             let msg = if st.loading {
                 i18n::loading_state(loc, custom_root.as_deref())
@@ -659,7 +683,8 @@ impl AppCycleView {
                 .gap(px(6.0))
                 .children(visible.into_iter().map(|item| {
                     let is_selected = st.selected_paths.contains(&item.abs_path);
-                    self.render_large_file_row(item, is_selected, loc, p, cx)
+                    let dup_info = dup_lookup.get(&item.abs_path).copied();
+                    self.render_large_file_row(item, is_selected, dup_info, loc, p, cx)
                 }))
                 .into_any_element()
         };
@@ -672,6 +697,7 @@ impl AppCycleView {
             .gap(px(10.0))
             .child(control_card)
             .child(filter_bar)
+            .children(dup_banner)
             .child(
                 div()
                     .id("lf-scroll")

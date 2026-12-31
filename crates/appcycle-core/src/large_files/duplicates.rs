@@ -1,0 +1,606 @@
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+
+use crate::fs_utils::{escape_markdown_cell, shorten_home};
+use crate::i18n::{Locale, pick_for};
+use crate::large_files::{LargeFileItem, LargeFilesReport};
+
+const SAMPLE_CHUNK_BYTES: usize = 64 * 1024;
+const COMPARE_CHUNK_BYTES: usize = 64 * 1024;
+const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
+
+/// 一组字节级完全一致的大文件重复副本。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateFileGroup {
+    pub group_id: usize,
+    pub size_bytes: u64,
+    pub paths: Vec<String>,
+    pub keep_path: String,
+    pub redundant_paths: Vec<String>,
+    pub reclaimable_bytes: u64,
+}
+
+#[derive(Clone, Debug)]
+struct Candidate<'a> {
+    item: &'a LargeFileItem,
+    logical_len: u64,
+    modified_ns: u128,
+}
+
+fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV1A_PRIME);
+    }
+    hash
+}
+
+fn read_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(filled)
+}
+
+fn read_at_offset(
+    file: &mut File,
+    offset: u64,
+    buf: &mut [u8],
+    hash: &mut u64,
+) -> std::io::Result<()> {
+    file.seek(SeekFrom::Start(offset))?;
+    let n = read_chunk(file, buf)?;
+    *hash = fnv1a_update(*hash, &buf[..n]);
+    Ok(())
+}
+
+/// 对文件计算「长度 + 首/中/尾 64 KiB」FNV-1a 快速采样指纹；小文件直接读全文。
+fn compute_sample_fingerprint(path: &Path, logical_len: u64) -> std::io::Result<u64> {
+    let mut file = File::open(path)?;
+    let mut hash = fnv1a_update(FNV1A_OFFSET_BASIS, &logical_len.to_le_bytes());
+    let mut buf = vec![0u8; SAMPLE_CHUNK_BYTES];
+
+    if logical_len <= (SAMPLE_CHUNK_BYTES as u64).saturating_mul(3) {
+        loop {
+            let n = read_chunk(&mut file, &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash = fnv1a_update(hash, &buf[..n]);
+        }
+        return Ok(hash);
+    }
+
+    read_at_offset(&mut file, 0, &mut buf, &mut hash)?;
+    let mid_offset = (logical_len / 2).saturating_sub((SAMPLE_CHUNK_BYTES / 2) as u64);
+    read_at_offset(&mut file, mid_offset, &mut buf, &mut hash)?;
+    let tail_offset = logical_len.saturating_sub(SAMPLE_CHUNK_BYTES as u64);
+    read_at_offset(&mut file, tail_offset, &mut buf, &mut hash)?;
+    Ok(hash)
+}
+
+/// 逐块（64 KiB）流式比对两个常规文件是否字节级 100% 一致，首个差异块立即短路退出。
+pub fn files_byte_equal(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let meta_a = std::fs::symlink_metadata(a)?;
+    let meta_b = std::fs::symlink_metadata(b)?;
+    if meta_a.file_type().is_symlink()
+        || meta_b.file_type().is_symlink()
+        || !meta_a.is_file()
+        || !meta_b.is_file()
+    {
+        return Ok(false);
+    }
+    if meta_a.len() != meta_b.len() {
+        return Ok(false);
+    }
+
+    let mut file_a = File::open(a)?;
+    let mut file_b = File::open(b)?;
+    let mut buf_a = vec![0u8; COMPARE_CHUNK_BYTES];
+    let mut buf_b = vec![0u8; COMPARE_CHUNK_BYTES];
+
+    loop {
+        let n_a = read_chunk(&mut file_a, &mut buf_a)?;
+        let n_b = read_chunk(&mut file_b, &mut buf_b)?;
+        if n_a != n_b || buf_a[..n_a] != buf_b[..n_b] {
+            return Ok(false);
+        }
+        if n_a == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+fn modified_nanos(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn cluster_exact_duplicates<'a>(candidates: Vec<Candidate<'a>>) -> Vec<Vec<Candidate<'a>>> {
+    let mut clusters: Vec<Vec<Candidate<'a>>> = Vec::new();
+    for cand in candidates {
+        let cand_path = Path::new(&cand.item.abs_path);
+        let mut matched_idx = None;
+        for (idx, cluster) in clusters.iter().enumerate() {
+            let rep_path = Path::new(&cluster[0].item.abs_path);
+            if matches!(files_byte_equal(cand_path, rep_path), Ok(true)) {
+                matched_idx = Some(idx);
+                break;
+            }
+        }
+        if let Some(idx) = matched_idx {
+            clusters[idx].push(cand);
+        } else {
+            clusters.push(vec![cand]);
+        }
+    }
+    clusters
+        .into_iter()
+        .filter(|cluster| cluster.len() >= 2)
+        .collect()
+}
+
+fn build_group_from_cluster(mut cluster: Vec<Candidate<'_>>) -> Option<DuplicateFileGroup> {
+    if cluster.len() < 2 {
+        return None;
+    }
+    cluster.sort_by(|a, b| {
+        b.modified_ns
+            .cmp(&a.modified_ns)
+            .then_with(|| a.item.abs_path.cmp(&b.item.abs_path))
+    });
+
+    let size_bytes = cluster[0].item.size_bytes;
+    let keep_path = cluster[0].item.abs_path.clone();
+    let paths: Vec<String> = cluster.iter().map(|c| c.item.abs_path.clone()).collect();
+    let redundant_paths: Vec<String> = cluster[1..]
+        .iter()
+        .map(|c| c.item.abs_path.clone())
+        .collect();
+    let reclaimable_bytes = size_bytes.saturating_mul(redundant_paths.len() as u64);
+
+    Some(DuplicateFileGroup {
+        group_id: 0,
+        size_bytes,
+        paths,
+        keep_path,
+        redundant_paths,
+        reclaimable_bytes,
+    })
+}
+
+/// 两阶段精确重复大文件侦测：
+/// 1) 物理体积分桶 + 逻辑长度校验 + Unix `(dev, ino)` 硬链接去重；
+/// 2) 首/中/尾 64 KiB FNV-1a 采样快筛 + 64 KiB 逐块精确字节比对。
+pub fn detect_duplicate_large_files(items: &[LargeFileItem]) -> Vec<DuplicateFileGroup> {
+    let mut size_buckets: HashMap<u64, Vec<&LargeFileItem>> = HashMap::new();
+    for item in items {
+        if item.size_bytes > 0 {
+            size_buckets.entry(item.size_bytes).or_default().push(item);
+        }
+    }
+
+    let mut groups: Vec<DuplicateFileGroup> = Vec::new();
+    for (_size, bucket) in size_buckets {
+        if bucket.len() < 2 {
+            continue;
+        }
+
+        let mut sorted_bucket = bucket;
+        sorted_bucket.sort_by(|a, b| a.abs_path.cmp(&b.abs_path));
+
+        #[cfg(unix)]
+        let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
+        let mut len_buckets: HashMap<u64, Vec<Candidate<'_>>> = HashMap::new();
+
+        for item in sorted_bucket {
+            let path = Path::new(&item.abs_path);
+            let Ok(meta) = std::fs::symlink_metadata(path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
+            let logical_len = meta.len();
+            if logical_len == 0 {
+                continue;
+            }
+            #[cfg(unix)]
+            if !seen_inodes.insert((meta.dev(), meta.ino())) {
+                continue;
+            }
+            len_buckets.entry(logical_len).or_default().push(Candidate {
+                item,
+                logical_len,
+                modified_ns: modified_nanos(&meta),
+            });
+        }
+
+        for (_logical_len, candidates) in len_buckets {
+            if candidates.len() < 2 {
+                continue;
+            }
+
+            let mut sample_buckets: HashMap<u64, Vec<Candidate<'_>>> = HashMap::new();
+            for cand in candidates {
+                let path = Path::new(&cand.item.abs_path);
+                if let Ok(fp) = compute_sample_fingerprint(path, cand.logical_len) {
+                    sample_buckets.entry(fp).or_default().push(cand);
+                }
+            }
+
+            for (_fp, sample_group) in sample_buckets {
+                if sample_group.len() < 2 {
+                    continue;
+                }
+                for cluster in cluster_exact_duplicates(sample_group) {
+                    if let Some(group) = build_group_from_cluster(cluster) {
+                        groups.push(group);
+                    }
+                }
+            }
+        }
+    }
+
+    groups.sort_by(|a, b| {
+        b.reclaimable_bytes
+            .cmp(&a.reclaimable_bytes)
+            .then_with(|| b.size_bytes.cmp(&a.size_bytes))
+            .then_with(|| a.keep_path.cmp(&b.keep_path))
+    });
+    for (idx, group) in groups.iter_mut().enumerate() {
+        group.group_id = idx + 1;
+    }
+    groups
+}
+
+/// 统计所有重复组可释放的冗余空间总字节数。
+pub fn total_duplicate_reclaimable_bytes(groups: &[DuplicateFileGroup]) -> u64 {
+    groups
+        .iter()
+        .map(|g| g.reclaimable_bytes)
+        .fold(0u64, u64::saturating_add)
+}
+
+/// 收集所有重复组中待清理的冗余副本绝对路径（始终排除 `keep_path`）。
+pub fn all_redundant_paths(groups: &[DuplicateFileGroup]) -> Vec<String> {
+    groups
+        .iter()
+        .flat_map(|g| g.redundant_paths.iter().cloned())
+        .collect()
+}
+
+/// 生成双语 Markdown 格式的大文件精确重复副本清单，自动转义特殊字符并标明保留/冗余项。
+pub fn format_duplicate_large_files_markdown(report: &LargeFilesReport, loc: Locale) -> String {
+    let mut out = String::new();
+    out.push_str(pick_for(
+        loc,
+        "# AppCycle 大文件重复副本清单\n\n",
+        "# AppCycle Duplicate Large Files Report\n\n",
+    ));
+
+    let groups = &report.duplicate_groups;
+    let total_redundant: usize = groups.iter().map(|g| g.redundant_paths.len()).sum();
+    let total_reclaimable = crate::format_size(total_duplicate_reclaimable_bytes(groups));
+
+    match loc {
+        Locale::ZhHans => {
+            out.push_str(&format!(
+                "- 重复组数：{}\n- 冗余副本数：{total_redundant}\n- 预计可释放空间：{total_reclaimable}\n\n",
+                groups.len()
+            ));
+        }
+        Locale::En => {
+            out.push_str(&format!(
+                "- Duplicate groups: {}\n- Redundant copies: {total_redundant}\n- Reclaimable space: {total_reclaimable}\n\n",
+                groups.len()
+            ));
+        }
+    }
+
+    if groups.is_empty() {
+        out.push_str(pick_for(
+            loc,
+            "当前扫描结果中未发现字节级完全一致的重复大文件。\n",
+            "No byte-identical duplicate large files were found in this scan.\n",
+        ));
+        return out;
+    }
+
+    let item_by_abs: HashMap<&str, &LargeFileItem> = report
+        .items
+        .iter()
+        .map(|i| (i.abs_path.as_str(), i))
+        .collect();
+    let display_path = |abs: &str| -> String {
+        item_by_abs
+            .get(abs)
+            .map(|it| it.path.clone())
+            .unwrap_or_else(|| shorten_home(Path::new(abs)))
+    };
+
+    out.push_str(pick_for(
+        loc,
+        "| 组别 | 单个大小 | 建议保留（最新） | 冗余副本 | 可释放空间 |\n| --- | --- | --- | --- | --- |\n",
+        "| Group | File Size | Keep (Newest) | Redundant Copies | Reclaimable |\n| --- | --- | --- | --- | --- |\n",
+    ));
+
+    for group in groups {
+        let keep_disp = escape_markdown_cell(&display_path(&group.keep_path));
+        let redundant_disp = group
+            .redundant_paths
+            .iter()
+            .map(|p| format!("`{}`", escape_markdown_cell(&display_path(p))))
+            .collect::<Vec<_>>()
+            .join("<br>");
+        out.push_str(&format!(
+            "| #{} | {} | `{}` | {} | {} |\n",
+            group.group_id,
+            crate::format_size(group.size_bytes),
+            keep_disp,
+            redundant_disp,
+            crate::format_size(group.reclaimable_bytes),
+        ));
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::large_files::{LargeFileKind, scan_large_files_in_roots};
+    use std::fs::{self, OpenOptions};
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    fn make_temp_dir(prefix: &str) -> PathBuf {
+        crate::update_verify::create_secure_temp_dir(prefix).expect("create temp dir")
+    }
+
+    fn write_bytes_with_mtime(path: &Path, bytes: &[u8], secs_after_epoch: u64) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create parent dirs");
+        }
+        let mut f = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(path)
+            .expect("open test file");
+        f.write_all(bytes).expect("write test bytes");
+        f.flush().expect("flush");
+        let ts = UNIX_EPOCH + Duration::from_secs(secs_after_epoch);
+        f.set_modified(ts).expect("set modified time");
+    }
+
+    fn make_item_from_path(id: usize, path: &Path, size_bytes: u64) -> LargeFileItem {
+        LargeFileItem {
+            id,
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            path: shorten_home(path),
+            abs_path: path.to_string_lossy().to_string(),
+            kind: LargeFileKind::classify_extension(path),
+            size_bytes,
+            age_days: 1,
+            age_label: "1d".into(),
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn groups_identical_files_keeps_newest_and_calculates_reclaimable_bytes() {
+        let base = make_temp_dir("appcycle-dup-newest");
+        let payload = vec![0x5A_u8; 256 * 1024];
+
+        let older = base.join("a_older.gguf");
+        let oldest = base.join("sub/c_oldest.gguf");
+        let newest = base.join("b_newest.gguf");
+        let unique = base.join("unique.gguf");
+
+        write_bytes_with_mtime(&oldest, &payload, 1_700_000_100);
+        write_bytes_with_mtime(&older, &payload, 1_700_000_200);
+        write_bytes_with_mtime(&newest, &payload, 1_700_000_300);
+        write_bytes_with_mtime(&unique, &vec![0x3C_u8; 256 * 1024], 1_700_000_400);
+
+        let items = vec![
+            make_item_from_path(1, &older, 262_144),
+            make_item_from_path(2, &oldest, 262_144),
+            make_item_from_path(3, &newest, 262_144),
+            make_item_from_path(4, &unique, 262_144),
+        ];
+
+        let groups = detect_duplicate_large_files(&items);
+        assert_eq!(groups.len(), 1);
+        let g = &groups[0];
+        assert_eq!(g.group_id, 1);
+        assert_eq!(g.size_bytes, 262_144);
+        assert_eq!(g.keep_path, newest.to_string_lossy());
+        assert_eq!(
+            g.redundant_paths,
+            vec![
+                older.to_string_lossy().to_string(),
+                oldest.to_string_lossy().to_string(),
+            ]
+        );
+        assert_eq!(g.reclaimable_bytes, 262_144 * 2);
+        assert_eq!(total_duplicate_reclaimable_bytes(&groups), 262_144 * 2);
+        assert_eq!(all_redundant_paths(&groups), g.redundant_paths);
+
+        // Equal mtime should fall back deterministically to lexicographical order.
+        let tie_b = base.join("tie_b.bin");
+        let tie_a = base.join("tie_a.bin");
+        let small = vec![0x7E_u8; 32 * 1024];
+        write_bytes_with_mtime(&tie_b, &small, 1_700_000_500);
+        write_bytes_with_mtime(&tie_a, &small, 1_700_000_500);
+        let tie_groups = detect_duplicate_large_files(&[
+            make_item_from_path(1, &tie_b, 32_768),
+            make_item_from_path(2, &tie_a, 32_768),
+        ]);
+        assert_eq!(tie_groups.len(), 1);
+        assert_eq!(tie_groups[0].keep_path, tie_a.to_string_lossy());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn excludes_same_size_files_differing_in_head_middle_tail_or_unsampled_interior() {
+        let base = make_temp_dir("appcycle-dup-diff");
+        let len = 512 * 1024;
+        let orig = vec![0x11_u8; len];
+
+        let mut diff_head = orig.clone();
+        diff_head[12] = 0x99;
+
+        let mut diff_mid = orig.clone();
+        diff_mid[len / 2] = 0x99;
+
+        let mut diff_tail = orig.clone();
+        diff_tail[len - 10] = 0x99;
+
+        // Differs outside the 64 KiB head/mid/tail sample windows to verify Stage 2 byte-compare.
+        let mut diff_unsampled = orig.clone();
+        diff_unsampled[90 * 1024] = 0x99;
+
+        let p_orig = base.join("orig.dmg");
+        let p_head = base.join("head.dmg");
+        let p_mid = base.join("mid.dmg");
+        let p_tail = base.join("tail.dmg");
+        let p_unsampled = base.join("unsampled.dmg");
+        let p_dup = base.join("dup.dmg");
+
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(1_700_000_000);
+        write_bytes_with_mtime(&p_orig, &orig, now_secs - 10);
+        write_bytes_with_mtime(&p_head, &diff_head, now_secs - 9);
+        write_bytes_with_mtime(&p_mid, &diff_mid, now_secs - 8);
+        write_bytes_with_mtime(&p_tail, &diff_tail, now_secs - 7);
+        write_bytes_with_mtime(&p_unsampled, &diff_unsampled, now_secs - 6);
+        write_bytes_with_mtime(&p_dup, &orig, now_secs - 5);
+
+        assert!(!files_byte_equal(&p_orig, &p_unsampled).expect("byte compare"));
+        assert!(files_byte_equal(&p_orig, &p_dup).expect("byte compare"));
+
+        let report = scan_large_files_in_roots(std::slice::from_ref(&base), 1024, 50);
+        assert_eq!(report.duplicate_groups.len(), 1);
+        let group = &report.duplicate_groups[0];
+        assert_eq!(group.keep_path, p_dup.to_string_lossy());
+        assert_eq!(group.redundant_paths, vec![p_orig.to_string_lossy()]);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hard_links_sharing_inode_are_not_reported_as_duplicates() {
+        let base = make_temp_dir("appcycle-dup-hardlink");
+        let orig = base.join("model.gguf");
+        let link = base.join("model-hardlink.gguf");
+        write_bytes_with_mtime(&orig, &vec![0xAB_u8; 128 * 1024], 1_700_000_100);
+        fs::hard_link(&orig, &link).expect("create hard link");
+
+        let report = scan_large_files_in_roots(std::slice::from_ref(&base), 1024, 50);
+        assert_eq!(report.items.len(), 2);
+        assert!(
+            report.duplicate_groups.is_empty(),
+            "hard links share physical disk blocks and must not be flagged as duplicates"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn format_duplicate_markdown_supports_bilingual_output_and_pipe_escaping() {
+        let group = DuplicateFileGroup {
+            group_id: 1,
+            size_bytes: 2 * 1024 * 1024,
+            paths: vec![
+                "/Users/demo/Downloads/a|new.dmg".into(),
+                "/Users/demo/Desktop/a|old.dmg".into(),
+            ],
+            keep_path: "/Users/demo/Downloads/a|new.dmg".into(),
+            redundant_paths: vec!["/Users/demo/Desktop/a|old.dmg".into()],
+            reclaimable_bytes: 2 * 1024 * 1024,
+        };
+        let report = LargeFilesReport {
+            roots: vec!["~/Downloads".into()],
+            min_bytes: 1024 * 1024,
+            scanned_files: 2,
+            truncated: false,
+            total_bytes: 4 * 1024 * 1024,
+            items: vec![
+                LargeFileItem {
+                    id: 1,
+                    name: "a|new.dmg".into(),
+                    path: "~/Downloads/a|new.dmg".into(),
+                    abs_path: "/Users/demo/Downloads/a|new.dmg".into(),
+                    kind: LargeFileKind::DiskImage,
+                    size_bytes: 2 * 1024 * 1024,
+                    age_days: 0,
+                    age_label: "Today".into(),
+                    selected: false,
+                },
+                LargeFileItem {
+                    id: 2,
+                    name: "a|old.dmg".into(),
+                    path: "~/Desktop/a|old.dmg".into(),
+                    abs_path: "/Users/demo/Desktop/a|old.dmg".into(),
+                    kind: LargeFileKind::DiskImage,
+                    size_bytes: 2 * 1024 * 1024,
+                    age_days: 5,
+                    age_label: "5 days ago".into(),
+                    selected: false,
+                },
+            ],
+            duplicate_groups: vec![group],
+        };
+
+        let zh = format_duplicate_large_files_markdown(&report, Locale::ZhHans);
+        assert!(zh.contains("# AppCycle 大文件重复副本清单"));
+        assert!(zh.contains("重复组数：1"));
+        assert!(zh.contains("冗余副本数：1"));
+        assert!(zh.contains("| #1 |"));
+        assert!(zh.contains("~/Downloads/a\\|new.dmg"));
+        assert!(zh.contains("~/Desktop/a\\|old.dmg"));
+
+        let en = format_duplicate_large_files_markdown(&report, Locale::En);
+        assert!(en.contains("# AppCycle Duplicate Large Files Report"));
+        assert!(en.contains("Duplicate groups: 1"));
+        assert!(en.contains("Redundant copies: 1"));
+        assert!(en.contains("~/Downloads/a\\|new.dmg"));
+        assert!(en.contains("~/Desktop/a\\|old.dmg"));
+
+        let empty_report = LargeFilesReport::default();
+        assert!(
+            format_duplicate_large_files_markdown(&empty_report, Locale::ZhHans)
+                .contains("未发现字节级完全一致的重复大文件")
+        );
+        assert!(
+            format_duplicate_large_files_markdown(&empty_report, Locale::En)
+                .contains("No byte-identical duplicate large files")
+        );
+    }
+}
