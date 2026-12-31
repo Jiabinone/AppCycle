@@ -618,6 +618,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "adopt-center-filter-and-brewfile-01",
+      "slug": "adopt-center-filter-and-brewfile",
+      "title": "Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出",
+      "commit_sha": "4bc92083e80a35715df7c1de268407b93ba5d570",
+      "gate": "guards+check.sh",
+      "duration": "301.3s",
+      "touches_ui": true,
+      "summary": "按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全导出格式化函数（含 is_valid_cask_token 校验、升序去重与 escape_markdown_cell 转义）；在 src/views/adopt_modal/plan_ui.rs 与 src/views/adopt_modal.rs 实现模块局部 AtomicU8 筛选状态、4 枚带计数策略胶囊、运行中计数标签、空态重置与 3 枚导出按钮（支持已勾选优先/当前视图回退作用域及双语 Toast），并导出验证通过的隔离 Git Bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -752,7 +765,9 @@
     "[cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。",
     "[cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。",
     "[brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。",
-    "[brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。"
+    "[brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。",
+    "[adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
+    "[adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。"
   ],
   "rounds": [
     {
@@ -885,8 +900,22 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "adopt-center-filter-and-brewfile-01",
+      "slug": "adopt-center-filter-and-brewfile",
+      "title": "Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出",
+      "commit_sha": "4bc92083e80a35715df7c1de268407b93ba5d570",
+      "gate": "guards+check.sh",
+      "duration": "301.3s",
+      "touches_ui": true,
+      "summary": "按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全导出格式化函数（含 is_valid_cask_token 校验、升序去重与 escape_markdown_cell 转义）；在 src/views/adopt_modal/plan_ui.rs 与 src/views/adopt_modal.rs 实现模块局部 AtomicU8 筛选状态、4 枚带计数策略胶囊、运行中计数标签、空态重置与 3 枚导出按钮（支持已勾选优先/当前视图回退作用域及双语 Toast），并导出验证通过的隔离 Git Bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "project-purge-sort-search-and-report-01",
@@ -913,6 +942,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "adopt-center-filter-and-brewfile-01",
+      "slug": "adopt-center-filter-and-brewfile",
+      "title": "Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出",
+      "commit_sha": "4bc92083e80a35715df7c1de268407b93ba5d570",
+      "gate": "guards+check.sh",
+      "duration": "301.3s",
+      "touches_ui": true,
+      "summary": "按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全导出格式化函数（含 is_valid_cask_token 校验、升序去重与 escape_markdown_cell 转义）；在 src/views/adopt_modal/plan_ui.rs 与 src/views/adopt_modal.rs 实现模块局部 AtomicU8 筛选状态、4 枚带计数策略胶囊、运行中计数标签、空态重置与 3 枚导出按钮（支持已勾选优先/当前视图回退作用域及双语 Toast），并导出验证通过的隔离 Git Bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -923,10 +965,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`16`
-- **已交付项数**：`48`
+- **已交付项数**：`49`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`123`
+- **待收官清零挂账数**：`125`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -979,6 +1021,7 @@ LEDGER_STATE_END -->
 | 46 | `project-purge-sort-search-and-report-01` | 开发者项目清理多维排序、陈旧智选与审计导出 | `0fd26dff` | guards+check.sh | 248.2s | 完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_p |
 | 47 | `cli-toolchain-audit-and-upgrade-01` | 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain` | `337dbbac` | guards+check.sh | 412.1s | 完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_to |
 | 48 | `brew-hub-doctor-and-health-01` | Homebrew 控制台原生 brew doctor 健康诊断与修复建议 | `ad17e8c2` | guards+check.sh | 272.0s | 已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew |
+| 49 | `adopt-center-filter-and-brewfile-01` | Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出 | `4bc92083` | guards+check.sh | 301.3s | 按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1104,6 +1147,8 @@ LEDGER_STATE_END -->
 121. [cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。
 122. [brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。
 123. [brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。
+124. [adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
+125. [adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
