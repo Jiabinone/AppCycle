@@ -594,7 +594,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "universal-batch-slimmer-and-cli-01",
@@ -622,48 +622,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "app-selective-reset-and-backup-01",
-      "slug": "app-selective-reset-and-backup",
-      "title": "应用精准分类重置与重置前配置一键备份",
-      "commit_sha": "55f16fdedc43d043d9a212ce8048ec1b2d4a9ba5",
-      "gate": "guards+check.sh",
-      "duration": "579.5s",
-      "touches_ui": true,
-      "summary": "Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a9161233123fe784 and exported to a verified git bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "btm-audit-report-and-zombie-batch-clean-01",
-      "slug": "btm-audit-report-and-zombie-batch-clean",
-      "title": "macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理",
-      "commit_sha": "6f506822e6328f30384f8314035a8da7c70fb7cf",
-      "gate": "guards+check.sh",
-      "duration": "215.1s",
-      "touches_ui": true,
-      "summary": "完成单票 btm-audit-report-and-zombie-batch-clean-01：新增 core 层 BTM 审计统计/用户态安全僵尸筛选/双语 Markdown 报告/0o600 原子 JSON 导出模块，并在 UI 层 btm_actions 与 btm_view 接入「清理僵尸 (N)」「复制审计」「导出 JSON」工具栏按钮与批量清理执行逻辑，通过 fmt、guards、workspace clippy、appcycle-core 全量单测（335 passed）与 appcycle btm_actions 单测（1 passed），已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "tray-popover-freeze-and-quick-ops-01",
-      "slug": "tray-popover-freeze-and-quick-ops",
-      "title": "菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜",
-      "commit_sha": "7dfaa67a6a5ba9f084ed2bbbeb67ed2d3932b4de",
-      "gate": "guards+check.sh",
-      "duration": "222.8s",
-      "touches_ui": true,
-      "summary": "完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（ensure_popover_ports_fresh + should_request_popover_port_scan），并完成纯函数与中英文文案单元测试、护栏、Clippy 与隔离 Git Bundle 导出校验。",
-      "ui_qa_views": [
-        "--nav runtime",
-        "--nav apps"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
