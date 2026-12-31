@@ -453,6 +453,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "brew-formula-pin-and-info-01",
+      "slug": "brew-formula-pin-and-info",
+      "title": "Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器",
+      "commit_sha": "cf0c67f355f9b3c6f3e54a2e7e0d2dba12ca8361",
+      "gate": "guards+check.sh",
+      "duration": "748.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formula、parse_brew_info_v2_json、inspect_brew_package_info 与 format_brew_package_info_markdown，并在 brew_manage.rs 为 BrewInventory 增加 #[serde(default)] pinned_formulas 与并发 brew list --pinned 采集；2) UI 层在 src/views/brew_hub_view/pin_info.rs 实现「仅看已锁定 (N)」快筛胶囊、已锁定琥珀徽章、Leaves/AutoDeps 行尾「详情 / 锁定·解锁」与 Casks 行尾「详情」按钮，以及列表顶部可关闭内联包详情与琥珀色 Caveats 检视卡片（支持安全 https/http 主页跳转与 Markdown 剪贴板复制）；3) 已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (-D warnings)、appcycle-core (352 passed) 与 appcycle (75 passed) 全量单测，并提交 c0eb0cb67d4eb29d3eebb61f7ab156a124e00dde 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -555,7 +568,9 @@
     "[cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。",
     "[discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。",
     "[discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。",
-    "[discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。"
+    "[discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。",
+    "[brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）",
+    "[brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）"
   ],
   "rounds": [
     {
@@ -648,7 +663,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "cleanup-item-peek-and-report-01",
@@ -675,9 +690,36 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "brew-formula-pin-and-info-01",
+      "slug": "brew-formula-pin-and-info",
+      "title": "Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器",
+      "commit_sha": "cf0c67f355f9b3c6f3e54a2e7e0d2dba12ca8361",
+      "gate": "guards+check.sh",
+      "duration": "748.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formula、parse_brew_info_v2_json、inspect_brew_package_info 与 format_brew_package_info_markdown，并在 brew_manage.rs 为 BrewInventory 增加 #[serde(default)] pinned_formulas 与并发 brew list --pinned 采集；2) UI 层在 src/views/brew_hub_view/pin_info.rs 实现「仅看已锁定 (N)」快筛胶囊、已锁定琥珀徽章、Leaves/AutoDeps 行尾「详情 / 锁定·解锁」与 Casks 行尾「详情」按钮，以及列表顶部可关闭内联包详情与琥珀色 Caveats 检视卡片（支持安全 https/http 主页跳转与 Markdown 剪贴板复制）；3) 已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (-D warnings)、appcycle-core (352 passed) 与 appcycle (75 passed) 全量单测，并提交 c0eb0cb67d4eb29d3eebb61f7ab156a124e00dde 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "brew-formula-pin-and-info-01",
+      "slug": "brew-formula-pin-and-info",
+      "title": "Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器",
+      "commit_sha": "cf0c67f355f9b3c6f3e54a2e7e0d2dba12ca8361",
+      "gate": "guards+check.sh",
+      "duration": "748.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formula、parse_brew_info_v2_json、inspect_brew_package_info 与 format_brew_package_info_markdown，并在 brew_manage.rs 为 BrewInventory 增加 #[serde(default)] pinned_formulas 与并发 brew list --pinned 采集；2) UI 层在 src/views/brew_hub_view/pin_info.rs 实现「仅看已锁定 (N)」快筛胶囊、已锁定琥珀徽章、Leaves/AutoDeps 行尾「详情 / 锁定·解锁」与 Casks 行尾「详情」按钮，以及列表顶部可关闭内联包详情与琥珀色 Caveats 检视卡片（支持安全 https/http 主页跳转与 Markdown 剪贴板复制）；3) 已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (-D warnings)、appcycle-core (352 passed) 与 appcycle (75 passed) 全量单测，并提交 c0eb0cb67d4eb29d3eebb61f7ab156a124e00dde 且导出验证 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -686,10 +728,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`11`
-- **已交付项数**：`35`
+- **已交付项数**：`36`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`91`
+- **待收官清零挂账数**：`93`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -729,6 +771,7 @@ LEDGER_STATE_END -->
 | 33 | `settings-profile-backup-and-restore-01` | 配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环 | `f3c22ff8` | guards+check.sh | 339.6s | 完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清洗（拒高版本 schema_versio |
 | 34 | `cleanup-item-peek-and-report-01` | 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出 | `d281469f` | guards+check.sh | 205.1s | 已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链 |
 | 35 | `discover-batch-install-queue-01` | 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile | `1bba3504` | guards+check.sh | 227.8s | 完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views |
+| 36 | `brew-formula-pin-and-info-01` | Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器 | `cf0c67f3` | guards+check.sh | 748.4s | 已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formul |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -822,6 +865,8 @@ LEDGER_STATE_END -->
 89. [discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。
 90. [discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。
 91. [discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。
+92. [brew-formula-pin-and-info-01] 合入主仓后需在真机热缓存上执行增量全量门禁与 Zero-Hijack 视觉快检（含 dark/light 与 zh-Hans/en 下 Leaves/AutoDeps/Casks 行尾按钮防折行及内联详情卡片排版检查）
+93. [brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
