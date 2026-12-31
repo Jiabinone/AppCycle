@@ -82,6 +82,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "space-lens-custom-folder-export-01",
+      "slug": "space-lens-custom-folder-export",
+      "title": "空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出",
+      "commit_sha": "b0e376d5470e243acab210ce90e57ee7d6768946",
+      "gate": "guards+check.sh",
+      "duration": "254.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapshot_markdown（0o600 原子写入并拒绝符号链接目录/文件）及对应单测；在 src/views/space_lens_view.rs（668 行）接入原生目录选择、↑ 上级导航、当前根目录 Finder 定位、复制清单 (MD) 与导出 MD 按钮（中英双语对齐）。已完成 verify_guards.sh、cargo fmt、workspace clippy、space_lens 核心单测与 appcycle 二进制单测，并提交导出增量 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [],
@@ -105,7 +118,10 @@
     "[brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。",
     "[brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains(\"AppCycle\")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。",
     "[project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 \"AppCycle\" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。",
-    "[project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。"
+    "[project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。",
+    "[space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。",
+    "[space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。",
+    "[space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。"
   ],
   "rounds": [
     {
@@ -126,8 +142,22 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "space-lens-custom-folder-export-01",
+      "slug": "space-lens-custom-folder-export",
+      "title": "空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出",
+      "commit_sha": "b0e376d5470e243acab210ce90e57ee7d6768946",
+      "gate": "guards+check.sh",
+      "duration": "254.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapshot_markdown（0o600 原子写入并拒绝符号链接目录/文件）及对应单测；在 src/views/space_lens_view.rs（668 行）接入原生目录选择、↑ 上级导航、当前根目录 Finder 定位、复制清单 (MD) 与导出 MD 按钮（中英双语对齐）。已完成 verify_guards.sh、cargo fmt、workspace clippy、space_lens 核心单测与 appcycle 二进制单测，并提交导出增量 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "brew-hub-brewfile-uses-01",
@@ -154,6 +184,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "space-lens-custom-folder-export-01",
+      "slug": "space-lens-custom-folder-export",
+      "title": "空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出",
+      "commit_sha": "b0e376d5470e243acab210ce90e57ee7d6768946",
+      "gate": "guards+check.sh",
+      "duration": "254.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapshot_markdown（0o600 原子写入并拒绝符号链接目录/文件）及对应单测；在 src/views/space_lens_view.rs（668 行）接入原生目录选择、↑ 上级导航、当前根目录 Finder 定位、复制清单 (MD) 与导出 MD 按钮（中英双语对齐）。已完成 verify_guards.sh、cargo fmt、workspace clippy、space_lens 核心单测与 appcycle 二进制单测，并提交导出增量 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -164,10 +207,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`2`
-- **已交付项数**：`6`
+- **已交付项数**：`7`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`19`
+- **待收官清零挂账数**：`22`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -178,6 +221,7 @@ LEDGER_STATE_END -->
 | 4 | `default-apps-batch-export-01` | 默认应用开发者类型扩展、一键批量设编辑器与方案导出 | `31931e43` | guards+check.sh | 242.0s | 完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates、BatchDefaultResult/ |
 | 5 | `brew-hub-brewfile-uses-01` | Homebrew 控制台一键导出 Brewfile 与反向依赖洞察 | `e0d6402c` | guards+check.sh | 387.9s | 已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formul |
 | 6 | `project-purge-modern-ecosystems-filter-01` | 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选 | `db601653` | guards+check.sh | 218.1s | 完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数； |
+| 7 | `space-lens-custom-folder-export-01` | 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出 | `b0e376d5` | guards+check.sh | 254.7s | 已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapsho |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -199,6 +243,9 @@ LEDGER_STATE_END -->
 17. [brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains("AppCycle")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。
 18. [project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 "AppCycle" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。
 19. [project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。
+20. [space-lens-custom-folder-export-01] 合并回主仓后需由主控运行 Zero-Hijack `--nav cleanup` 视觉验收（隔离分支内未执行 bundle.sh 与 peekaboo）。
+21. [space-lens-custom-folder-export-01] 隔离 worktree 路径下 `cargo test --locked -p appcycle-core` 共 258 项测试中 257 项通过，仅既有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言工作目录包含 `AppCycle` 而在隔离 worktree 目录失败（合入主仓后可复验）。
+22. [space-lens-custom-folder-export-01] 当前 `compact_local_timestamp` 独立实现于 `space_lens.rs`（与 `brew_manage.rs` / `history.rs` 结构类似），后续可按需统一提取到 `fs_utils.rs`。
 
 ## 已剥离黑名单
 （暂无）
