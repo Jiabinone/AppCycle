@@ -400,6 +400,20 @@
       "touches_ui": false,
       "summary": "已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 appcycle slim 无头 CLI 并挂载至 src/cli.rs，同步补全 src/i18n/cli.rs 中 appcycle clean 与 appcycle slim 的中英文帮助文案；通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings) 及 appcycle-core slimmer（7/7）与 appcycle cli（19/19）定向测试，已提交并导出验证 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "tray-popover-freeze-and-quick-ops-01",
+      "slug": "tray-popover-freeze-and-quick-ops",
+      "title": "菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜",
+      "commit_sha": "7dfaa67a6a5ba9f084ed2bbbeb67ed2d3932b4de",
+      "gate": "guards+check.sh",
+      "duration": "222.8s",
+      "touches_ui": true,
+      "summary": "完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（ensure_popover_ports_fresh + should_request_popover_port_scan），并完成纯函数与中英文文案单元测试、护栏、Clippy 与隔离 Git Bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime",
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -493,7 +507,9 @@
     "[btm-audit-report-and-zombie-batch-clean-01] 合入主仓后需在真机 GUI 状态下跑 Zero-Hijack 视觉快检（确认 Startup -> BTM 视图顶部工具栏在窄窗口下按钮自适应换行与深浅色主题对比度）。",
     "[btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。",
     "[universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected || app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。",
-    "[universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。"
+    "[universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。",
+    "[tray-popover-freeze-and-quick-ops-01] 合入主仓后需通过 Zero-Hijack 在深浅色与中英文模式下复核托盘浮窗（364px 宽）及 --nav runtime 页面排版。",
+    "[tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。"
   ],
   "rounds": [
     {
@@ -578,7 +594,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "universal-batch-slimmer-and-cli-01",
@@ -590,6 +606,20 @@
       "touches_ui": false,
       "summary": "已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 appcycle slim 无头 CLI 并挂载至 src/cli.rs，同步补全 src/i18n/cli.rs 中 appcycle clean 与 appcycle slim 的中英文帮助文案；通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings) 及 appcycle-core slimmer（7/7）与 appcycle cli（19/19）定向测试，已提交并导出验证 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "tray-popover-freeze-and-quick-ops-01",
+      "slug": "tray-popover-freeze-and-quick-ops",
+      "title": "菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜",
+      "commit_sha": "7dfaa67a6a5ba9f084ed2bbbeb67ed2d3932b4de",
+      "gate": "guards+check.sh",
+      "duration": "222.8s",
+      "touches_ui": true,
+      "summary": "完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（ensure_popover_ports_fresh + should_request_popover_port_scan），并完成纯函数与中英文文案单元测试、护栏、Clippy 与隔离 Git Bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime",
+        "--nav apps"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -618,6 +648,20 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "tray-popover-freeze-and-quick-ops-01",
+      "slug": "tray-popover-freeze-and-quick-ops",
+      "title": "菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜",
+      "commit_sha": "7dfaa67a6a5ba9f084ed2bbbeb67ed2d3932b4de",
+      "gate": "guards+check.sh",
+      "duration": "222.8s",
+      "touches_ui": true,
+      "summary": "完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（ensure_popover_ports_fresh + should_request_popover_port_scan），并完成纯函数与中英文文案单元测试、护栏、Clippy 与隔离 Git Bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime",
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -628,10 +672,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`10`
-- **已交付项数**：`31`
+- **已交付项数**：`32`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`82`
+- **待收官清零挂账数**：`84`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -667,6 +711,7 @@ LEDGER_STATE_END -->
 | 29 | `app-selective-reset-and-backup-01` | 应用精准分类重置与重置前配置一键备份 | `55f16fde` | guards+check.sh | 579.5s | Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a916123 |
 | 30 | `btm-audit-report-and-zombie-batch-clean-01` | macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理 | `6f506822` | guards+check.sh | 215.1s | 完成单票 btm-audit-report-and-zombie-batch-clean-01：新增 core 层 BTM 审计统计/用户态安全僵尸筛选/双语 Markdown 报告/0o600 原子 JSON 导出模块，并在 UI 层 btm_actions 与 btm_view 接入「清理僵尸 (N)」「复制审计」「导出 JSON」工具栏按钮与批量清理执行逻辑，通过 fmt、guards、wo |
 | 31 | `universal-batch-slimmer-and-cli-01` | 全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI | `ac5de763` | guards+check.sh | 298.6s | 已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 |
+| 32 | `tray-popover-freeze-and-quick-ops-01` | 菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜 | `7dfaa67a` | guards+check.sh | 222.8s | 完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（en |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -751,6 +796,8 @@ LEDGER_STATE_END -->
 80. [btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。
 81. [universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected // app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。
 82. [universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。
+83. [tray-popover-freeze-and-quick-ops-01] 合入主仓后需通过 Zero-Hijack 在深浅色与中英文模式下复核托盘浮窗（364px 宽）及 --nav runtime 页面排版。
+84. [tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
