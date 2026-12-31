@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 23,
+  "last_completed_round": 24,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1299,52 +1299,19 @@
       "visual_qa": "PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）：\n- runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.06, exit_code=0\n-",
       "delivered_total": 69,
       "at": "2026-12-31T23:56:15+08:00"
+    },
+    {
+      "round": 24,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav history, en, dark) PASS visual_c",
+      "delivered_total": 72,
+      "at": "2027-01-01T00:06:46+08:00"
     }
   ],
   "cleanup_batches_done": 8,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "runtime-memory-cpu-telemetry-sparklines-01",
-      "slug": "runtime-memory-cpu-telemetry-sparklines",
-      "title": "运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯",
-      "commit_sha": "e6080f35528b9891d9a9dbb87e8bc96a194ff0cb",
-      "gate": "guards+check.sh",
-      "duration": "327.5s",
-      "touches_ui": true,
-      "summary": "已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一键复制 Markdown 趋势按钮（telemetry_sparkline.rs / runtime_page.rs）。全项 guard、workspace clippy、telemetry_sparkline 与 appcycle-core 全部单测均已通过，并已提交导出隔离 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "ui-vault-preload-trend-kpi-and-peek-sync-01",
-      "slug": "ui-vault-preload-trend-kpi-and-peek-sync",
-      "title": "UI 体验与红线整理：回滚保险箱预加载拆模、趋势对比 KPI 语义与清理 Peek 缓存同步",
-      "commit_sha": "88488eb848ca884b32c198a6afe489c8a455fb11",
-      "gate": "guards+check.sh",
-      "duration": "387.1s",
-      "touches_ui": true,
-      "summary": "已完成单票 ui-vault-preload-trend-kpi-and-peek-sync-01：拆分回滚保险箱重置备份单测并在进入回滚快照页时联动预加载重置备份计数；在空间趋势双基线对比模式下将第 4 张 KPI 卡片标题动态切换为“对比区间时长 / Comparison Span”；在系统清理完成删除后同步失效对应路径的 Peek 缓存与展开/加载状态。全部检查（fmt、verify_guards、workspace clippy、appcycle 158 项单测）与隔离 git bundle 导出验证均已通过。",
-      "ui_qa_views": [
-        "--nav history",
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "custom-sources-github-autofill-and-health-01",
-      "slug": "custom-sources-github-autofill-and-health",
-      "title": "Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检",
-      "commit_sha": "3087d9a08cd800c541a6dc367c3c971f2e813521",
-      "gate": "guards+check.sh",
-      "duration": "476.4s",
-      "touches_ui": true,
-      "summary": "完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_source_modal/health.rs 与弹窗/表单极薄接线实现表单一键识别、列表批量巡检按钮、状态徽章、一键复制直链及缓存清理，通过格式、护栏、clippy 零警告与相关单测并导出验证 bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -1353,7 +1320,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`23`
+- **最近完成轮次**：`24`
 - **已交付项数**：`72`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1649,3 +1616,4 @@ LEDGER_STATE_END -->
 | R21 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 63 | `2026-12-31T23:42:12+08:00` |
 | R22 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 66 | `2026-12-31T23:50:23+08:00` |
 | R23 | 3 | PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）： - runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual | 69 | `2026-12-31T23:56:15+08:00` |
+| R24 | 3 | PASS: Batch #20 Zero-Hijack 视觉快检（4/4 PASS，无残留进程）：runtime_zh_dark (--nav runtime, zh-Hans, dark) PASS visual_craft=3.05 exit_code=0；history_en_dark (--nav histor | 72 | `2027-01-01T00:06:46+08:00` |
