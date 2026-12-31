@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use appcycle_core::discover::{CustomSourceEntry, upsert_custom_source_entry};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, px, rgb,
@@ -124,6 +125,7 @@ impl AppCycleView {
         let loc = current_locale();
         let [(n_l, n_p), (d_l, d_p), (v_l, v_p), (u_l, u_p), (c_l, c_p)] =
             i18n::cs_field_labels(loc);
+        let url_snapshot = form.url.clone();
         let fields = [
             (CustomSourceField::Name, n_l, n_p, form.name.clone()),
             (CustomSourceField::Desc, d_l, d_p, form.desc.clone()),
@@ -180,7 +182,20 @@ impl AppCycleView {
                                     )
                                     .child(
                                         div()
-                                            .id(("cs-paste", i))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .when(field == CustomSourceField::Url, |d| {
+                                                d.child(
+                                                    self.render_github_autofill_btn(
+                                                        &url_snapshot,
+                                                        cx,
+                                                    ),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .id(("cs-paste", i))
                                             .cursor_pointer()
                                             .text_size(px(10.0))
                                             .text_color(p.accent_text)
@@ -208,6 +223,7 @@ impl AppCycleView {
                                                 }
                                             }))
                                             .child(pick_for(loc, "粘贴", "Paste")),
+                                    )
                                     ),
                             )
                             .child(
@@ -282,6 +298,7 @@ impl AppCycleView {
                                     form.to_entry(),
                                 ) {
                                     Ok(next) => {
+                                        crate::views::custom_source_modal::health::clear_custom_health_cache();
                                         if let Some(m) = this.custom_source_modal.as_mut() {
                                             m.entries = next;
                                             m.form = None;

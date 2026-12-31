@@ -1,3 +1,6 @@
+#[path = "custom_source_modal/health.rs"]
+pub(crate) mod health;
+
 use appcycle_core::discover::{
     CustomSourceEntry, DiscoverSource, delete_custom_source_entry, ensure_custom_sources_template,
     export_custom_sources_to_file, import_custom_sources_from_file, load_custom_source_entries,
@@ -25,6 +28,7 @@ impl AppCycleView {
     pub(crate) fn open_custom_source_modal(&mut self, cx: &mut Context<Self>) {
         self.search_focused = false;
         self.discover_focused = false;
+        health::clear_custom_health_cache();
         self.custom_source_modal = Some(CustomSourceModalState {
             entries: load_custom_source_entries(),
             form: None,
@@ -84,6 +88,7 @@ impl AppCycleView {
             return;
         }
         if key == "escape" {
+            health::clear_custom_health_cache();
             self.custom_source_modal = None;
             cx.notify();
         }
@@ -150,6 +155,7 @@ impl AppCycleView {
                         .text_color(p.text_subtle)
                         .hover(|s| s.bg(p.surface_hover).text_color(p.text))
                         .on_click(cx.listener(|this, _, _, cx| {
+                            health::clear_custom_health_cache();
                             this.custom_source_modal = None;
                             cx.notify();
                         }))
@@ -175,6 +181,7 @@ impl AppCycleView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    health::clear_custom_health_cache();
                     this.custom_source_modal = None;
                     cx.notify();
                 }),
@@ -212,7 +219,7 @@ impl AppCycleView {
         let list = div()
             .id("cs-list-scroll")
             .flex_1()
-            .max_h(px(360.0))
+            .max_h(px(336.0))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -284,7 +291,11 @@ impl AppCycleView {
                                             p.accent_soft,
                                             p.accent_text,
                                         ))
-                                    }),
+                                    })
+                                    .when_some(
+                                        self.render_custom_entry_health_badge(idx, e),
+                                        |d, b| d.child(b),
+                                    ),
                             )
                             .child(
                                 div()
@@ -304,6 +315,10 @@ impl AppCycleView {
                             .flex()
                             .items_center()
                             .gap(px(6.0))
+                            .when_some(
+                                self.render_custom_copy_url_btn(idx, e, cx),
+                                |d, btn| d.child(btn),
+                            )
                             .child(
                                 div()
                                     .id(("cs-edit", idx))
@@ -345,6 +360,7 @@ impl AppCycleView {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         match delete_custom_source_entry(idx) {
                                             Ok(next) => {
+                                                health::clear_custom_health_cache();
                                                 if let Some(m) = this.custom_source_modal.as_mut() {
                                                     m.entries = next;
                                                 }
@@ -404,6 +420,7 @@ impl AppCycleView {
                                     if let Some(outcome) = res {
                                         let _ = this.update(cx, |view, cx| match outcome {
                                             Ok((entries, count)) => {
+                                                health::clear_custom_health_cache();
                                                 if let Some(m) = view.custom_source_modal.as_mut() {
                                                     m.entries = entries;
                                                 }
@@ -520,6 +537,7 @@ impl AppCycleView {
             .flex()
             .flex_col()
             .gap(px(12.0))
+            .child(self.render_custom_list_health_bar(entries, cx))
             .child(list)
             .child(footer)
     }

@@ -1,3 +1,4 @@
+pub mod custom_health;
 pub mod preview;
 pub mod queue;
 
