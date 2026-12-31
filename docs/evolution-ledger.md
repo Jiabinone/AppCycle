@@ -287,6 +287,19 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "command-palette-power-actions-01",
+      "slug": "command-palette-power-actions",
+      "title": "全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检",
+      "commit_sha": "1a95bc704c004b937464b0ddc062b585b0f3de07",
+      "gate": "guards+check.sh",
+      "duration": "317.5s",
+      "touches_ui": true,
+      "summary": "完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown 报告（RunDoctorCopyReport）及一键检查更新（CheckUpdatesNow），更新 ⌘K 输入占位符与底部单行语法提示。所有 guards、fmt、clippy（--no-deps -D warnings）及 7 项 command_palette 单元测试均已通过，隔离 bundle 已导出并校验。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -357,7 +370,10 @@
     "[UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。",
     "[rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。",
     "[rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。",
-    "[rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。"
+    "[rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。",
+    "[command-palette-power-actions-01] 合入主仓后需按验收标准运行 Zero-Hijack 视觉快检（--nav apps 下中英文深浅色界面与 ⌘K 弹窗单行排版实机验收）。",
+    "[command-palette-power-actions-01] 当前未对 RunDoctorCopyReport / CheckUpdatesNow 的异步 GPUI 调度链路做带 UI 窗口的集成测试，建议合入后在本地桌面环境触发一次 ⌘K 实际执行验证剪贴板写入与 Toast 提示。",
+    "[command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。"
   ],
   "rounds": [
     {
@@ -418,7 +434,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "rollback-vault-center-and-prune-01",
@@ -431,6 +447,19 @@
       "summary": "完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault 二次确认弹窗，以及双语回滚保险箱视图（3 张统计卡、批量清理、单条恢复/删除与空状态引导），通过 fmt、verify_guards、workspace clippy 与定向单测，并提交导出已验证的隔离 git bundle。",
       "ui_qa_views": [
         "--nav history"
+      ]
+    },
+    {
+      "id": "command-palette-power-actions-01",
+      "slug": "command-palette-power-actions",
+      "title": "全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检",
+      "commit_sha": "1a95bc704c004b937464b0ddc062b585b0f3de07",
+      "gate": "guards+check.sh",
+      "duration": "317.5s",
+      "touches_ui": true,
+      "summary": "完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown 报告（RunDoctorCopyReport）及一键检查更新（CheckUpdatesNow），更新 ⌘K 输入占位符与底部单行语法提示。所有 guards、fmt、clippy（--no-deps -D warnings）及 7 项 command_palette 单元测试均已通过，隔离 bundle 已导出并校验。",
+      "ui_qa_views": [
+        "--nav apps"
       ]
     }
   ],
@@ -447,6 +476,19 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "command-palette-power-actions-01",
+      "slug": "command-palette-power-actions",
+      "title": "全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检",
+      "commit_sha": "1a95bc704c004b937464b0ddc062b585b0f3de07",
+      "gate": "guards+check.sh",
+      "duration": "317.5s",
+      "touches_ui": true,
+      "summary": "完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown 报告（RunDoctorCopyReport）及一键检查更新（CheckUpdatesNow），更新 ⌘K 输入占位符与底部单行语法提示。所有 guards、fmt、clippy（--no-deps -D warnings）及 7 项 command_palette 单元测试均已通过，隔离 bundle 已导出并校验。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -457,10 +499,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`7`
-- **已交付项数**：`22`
+- **已交付项数**：`23`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`59`
+- **待收官清零挂账数**：`62`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -487,6 +529,7 @@ LEDGER_STATE_END -->
 | 20 | `startup-audit-modularize-and-calendar-trigger-01` | 拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要 | `79a523aa` | guards+core-fmt+clippy+test | 201.2s | 已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspect |
 | 21 | `ui-cli-polish-slimmer-modal-brew-deps-and-help-01` | UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐 | `865d90e9` | guards+check.sh | 135.9s | 完成单票 ui-cli-polish-slimmer-modal-brew-deps-and-help-01：1) NativeConfirmModal 支持 confirm_disabled 禁用态，在 Universal 瘦身预估阻塞（blocked_reason）或无二进制（binary_count == 0）时同步置灰确认按钮并拦截点击与 Enter 提交；2) Homebrew Auto |
 | 22 | `rollback-vault-center-and-prune-01` | 回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理 | `28c78d1e` | guards+check.sh | 334.1s | 完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault |
+| 23 | `command-palette-power-actions-01` | 全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检 | `1a95bc70` | guards+check.sh | 317.5s | 完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -548,6 +591,9 @@ LEDGER_STATE_END -->
 57. [rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。
 58. [rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。
 59. [rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。
+60. [command-palette-power-actions-01] 合入主仓后需按验收标准运行 Zero-Hijack 视觉快检（--nav apps 下中英文深浅色界面与 ⌘K 弹窗单行排版实机验收）。
+61. [command-palette-power-actions-01] 当前未对 RunDoctorCopyReport / CheckUpdatesNow 的异步 GPUI 调度链路做带 UI 窗口的集成测试，建议合入后在本地桌面环境触发一次 ⌘K 实际执行验证剪贴板写入与 Toast 提示。
+62. [command-palette-power-actions-01] 多 worktree 共享 CARGO_TARGET_DIR 时，旧分支 worktree 可能在 target/ 中留下陈旧的 appcycle-core 增量 rlib（fingerprint/mtime 错配导致主仓 cargo test 报虚假 E0432）。建议后续在合入门禁失败重试或 with-build-lock.sh 切换 worktree 时，考虑自动清理本仓 crate（如 cargo clean -p appcycle-core）而非整目录，同时也能避免增量缓存累积过大（本次释放了 22.6 GiB）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
