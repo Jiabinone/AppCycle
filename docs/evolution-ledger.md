@@ -427,6 +427,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "cleanup-item-peek-and-report-01",
+      "slug": "cleanup-item-peek-and-report",
+      "title": "系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出",
+      "commit_sha": "d281469f756397703206d8bf04ae2c70cdffa553",
+      "gate": "guards+check.sh",
+      "duration": "205.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -524,7 +537,9 @@
     "[tray-popover-freeze-and-quick-ops-01] 合入主仓后需通过 Zero-Hijack 在深浅色与中英文模式下复核托盘浮窗（364px 宽）及 --nav runtime 页面排版。",
     "[tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。",
     "[settings-profile-backup-and-restore-01] appcycle_core::discover::pick_import_json_path / pick_export_json_path 当前对话框标题文案写死为自定义源提示，后续如需在非 owned_paths 的 discover.rs 中抽出带自定义 prompt 参数的重载，可让导出/导入弹窗提示更贴合配置档案语境。",
-    "[settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。"
+    "[settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。",
+    "[cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。",
+    "[cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。"
   ],
   "rounds": [
     {
@@ -617,8 +632,22 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
-  "pending_round_items": [],
+  "ui_since_last_qa": 2,
+  "pending_round_items": [
+    {
+      "id": "cleanup-item-peek-and-report-01",
+      "slug": "cleanup-item-peek-and-report",
+      "title": "系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出",
+      "commit_sha": "d281469f756397703206d8bf04ae2c70cdffa553",
+      "gate": "guards+check.sh",
+      "duration": "205.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "settings-profile-backup-and-restore-01",
@@ -632,6 +661,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "cleanup-item-peek-and-report-01",
+      "slug": "cleanup-item-peek-and-report",
+      "title": "系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出",
+      "commit_sha": "d281469f756397703206d8bf04ae2c70cdffa553",
+      "gate": "guards+check.sh",
+      "duration": "205.1s",
+      "touches_ui": true,
+      "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -642,10 +684,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`11`
-- **已交付项数**：`33`
+- **已交付项数**：`34`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`86`
+- **待收官清零挂账数**：`88`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -683,6 +725,7 @@ LEDGER_STATE_END -->
 | 31 | `universal-batch-slimmer-and-cli-01` | 全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI | `ac5de763` | guards+check.sh | 298.6s | 已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 |
 | 32 | `tray-popover-freeze-and-quick-ops-01` | 菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜 | `7dfaa67a` | guards+check.sh | 222.8s | 完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（en |
 | 33 | `settings-profile-backup-and-restore-01` | 配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环 | `f3c22ff8` | guards+check.sh | 339.6s | 完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清洗（拒高版本 schema_versio |
+| 34 | `cleanup-item-peek-and-report-01` | 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出 | `d281469f` | guards+check.sh | 205.1s | 已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -771,6 +814,8 @@ LEDGER_STATE_END -->
 84. [tray-popover-freeze-and-quick-ops-01] 当前端口保鲜仅在 !ports_scanned 时触发一次扫描以避免高频开销；若用户从未打开过“监听端口”页且之后新起开发端口，后续再次弹出浮窗时可考虑按 TTL（如 30s 节流）增量重扫端口。
 85. [settings-profile-backup-and-restore-01] appcycle_core::discover::pick_import_json_path / pick_export_json_path 当前对话框标题文案写死为自定义源提示，后续如需在非 owned_paths 的 discover.rs 中抽出带自定义 prompt 参数的重载，可让导出/导入弹窗提示更贴合配置档案语境。
 86. [settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。
+87. [cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。
+88. [cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
