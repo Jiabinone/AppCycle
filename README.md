@@ -24,10 +24,10 @@
 
 ## 核心能力速览
 
-- **磁盘 × 内存双维应用治理**：同屏透视应用本体与关联数据占用、实时物理内存（`ri_phys_footprint`）与进程数，支持套件折叠去重、全系列网页应用识别及 `CFBundleIdentifier` 双重校验的无损 Homebrew Cask 接管。
-- **原生运行监控与零 `lsof` 端口雷达**：直连 macOS `libSystem` 与 XPC 责任链精准聚合应用家族，支持安全优雅退出、重启释放、带防假死安全网的 `SIGSTOP` 冻结、孤儿暗桩溯源，以及任意界面 `⌘K` 输入 `:3000` 秒释放端口（隐藏待机 0 轮询）。
-- **发现、六源更新与 APFS 回滚**：4 源聚合发现 + Homebrew 深度控制台；6 源并发更新检测（含可选工具链），直链升级前自动通过 `/bin/cp -cR` 创建零额外占用 APFS CoW 快照并支持签名复核回滚。
-- **深度清理、自启动与换机迁移**：覆盖 26+ 开发缓存、AI/Xcode/Docker 防误删专项、Project Purge、GPUI Space Lens 空间透视；统一治理 `launchd` / BTM / 浏览器与系统扩展（5 分钟临时特权会话，零常驻 root），支持 `Brewfile` / JSON 换机迁移与无头 `appcycle` CLI。
+- **磁盘 × 内存双维应用治理**：同屏透视应用本体与关联数据占用、实时物理内存（`ri_phys_footprint`）与进程数，支持套件折叠去重、应用包结构/协议与关联后台生态透视、精准分类重置与卸前配置备份、多选批量安全卸载，以及 `CFBundleIdentifier` 核验的无损 Homebrew Cask 接管。
+- **原生运行监控与零 `lsof` 端口雷达**：直连 macOS `libSystem` 与 XPC 责任链聚合应用家族，内置实时内存/Swap/CPU 趋势迷你图、一键减负批量冻结、打开文件/卷宗锁定检视、休眠拦截雷达（`pmset`）、暴露面端口审计与批量释放，以及菜单栏托盘秒冻结与 `⌘K` 极客指令（隐藏待机 0 轮询）。
+- **发现、六源更新与双保险箱回滚**：4 源聚合发现（含装机勾选清单、安装前预览与自定义 GitHub 源巡检）+ Homebrew 控制台（Brewfile、反向依赖、版本锁定、服务日志与 `brew doctor`）；6 源并发更新支持变更说明预览、跳过运行中与工具链盘点，升级/重置前自动留存 APFS CoW 快照与配置备份。
+- **深度清理、健康体检与换机迁移**：覆盖 26+ 开发缓存、清理项内联透视、Universal 二进制纯 Rust 批量瘦身、Project Purge（含 SwiftPM/前端/Flutter/Zig）、AI 模型与重复大文件雷达、APFS 快照创建裁剪、GPUI Space Lens 与满盘趋势预测；内置全机健康体检（System Doctor）、`launchd`/BTM/扩展与默认应用治理、全栈换机档案及 22 条无头 `appcycle` CLI 子命令。
 
 更多实机截图画廊（全部 11 张界面图）、完整 CLI 命令速查、快捷键表、10 年发布签名与 FDA 权限继承指南、红队安全基线，请访问 **[AppCycle 官网 →](https://jiabinone.github.io/AppCycle/)**。
 

@@ -3,7 +3,7 @@ export const SITE = {
   version: __APP_VERSION__,
   bundleSize: '7.5 MB',
   bundleGate: '8.0 MB',
-  unitTests: 254,
+  unitTests: 700,
   repoSlug: 'Jiabinone/AppCycle',
   repoUrl: 'https://github.com/Jiabinone/AppCycle',
   releasesUrl: 'https://github.com/Jiabinone/AppCycle/releases/latest',
