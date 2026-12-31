@@ -350,6 +350,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "large-files-duplicate-radar-01",
+      "slug": "large-files-duplicate-radar",
+      "title": "大文件雷达精确重复副本侦测与一键保留最新去重",
+      "commit_sha": "ca3d7ebb6c89d2f50c0a1fc891b869af8e5c65b4",
+      "gate": "guards+check.sh",
+      "duration": "315.9s",
+      "touches_ui": true,
+      "summary": "完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -431,7 +444,9 @@
     "[cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。",
     "[cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。",
     "[runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。",
-    "[runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。"
+    "[runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。",
+    "[large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。",
+    "[large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。"
   ],
   "rounds": [
     {
@@ -508,8 +523,22 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "ui_since_last_qa": 3,
+  "pending_round_items": [
+    {
+      "id": "large-files-duplicate-radar-01",
+      "slug": "large-files-duplicate-radar",
+      "title": "大文件雷达精确重复副本侦测与一键保留最新去重",
+      "commit_sha": "ca3d7ebb6c89d2f50c0a1fc891b869af8e5c65b4",
+      "gate": "guards+check.sh",
+      "duration": "315.9s",
+      "touches_ui": true,
+      "summary": "完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "updates-changelog-preview-and-restore-all-01",
@@ -536,6 +565,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "large-files-duplicate-radar-01",
+      "slug": "large-files-duplicate-radar",
+      "title": "大文件雷达精确重复副本侦测与一键保留最新去重",
+      "commit_sha": "ca3d7ebb6c89d2f50c0a1fc891b869af8e5c65b4",
+      "gate": "guards+check.sh",
+      "duration": "315.9s",
+      "touches_ui": true,
+      "summary": "完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -546,10 +588,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`9`
-- **已交付项数**：`27`
+- **已交付项数**：`28`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`70`
+- **待收官清零挂账数**：`72`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -581,6 +623,7 @@ LEDGER_STATE_END -->
 | 25 | `updates-changelog-preview-and-restore-all-01` | 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复 | `2dfee108` | guards+check.sh | 286.3s | 已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、 |
 | 26 | `cli-clean-automation-01` | 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环 | `5d1df89d` | guards+check.sh | 337.4s | 已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cle |
 | 27 | `runtime-focus-freeze-and-process-inspector-01` | 运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器 | `b6163a85` | guards+check.sh | 311.7s | 完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 |
+| 28 | `large-files-duplicate-radar-01` | 大文件雷达精确重复副本侦测与一键保留最新去重 | `ca3d7ebb` | guards+check.sh | 315.9s | 完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -653,6 +696,8 @@ LEDGER_STATE_END -->
 68. [cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。
 69. [runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。
 70. [runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。
+71. [large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。
+72. [large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
