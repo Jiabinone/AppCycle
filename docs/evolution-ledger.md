@@ -249,6 +249,17 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "startup-audit-modularize-and-calendar-trigger-01",
+      "slug": "startup-audit-modularize-and-calendar-trigger",
+      "title": "拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要",
+      "commit_sha": "79a523aa30c77271bb959756700a01df907ec644",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "201.2s",
+      "touches_ui": false,
+      "summary": "已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspection、inspect_startup_plist 与 format_startup_plist_summary 中新增 StartCalendarInterval 解析（summarize_start_calendar_interval，支持单字典固定粒度顺序、额外标量字典序、数组最多 6 条与 (+N) 截断、空/非法值回退 None）及中英文排障卡片展示；已通过 verify_guards.sh、cargo fmt --check、appcycle-core clippy（0 warnings）与 cargo test --locked -p appcycle-core（303 passed），提交并导出校验隔离 bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -299,7 +310,6 @@
     "[large-files-custom-folder-and-ai-radar-01] 若用户通过“选择目录”显式选择受保护目录（例如 ~/Downloads），当前逻辑会安全拒绝并提示错误且保留原目录/恢复默认状态；合入主仓后可在真实窗口下用 --nav cleanup 进一步视觉验收深浅色与中英文排版。",
     "[startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。",
     "[startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。",
-    "[startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。",
     "[runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains(\"AppCycle\")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。",
     "[runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。",
     "[runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。",
@@ -314,7 +324,8 @@
     "[extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。",
     "[migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 \"AppCycle\" 子串）下会失败，属于既有的工作区路径断言，与本票无关。",
     "[migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。",
-    "[storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。"
+    "[storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。",
+    "[startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。"
   ],
   "rounds": [
     {
@@ -366,7 +377,7 @@
       "at": "2026-12-31T21:21:20+08:00"
     }
   ],
-  "cleanup_batches_done": 2,
+  "cleanup_batches_done": 3,
   "ui_since_last_qa": 2,
   "pending_round_items": [
     {
@@ -381,6 +392,17 @@
       "ui_qa_views": [
         "--nav history"
       ]
+    },
+    {
+      "id": "startup-audit-modularize-and-calendar-trigger-01",
+      "slug": "startup-audit-modularize-and-calendar-trigger",
+      "title": "拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要",
+      "commit_sha": "79a523aa30c77271bb959756700a01df907ec644",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "201.2s",
+      "touches_ui": false,
+      "summary": "已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspection、inspect_startup_plist 与 format_startup_plist_summary 中新增 StartCalendarInterval 解析（summarize_start_calendar_interval，支持单字典固定粒度顺序、额外标量字典序、数组最多 6 条与 (+N) 截断、空/非法值回退 None）及中英文排障卡片展示；已通过 verify_guards.sh、cargo fmt --check、appcycle-core clippy（0 warnings）与 cargo test --locked -p appcycle-core（303 passed），提交并导出校验隔离 bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": [
@@ -419,7 +441,7 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`6`
-- **已交付项数**：`19`
+- **已交付项数**：`20`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
 - **待收官清零挂账数**：`54`
@@ -446,6 +468,7 @@ LEDGER_STATE_END -->
 | 17 | `extensions-orphan-audit-and-export-01` | 系统扩展中心未匹配宿主（孤儿扩展）一键快筛与安全审计报告导出 | `679578f7` | guards+check.sh | 349.8s | 已完成单票 extensions-orphan-audit-and-export-01：实现核心层扩展审计统计、语义查询（orphan:/孤儿:/system:/removable:）、中英双语 Markdown 审计报告生成（含孤儿优先警示与管道符/控制字符清洗）及 0o600 原子 JSON 导出；桌面端接入未匹配宿主一键快筛胶囊与复制清单/导出 JSON 工具栏按钮并记录 HistoryKi |
 | 18 | `migration-diff-report-and-checklist-01` | 换机迁移中心新旧机差异统计与 Markdown 换机待办清单导出 | `dd7a8ccc` | guards+check.sh | 374.7s | 已完成单票 migration-diff-report-and-checklist-01：在 crates/appcycle-core/src/migration/report.rs 实现 MigrationDiffSummary、summarize_migration_diff、中英双语 Markdown 换机差异待办清单渲染 format_migration_diff_markdown（含控制 |
 | 19 | `storage-trend-view-modularize-and-cleanup-01` | storage_trend_view.rs 模块化拆分与行数红线加固 | `327b8d47` | guards+check.sh | 178.8s | 完成 storage_trend_view.rs 模块化拆分与行数红线加固：将 render_trend_breakdown、render_delta_row、render_changes_card 及相关常量迁入 src/views/storage_trend_view/breakdown.rs（289 行），主模块 src/views/storage_trend_view.rs 降至 622  |
+| 20 | `startup-audit-modularize-and-calendar-trigger-01` | 拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要 | `79a523aa` | guards+core-fmt+clippy+test | 201.2s | 已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspect |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -486,22 +509,22 @@ LEDGER_STATE_END -->
 36. [large-files-custom-folder-and-ai-radar-01] 若用户通过“选择目录”显式选择受保护目录（例如 ~/Downloads），当前逻辑会安全拒绝并提示错误且保留原目录/恢复默认状态；合入主仓后可在真实窗口下用 --nav cleanup 进一步视觉验收深浅色与中英文排版。
 37. [startup-launchd-plist-audit-and-export-01] 合入主仓后请在主控端运行 bundle.sh 与 --nav startup（zh-Hans/en、dark/light）Zero-Hijack 视觉验收，确认页头 3 枚按钮与行尾「复制配置 / Copy Plist」按钮的视觉对齐与宽窄适配。
 38. [startup-launchd-plist-audit-and-export-01] 在非主仓 worktree 目录（路径不含 AppCycle）下运行全量 cargo test -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 会因工作目录名称断言失败（与本票改动无关）。
-39. [startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。
-40. [runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains("AppCycle")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。
-41. [runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。
-42. [runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。
-43. [apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.
-44. [apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain "AppCycle".
-45. [apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.
-46. [core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。
-47. [core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。
-48. [core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。
-49. [extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。
-50. [extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。
-51. [extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。
-52. [migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 "AppCycle" 子串）下会失败，属于既有的工作区路径断言，与本票无关。
-53. [migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。
-54. [storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。
+39. [runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains("AppCycle")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。
+40. [runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。
+41. [runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。
+42. [apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.
+43. [apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain "AppCycle".
+44. [apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.
+45. [core-test-stability-and-export-helpers-cleanup-01] 其他未在本票 owned_paths 范围内的模块（如 startup/audit.rs、proc_ports.rs、runtime/report.rs、scanner/report.rs、updates_report.rs、storage_trend_report.rs、brew_manage.rs）仍保留私有 escape_md_cell 或局部时间戳实现，后续可按需统一收敛至 fs_utils。
+46. [core-test-stability-and-export-helpers-cleanup-01] space_lens.rs 与 large_files/report.rs 的导出逻辑目前仍直接拼接单次时间戳文件名，本次按规格书仅在 history.rs 与 default_apps.rs 接入 unique_export_path 防同秒覆写；如需全量防覆写可在后续独立小单扩展。
+47. [core-test-stability-and-export-helpers-cleanup-01] 仅运行了 crates/appcycle-core 的 clippy（--no-deps）与全部 298 项单测；整个 workspace 范围的 clippy 与 --bin appcycle 门禁待合入主仓后统一跑全。
+48. [extensions-orphan-audit-and-export-01] crates/appcycle-core/src/lib.rs 做了 1 处最小可见性接线（mod extensions_clean -> pub mod extensions_clean），使桌面端 crate 可直接调用新增的 extensions_clean::report 导出函数而无需修改 760 行的 extensions.rs。
+49. [extensions-orphan-audit-and-export-01] 在隔离 worktree 目录运行全量 appcycle-core 测试时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因目录名不含 AppCycle 而失败（与本票无关）；定向 extensions 全部 6 项测试及 bin appcycle 的 report_actions 测试均全绿。
+50. [extensions-orphan-audit-and-export-01] 主仓合入后建议统一运行 scripts/bundle.sh 与 Zero-Hijack 视觉快检（验证 Startup -> 系统扩展 在中英文深浅色模式下的胶囊与按钮排版）。
+51. [migration-diff-report-and-checklist-01] crates/appcycle-core/src/tests_runtime.rs 的 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree 路径（不含 "AppCycle" 子串）下会失败，属于既有的工作区路径断言，与本票无关。
+52. [migration-diff-report-and-checklist-01] 本票未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一进行批量视觉快检（含 720px 弹窗中英文深浅色模式下的导入差异按钮条与分类胶囊排版核验）。
+53. [storage-trend-view-modularize-and-cleanup-01] 主控合入后可运行 ./scripts/check.sh 及 Zero-Hijack --nav history（切换至空间增长趋势）复核视觉无回归。
+54. [startup-audit-modularize-and-calendar-trigger-01] crates/appcycle-core/src/startup/audit.rs 当前为 587 行（远低于 800 行硬红线，略高于任务单参考估算的 550 行），后续如继续扩展 Markdown 报告导出或更多 launchd 字段解析，可再拆出独立 report 子模块。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
