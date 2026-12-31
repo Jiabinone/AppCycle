@@ -631,6 +631,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "runtime-ports-exposure-and-batch-release-01",
+      "slug": "runtime-ports-exposure-and-batch-release",
+      "title": "本地端口雷达安全暴露审计与开发端口一键批量释放",
+      "commit_sha": "7b43871857b93a2b4b2d893659168d15814d7ee6",
+      "gate": "guards+check.sh",
+      "duration": "388.0s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposure)、去重安全的批量释放目标提取 (select_batch_release_targets) 及 lsof 命令生成 (format_port_lsof_command) 与全套单测；2) 在 src/views/runtime_ports_extra.rs 与 src/views/runtime_ports_orphans.rs 接入暴露面筛选胶囊（存在全网暴露时高亮 warning）、语义暴露徽章、单行 lsof 剪贴板按钮、与过滤口径一致的导出过滤，以及 5 秒两段武装确认的优雅 SIGTERM 批量释放与自动刷新；3) 通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量单测 (417 passed) 与 appcycle runtime_ports 定向单测 (7 passed)，并完成提交与 bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -767,7 +780,9 @@
     "[brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。",
     "[brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。",
     "[adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
-    "[adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。"
+    "[adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。",
+    "[runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。",
+    "[runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。"
   ],
   "rounds": [
     {
@@ -900,7 +915,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "adopt-center-filter-and-brewfile-01",
@@ -914,9 +929,36 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "runtime-ports-exposure-and-batch-release-01",
+      "slug": "runtime-ports-exposure-and-batch-release",
+      "title": "本地端口雷达安全暴露审计与开发端口一键批量释放",
+      "commit_sha": "7b43871857b93a2b4b2d893659168d15814d7ee6",
+      "gate": "guards+check.sh",
+      "duration": "388.0s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposure)、去重安全的批量释放目标提取 (select_batch_release_targets) 及 lsof 命令生成 (format_port_lsof_command) 与全套单测；2) 在 src/views/runtime_ports_extra.rs 与 src/views/runtime_ports_orphans.rs 接入暴露面筛选胶囊（存在全网暴露时高亮 warning）、语义暴露徽章、单行 lsof 剪贴板按钮、与过滤口径一致的导出过滤，以及 5 秒两段武装确认的优雅 SIGTERM 批量释放与自动刷新；3) 通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量单测 (417 passed) 与 appcycle runtime_ports 定向单测 (7 passed)，并完成提交与 bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "runtime-ports-exposure-and-batch-release-01",
+      "slug": "runtime-ports-exposure-and-batch-release",
+      "title": "本地端口雷达安全暴露审计与开发端口一键批量释放",
+      "commit_sha": "7b43871857b93a2b4b2d893659168d15814d7ee6",
+      "gate": "guards+check.sh",
+      "duration": "388.0s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposure)、去重安全的批量释放目标提取 (select_batch_release_targets) 及 lsof 命令生成 (format_port_lsof_command) 与全套单测；2) 在 src/views/runtime_ports_extra.rs 与 src/views/runtime_ports_orphans.rs 接入暴露面筛选胶囊（存在全网暴露时高亮 warning）、语义暴露徽章、单行 lsof 剪贴板按钮、与过滤口径一致的导出过滤，以及 5 秒两段武装确认的优雅 SIGTERM 批量释放与自动刷新；3) 通过 cargo fmt、verify_guards.sh、workspace clippy、appcycle-core 全量单测 (417 passed) 与 appcycle runtime_ports 定向单测 (7 passed)，并完成提交与 bundle 导出校验。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -925,10 +967,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`16`
-- **已交付项数**：`49`
+- **已交付项数**：`50`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`125`
+- **待收官清零挂账数**：`127`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -982,6 +1024,7 @@ LEDGER_STATE_END -->
 | 47 | `cli-toolchain-audit-and-upgrade-01` | 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain` | `337dbbac` | guards+check.sh | 412.1s | 完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_to |
 | 48 | `brew-hub-doctor-and-health-01` | Homebrew 控制台原生 brew doctor 健康诊断与修复建议 | `ad17e8c2` | guards+check.sh | 272.0s | 已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew |
 | 49 | `adopt-center-filter-and-brewfile-01` | Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出 | `4bc92083` | guards+check.sh | 301.3s | 按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全 |
+| 50 | `runtime-ports-exposure-and-batch-release-01` | 本地端口雷达安全暴露审计与开发端口一键批量释放 | `7b438718` | guards+check.sh | 388.0s | 已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposur |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1109,6 +1152,8 @@ LEDGER_STATE_END -->
 123. [brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。
 124. [adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。
 125. [adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。
+126. [runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。
+127. [runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
