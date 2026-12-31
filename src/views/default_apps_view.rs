@@ -26,6 +26,8 @@ impl AppCycleView {
             let active = self.roadmap.settings_tab == target;
             div()
                 .id(id)
+                .whitespace_nowrap()
+                .flex_shrink_0()
                 .cursor_pointer()
                 .px(px(12.0))
                 .py(px(6.0))
@@ -45,6 +47,11 @@ impl AppCycleView {
                     if target == SettingsSubTab::DefaultApps && this.roadmap.default_apps.is_empty()
                     {
                         this.refresh_default_apps(cx);
+                    } else if target == SettingsSubTab::SystemDoctor
+                        && !this.roadmap.doctor.scanned_once
+                        && !this.roadmap.doctor.loading
+                    {
+                        this.trigger_system_doctor(cx);
                     }
                     cx.notify();
                 }))
@@ -68,6 +75,11 @@ impl AppCycleView {
                 "set-tab-audit",
                 SettingsSubTab::SecurityAudit,
                 crate::i18n::settings::tab_security_audit(loc),
+            ))
+            .child(tab(
+                "set-tab-doctor",
+                SettingsSubTab::SystemDoctor,
+                pick_for(loc, "健康体检", "System Doctor"),
             ))
     }
 

@@ -647,5 +647,9 @@ pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
     md.trim_end().to_string()
 }
 
+#[path = "doctor/remediation.rs"]
+pub mod remediation;
+pub use remediation::*;
+
 #[cfg(test)]
 mod tests;

@@ -18,6 +18,7 @@ pub mod custom_source_form;
 pub mod custom_source_modal;
 pub mod default_apps_view;
 pub mod discover_page;
+pub mod doctor_view;
 pub mod extensions_search;
 pub mod extensions_view;
 pub mod history_page;

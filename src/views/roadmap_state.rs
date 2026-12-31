@@ -7,6 +7,7 @@ use appcycle_core::apfs_snapshots::ApfsSnapshotsReport;
 use appcycle_core::brew_manage::BrewInventory;
 use appcycle_core::default_apps::DefaultAppSlot;
 use appcycle_core::discover::queue::DiscoverQueueEntry;
+use appcycle_core::doctor::{DoctorReport, DoctorSeverityFilter};
 use appcycle_core::extensions::{ExtensionItem, ExtensionKind};
 use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
@@ -60,6 +61,7 @@ pub(crate) enum SettingsSubTab {
     General,
     DefaultApps,
     SecurityAudit,
+    SystemDoctor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -235,6 +237,14 @@ pub(crate) struct SecurityAuditUiState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub(crate) struct DoctorUiState {
+    pub(crate) loading: bool,
+    pub(crate) scanned_once: bool,
+    pub(crate) filter: DoctorSeverityFilter,
+    pub(crate) report: Option<DoctorReport>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ResetModalUiState {
     pub(crate) app_id: Option<usize>,
     pub(crate) selected_categories: HashSet<ResetCategory>,
@@ -322,6 +332,7 @@ pub(crate) struct RoadmapUiState {
     pub(crate) storage_trend: StorageTrendUiState,
     pub(crate) rollback_vault: RollbackVaultUiState,
     pub(crate) security_audit: SecurityAuditUiState,
+    pub(crate) doctor: DoctorUiState,
 
     pub(crate) security_profiles: HashMap<String, AppSecurityProfile>,
     pub(crate) security_loading: HashSet<String>,
@@ -380,5 +391,7 @@ impl RoadmapUiState {
         }
         self.apfs_snapshots.report = None;
         self.apfs_snapshots.scanned_once = false;
+        self.doctor.report = None;
+        self.doctor.scanned_once = false;
     }
 }

@@ -52,6 +52,14 @@ impl AppCycleView {
                     i18n_set::subtitle_security_audit(loc),
                     self.render_security_audit_view(cx).into_any_element(),
                 ),
+                SettingsSubTab::SystemDoctor => (
+                    crate::i18n::pick_for(
+                        loc,
+                        "100 分制全机磁盘、快照、缓存、运行态与系统权限综合体检",
+                        "100-point system checkup across storage, snapshots, runtime, and permissions",
+                    ),
+                    self.render_doctor_view(cx).into_any_element(),
+                ),
                 SettingsSubTab::General => ("", div().into_any_element()),
             };
             return div()
