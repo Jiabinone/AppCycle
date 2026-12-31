@@ -108,6 +108,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apfs-snapshot-create-and-export-01",
+      "slug": "apfs-snapshot-create-and-export",
+      "title": "APFS 本地快照一键创建与 Markdown/JSON 审计导出",
+      "commit_sha": "95d8c81a3a37299a8ed3ba1edca7dc542ffd84d4",
+      "gate": "guards+check.sh",
+      "duration": "286.5s",
+      "touches_ui": true,
+      "summary": "完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出及 ApfsSnapshotCreateOutput；在 GUI APFS 快照视图与 i18n 中新增「创建快照」「复制 Markdown」「导出 JSON」动作并记录 HistoryKind::Config 与 Toast；扩展 CLI `appcycle snapshots [--create] [--json]` 与帮助文案；全部改动严格限定于 owned_paths，所有文件 <= 800 行且生产代码零 unwrap/expect/panic!/xattr，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -145,7 +158,11 @@
     "[runtime-ports-open-and-export-01] 为遵守规格书“不改动 lib.rs”约束，在 crates/appcycle-core/src/runtime.rs 增加了 1 行最小重导出（pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};），合入主仓时留意即可。",
     "[runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 \"AppCycle\" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。",
     "[runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。",
-    "[runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。"
+    "[runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。",
+    "[apfs-snapshot-create-and-export-01] 未在隔离分支内执行真实 /usr/bin/tmutil localsnapshot 创建（避免在宿主产生快照副作用及潜在权限弹窗），已通过单元测试覆盖日期解析、双语提示、Markdown 表格与 0o600 原子 JSON 导出逻辑。",
+    "[apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \\\"AppCycle\\\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。",
+    "[apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。",
+    "[apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。"
   ],
   "rounds": [
     {
@@ -166,7 +183,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "space-lens-custom-folder-export-01",
@@ -193,6 +210,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apfs-snapshot-create-and-export-01",
+      "slug": "apfs-snapshot-create-and-export",
+      "title": "APFS 本地快照一键创建与 Markdown/JSON 审计导出",
+      "commit_sha": "95d8c81a3a37299a8ed3ba1edca7dc542ffd84d4",
+      "gate": "guards+check.sh",
+      "duration": "286.5s",
+      "touches_ui": true,
+      "summary": "完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出及 ApfsSnapshotCreateOutput；在 GUI APFS 快照视图与 i18n 中新增「创建快照」「复制 Markdown」「导出 JSON」动作并记录 HistoryKind::Config 与 Toast；扩展 CLI `appcycle snapshots [--create] [--json]` 与帮助文案；全部改动严格限定于 owned_paths，所有文件 <= 800 行且生产代码零 unwrap/expect/panic!/xattr，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -208,6 +238,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apfs-snapshot-create-and-export-01",
+      "slug": "apfs-snapshot-create-and-export",
+      "title": "APFS 本地快照一键创建与 Markdown/JSON 审计导出",
+      "commit_sha": "95d8c81a3a37299a8ed3ba1edca7dc542ffd84d4",
+      "gate": "guards+check.sh",
+      "duration": "286.5s",
+      "touches_ui": true,
+      "summary": "完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出及 ApfsSnapshotCreateOutput；在 GUI APFS 快照视图与 i18n 中新增「创建快照」「复制 Markdown」「导出 JSON」动作并记录 HistoryKind::Config 与 Toast；扩展 CLI `appcycle snapshots [--create] [--json]` 与帮助文案；全部改动严格限定于 owned_paths，所有文件 <= 800 行且生产代码零 unwrap/expect/panic!/xattr，已提交并导出验证隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -218,10 +261,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`2`
-- **已交付项数**：`8`
+- **已交付项数**：`9`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`26`
+- **待收官清零挂账数**：`30`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -234,6 +277,7 @@ LEDGER_STATE_END -->
 | 6 | `project-purge-modern-ecosystems-filter-01` | 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选 | `db601653` | guards+check.sh | 218.1s | 完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数； |
 | 7 | `space-lens-custom-folder-export-01` | 空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出 | `b0e376d5` | guards+check.sh | 254.7s | 已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapsho |
 | 8 | `runtime-ports-open-and-export-01` | 本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览 | `1ab3ee01` | guards+check.sh | 276.2s | 已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports |
+| 9 | `apfs-snapshot-create-and-export-01` | APFS 本地快照一键创建与 Markdown/JSON 审计导出 | `95d8c81a` | guards+check.sh | 286.5s | 完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -262,6 +306,10 @@ LEDGER_STATE_END -->
 24. [runtime-ports-open-and-export-01] crates/appcycle-core 全量测试中仅既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 "AppCycle" 断言失败（262/263 通过），proc_ports 全部 3 个新增单测及 appcycle 二进制全部 38 个单测均 100% 通过。
 25. [runtime-ports-open-and-export-01] 当前托盘快捷面板若未曾打开过端口页，v.runtime.snapshot.ports 尚未触发按需扫描（受 runtime_actions.rs 轮询条件控制）；如需在未进入端口页时也实时展示托盘活跃端口，可在后续单独评估轻量后台扫描频率。
 26. [runtime-ports-open-and-export-01] 合入主仓后按规则运行 --nav runtime（中英文深浅色）Zero-Hijack 视觉快检与托盘浮窗（364×548）溢出复验。
+27. [apfs-snapshot-create-and-export-01] 未在隔离分支内执行真实 /usr/bin/tmutil localsnapshot 创建（避免在宿主产生快照副作用及潜在权限弹窗），已通过单元测试覆盖日期解析、双语提示、Markdown 表格与 0o600 原子 JSON 导出逻辑。
+28. [apfs-snapshot-create-and-export-01] 在 worktree 路径下全量运行 cargo test --locked -p appcycle-core 时，tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因断言 cwd 包含 \"AppCycle\" 而失败（worktree 目录名为 workflow-self-345d8810，非本票变更引入）；apfs_snapshots 全部 18 个单元测试及 cli_evolution 全部 2 个单元测试均通过。
+29. [apfs-snapshot-create-and-export-01] 按契约未在隔离分支执行 scripts/bundle.sh 与 peekaboo 视觉验收，合入主仓后需在热缓存上执行增量全量门禁与 --nav cleanup 中英深浅色 Zero-Hijack 视觉快检。
+30. [apfs-snapshot-create-and-export-01] 如需更精细的亚秒级空闲超时控制，可后续评估在 admin_helper_script.rs 的 Perl 主循环中改用 Time::HiRes 单调时钟（需确保 PING 返回剩余秒数仍保持整数格式并通过安全回归护栏）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
