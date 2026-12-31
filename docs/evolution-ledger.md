@@ -948,6 +948,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "apps-linked-ecosystem-lens-01",
+      "slug": "apps-linked-ecosystem-lens",
+      "title": "应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）",
+      "commit_sha": "cbe0c413fe4f2c3c0fb64d6b4dd6017d991ed83c",
+      "gate": "guards+check.sh",
+      "duration": "978.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、ExtensionItem 宿主/标识/路径匹配、BTM 宿主/路径/linked_launchd 关联、启用态优先+字典序稳定排序与去重）及双语 Markdown 清单 format_app_ecosystem_markdown；2) 在 src/views/app_detail_extra/ecosystem.rs 与 src/views/app_detail_extra.rs 实现可折叠「关联后台生态 / Linked Ecosystem」全景卡片（thread_local! 折叠状态、三组计数徽标、复制生态清单、launchd 就地异步启停闭环写 HistoryKind::Config 与 Toast、按需扫描或直达 Extensions/BTM 子页并智能预填不丢项的检索词）。已通过 verify_guards.sh、cargo fmt --check、workspace clippy -D warnings、appcycle-core 全部 515 项单测及 --bin appcycle ecosystem 4 项单测，并提交导出校验了隔离 bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -1141,7 +1154,10 @@
     "[cli-brew-ops-and-diagnostics-01] appcycle brew info <pkg> 当前按先 Formula 后 Cask 顺序探测；若后续需要显式区分同名 Formula/Cask，可按需增加 --formula / --cask 选项。",
     "[cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。",
     "[large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。",
-    "[large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。"
+    "[large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。",
+    "[apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。",
+    "[apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。",
+    "[apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。"
   ],
   "rounds": [
     {
@@ -1338,7 +1354,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "cli-brew-ops-and-diagnostics-01",
@@ -1363,6 +1379,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "apps-linked-ecosystem-lens-01",
+      "slug": "apps-linked-ecosystem-lens",
+      "title": "应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）",
+      "commit_sha": "cbe0c413fe4f2c3c0fb64d6b4dd6017d991ed83c",
+      "gate": "guards+check.sh",
+      "duration": "978.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、ExtensionItem 宿主/标识/路径匹配、BTM 宿主/路径/linked_launchd 关联、启用态优先+字典序稳定排序与去重）及双语 Markdown 清单 format_app_ecosystem_markdown；2) 在 src/views/app_detail_extra/ecosystem.rs 与 src/views/app_detail_extra.rs 实现可折叠「关联后台生态 / Linked Ecosystem」全景卡片（thread_local! 折叠状态、三组计数徽标、复制生态清单、launchd 就地异步启停闭环写 HistoryKind::Config 与 Toast、按需扫描或直达 Extensions/BTM 子页并智能预填不丢项的检索词）。已通过 verify_guards.sh、cargo fmt --check、workspace clippy -D warnings、appcycle-core 全部 515 项单测及 --bin appcycle ecosystem 4 项单测，并提交导出校验了隔离 bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -1378,6 +1407,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "apps-linked-ecosystem-lens-01",
+      "slug": "apps-linked-ecosystem-lens",
+      "title": "应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）",
+      "commit_sha": "cbe0c413fe4f2c3c0fb64d6b4dd6017d991ed83c",
+      "gate": "guards+check.sh",
+      "duration": "978.8s",
+      "touches_ui": true,
+      "summary": "已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、ExtensionItem 宿主/标识/路径匹配、BTM 宿主/路径/linked_launchd 关联、启用态优先+字典序稳定排序与去重）及双语 Markdown 清单 format_app_ecosystem_markdown；2) 在 src/views/app_detail_extra/ecosystem.rs 与 src/views/app_detail_extra.rs 实现可折叠「关联后台生态 / Linked Ecosystem」全景卡片（thread_local! 折叠状态、三组计数徽标、复制生态清单、launchd 就地异步启停闭环写 HistoryKind::Config 与 Toast、按需扫描或直达 Extensions/BTM 子页并智能预填不丢项的检索词）。已通过 verify_guards.sh、cargo fmt --check、workspace clippy -D warnings、appcycle-core 全部 515 项单测及 --bin appcycle ecosystem 4 项单测，并提交导出校验了隔离 bundle。",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -1388,10 +1430,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`24`
-- **已交付项数**：`74`
+- **已交付项数**：`75`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`182`
+- **待收官清零挂账数**：`185`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1470,6 +1512,7 @@ LEDGER_STATE_END -->
 | 72 | `custom-sources-github-autofill-and-health-01` | Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检 | `3087d9a0` | guards+check.sh | 476.4s | 完成 Discover 自定义软件源 GitHub Release 一键识别与全量链接存活巡检：在 appcycle-core::discover::custom_health 实现仓库输入解析、macOS 安装包架构与扩展名智能优选、/usr/bin/curl GitHub Release 预填、HTTPS 协议严格校验与 HEAD/403-405 Range 回退巡检；在 custom_sou |
 | 73 | `cli-brew-ops-and-diagnostics-01` | 无头 CLI Homebrew 深度运维与健康诊断升级 (`appcycle brew`) | `0238ac70` | guards+check.sh | 535.7s | 已完成票据 cli-brew-ops-and-diagnostics-01：新增 crates/appcycle-core/src/brew_manage/report.rs（双语 Markdown 报告渲染与单元格/控制字符转义）、抽取并升级 src/cli_brew.rs（支持 inventory/doctor/services/info/cleanup --dry-run/autoremov |
 | 74 | `large-files-folder-hotspots-and-dup-filter-01` | 大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达 | `f6134cfe` | guards+check.sh | 512.3s | 已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_fil |
+| 75 | `apps-linked-ecosystem-lens-01` | 应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理） | `cbe0c413` | guards+check.sh | 978.8s | 已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1654,6 +1697,9 @@ LEDGER_STATE_END -->
 180. [cli-brew-ops-and-diagnostics-01] appcycle brew services 目前复用 inspect_brew_inventory() 并发采集全量字段；若后续追求极致低延迟，可在 appcycle-core 抽离仅拉取 brew services list 的轻量函数。
 181. [large-files-folder-hotspots-and-dup-filter-01] src/views/large_files_view/hotspots.rs 总行数（含单元测试）为 424 行（其中生产代码约 310 行，远低于 800 行硬红线，略高于规格中建议的 400 行）；后续如继续扩充可视化交互，可将单测或卡片子渲染进一步拆薄。
 182. [large-files-folder-hotspots-and-dup-filter-01] 热点目录卡片「Space Lens / 空间透视」直达跳转与中英文/深浅色排版待主控合入后统一执行 Zero-Hijack 视觉验收。
+183. [apps-linked-ecosystem-lens-01] Spec 中提及的 SystemExtensionItem 在仓库实际领域模型中命名为 appcycle_core::extensions::ExtensionItem，已按实际类型精确对齐实现。
+184. [apps-linked-ecosystem-lens-01] 按照隔离分支契约，未在 worker 内执行 scripts/bundle.sh 或 peekaboo 视觉验收；合入主仓后需由主控执行全量门禁与 --nav apps（zh-Hans/en、dark/light）Zero-Hijack 视觉验收。
+185. [apps-linked-ecosystem-lens-01] 后续可扩展单条启动项/扩展的在 Finder 中显示快捷按钮，或支持详情页就地触发 BTM 关联启动项联动刷新。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
