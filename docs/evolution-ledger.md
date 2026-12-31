@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 1,
+  "last_completed_round": 2,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -115,51 +115,19 @@
       "visual_qa": "累计满 3 票 UI 改动后自动触发批量快检",
       "delivered_total": 3,
       "at": "2026-12-31T20:33:37+08:00"
+    },
+    {
+      "round": 2,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overlap_or_clip=0.803), visual_cr",
+      "delivered_total": 6,
+      "at": "2026-12-31T20:44:37+08:00"
     }
   ],
   "cleanup_batches_done": 0,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "default-apps-batch-export-01",
-      "slug": "default-apps-batch-export",
-      "title": "默认应用开发者类型扩展、一键批量设编辑器与方案导出",
-      "commit_sha": "31931e43d1a9b172349ee19a89399d451d3dc34b",
-      "gate": "guards+check.sh",
-      "duration": "242.0s",
-      "touches_ui": true,
-      "summary": "完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates、BatchDefaultResult/batch_set_code_editor、format_default_apps_markdown 与 0o600 原子拒软链 JSON 导出并补充 5 个单元测试；在 src/views/default_apps_view.rs 顶部增加复制方案 (MD) 与导出 JSON 按钮、新增异步批量设编辑器逻辑与快捷候选卡片；已完成提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "brew-hub-brewfile-uses-01",
-      "slug": "brew-hub-brewfile-uses",
-      "title": "Homebrew 控制台一键导出 Brewfile 与反向依赖洞察",
-      "commit_sha": "e0d6402cd82a6e92a18cca84a644d8a3ff9c3e54",
-      "gate": "guards+check.sh",
-      "duration": "387.9s",
-      "touches_ui": true,
-      "summary": "已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formula 反向依赖解析/查询 (parse_brew_uses_output / inspect_brew_reverse_deps) 并补齐 4 项单元测试；在 src/views/brew_hub_extra.rs 与 src/views/brew_hub_view.rs 完成顶部「复制 Brewfile / 导出 Brewfile」与 Leaves 行尾「反查依赖 / Used By」双语交互接线。已通过 verify_guards.sh、cargo fmt --check、workspace clippy --no-deps -- -D warnings、brew_manage 4 项单测与 appcycle 35 项二进制单测，并提交至 3eb984b22264eef37f2744fc2b9e38c550247d1e 且导出验证 git bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "project-purge-modern-ecosystems-filter-01",
-      "slug": "project-purge-modern-ecosystems-filter",
-      "title": "开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选",
-      "commit_sha": "db6016538c98bd51a4f103ab9099bd1fa3ef02e5",
-      "gate": "guards+check.sh",
-      "duration": "218.1s",
-      "touches_ui": true,
-      "summary": "完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数；在 src/views/roadmap_state.rs 与 src/views/purge_view.rs 实现按类型筛选芯片（含占用聚合）、当前视图「全选当前 / 清空勾选」与中英双语文案，并导出已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "brew-hub-brewfile-uses-01",
@@ -195,7 +163,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`1`
+- **最近完成轮次**：`2`
 - **已交付项数**：`6`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
@@ -242,3 +210,4 @@ LEDGER_STATE_END -->
 | 轮次 | 交付数 | 视觉快检 | 累计交付 | 时间 |
 | --- | --- | --- | --- | --- |
 | R1 | 3 | 累计满 3 票 UI 改动后自动触发批量快检 | 3 | `2026-12-31T20:33:37+08:00` |
+| R2 | 3 | MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overla | 6 | `2026-12-31T20:44:37+08:00` |
