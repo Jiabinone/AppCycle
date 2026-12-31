@@ -13,6 +13,9 @@ use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::{BrewHubFilter, DiscoverSubTab, PendingRoadmapConfirm};
 
+#[path = "brew_hub_view/service_logs.rs"]
+mod service_logs;
+
 impl AppCycleView {
     pub(crate) fn render_discover_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
@@ -511,11 +514,16 @@ impl AppCycleView {
                         .child(
                             div()
                                 .flex()
+                                .items_center()
+                                .flex_shrink_0()
                                 .gap(px(6.0))
+                                .child(self.render_brew_service_diag_buttons(i, svc, cx))
                                 .child(
                                     div()
                                         .id(("brew-svc-toggle", i))
                                         .cursor_pointer()
+                                        .flex_shrink_0()
+                                        .whitespace_nowrap()
                                         .px(px(8.0))
                                         .py(px(3.0))
                                         .rounded(px(6.0))
@@ -547,6 +555,8 @@ impl AppCycleView {
                                     div()
                                         .id(("brew-svc-restart", i))
                                         .cursor_pointer()
+                                        .flex_shrink_0()
+                                        .whitespace_nowrap()
                                         .px(px(8.0))
                                         .py(px(3.0))
                                         .rounded(px(6.0))

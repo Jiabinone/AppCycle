@@ -10,6 +10,15 @@ use crate::fs_utils::{dir_size_bounded, home_dir, shorten_home, write_file_atomi
 use crate::homebrew::{find_brew, is_valid_brew_package_name};
 use crate::release_date::local_utc_offset_secs;
 
+#[path = "brew_manage/diagnostics.rs"]
+pub mod diagnostics;
+
+pub use diagnostics::{
+    BrewServiceDiagnostics, DEFAULT_LOG_TAIL_BYTES, DEFAULT_LOG_TAIL_LINES, ParsedServicePlist,
+    format_brew_service_console_blocks, format_brew_service_diagnostics_markdown,
+    inspect_brew_service_diagnostics, parse_service_plist_bytes, read_log_tail_safe,
+};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrewServiceEntry {
     pub name: String,
