@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 22,
+  "last_completed_round": 23,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -1244,50 +1244,19 @@
       "visual_qa": "PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.20, exit_code=0",
       "delivered_total": 66,
       "at": "2026-12-31T23:50:23+08:00"
+    },
+    {
+      "round": 23,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）：\n- runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.06, exit_code=0\n-",
+      "delivered_total": 69,
+      "at": "2026-12-31T23:56:15+08:00"
     }
   ],
   "cleanup_batches_done": 7,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "ui-modularize-esc-consistency-and-palette-01",
-      "slug": "ui-modularize-esc-consistency-and-palette",
-      "title": "UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐",
-      "commit_sha": "ff9852b2a52a4299d438c45bb1b7dfeb125b7f60",
-      "gate": "guards+check.sh",
-      "duration": "246.6s",
-      "touches_ui": true,
-      "summary": "已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 clear_bundle_import_state()）的状态一致性，并在 adopt_actions.rs 重开批量接管弹窗时调用 adopt_modal::reset_adopt_strategy_filter()；在 command_palette.rs 与 command_palette_actions.rs 补齐 UniversalSlim、SleepBlockers 与 SystemDoctor 三枚中英文双语直达命令及单测，已通过仓库护栏、fmt、workspace clippy 及全部 153 项 appcycle 单元测试，并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav apps",
-        "--nav startup",
-        "--nav runtime",
-        "--nav settings"
-      ]
-    },
-    {
-      "id": "core-export-helpers-unify-and-dedup-01",
-      "slug": "core-export-helpers-unify-and-dedup",
-      "title": "核心层导出辅助收敛与全量防同秒覆写加固",
-      "commit_sha": "876d69e564b5211783e4b92ff6c42c3746d8a24e",
-      "gate": "guards+core-fmt+clippy+test",
-      "duration": "257.8s",
-      "touches_ui": false,
-      "summary": "已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_path 防同秒覆写并保留目录非软链及 0o600 原子写入守卫；按 TDD 先红后绿补齐 7 个模块的同秒重复导出与软链跳过单测。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings 与 cargo test --locked -p appcycle-core（501 passed; 0 failed），并提交导出且校验隔离 bundle（cae4b1b063414aa83a8fa8e7e628c6c14cc8068f）。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "cli-apps-inventory-and-inspect-01",
-      "slug": "cli-apps-inventory-and-inspect",
-      "title": "无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`)",
-      "commit_sha": "ad2aaeead1dbafdfe6ce11ee7a5b4c4a821e286e",
-      "gate": "guards+check.sh",
-      "duration": "738.3s",
-      "touches_ui": false,
-      "summary": "已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 name > 唯一包含匹配，含多候选双语报错）及深度检视聚合与双语 Markdown/CSV 导出（AppDeepInspectPayload、build_app_deep_inspect、format_app_deep_inspect_markdown，复用 format_apps_inventory_markdown 与 format_apps_inventory_csv）；在 src/cli_apps.rs 与 src/cli.rs 接入 `appcycle apps` 与 `appcycle apps inspect <target> [--security]`，覆盖互斥格式校验、枚举/整数参数校验与终端输出消毒，并全部通过 fmt、verify_guards、workspace clippy (-D warnings)、appcycle-core 499 项单测及 appcycle bin cli 42 项单测，已导出并校验隔离 git bundle。",
-      "ui_qa_views": []
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -1296,7 +1265,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`22`
+- **最近完成轮次**：`23`
 - **已交付项数**：`69`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -1581,3 +1550,4 @@ LEDGER_STATE_END -->
 | R20 | 3 | PASS: Batch #17 Zero-Hijack 视觉快检全部通过（4/4 PASS，exit_code=0，无残留隔离进程）：discover_zh_dark.png PASS (visual_craft=3.10, exit_code=0)；discover_en_light.png PASS (visual | 60 | `2026-12-31T23:29:28+08:00` |
 | R21 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 63 | `2026-12-31T23:42:12+08:00` |
 | R22 | 3 | PASS: Batch #18 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃/白屏/遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visu | 66 | `2026-12-31T23:50:23+08:00` |
+| R23 | 3 | PASS: Batch #19 Zero-Hijack 视觉快检全部 PASS（4/4，均无崩溃、白屏、遮挡或文字裁切，隔离进程已全部清理）： - runtime_dark_zh (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual | 69 | `2026-12-31T23:56:15+08:00` |
