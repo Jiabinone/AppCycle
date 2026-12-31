@@ -337,6 +337,19 @@
       "touches_ui": false,
       "summary": "已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cleanup_plan 与 format_cleanup_plan_markdown，并在 cleanup.rs 重导出；在 src/cli_clean.rs 与 src/cli.rs 接入无头 CLI 子命令 `appcycle clean`（支持 --kind、--all、--limit、--apply、--yes、--json、--markdown 与安全护栏），所有护栏、clippy 与定向单测均通过并导出已校验的隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "runtime-focus-freeze-and-process-inspector-01",
+      "slug": "runtime-focus-freeze-and-process-inspector",
+      "title": "运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器",
+      "commit_sha": "b6163a85a9ab504ed69e9338639b8d1d7684d93c",
+      "gate": "guards+check.sh",
+      "duration": "311.7s",
+      "touches_ui": true,
+      "summary": "完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 4 项单元测试）并在 runtime.rs 导出；新增 src/views/runtime_page/focus_freeze.rs 并在 runtime_page.rs 工具栏及 runtime_family_row.rs 子进程明细行接入双语 UI 与 2 项单元测试；全部格式、护栏、clippy 及定向单元测试通过，并已提交导出至隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -416,7 +429,9 @@
     "[updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。",
     "[updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。",
     "[cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。",
-    "[cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。"
+    "[cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。",
+    "[runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。",
+    "[runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。"
   ],
   "rounds": [
     {
@@ -485,7 +500,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "updates-changelog-preview-and-restore-all-01",
@@ -510,6 +525,19 @@
       "touches_ui": false,
       "summary": "已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cleanup_plan 与 format_cleanup_plan_markdown，并在 cleanup.rs 重导出；在 src/cli_clean.rs 与 src/cli.rs 接入无头 CLI 子命令 `appcycle clean`（支持 --kind、--all、--limit、--apply、--yes、--json、--markdown 与安全护栏），所有护栏、clippy 与定向单测均通过并导出已校验的隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "runtime-focus-freeze-and-process-inspector-01",
+      "slug": "runtime-focus-freeze-and-process-inspector",
+      "title": "运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器",
+      "commit_sha": "b6163a85a9ab504ed69e9338639b8d1d7684d93c",
+      "gate": "guards+check.sh",
+      "duration": "311.7s",
+      "touches_ui": true,
+      "summary": "完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 4 项单元测试）并在 runtime.rs 导出；新增 src/views/runtime_page/focus_freeze.rs 并在 runtime_page.rs 工具栏及 runtime_family_row.rs 子进程明细行接入双语 UI 与 2 项单元测试；全部格式、护栏、clippy 及定向单元测试通过，并已提交导出至隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -525,6 +553,19 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "runtime-focus-freeze-and-process-inspector-01",
+      "slug": "runtime-focus-freeze-and-process-inspector",
+      "title": "运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器",
+      "commit_sha": "b6163a85a9ab504ed69e9338639b8d1d7684d93c",
+      "gate": "guards+check.sh",
+      "duration": "311.7s",
+      "touches_ui": true,
+      "summary": "完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 4 项单元测试）并在 runtime.rs 导出；新增 src/views/runtime_page/focus_freeze.rs 并在 runtime_page.rs 工具栏及 runtime_family_row.rs 子进程明细行接入双语 UI 与 2 项单元测试；全部格式、护栏、clippy 及定向单元测试通过，并已提交导出至隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ]
 }
@@ -535,10 +576,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`8`
-- **已交付项数**：`26`
+- **已交付项数**：`27`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`68`
+- **待收官清零挂账数**：`70`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -569,6 +610,7 @@ LEDGER_STATE_END -->
 | 24 | `brew-services-diagnostics-and-logs-01` | Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制 | `3ee92144` | guards+check.sh | 252.3s | 完成 Homebrew 后台服务 plist 诊断、尾部日志限流直览与 Markdown 诊断单复制：在 crates/appcycle-core/src/brew_manage/diagnostics.rs 实现安全 plist 解析（复用 plist_safe）、8 KiB / 40 行限流与拒绝符号链接/FIFO 的尾部日志读取、控制字符净化及双语 Markdown/控制台格式化；在 src |
 | 25 | `updates-changelog-preview-and-restore-all-01` | 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复 | `2dfee108` | guards+check.sh | 286.3s | 已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、 |
 | 26 | `cli-clean-automation-01` | 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环 | `5d1df89d` | guards+check.sh | 337.4s | 已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cle |
+| 27 | `runtime-focus-freeze-and-process-inspector-01` | 运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器 | `b6163a85` | guards+check.sh | 311.7s | 完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -639,6 +681,8 @@ LEDGER_STATE_END -->
 66. [updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。
 67. [cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。
 68. [cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。
+69. [runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。
+70. [runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
