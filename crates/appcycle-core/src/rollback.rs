@@ -13,6 +13,13 @@ use crate::fs_utils::{
     dir_size_bounded, home_dir, now_timestamp_label, write_file_atomic_nofollow,
 };
 
+#[path = "rollback/vault.rs"]
+mod vault;
+pub use vault::{
+    RollbackPruneReport, RollbackVaultSummary, is_orphan_rollback, prune_rollback_snapshots,
+    select_prunable_rollbacks, summarize_rollback_vault,
+};
+
 const MAX_SNAPSHOTS_PER_APP: usize = 3;
 const MAX_META_JSON_BYTES: u64 = 256 * 1024;
 static SNAP_SEQ: AtomicU64 = AtomicU64::new(1);

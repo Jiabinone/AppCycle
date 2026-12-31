@@ -108,6 +108,10 @@ impl AppCycleView {
                         && !this.roadmap.storage_trend.loaded_once
                     {
                         this.trigger_load_storage_trend(cx);
+                    } else if target == HistorySubTab::Rollbacks
+                        && !this.roadmap.rollback_vault.loaded_once
+                    {
+                        this.trigger_load_rollback_vault(cx);
                     }
                     cx.notify();
                 }))
@@ -126,6 +130,11 @@ impl AppCycleView {
                 "hist-sub-trend",
                 HistorySubTab::StorageTrend,
                 pick_for(loc, "空间增长趋势", "Storage Trend"),
+            ))
+            .child(tab(
+                "hist-sub-rollbacks",
+                HistorySubTab::Rollbacks,
+                pick_for(loc, "回滚快照", "Rollbacks"),
             ))
     }
 
@@ -153,6 +162,29 @@ impl AppCycleView {
                 ))
                 .child(self.render_history_sub_tabs(cx))
                 .child(self.render_storage_trend_view(cx))
+                .into_any_element();
+        }
+        if self.roadmap.history_tab == HistorySubTab::Rollbacks {
+            return div()
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(section_header(
+                    pick_for(loc, "回滚保险箱", "Rollback Vault"),
+                    pick_for(
+                        loc,
+                        "集中总览全机 APFS 更新快照，支持一键恢复旧版本与批量清理过期或孤儿快照",
+                        "Inspect all APFS update rollback snapshots, restore prior versions, and prune redundant backups",
+                    )
+                    .into(),
+                    None,
+                    p,
+                ))
+                .child(self.render_history_sub_tabs(cx))
+                .child(self.render_rollback_vault_view(cx))
                 .into_any_element();
         }
 

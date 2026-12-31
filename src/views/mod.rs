@@ -28,6 +28,7 @@ pub mod purge_view;
 pub mod reset_modal;
 pub mod roadmap_confirm;
 pub mod roadmap_state;
+pub mod rollback_vault_view;
 pub mod runtime_family_row;
 pub mod runtime_page;
 pub mod runtime_ports_orphans;

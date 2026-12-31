@@ -31,6 +31,7 @@ pub(crate) enum HistorySubTab {
     #[default]
     Activity,
     StorageTrend,
+    Rollbacks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -189,6 +190,14 @@ pub(crate) struct StorageTrendUiState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub(crate) struct RollbackVaultUiState {
+    pub(crate) loading: bool,
+    pub(crate) busy: bool,
+    pub(crate) loaded_once: bool,
+    pub(crate) snapshots: Vec<RollbackSnapshot>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct SecurityAuditUiState {
     pub(crate) loading: bool,
     pub(crate) scanned_once: bool,
@@ -222,6 +231,11 @@ pub(crate) enum PendingRoadmapConfirm {
     ClearStorageBaselines {
         count: usize,
     },
+    PruneRollbacks {
+        count: usize,
+        total_bytes: u64,
+    },
+    RestoreRollbackVault(RollbackSnapshot),
     BrewUninstall {
         name: String,
         is_cask: bool,
@@ -272,6 +286,7 @@ pub(crate) struct RoadmapUiState {
     pub(crate) large_files: LargeFilesUiState,
     pub(crate) apfs_snapshots: ApfsSnapshotsUiState,
     pub(crate) storage_trend: StorageTrendUiState,
+    pub(crate) rollback_vault: RollbackVaultUiState,
     pub(crate) security_audit: SecurityAuditUiState,
 
     pub(crate) security_profiles: HashMap<String, AppSecurityProfile>,

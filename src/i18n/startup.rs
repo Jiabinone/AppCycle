@@ -560,6 +560,12 @@ pub fn confirm_modal_copy(
             .into();
             (title, desc, pick_for(loc, "确认清空", "Clear Baselines"), true)
         }
+        PendingRoadmapConfirm::PruneRollbacks { count, total_bytes } => {
+            crate::views::roadmap_confirm::confirm_prune_rollbacks_copy(loc, *count, *total_bytes)
+        }
+        PendingRoadmapConfirm::RestoreRollbackVault(snap) => {
+            crate::views::roadmap_confirm::confirm_restore_rollback_copy(loc, snap)
+        }
         PendingRoadmapConfirm::BrewUninstall { name, is_cask } => {
             let kind = if *is_cask { "Cask" } else { "Formula" };
             let flag = if *is_cask { "--cask" } else { "--formula" };

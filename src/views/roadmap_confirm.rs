@@ -5,6 +5,8 @@ use appcycle_core::admin_session::{
     admin_session_remaining_secs, cleanup_expired_admin_session, lock_admin_session,
 };
 use appcycle_core::extensions::{remove_standalone_extension, scan_all_extensions};
+use appcycle_core::format_size;
+use appcycle_core::rollback::RollbackSnapshot;
 use appcycle_core::security_profile::TccService;
 use appcycle_core::startup::{remove_startup_items_batch, scan_startup_items};
 use gpui::{
@@ -518,6 +520,12 @@ impl AppCycleView {
                                             } => {
                                                 this.execute_clear_storage_baselines(cx);
                                             }
+                                            PendingRoadmapConfirm::PruneRollbacks { .. } => {
+                                                this.execute_prune_rollback_vault(cx);
+                                            }
+                                            PendingRoadmapConfirm::RestoreRollbackVault(snap) => {
+                                                this.execute_restore_rollback_vault(snap, cx);
+                                            }
                                             PendingRoadmapConfirm::BrewUninstall {
                                                 name,
                                                 is_cask,
@@ -573,4 +581,60 @@ impl AppCycleView {
             )
             .into_any_element()
     }
+}
+
+pub(crate) fn confirm_prune_rollbacks_copy(
+    loc: Locale,
+    count: usize,
+    total_bytes: u64,
+) -> (String, String, &'static str, bool) {
+    let size_text = format_size(total_bytes);
+    let title = match loc {
+        Locale::ZhHans => format!("确认清理 {count} 份冗余回滚快照？"),
+        Locale::En => format!(
+            "Prune {count} redundant rollback {}?",
+            if count == 1 { "snapshot" } else { "snapshots" }
+        ),
+    };
+    let desc = match loc {
+        Locale::ZhHans => format!(
+            "将永久删除这些旧版与孤儿快照并释放约 {size_text}（每款仍在机应用保留最新 1 份，已卸载应用的快照会全部清除），此操作不可撤销。"
+        ),
+        Locale::En => format!(
+            "Permanently deletes redundant snapshots freeing ~{size_text} (keeps the latest 1 per installed app and removes all snapshots for uninstalled apps). This cannot be undone."
+        ),
+    };
+    (
+        title,
+        desc,
+        pick_for(loc, "确认清理", "Prune Snapshots"),
+        true,
+    )
+}
+
+pub(crate) fn confirm_restore_rollback_copy(
+    loc: Locale,
+    snap: &RollbackSnapshot,
+) -> (String, String, &'static str, bool) {
+    let size_text = format_size(snap.size_bytes);
+    let title = match loc {
+        Locale::ZhHans => format!("确认将 {} 恢复到 v{}？", snap.app_name, snap.version),
+        Locale::En => format!("Restore {} to v{}?", snap.app_name, snap.version),
+    };
+    let desc = match loc {
+        Locale::ZhHans => format!(
+            "将校验快照签名与 CDHash（{} · {size_text}）并原子替换 {}。若该应用正在运行，建议先退出后再恢复。",
+            snap.created_label, snap.original_path
+        ),
+        Locale::En => format!(
+            "Verifies snapshot signature & CDHash ({} · {size_text}) and atomically replaces {}. Quit the app first if it is currently running.",
+            snap.created_label, snap.original_path
+        ),
+    };
+    (
+        title,
+        desc,
+        pick_for(loc, "确认恢复", "Restore Version"),
+        true,
+    )
 }
