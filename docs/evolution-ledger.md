@@ -207,7 +207,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "updates-report-and-batch-toolchain-01",
@@ -223,47 +223,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "runtime-ports-open-and-export-01",
-      "slug": "runtime-ports-open-and-export",
-      "title": "本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览",
-      "commit_sha": "1ab3ee01cdcd65289200d696ec67703d42814420",
-      "gate": "guards+check.sh",
-      "duration": "276.2s",
-      "touches_ui": true,
-      "summary": "已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports_json（0o600 原子防软链写盘）及 3 项单元测试，并在 runtime.rs 做 1 行最小重导出；2) 新建 src/views/runtime_ports_extra.rs 并接入 src/views/runtime_ports_orphans.rs，实现端口雷达顶部「复制 Markdown / 导出 JSON」与单行安全「打开」浏览器直达（/usr/bin/open + http/https 白名单校验）及单元测试；3) 在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 实现托盘活跃监听端口快览条（优先展示最多 3 个常见开发 TCP 端口芯片，点击直达端口雷达并自动填入端口过滤，右侧直达「端口雷达 →」）及排序/截断单测。所有文件均 ≤ 800 行，verify_guards、cargo fmt、workspace clippy --no-deps -- -D warnings 全部通过。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "apfs-snapshot-create-and-export-01",
-      "slug": "apfs-snapshot-create-and-export",
-      "title": "APFS 本地快照一键创建与 Markdown/JSON 审计导出",
-      "commit_sha": "95d8c81a3a37299a8ed3ba1edca7dc542ffd84d4",
-      "gate": "guards+check.sh",
-      "duration": "286.5s",
-      "touches_ui": true,
-      "summary": "完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出及 ApfsSnapshotCreateOutput；在 GUI APFS 快照视图与 i18n 中新增「创建快照」「复制 Markdown」「导出 JSON」动作并记录 HistoryKind::Config 与 Toast；扩展 CLI `appcycle snapshots [--create] [--json]` 与帮助文案；全部改动严格限定于 owned_paths，所有文件 <= 800 行且生产代码零 unwrap/expect/panic!/xattr，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "updates-report-and-batch-toolchain-01",
-      "slug": "updates-report-and-batch-toolchain",
-      "title": "软件更新中心待更新报告导出与开发工具链批量升级",
-      "commit_sha": "3b8d20984273785b7636b90c66c92159c900d0d2",
-      "gate": "guards+check.sh",
-      "duration": "383.7s",
-      "touches_ui": true,
-      "summary": "已完成 updates-report-and-batch-toolchain-01：新增 crates/appcycle-core/src/updates_report.rs（Markdown 分组报告、0o600 原子 JSON 导出、防注入与去重的工具链终端升级命令生成），在 src/views/updates_actions.rs 与 updates_page.rs 接入复制清单、导出 JSON、复制工具链命令及串行批量升级工具链能力，并完成 src/i18n/updates.rs 中英双语文案对齐；提交 commit 81544c25ca8a056d838ed78199497d239c91f8a6 并导出验证通过隔离 bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
