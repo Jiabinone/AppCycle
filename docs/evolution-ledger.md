@@ -746,6 +746,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "extensions-pluginkit-toggle-and-orphan-batch-01",
+      "slug": "extensions-pluginkit-toggle-and-orphan-batch",
+      "title": "系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理",
+      "commit_sha": "974e7feaa08534530ef1dde5aa3026f736756574",
+      "gate": "guards+check.sh",
+      "duration": "357.4s",
+      "touches_ui": true,
+      "summary": "完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅限 ~/Library/QuickLook、~/Library/Spotlight、~/Library/Input Methods 直接子项，复用 remove_standalone_extension 移入废纸篓）；在 src/views/extensions_view/ops_ui.rs 实现 thread_local! 状态机、AppPlugin 行尾一键启停按钮、工具栏「批量清理用户孤儿 (N)」入口与内联确认提示条（含前 5 项预览与双语文案），并在 extensions_view.rs 完成 7 行最小接线；所有单测、clippy、verify_guards.sh、fmt 检查及隔离 bundle 导出验证均已通过。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ],
   "blacklist": [
@@ -904,7 +917,9 @@
     "[discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。",
     "[discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。",
     "[brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。",
-    "[brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。"
+    "[brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。",
+    "[extensions-pluginkit-toggle-and-orphan-batch-01] 隔离分支按契约未执行 scripts/bundle.sh 与 Zero-Hijack peekaboo 视觉截图，需合入主仓后统一查验 --nav startup（系统扩展页）在中英文及深浅色模式下的按钮对齐与内联确认条排版。",
+    "[extensions-pluginkit-toggle-and-orphan-batch-01] 单元测试已覆盖 pluginkit 标识符校验/拦截分支与候选筛选/去重/缺失失败分类；真实 /usr/bin/pluginkit -e 启停及真实用户目录孤儿扩展移入废纸篓流程未在隔离单测中触发实机副作用。"
   ],
   "rounds": [
     {
@@ -1061,7 +1076,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "brew-hub-tap-and-cleanup-preview-01",
@@ -1074,6 +1089,19 @@
       "summary": "完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run --prune=all 解析预演（上限 200 条并保留真实总数）；在桌面端 src/views/brew_hub_view/tap_cleanup.rs 实现官方/第三方徽章、GitHub 直达、复制 Tap 名、行内二次确认 Untap（含 HistoryKind::Uninstall 写入与刷新）以及缓存清理干跑预演按钮与内联卡片；通过 fmt、verify_guards、workspace clippy (--no-deps -D warnings)、appcycle tap_cleanup 单测与 appcycle-core 全量 460 项单测，已提交并导出验证隔离 bundle。",
       "ui_qa_views": [
         "--nav discover"
+      ]
+    },
+    {
+      "id": "extensions-pluginkit-toggle-and-orphan-batch-01",
+      "slug": "extensions-pluginkit-toggle-and-orphan-batch",
+      "title": "系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理",
+      "commit_sha": "974e7feaa08534530ef1dde5aa3026f736756574",
+      "gate": "guards+check.sh",
+      "duration": "357.4s",
+      "touches_ui": true,
+      "summary": "完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅限 ~/Library/QuickLook、~/Library/Spotlight、~/Library/Input Methods 直接子项，复用 remove_standalone_extension 移入废纸篓）；在 src/views/extensions_view/ops_ui.rs 实现 thread_local! 状态机、AppPlugin 行尾一键启停按钮、工具栏「批量清理用户孤儿 (N)」入口与内联确认提示条（含前 5 项预览与双语文案），并在 extensions_view.rs 完成 7 行最小接线；所有单测、clippy、verify_guards.sh、fmt 检查及隔离 bundle 导出验证均已通过。",
+      "ui_qa_views": [
+        "--nav startup"
       ]
     }
   ],
@@ -1103,6 +1131,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "extensions-pluginkit-toggle-and-orphan-batch-01",
+      "slug": "extensions-pluginkit-toggle-and-orphan-batch",
+      "title": "系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理",
+      "commit_sha": "974e7feaa08534530ef1dde5aa3026f736756574",
+      "gate": "guards+check.sh",
+      "duration": "357.4s",
+      "touches_ui": true,
+      "summary": "完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅限 ~/Library/QuickLook、~/Library/Spotlight、~/Library/Input Methods 直接子项，复用 remove_standalone_extension 移入废纸篓）；在 src/views/extensions_view/ops_ui.rs 实现 thread_local! 状态机、AppPlugin 行尾一键启停按钮、工具栏「批量清理用户孤儿 (N)」入口与内联确认提示条（含前 5 项预览与双语文案），并在 extensions_view.rs 完成 7 行最小接线；所有单测、clippy、verify_guards.sh、fmt 检查及隔离 bundle 导出验证均已通过。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ]
 }
@@ -1113,10 +1154,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`19`
-- **已交付项数**：`58`
+- **已交付项数**：`59`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`147`
+- **待收官清零挂账数**：`149`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1179,6 +1220,7 @@ LEDGER_STATE_END -->
 | 56 | `app-capabilities-schemes-inspector-01` | 应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型 | `f26b736f` | guards+check.sh | 289.0s | 已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundOnly、URL Schemes 去重保序 |
 | 57 | `discover-preinstall-preview-drawer-01` | 应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制 | `081bcb26` | guards+check.sh | 350.7s | 已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。 |
 | 58 | `brew-hub-tap-and-cleanup-preview-01` | Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演 | `cd65b1e3` | guards+check.sh | 316.2s | 完成 Homebrew 控制台第三方 Tap 仓库管理与缓存清理干跑预演（brew-hub-tap-and-cleanup-preview-01）：在 appcycle-core::brew_manage::tap_cleanup 实现严格两段式 Tap 校验、官方核心源识别、GitHub URL 推导、防注入安全 untap_brew_repo 与 brew cleanup --dry-run  |
+| 59 | `extensions-pluginkit-toggle-and-orphan-batch-01` | 系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理 | `974e7fea` | guards+check.sh | 357.4s | 完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1328,6 +1370,8 @@ LEDGER_STATE_END -->
 145. [discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。
 146. [brew-hub-tap-and-cleanup-preview-01] 主仓合入后需执行 Zero-Hijack 视觉快检（`--nav discover` 切至 Homebrew 控制台，核验中英文深浅色模式下的 Taps 行徽章/按钮与缓存清理干跑预演卡片排版）以及全量 `--bin appcycle` 测试。
 147. [brew-hub-tap-and-cleanup-preview-01] 由于移除了旧弹窗确认路径 `PendingRoadmapConfirm::BrewUntap` 与 `render_brew_taps_rows` 以满足 `-D warnings` 零死代码门禁，并发合入时请留意 `src/views/brew_hub_extra.rs`、`src/i18n/brew.rs`、`src/views/roadmap_state.rs`、`src/views/roadmap_confirm.rs` 与 `src/i18n/startup.rs` 的最小清理 diff。
+148. [extensions-pluginkit-toggle-and-orphan-batch-01] 隔离分支按契约未执行 scripts/bundle.sh 与 Zero-Hijack peekaboo 视觉截图，需合入主仓后统一查验 --nav startup（系统扩展页）在中英文及深浅色模式下的按钮对齐与内联确认条排版。
+149. [extensions-pluginkit-toggle-and-orphan-batch-01] 单元测试已覆盖 pluginkit 标识符校验/拦截分支与候选筛选/去重/缺失失败分类；真实 /usr/bin/pluginkit -e 启停及真实用户目录孤儿扩展移入废纸篓流程未在隔离单测中触发实机副作用。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
