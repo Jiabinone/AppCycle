@@ -884,6 +884,19 @@
       "touches_ui": false,
       "summary": "已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 name > 唯一包含匹配，含多候选双语报错）及深度检视聚合与双语 Markdown/CSV 导出（AppDeepInspectPayload、build_app_deep_inspect、format_app_deep_inspect_markdown，复用 format_apps_inventory_markdown 与 format_apps_inventory_csv）；在 src/cli_apps.rs 与 src/cli.rs 接入 `appcycle apps` 与 `appcycle apps inspect <target> [--security]`，覆盖互斥格式校验、枚举/整数参数校验与终端输出消毒，并全部通过 fmt、verify_guards、workspace clippy (-D warnings)、appcycle-core 499 项单测及 appcycle bin cli 42 项单测，已导出并校验隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "runtime-memory-cpu-telemetry-sparklines-01",
+      "slug": "runtime-memory-cpu-telemetry-sparklines",
+      "title": "运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯",
+      "commit_sha": "e6080f35528b9891d9a9dbb87e8bc96a194ff0cb",
+      "gate": "guards+check.sh",
+      "duration": "327.5s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一键复制 Markdown 趋势按钮（telemetry_sparkline.rs / runtime_page.rs）。全项 guard、workspace clippy、telemetry_sparkline 与 appcycle-core 全部单测均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -1066,7 +1079,9 @@
     "[core-export-helpers-unify-and-dedup-01] extensions_clean/report.rs 保留了含 sanitize_terminal_text 终端安全清洗的私有 sanitize_md_cell，未与 escape_markdown_cell 强行合并以免削弱控制字符/ANSI 过滤。",
     "[core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。",
     "[cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。",
-    "[cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。"
+    "[cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。",
+    "[runtime-memory-cpu-telemetry-sparklines-01] 合入主仓后需通过 Zero-Hijack 视觉快检（--nav runtime 在 zh-Hans/en 与 dark/light 下）核验三联卡 Sparkline 柱状对齐、活跃负载卡「复制趋势」与「恢复全部冻结」并存时的截断表现。",
+    "[runtime-memory-cpu-telemetry-sparklines-01] 若后续需要更细粒度的时间轴回溯，可在 TelemetryPoint 或交互层补充悬停 Tooltip 展示单柱采样时间戳与瞬时数值。"
   ],
   "rounds": [
     {
@@ -1255,9 +1270,37 @@
     }
   ],
   "cleanup_batches_done": 7,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "runtime-memory-cpu-telemetry-sparklines-01",
+      "slug": "runtime-memory-cpu-telemetry-sparklines",
+      "title": "运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯",
+      "commit_sha": "e6080f35528b9891d9a9dbb87e8bc96a194ff0cb",
+      "gate": "guards+check.sh",
+      "duration": "327.5s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一键复制 Markdown 趋势按钮（telemetry_sparkline.rs / runtime_page.rs）。全项 guard、workspace clippy、telemetry_sparkline 与 appcycle-core 全部单测均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "runtime-memory-cpu-telemetry-sparklines-01",
+      "slug": "runtime-memory-cpu-telemetry-sparklines",
+      "title": "运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯",
+      "commit_sha": "e6080f35528b9891d9a9dbb87e8bc96a194ff0cb",
+      "gate": "guards+check.sh",
+      "duration": "327.5s",
+      "touches_ui": true,
+      "summary": "已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一键复制 Markdown 趋势按钮（telemetry_sparkline.rs / runtime_page.rs）。全项 guard、workspace clippy、telemetry_sparkline 与 appcycle-core 全部单测均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1266,10 +1309,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`23`
-- **已交付项数**：`69`
+- **已交付项数**：`70`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`171`
+- **待收官清零挂账数**：`173`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1343,6 +1386,7 @@ LEDGER_STATE_END -->
 | 67 | `ui-modularize-esc-consistency-and-palette-01` | UI 红线拆分、弹窗 Esc 状态一致性与命令面板直达补齐 | `ff9852b2` | guards+check.sh | 246.6s | 已完成单票 ui-modularize-esc-consistency-and-palette-01：将 inspector_drawer.rs 单元测试拆至 inspector_drawer_tests.rs（主文件降至 683 行）；修复 search_input.rs 中 Esc 关闭重置弹窗（同步重置 ResetModalUiState 且在 busy 时拦截关闭）与换机迁移弹窗（同步调用 |
 | 68 | `core-export-helpers-unify-and-dedup-01` | 核心层导出辅助收敛与全量防同秒覆写加固 | `876d69e5` | guards+core-fmt+clippy+test | 257.8s | 已完成 core-export-helpers-unify-and-dedup-01：移除 7 个 core 导出模块中的私有重复 Markdown 转义与本地时间戳实现，统一收敛至 crate::fs_utils::{escape_markdown_cell, compact_local_timestamp_now}；全量接入 crate::fs_utils::unique_export_pat |
 | 69 | `cli-apps-inventory-and-inspect-01` | 无头 CLI 应用资产多维盘点与深度检视子命令 (`appcycle apps`) | `ad2aaeea` | guards+check.sh | 738.3s | 已完成单票 cli-apps-inventory-and-inspect-01：在 crates/appcycle-core/src/scanner/cli_query.rs 实现多维筛选/排序/截断（AppArchFilter、AppListSort、AppListQuery、query_apps）、确定性目标解析（resolve_app_target，精确 bundle_id > 精确 nam |
+| 70 | `runtime-memory-cpu-telemetry-sparklines-01` | 运行监控实时内存/Swap/CPU 趋势迷你图（Sparklines）与峰值回溯 | `e6080f35` | guards+check.sh | 327.5s | 已完成 runtime-memory-cpu-telemetry-sparklines-01：在 appcycle-core 新增 36 点环形采样缓冲与抗抖动趋势统计引擎（telemetry_history.rs），在运行监控刷新与待机内存探针路径接入采样记录（runtime_actions.rs），并在运行监控三联态势卡接入纯 GPUI 22px 微柱状 Sparkline、峰值/趋势脚标与一 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1516,6 +1560,8 @@ LEDGER_STATE_END -->
 169. [core-export-helpers-unify-and-dedup-01] 7 个导出模块中各自重复的 ensure_export_dir / ensure_real_export_dir 目录非软链校验逻辑，后续可考虑进一步收敛至 fs_utils。
 170. [cli-apps-inventory-and-inspect-01] 合入主仓后，可在 src/i18n/cli.rs 的 help_text 中补充 `appcycle apps` / `appcycle apps inspect` 用法说明，并在 src/cli.rs 的 help_text_switches_between_locales_and_lists_core_commands 单测中同步校验（本票按契约未触碰被在途票占用的 src/i18n/cli.rs）。
 171. [cli-apps-inventory-and-inspect-01] 合入主仓后按统一流程补充全量 `./scripts/check.sh` 与无头 CLI 实机烟测（如 `appcycle apps --sort size --limit 5 --markdown` 与 `appcycle apps inspect <target> --security --json`）。
+172. [runtime-memory-cpu-telemetry-sparklines-01] 合入主仓后需通过 Zero-Hijack 视觉快检（--nav runtime 在 zh-Hans/en 与 dark/light 下）核验三联卡 Sparkline 柱状对齐、活跃负载卡「复制趋势」与「恢复全部冻结」并存时的截断表现。
+173. [runtime-memory-cpu-telemetry-sparklines-01] 若后续需要更细粒度的时间轴回溯，可在 TelemetryPoint 或交互层补充悬停 Tooltip 展示单柱采样时间戳与瞬时数值。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
