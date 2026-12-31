@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 2,
+  "last_completed_round": 3,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -180,51 +180,19 @@
       "visual_qa": "MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overlap_or_clip=0.803), visual_cr",
       "delivered_total": 6,
       "at": "2026-12-31T20:44:37+08:00"
+    },
+    {
+      "round": 3,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）：\n1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exit_code=0\n2. discover_en_li",
+      "delivered_total": 9,
+      "at": "2026-12-31T20:53:33+08:00"
     }
   ],
   "cleanup_batches_done": 0,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "space-lens-custom-folder-export-01",
-      "slug": "space-lens-custom-folder-export",
-      "title": "空间透视升级：原生任意目录选择、上级导航与目录占用 Markdown 导出",
-      "commit_sha": "b0e376d5470e243acab210ce90e57ee7d6768946",
-      "gate": "guards+check.sh",
-      "duration": "254.7s",
-      "touches_ui": true,
-      "summary": "已完成单票 space-lens-custom-folder-export-01：在 crates/appcycle-core/src/space_lens.rs（657 行）新增 parent_space_root、format_space_snapshot_markdown、export_space_snapshot_markdown_to_dir 与 export_space_snapshot_markdown（0o600 原子写入并拒绝符号链接目录/文件）及对应单测；在 src/views/space_lens_view.rs（668 行）接入原生目录选择、↑ 上级导航、当前根目录 Finder 定位、复制清单 (MD) 与导出 MD 按钮（中英双语对齐）。已完成 verify_guards.sh、cargo fmt、workspace clippy、space_lens 核心单测与 appcycle 二进制单测，并提交导出增量 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "runtime-ports-open-and-export-01",
-      "slug": "runtime-ports-open-and-export",
-      "title": "本地端口雷达「浏览器直达 + 报告导出」与托盘活跃端口快览",
-      "commit_sha": "1ab3ee01cdcd65289200d696ec67703d42814420",
-      "gate": "guards+check.sh",
-      "duration": "276.2s",
-      "touches_ui": true,
-      "summary": "已完成单票 runtime-ports-open-and-export-01（commit 4e8d8e7fa7da9ef56e5873b906efb1c5bde5528a，已导出并校验 bundle）：1) 在 crates/appcycle-core/src/proc_ports.rs 实现 port_browser_url、format_ports_markdown、export_ports_json（0o600 原子防软链写盘）及 3 项单元测试，并在 runtime.rs 做 1 行最小重导出；2) 新建 src/views/runtime_ports_extra.rs 并接入 src/views/runtime_ports_orphans.rs，实现端口雷达顶部「复制 Markdown / 导出 JSON」与单行安全「打开」浏览器直达（/usr/bin/open + http/https 白名单校验）及单元测试；3) 在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 实现托盘活跃监听端口快览条（优先展示最多 3 个常见开发 TCP 端口芯片，点击直达端口雷达并自动填入端口过滤，右侧直达「端口雷达 →」）及排序/截断单测。所有文件均 ≤ 800 行，verify_guards、cargo fmt、workspace clippy --no-deps -- -D warnings 全部通过。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "apfs-snapshot-create-and-export-01",
-      "slug": "apfs-snapshot-create-and-export",
-      "title": "APFS 本地快照一键创建与 Markdown/JSON 审计导出",
-      "commit_sha": "95d8c81a3a37299a8ed3ba1edca7dc542ffd84d4",
-      "gate": "guards+check.sh",
-      "duration": "286.5s",
-      "touches_ui": true,
-      "summary": "完成单票 apfs-snapshot-create-and-export-01：在 appcycle-core 中实现 parse_created_snapshot_date 与 create_local_apfs_snapshot，新增独立子模块 apfs_snapshots_report.rs 实现中英双语 Markdown 审计清单与 ~/Downloads 原子 0o600 JSON 导出及 ApfsSnapshotCreateOutput；在 GUI APFS 快照视图与 i18n 中新增「创建快照」「复制 Markdown」「导出 JSON」动作并记录 HistoryKind::Config 与 Toast；扩展 CLI `appcycle snapshots [--create] [--json]` 与帮助文案；全部改动严格限定于 owned_paths，所有文件 <= 800 行且生产代码零 unwrap/expect/panic!/xattr，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "runtime-ports-open-and-export-01",
@@ -260,7 +228,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`2`
+- **最近完成轮次**：`3`
 - **已交付项数**：`9`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -324,3 +292,4 @@ LEDGER_STATE_END -->
 | --- | --- | --- | --- | --- |
 | R1 | 3 | 累计满 3 票 UI 改动后自动触发批量快检 | 3 | `2026-12-31T20:33:37+08:00` |
 | R2 | 3 | MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overla | 6 | `2026-12-31T20:44:37+08:00` |
+| R3 | 3 | PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）： 1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exi | 9 | `2026-12-31T20:53:33+08:00` |
