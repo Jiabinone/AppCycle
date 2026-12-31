@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 4,
+  "last_completed_round": 5,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -292,51 +292,19 @@
       "visual_qa": "PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；cleanup_zh_dark.png PASS (visu",
       "delivered_total": 12,
       "at": "2026-12-31T21:01:24+08:00"
+    },
+    {
+      "round": 5,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）：\n- history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS | visual_craft=3.18 | exit_code=0\n- cleanup",
+      "delivered_total": 15,
+      "at": "2026-12-31T21:12:51+08:00"
     }
   ],
   "cleanup_batches_done": 0,
   "ui_since_last_qa": 2,
-  "pending_round_items": [
-    {
-      "id": "startup-launchd-plist-audit-and-export-01",
-      "slug": "startup-launchd-plist-audit-and-export",
-      "title": "launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出",
-      "commit_sha": "4472f69430ecb82741f175ebc8a7866140b67e60",
-      "gate": "guards+check.sh",
-      "duration": "529.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 startup-launchd-plist-audit-and-export-01：新增 crates/appcycle-core/src/startup/audit.rs（纯 Rust 安全解析 XML/Binary .plist 启动命令、RunAtLoad/KeepAlive/StartInterval、目录/日志路径与可读 XML 片段，生成单条排障卡片及全量筛选视图 Markdown 审计报告并支持 0o600 原子防软链导出至 ~/Downloads）；新增 src/i18n/startup/audit.rs 与 src/views/startup_page/audit_actions.rs 并在 startup_page.rs 接入页头「复制报告 / 导出 Markdown / 刷新状态」及行尾「复制配置 / Copy Plist」按钮；全部 6 个定向单测（5 个 startup::audit + 1 个 i18n）、workspace clippy（0 警告）、cargo fmt 与 verify_guards.sh 均已通过，已提交并导出验证通过的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav startup"
-      ]
-    },
-    {
-      "id": "runtime-snapshot-report-and-cli-export-01",
-      "slug": "runtime-snapshot-report-and-cli-export",
-      "title": "运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持",
-      "commit_sha": "25aea3d02caa8f6c291b7bc8598487a414c0bd02",
-      "gate": "guards+check.sh",
-      "duration": "405.2s",
-      "touches_ui": true,
-      "summary": "完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o600 防软链原子 JSON 导出；在桌面端 runtime_page/report_actions.rs 与 runtime_page.rs 接入「复制诊断」和「导出 JSON」按钮（含操作历史与双语 Toast）；在 cli_runtime.rs 接入 `--markdown` 与 `--json` 互斥校验及单元测试。已提交 (0cf8bff5b3a3dde6f518aa0d252d6fe491570338) 并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "apps-inventory-report-and-diagnostics-01",
-      "slug": "apps-inventory-report-and-diagnostics",
-      "title": "应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制",
-      "commit_sha": "7380542a72bc7b11e0d96bc6153dbde00835a942",
-      "gate": "guards+check.sh",
-      "duration": "548.9s",
-      "touches_ui": true,
-      "summary": "Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and formula injection defense, export_apps_inventory_csv_to_dir/to_downloads with 0o600 atomic nofollow writes and symlink rejection, format_app_diagnostics_markdown with/without AppSecurityProfile), wired bilingual UI and actions in src/i18n/apps.rs, src/views/apps_page.rs, and src/views/app_detail_extra.rs. Verified cargo fmt --all -- --check, scripts/verify_guards.sh, workspace clippy --no-deps -- -D warnings, appcycle-core scanner::report (4/4) and full core suite (283/284, 1 unrelated worktree cwd test), --bin appcycle (40/40), and created/verified git bundle at /Users/jiabinfeng/.gemini/antigravity/brain/5bb40c99-564a-49d1-b097-dff91c287d23/scratch/bundles/apps-inventory-report-and-diagnostics-01.bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "runtime-snapshot-report-and-cli-export-01",
@@ -372,7 +340,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`4`
+- **最近完成轮次**：`5`
 - **已交付项数**：`15`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -462,3 +430,4 @@ LEDGER_STATE_END -->
 | R2 | 3 | MINOR: Batch #1 共抓取 4 张隔离截图并完成 decision-gate (ui-qa) 评测（无残留隔离进程）：1) history_zh_dark: PASS, visual_craft=3.20, exit_code=0；2) apps_en_dark: REJECT (layout_overla | 6 | `2026-12-31T20:44:37+08:00` |
 | R3 | 3 | PASS: Batch #2 Zero-Hijack 视觉快检全部 PASS（4/4，无残留隔离进程）： 1. discover_zh_dark (--nav discover --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.01, exi | 9 | `2026-12-31T20:53:33+08:00` |
 | R4 | 3 | PASS: Batch #3 Zero-Hijack UI 视觉快检全部 PASS（4/4，exit_code 均为 0，平均 visual_craft 3.19/4.0，已验证无残留隔离进程）：runtime_zh_dark.png PASS (visual_craft=3.03, exit_code=0)；clea | 12 | `2026-12-31T21:01:24+08:00` |
+| R5 | 3 | PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS / visual_craft=3. | 15 | `2026-12-31T21:12:51+08:00` |
