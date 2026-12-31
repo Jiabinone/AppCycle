@@ -785,6 +785,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "migration-full-stack-bundle-01",
+      "slug": "migration-full-stack-bundle",
+      "title": "换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原",
+      "commit_sha": "b6fcedfb1cab897b2727cfd1e0dbbeb5126a1ff9",
+      "gate": "guards+check.sh",
+      "duration": "407.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具链）、URL/名称幂等合并自定义源及双语 Markdown 换机手册格式化（含单元覆盖）；在 src/views/migration_bundle.rs 与 migration_modal.rs / migration_actions.rs 接入导出/导入按钮、紧凑差异摘要卡及一键还原默认应用、合并自定义源、复制换机手册操作。已通过 verify_guards.sh、cargo fmt、clippy (--workspace --no-deps -D warnings)、appcycle-core migration 定向测试（6/6 通过）及 appcycle 二进制单测（137/137 通过），并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
   "blacklist": [
@@ -949,7 +962,10 @@
     "[storage-trend-forecast-and-compare-01] 在双基线区间对比模式下，render_kpi_row 第 4 个 KPI 标题仍沿用 src/i18n/storage_trend.rs 中的「距基线时长 / Since Baseline」（未修改非 owned_paths 的 i18n 文件），已通过对比目标行右侧区间徽章明确展示旧基线到新基线的正向时间跨度。",
     "[storage-trend-forecast-and-compare-01] 未在隔离分支内执行 scripts/bundle.sh 或 peekaboo Zero-Hijack 视觉截图，需在合入主仓后由主控在 --nav history 中英文深浅色模式下做视觉复检。",
     "[system-doctor-dashboard-01] 可在后续小票中为 `⌘K` 命令面板（`command_palette_actions.rs`）补充直接打开「设置 → 健康体检」的快捷条目；因不在本票 `owned_paths` 范围内暂未修改。",
-    "[system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。"
+    "[system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。",
+    "[migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。",
+    "[migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。",
+    "[migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。"
   ],
   "rounds": [
     {
@@ -1114,7 +1130,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "system-doctor-dashboard-01",
@@ -1125,6 +1141,19 @@
       "duration": "415.8s",
       "touches_ui": true,
       "summary": "已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、`count_doctor_findings` 与 `0o600` 原子导出 `export_doctor_json_to_downloads`（并在 `doctor.rs` 挂载导出）；在桌面端新增 `SettingsSubTab::SystemDoctor` 与 `DoctorUiState`，在 `src/views/default_apps_view.rs` 和 `src/views/settings_page.rs` 完成第 4 枚设置子页签接线，并在 `src/views/doctor_view.rs` 实现异步全机体检、0–100 评分总览卡、5 维遥测指标条、严重度筛选、建议 CLI 命令一键复制、Markdown 复制、JSON 导出以及 8 类 `DoctorFixTarget` 一键跳转治理。所有文件均满足 ≤ 800 行、0 unwrap/expect/panic!/xattr 及双语对齐要求，定向单测、`clippy --workspace --all-targets --no-deps -- -D warnings`、`cargo fmt --check`、`verify_guards.sh` 全部通过，并已提交导出至已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
+    },
+    {
+      "id": "migration-full-stack-bundle-01",
+      "slug": "migration-full-stack-bundle",
+      "title": "换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原",
+      "commit_sha": "b6fcedfb1cab897b2727cfd1e0dbbeb5126a1ff9",
+      "gate": "guards+check.sh",
+      "duration": "407.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具链）、URL/名称幂等合并自定义源及双语 Markdown 换机手册格式化（含单元覆盖）；在 src/views/migration_bundle.rs 与 migration_modal.rs / migration_actions.rs 接入导出/导入按钮、紧凑差异摘要卡及一键还原默认应用、合并自定义源、复制换机手册操作。已通过 verify_guards.sh、cargo fmt、clippy (--workspace --no-deps -D warnings)、appcycle-core migration 定向测试（6/6 通过）及 appcycle 二进制单测（137/137 通过），并导出隔离 git bundle。",
       "ui_qa_views": [
         "--nav settings"
       ]
@@ -1156,6 +1185,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "migration-full-stack-bundle-01",
+      "slug": "migration-full-stack-bundle",
+      "title": "换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原",
+      "commit_sha": "b6fcedfb1cab897b2727cfd1e0dbbeb5126a1ff9",
+      "gate": "guards+check.sh",
+      "duration": "407.4s",
+      "touches_ui": true,
+      "summary": "已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具链）、URL/名称幂等合并自定义源及双语 Markdown 换机手册格式化（含单元覆盖）；在 src/views/migration_bundle.rs 与 migration_modal.rs / migration_actions.rs 接入导出/导入按钮、紧凑差异摘要卡及一键还原默认应用、合并自定义源、复制换机手册操作。已通过 verify_guards.sh、cargo fmt、clippy (--workspace --no-deps -D warnings)、appcycle-core migration 定向测试（6/6 通过）及 appcycle 二进制单测（137/137 通过），并导出隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ]
 }
@@ -1166,10 +1208,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`20`
-- **已交付项数**：`61`
+- **已交付项数**：`62`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`153`
+- **待收官清零挂账数**：`156`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1235,6 +1277,7 @@ LEDGER_STATE_END -->
 | 59 | `extensions-pluginkit-toggle-and-orphan-batch-01` | 系统扩展中心 AppPlugin 一键启停与用户级孤儿扩展批量清理 | `974e7fea` | guards+check.sh | 357.4s | 完成单票 extensions-pluginkit-toggle-and-orphan-batch-01：在 crates/appcycle-core/src/extensions_clean/ops.rs 实现 pluginkit 标识符严格校验（拦截注入与 com.apple.*）、AppPlugin 启停判定与 toggle_app_plugin、用户级孤儿扩展筛选去重与批量安全清理汇总（仅 |
 | 60 | `storage-trend-forecast-and-compare-01` | 空间增长趋势消耗速率与满盘预测及双基线区间对比 | `48ad0744` | guards+check.sh | 375.8s | 完成单票 storage-trend-forecast-and-compare-01：在 appcycle-core::storage_trend::forecast 实现日均消耗速率、满盘 ETA 与分级、Top 3 日均增速应用排序、双基线正向归一化对比与双语格式化；在桌面端 storage_trend_view 接线预测卡片与「对比目标（当前实时 / 历史基线 B）」切换器（含 thread |
 | 61 | `system-doctor-dashboard-01` | 全机健康体检可视化工作台（Settings → 健康体检）与一键跳转治理 | `da82fc6b` | guards+check.sh | 415.8s | 已完成单票 `system-doctor-dashboard-01`：在 `crates/appcycle-core/src/doctor/remediation.rs` 新增 `DoctorFixTarget`、`DoctorSeverityFilter`、`fix_target_for_finding`、`filter_doctor_findings`、`count_doctor_findin |
+| 62 | `migration-full-stack-bundle-01` | 换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原 | `b6fcedfb` | guards+check.sh | 407.4s | 已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1390,6 +1433,9 @@ LEDGER_STATE_END -->
 151. [storage-trend-forecast-and-compare-01] 未在隔离分支内执行 scripts/bundle.sh 或 peekaboo Zero-Hijack 视觉截图，需在合入主仓后由主控在 --nav history 中英文深浅色模式下做视觉复检。
 152. [system-doctor-dashboard-01] 可在后续小票中为 `⌘K` 命令面板（`command_palette_actions.rs`）补充直接打开「设置 → 健康体检」的快捷条目；因不在本票 `owned_paths` 范围内暂未修改。
 153. [system-doctor-dashboard-01] 桌面端 GPUI 视图已通过编译、clippy 与纯逻辑单测；实际 `.app` 打包及 `--nav settings` Zero-Hijack 视觉截图验收留待主控合入主仓后统一执行。
+154. [migration-full-stack-bundle-01] Esc 键在 src/search_input.rs 关闭换机弹窗时未同步调用 clear_bundle_import_state()（遵循 owned_paths 隔离未改动该文件），主仓合入后可按需补齐一致清理。
+155. [migration-full-stack-bundle-01] 按隔离分支契约未在 worker 内运行 scripts/bundle.sh 与 peekaboo 视觉验收；合入主仓后建议对换机弹窗在导出一排换行及全栈摘要卡展开状态下的 620px 最大高度排版做一次 Zero-Hijack 视觉快检。
+156. [migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
