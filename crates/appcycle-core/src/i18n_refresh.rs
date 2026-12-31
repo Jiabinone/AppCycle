@@ -120,6 +120,18 @@ pub fn relocalize_age_label(raw: &str, loc: Locale) -> String {
     raw.to_string()
 }
 
+pub fn relocalize_timestamp_label(raw: &str, loc: Locale) -> String {
+    let s = raw.trim();
+    if let Some(v) = swap_prefix(s, "今天 ", "Today ", loc)
+        .or_else(|| swap_prefix(s, "昨天 ", "Yesterday ", loc))
+        .or_else(|| swap_exact(s, "今天", "Today", loc))
+        .or_else(|| swap_exact(s, "昨天", "Yesterday", loc))
+    {
+        return v;
+    }
+    raw.to_string()
+}
+
 pub fn relocalize_signed_by(raw: &str, loc: Locale) -> String {
     for (zh, en) in EXACT_PAIRS {
         if let Some(v) = swap_exact(raw, zh, en, loc) {

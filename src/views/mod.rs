@@ -73,7 +73,8 @@ pub(crate) fn bundled_asset_path(filename: &str) -> PathBuf {
 
 pub(crate) fn meta_tile(label: &'static str, value: String, p: Palette) -> impl IntoElement {
     div()
-        .p(px(10.0))
+        .px(px(10.0))
+        .py(px(8.0))
         .rounded(px(9.0))
         .bg(p.surface_elevated)
         .border_1()
@@ -88,5 +89,11 @@ pub(crate) fn meta_tile(label: &'static str, value: String, p: Palette) -> impl 
                 .text_color(p.text_subtle)
                 .child(label),
         )
-        .child(div().text_size(px(12.0)).text_color(p.text).child(value))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(p.text)
+                .truncate()
+                .child(value),
+        )
 }

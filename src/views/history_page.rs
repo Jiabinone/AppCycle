@@ -1,9 +1,10 @@
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::history::{
-    clear_history, export_history_report_to_downloads, format_history_entry_summary,
+    clear_history, export_history_report_to_downloads, format_history_entry_summary_for,
     format_history_markdown, summarize_history,
 };
+use appcycle_core::i18n_refresh::relocalize_timestamp_label;
 use appcycle_core::{HistoryEntry, HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -432,7 +433,9 @@ impl AppCycleView {
                                     HistoryKind::Clean | HistoryKind::Uninstall
                                 ) && has_trash
                                     && !is_perm;
-                                let copy_summary = format_history_entry_summary(entry);
+                                let copy_summary = format_history_entry_summary_for(entry, loc);
+                                let display_timestamp =
+                                    relocalize_timestamp_label(&entry.timestamp, loc);
                                 div()
                                     .p(px(12.0))
                                     .rounded(px(9.0))
@@ -546,7 +549,7 @@ impl AppCycleView {
                                                     .whitespace_nowrap()
                                                     .text_size(px(11.0))
                                                     .text_color(p.text_subtle)
-                                                    .child(entry.timestamp.clone()),
+                                                    .child(display_timestamp),
                                             ),
                                     )
                             })),

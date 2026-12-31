@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
+use crate::i18n_refresh::relocalize_timestamp_label;
 use crate::models::{HistoryEntry, HistoryKind, format_size};
 use crate::release_date::local_utc_offset_secs;
 
@@ -138,8 +139,13 @@ pub fn summarize_history(entries: &[HistoryEntry]) -> HistorySummary {
     summary
 }
 
+pub fn format_history_entry_summary_for(entry: &HistoryEntry, loc: Locale) -> String {
+    let ts = relocalize_timestamp_label(&entry.timestamp, loc);
+    format!("[{}] {} — {}", ts, entry.title, entry.detail)
+}
+
 pub fn format_history_entry_summary(entry: &HistoryEntry) -> String {
-    format!("[{}] {} — {}", entry.timestamp, entry.title, entry.detail)
+    format_history_entry_summary_for(entry, current_locale())
 }
 
 fn escape_md_cell(raw: &str) -> String {
@@ -210,9 +216,10 @@ pub fn format_history_markdown(entries: &[HistoryEntry], loc: Locale) -> String 
     ));
     for entry in entries {
         let delta = entry.delta_label.as_deref().unwrap_or("-");
+        let ts = relocalize_timestamp_label(&entry.timestamp, loc);
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} |\n",
-            escape_md_cell(&entry.timestamp),
+            escape_md_cell(&ts),
             escape_md_cell(entry.kind.label_for(loc)),
             escape_md_cell(&entry.title),
             escape_md_cell(&entry.detail),
@@ -539,6 +546,24 @@ mod tests {
             format_history_entry_summary(&entries[0]),
             "[2026-12-31 13:00] Logs — Removed logs"
         );
+        let rel_entry = sample_entry(
+            HistoryKind::Update,
+            "air",
+            "Updated air",
+            "今天 15:41",
+            None,
+        );
+        assert_eq!(
+            format_history_entry_summary_for(&rel_entry, Locale::En),
+            "[Today 15:41] air — Updated air"
+        );
+        assert_eq!(
+            format_history_entry_summary_for(&rel_entry, Locale::ZhHans),
+            "[今天 15:41] air — Updated air"
+        );
+        let rel_md = format_history_markdown(&[rel_entry], Locale::En);
+        assert!(rel_md.contains("| Today 15:41 |"));
+        assert!(!rel_md.contains("今天 15:41"));
 
         #[cfg(unix)]
         {

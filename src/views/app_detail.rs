@@ -41,10 +41,12 @@ impl AppCycleView {
                     .flex_1()
                     .min_h(px(0.0))
                     .overflow_y_scroll()
-                    .p(px(18.0))
+                    .px(px(16.0))
+                    .pt(px(14.0))
+                    .pb(px(18.0))
                     .flex()
                     .flex_col()
-                    .gap(px(16.0))
+                    .gap(px(12.0))
                     .child(
                         div()
                             .flex()
@@ -60,13 +62,13 @@ impl AppCycleView {
                                         app.icon_png_path.clone(),
                                         app.icon_text.clone(),
                                         app.icon_color,
-                                        52.0,
+                                        48.0,
                                     ))
                                     .child(
                                         div()
                                             .flex()
                                             .flex_col()
-                                            .gap(px(4.0))
+                                            .gap(px(2.0))
                                             .child(
                                                 div()
                                                     .flex()
@@ -234,14 +236,15 @@ impl AppCycleView {
                     })
                     .child(
                         div()
-                            .p(px(12.0))
+                            .px(px(12.0))
+                            .py(px(10.0))
                             .rounded(px(10.0))
                             .bg(p.surface_elevated)
                             .border_1()
                             .border_color(p.border)
                             .flex()
                             .flex_col()
-                            .gap(px(8.0))
+                            .gap(px(6.0))
                             .child(
                                 div()
                                     .flex()
@@ -300,14 +303,15 @@ impl AppCycleView {
                                 .collect();
                             d.child(
                                 div()
-                                    .p(px(12.0))
+                                    .px(px(12.0))
+                                    .py(px(10.0))
                                     .rounded(px(10.0))
                                     .bg(p.surface_elevated)
                                     .border_1()
                                     .border_color(p.border)
                                     .flex()
                                     .flex_col()
-                                    .gap(px(8.0))
+                                    .gap(px(6.0))
                                     .child(
                                         div()
                                             .text_size(px(12.0))
@@ -522,11 +526,11 @@ impl AppCycleView {
                 div()
                     .flex_shrink_0()
                     .px(px(16.0))
-                    .py(px(10.0))
+                    .py(px(8.0))
                     .bg(p.surface_elevated)
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(px(6.0))
                     .when_some(self.render_detail_adopt_progress(app_id), |d, bar| {
                         d.child(bar)
                     })
