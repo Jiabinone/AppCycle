@@ -325,13 +325,13 @@ impl AppCycleView {
             .collect();
         let filtered_taps: Vec<&String> = inv.taps.iter().filter(|s| match_str(s)).collect();
 
-        let render_removable = |row_pfx: &'static str,
-                                rm_pfx: &'static str,
-                                tag: &'static str,
-                                tag_bg: gpui::Rgba,
-                                tag_fg: gpui::Rgba,
-                                is_cask: bool,
-                                list: &[&String]| {
+        let mut render_removable = |row_pfx: &'static str,
+                                    rm_pfx: &'static str,
+                                    tag: &'static str,
+                                    tag_bg: gpui::Rgba,
+                                    tag_fg: gpui::Rgba,
+                                    is_cask: bool,
+                                    list: &[&String]| {
             list.iter()
                 .enumerate()
                 .map(|(i, pkg)| {
@@ -363,27 +363,37 @@ impl AppCycleView {
                         )
                         .child(
                             div()
-                                .id((rm_pfx, i))
-                                .cursor_pointer()
-                                .px(px(8.0))
-                                .py(px(3.0))
-                                .rounded(px(6.0))
-                                .bg(p.danger_soft)
-                                .text_size(px(11.0))
-                                .text_color(p.danger)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.roadmap.brew_hub.busy_msg.is_some() {
-                                        this.set_toast(i18n::toast_task_busy(current_locale()), cx);
-                                        return;
-                                    }
-                                    this.roadmap.pending_confirm =
-                                        Some(PendingRoadmapConfirm::BrewUninstall {
-                                            name: pkg_c.clone(),
-                                            is_cask,
-                                        });
-                                    cx.notify();
-                                }))
-                                .child(pick_for(loc, "卸载", "Uninstall")),
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .children(self.render_brew_uses_button(i, &pkg_c, is_cask, cx))
+                                .child(
+                                    div()
+                                        .id((rm_pfx, i))
+                                        .cursor_pointer()
+                                        .px(px(8.0))
+                                        .py(px(3.0))
+                                        .rounded(px(6.0))
+                                        .bg(p.danger_soft)
+                                        .text_size(px(11.0))
+                                        .text_color(p.danger)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if this.roadmap.brew_hub.busy_msg.is_some() {
+                                                this.set_toast(
+                                                    i18n::toast_task_busy(current_locale()),
+                                                    cx,
+                                                );
+                                                return;
+                                            }
+                                            this.roadmap.pending_confirm =
+                                                Some(PendingRoadmapConfirm::BrewUninstall {
+                                                    name: pkg_c.clone(),
+                                                    is_cask,
+                                                });
+                                            cx.notify();
+                                        }))
+                                        .child(pick_for(loc, "卸载", "Uninstall")),
+                                ),
                         )
                         .into_any_element()
                 })
@@ -569,6 +579,7 @@ impl AppCycleView {
                 .collect();
             list_body.push(self.render_brew_hub_empty_state(kw_raw, other_hits, cx));
         }
+        let export_actions = self.render_brewfile_export_actions(inv, cx);
         let search_box = self.render_brew_hub_search_box(cx);
         let filter_pill = |id: &'static str, f: BrewHubFilter, label: String| {
             let active = hub.filter == f;
@@ -601,6 +612,7 @@ impl AppCycleView {
                 card(p)
                     .p(px(14.0))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(px(12.0))
@@ -636,8 +648,10 @@ impl AppCycleView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(8.0))
+                            .child(export_actions)
                             .child(
                                 div()
                                     .id("btn-brew-autoremove")

@@ -1,5 +1,11 @@
 use appcycle_core::HistoryKind;
-use appcycle_core::brew_manage::{is_protected_core_tap, untap_brew_repo};
+use appcycle_core::brew_manage::{
+    BrewInventory, export_brewfile_to_downloads, format_brewfile_from_inventory,
+    inspect_brew_reverse_deps, is_protected_core_tap, untap_brew_repo,
+};
+use appcycle_core::console_log::copy_text_to_clipboard;
+use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::i18n::Locale;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -477,5 +483,233 @@ impl AppCycleView {
                     .child(pick_for(loc, "切换至全部", "Switch to All")),
             )
             .into_any_element()
+    }
+
+    pub(crate) fn render_brewfile_export_actions(
+        &self,
+        inv: &BrewInventory,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.p();
+        let loc = current_locale();
+        let inv_copy = inv.clone();
+        let inv_export = inv.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .id("btn-brew-copy-brewfile")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(p.surface_elevated)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_size(px(11.0))
+                    .text_color(p.text_muted)
+                    .hover(|s| s.border_color(p.accent).text_color(p.text))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let loc = current_locale();
+                        let content = format_brewfile_from_inventory(&inv_copy);
+                        match copy_text_to_clipboard(&content) {
+                            Ok(()) => this.set_toast(
+                                pick_for(
+                                    loc,
+                                    "已复制 Brewfile 到剪贴板（可直接用于 brew bundle）",
+                                    "Copied Brewfile to clipboard (ready for brew bundle)",
+                                ),
+                                cx,
+                            ),
+                            Err(e) => this.set_toast(
+                                match loc {
+                                    Locale::ZhHans => format!("复制 Brewfile 失败：{}", e),
+                                    Locale::En => format!("Failed to copy Brewfile: {}", e),
+                                },
+                                cx,
+                            ),
+                        }
+                    }))
+                    .child(pick_for(loc, "复制 Brewfile", "Copy Brewfile")),
+            )
+            .child(
+                div()
+                    .id("btn-brew-export-brewfile")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(p.surface_elevated)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_size(px(11.0))
+                    .text_color(p.text)
+                    .hover(|s| s.border_color(p.accent))
+                    .on_click(cx.listener(move |_this, _, _, cx| {
+                        let inv_bg = inv_export.clone();
+                        cx.spawn(async move |this, cx| {
+                            let res = cx
+                                .background_executor()
+                                .spawn(async move { export_brewfile_to_downloads(&inv_bg) })
+                                .await;
+                            let _ = this.update(cx, |view, cx| {
+                                let loc = current_locale();
+                                match res {
+                                    Ok(path) => {
+                                        let disp = shorten_home(&path);
+                                        view.push_history(
+                                            HistoryKind::Config,
+                                            pick_for(
+                                                loc,
+                                                "导出 Homebrew Brewfile",
+                                                "Exported Homebrew Brewfile",
+                                            )
+                                            .into(),
+                                            disp.clone(),
+                                            None,
+                                        );
+                                        view.set_toast(
+                                            match loc {
+                                                Locale::ZhHans => {
+                                                    format!("已导出 Brewfile 至 {}", disp)
+                                                }
+                                                Locale::En => {
+                                                    format!("Exported Brewfile to {}", disp)
+                                                }
+                                            },
+                                            cx,
+                                        );
+                                    }
+                                    Err(e) => view.set_toast(
+                                        match loc {
+                                            Locale::ZhHans => {
+                                                format!("导出 Brewfile 失败：{}", e)
+                                            }
+                                            Locale::En => {
+                                                format!("Failed to export Brewfile: {}", e)
+                                            }
+                                        },
+                                        cx,
+                                    ),
+                                }
+                            });
+                        })
+                        .detach();
+                    }))
+                    .child(pick_for(loc, "导出 Brewfile", "Export Brewfile")),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn trigger_inspect_brew_uses(&mut self, pkg: String, cx: &mut Context<Self>) {
+        if self.roadmap.brew_hub.busy_msg.is_some() {
+            self.set_toast(i18n::toast_task_busy(current_locale()), cx);
+            return;
+        }
+        let loc = current_locale();
+        self.roadmap.brew_hub.busy_msg = Some(match loc {
+            Locale::ZhHans => format!("正在反查 {} 的反向依赖…", pkg),
+            Locale::En => format!("Checking installed dependents of {}…", pkg),
+        });
+        cx.notify();
+
+        let pkg_bg = pkg.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { inspect_brew_reverse_deps(&pkg_bg) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let loc = current_locale();
+                view.roadmap.brew_hub.busy_msg = None;
+                let msg = match res {
+                    Ok(deps) if deps.is_empty() => match loc {
+                        Locale::ZhHans => {
+                            format!("没有其他已安装包依赖 {}，可安全卸载", pkg)
+                        }
+                        Locale::En => {
+                            format!("No installed packages depend on {} — safe to uninstall", pkg)
+                        }
+                    },
+                    Ok(deps) if deps.len() <= 6 => {
+                        let sep = if loc == Locale::ZhHans { "、" } else { ", " };
+                        let list = deps.join(sep);
+                        match loc {
+                            Locale::ZhHans => {
+                                format!("{} 被 {} 个已安装包依赖：{}", pkg, deps.len(), list)
+                            }
+                            Locale::En => format!(
+                                "{} is used by {} installed package(s): {}",
+                                pkg,
+                                deps.len(),
+                                list
+                            ),
+                        }
+                    }
+                    Ok(deps) => {
+                        let sep = if loc == Locale::ZhHans { "、" } else { ", " };
+                        let preview = deps.iter().take(6).cloned().collect::<Vec<_>>().join(sep);
+                        match loc {
+                            Locale::ZhHans => format!(
+                                "{} 被 {} 个已安装包依赖（前 6 项）：{} 等（完整清单已写入 Brew 控制台日志）",
+                                pkg,
+                                deps.len(),
+                                preview
+                            ),
+                            Locale::En => format!(
+                                "{} is used by {} installed packages (first 6): {}, … (full list logged in Brew Console)",
+                                pkg,
+                                deps.len(),
+                                preview
+                            ),
+                        }
+                    }
+                    Err(e) => match loc {
+                        Locale::ZhHans => format!("反查 {} 依赖失败：{}", pkg, e),
+                        Locale::En => format!("Failed to inspect dependents for {}: {}", pkg, e),
+                    },
+                };
+                view.set_toast(msg, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn render_brew_uses_button(
+        &self,
+        idx: usize,
+        pkg: &str,
+        is_cask: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if is_cask {
+            return None;
+        }
+        let p = self.p();
+        let loc = current_locale();
+        let pkg_c = pkg.to_string();
+        Some(
+            div()
+                .id(("brew-pkg-uses", idx))
+                .cursor_pointer()
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded(px(6.0))
+                .bg(p.surface_elevated)
+                .border_1()
+                .border_color(p.border)
+                .text_size(px(11.0))
+                .text_color(p.text_muted)
+                .hover(|s| s.border_color(p.accent).text_color(p.text))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.trigger_inspect_brew_uses(pkg_c.clone(), cx);
+                }))
+                .child(pick_for(loc, "反查依赖", "Used By"))
+                .into_any_element(),
+        )
     }
 }
