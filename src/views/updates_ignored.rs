@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 
+use appcycle_core::HistoryKind;
+use appcycle_core::i18n::Locale;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
@@ -99,9 +101,105 @@ impl AppCycleView {
             ignored_rows.push((key.clone(), name, i18n::rule_skipped_ver(loc, ver), icon));
         }
         ignored_rows.sort_by_key(|r| r.1.to_lowercase());
-        let d = div().flex_1().min_h(px(0.0)).flex().flex_col();
+        let forever_count = self.settings.ignored_update_apps.len();
+        let skipped_count = self.settings.skipped_versions.len();
+        let total_ignored = forever_count + skipped_count;
+        let d = div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0));
         {
-            d.child(
+            d.when(total_ignored > 0, |outer| {
+                let summary_text = if loc == Locale::ZhHans {
+                    format!("永久忽略 {forever_count} 项 · 跳过版本 {skipped_count} 项")
+                } else {
+                    format!("Ignored forever: {forever_count} · Skipped versions: {skipped_count}")
+                };
+                outer.child(
+                    card(p)
+                        .px(px(14.0))
+                        .py(px(10.0))
+                        .bg(p.surface_elevated)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .min_w(px(0.0))
+                                .child(
+                                    div()
+                                        .w(px(7.0))
+                                        .h(px(7.0))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(p.warning),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.text_muted)
+                                        .child(summary_text),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("btn-restore-all-ignored")
+                                .flex_shrink_0()
+                                .cursor_pointer()
+                                .px(px(12.0))
+                                .py(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(p.surface)
+                                .border_1()
+                                .border_color(p.border_strong)
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .whitespace_nowrap()
+                                .text_color(p.text)
+                                .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let cur_loc = current_locale();
+                                    let restored = this.settings.clear_all_ignored();
+                                    if restored > 0 {
+                                        this.save_settings(cx);
+                                        let detail = if cur_loc == Locale::ZhHans {
+                                            format!("已恢复全部 {restored} 条更新提醒规则")
+                                        } else {
+                                            format!(
+                                                "Restored all {restored} ignored app and skipped version rules"
+                                            )
+                                        };
+                                        this.push_history(
+                                            HistoryKind::Config,
+                                            pick_for(
+                                                cur_loc,
+                                                "恢复全部已忽略更新",
+                                                "Restored all ignored updates",
+                                            )
+                                            .to_string(),
+                                            detail,
+                                            None,
+                                        );
+                                        let toast = if cur_loc == Locale::ZhHans {
+                                            format!("已恢复全部 {restored} 条更新提醒")
+                                        } else {
+                                            format!("Restored all {restored} update reminders")
+                                        };
+                                        this.set_toast(toast, cx);
+                                    }
+                                }))
+                                .child(pick_for(loc, "全部恢复", "Restore All")),
+                        ),
+                )
+            })
+            .child(
                 div()
                     .id("ignored-scroll")
                     .flex_1()

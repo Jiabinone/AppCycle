@@ -9,6 +9,9 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{current_locale, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar, section_header};
 
+#[path = "updates_page/notes_drawer.rs"]
+mod notes_drawer;
+
 impl AppCycleView {
     pub(crate) fn render_updates_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p();
@@ -496,7 +499,7 @@ impl AppCycleView {
                                                 div()
                                                     .text_size(px(12.0))
                                                     .text_color(p.text_muted)
-                                                    .child(item.notes.clone()),
+                                                    .child(notes_drawer::clean_inline_notes(&item.notes)),
                                             ),
                                     ),
                             )
@@ -506,6 +509,7 @@ impl AppCycleView {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.0))
+                                    .child(self.render_update_notes_toggle_btn(&item, cx))
                                     .when(!is_row_updating, |d| {
                                         let sk = ignore_key.clone();
                                         let sv = ignore_ver.clone();
@@ -739,6 +743,9 @@ impl AppCycleView {
                                         )
                                         .child(progress_bar(ratio, p.accent, p, 5.0)),
                                 )
+                            })
+                            .when(notes_drawer::is_notes_expanded(&ukey), |d| {
+                                d.child(self.render_update_notes_drawer(&item, cx))
                             })
                     })),
                 )

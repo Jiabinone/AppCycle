@@ -144,6 +144,14 @@ impl AppSettings {
     pub fn ignored_count(&self) -> usize {
         self.ignored_update_apps.len() + self.skipped_versions.len()
     }
+
+    /// 清空所有永久忽略与跳过版本规则，返回恢复的规则总数。
+    pub fn clear_all_ignored(&mut self) -> usize {
+        let total = self.ignored_count();
+        self.ignored_update_apps.clear();
+        self.skipped_versions.clear();
+        total
+    }
     pub fn settings_path() -> Option<PathBuf> {
         let dir = home_dir()?.join("Library/Application Support/com.appcycle.desktop");
         Some(dir.join("settings.json"))
@@ -184,5 +192,29 @@ impl AppSettings {
         write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
         OFFLINE_CHECKS.store(self.offline_mode, Ordering::Release);
         Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_all_ignored_clears_forever_and_skipped_rules_and_returns_count() {
+        let mut settings = AppSettings::default();
+        assert_eq!(settings.clear_all_ignored(), 0);
+
+        settings.ignore_app("com.example.alpha");
+        settings.ignore_app("com.example.beta");
+        settings.skip_version("com.example.gamma", "2.0.0");
+        assert_eq!(settings.ignored_count(), 3);
+
+        let restored = settings.clear_all_ignored();
+        assert_eq!(restored, 3);
+        assert_eq!(settings.ignored_count(), 0);
+        assert!(settings.ignored_update_apps.is_empty());
+        assert!(settings.skipped_versions.is_empty());
+        assert!(!settings.is_app_ignored("com.example.alpha"));
+        assert!(!settings.is_update_ignored("com.example.gamma", "2.0.0"));
     }
 }

@@ -2,6 +2,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "updates_report/notes.rs"]
+pub mod notes;
+
 use serde::Serialize;
 
 use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
