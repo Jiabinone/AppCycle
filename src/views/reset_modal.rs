@@ -1,5 +1,7 @@
 use appcycle_core::process::quit_app;
-use appcycle_core::slimmer::{audit_app_signature, slim_universal_app};
+use appcycle_core::slimmer::{
+    SlimEstimate, audit_app_signature, estimate_universal_slim, slim_universal_app,
+};
 use appcycle_core::trash::remove_item;
 use appcycle_core::{AppEntry, Arch, HistoryKind, format_size};
 use gpui::{
@@ -9,7 +11,58 @@ use gpui::{
 use std::path::PathBuf;
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{current_locale, modals as tm};
+use crate::i18n::{Locale, current_locale, modals as tm, pick_for};
+
+fn format_slim_estimate_detail(
+    loc: Locale,
+    slim_name: &str,
+    estimate: Option<Result<&SlimEstimate, &str>>,
+) -> String {
+    let base = tm::slim_confirm_detail(loc, slim_name);
+    let status_line = match estimate {
+        None => pick_for(loc, "正在估算可释放空间…", "Estimating reclaimable space…").to_string(),
+        Some(Ok(est)) => {
+            if let Some(reason) = est.blocked_reason.as_deref() {
+                match loc {
+                    Locale::ZhHans => format!("前置检查未通过：{}", reason),
+                    Locale::En => format!("Pre-check blocked: {}", reason),
+                }
+            } else if est.binary_count == 0 {
+                pick_for(
+                    loc,
+                    "未检测到可瘦身的 Universal (arm64 + x86_64) 二进制。",
+                    "No Universal (arm64 + x86_64) binaries detected to thin.",
+                )
+                .to_string()
+            } else {
+                let reclaim = format_size(est.estimated_reclaim_bytes);
+                let total = format_size(est.total_universal_bytes);
+                match loc {
+                    Locale::ZhHans => format!(
+                        "检测到 {} 个 Universal 二进制（共 {}），预计可释放 {}",
+                        est.binary_count, total, reclaim
+                    ),
+                    Locale::En => {
+                        let noun = if est.binary_count == 1 {
+                            "binary"
+                        } else {
+                            "binaries"
+                        };
+                        format!(
+                            "Detected {} Universal {} ({} total), estimated savings: {}",
+                            est.binary_count, noun, total, reclaim
+                        )
+                    }
+                }
+            }
+        }
+        Some(Err(err)) => match loc {
+            Locale::ZhHans => format!("空间预估失败：{}", err),
+            Locale::En => format!("Space estimation failed: {}", err),
+        },
+    };
+    format!("{}\n\n{}", base, status_line)
+}
 
 impl AppCycleView {
     pub(crate) fn render_web_app_url_banner(
@@ -99,11 +152,13 @@ impl AppCycleView {
             return;
         }
         self.clear_all_search_focus();
+        let slim_path_bg = slim_path.clone();
+        let slim_name_bg = slim_name.clone();
         self.confirm_modal = Some(crate::views::snapshot_prompt::NativeConfirmModal {
             req_id: 0,
             title: tm::slim_confirm_title(loc, &slim_name),
             badge_label: tm::slim_confirm_badge(loc),
-            detail: tm::slim_confirm_detail(loc, &slim_name),
+            detail: format_slim_estimate_detail(loc, &slim_name, None),
             confirm_label: tm::slim_confirm_btn(loc),
             danger: true,
             action: crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
@@ -114,6 +169,35 @@ impl AppCycleView {
             done_tx: None,
         });
         cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let estimate_res = cx
+                .background_executor()
+                .spawn(async move { estimate_universal_slim(&slim_path_bg) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let Some(modal) = view.confirm_modal.as_mut() else {
+                    return;
+                };
+                let is_same_slim_modal = matches!(
+                    modal.action,
+                    crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
+                        app_id: active_id,
+                        ..
+                    } if active_id == app_id
+                );
+                if !is_same_slim_modal {
+                    return;
+                }
+                modal.detail = format_slim_estimate_detail(
+                    current_locale(),
+                    &slim_name_bg,
+                    Some(estimate_res.as_ref().map_err(|e| e.as_str())),
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn execute_universal_slim_confirmed(
@@ -334,5 +418,79 @@ impl AppCycleView {
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_slim_estimate_detail_in_both_locales() {
+        let pending_zh = format_slim_estimate_detail(Locale::ZhHans, "Demo", None);
+        assert!(pending_zh.contains("正在估算可释放空间…"));
+        let pending_en = format_slim_estimate_detail(Locale::En, "Demo", None);
+        assert!(pending_en.contains("Estimating reclaimable space…"));
+
+        let est_one = SlimEstimate {
+            binary_count: 1,
+            total_universal_bytes: 200 * 1024 * 1024,
+            estimated_reclaim_bytes: 100 * 1024 * 1024,
+            blocked_reason: None,
+        };
+        let en_one = format_slim_estimate_detail(Locale::En, "Demo", Some(Ok(&est_one)));
+        assert!(en_one.contains("Detected 1 Universal binary"));
+        assert!(en_one.contains("estimated savings:"));
+
+        let est_many = SlimEstimate {
+            binary_count: 14,
+            total_universal_bytes: 500 * 1024 * 1024,
+            estimated_reclaim_bytes: 248 * 1024 * 1024,
+            blocked_reason: None,
+        };
+        let zh_many = format_slim_estimate_detail(Locale::ZhHans, "Demo", Some(Ok(&est_many)));
+        assert!(zh_many.contains("检测到 14 个 Universal 二进制"));
+        assert!(zh_many.contains("预计可释放"));
+        let en_many = format_slim_estimate_detail(Locale::En, "Demo", Some(Ok(&est_many)));
+        assert!(en_many.contains("Detected 14 Universal binaries"));
+
+        let empty = SlimEstimate {
+            binary_count: 0,
+            total_universal_bytes: 0,
+            estimated_reclaim_bytes: 0,
+            blocked_reason: None,
+        };
+        assert!(
+            format_slim_estimate_detail(Locale::ZhHans, "Demo", Some(Ok(&empty)))
+                .contains("未检测到可瘦身")
+        );
+        assert!(
+            format_slim_estimate_detail(Locale::En, "Demo", Some(Ok(&empty)))
+                .contains("No Universal")
+        );
+
+        let blocked = SlimEstimate {
+            binary_count: 0,
+            total_universal_bytes: 0,
+            estimated_reclaim_bytes: 0,
+            blocked_reason: Some("MAS blocked".to_string()),
+        };
+        assert!(
+            format_slim_estimate_detail(Locale::ZhHans, "Demo", Some(Ok(&blocked)))
+                .contains("前置检查未通过：MAS blocked")
+        );
+        assert!(
+            format_slim_estimate_detail(Locale::En, "Demo", Some(Ok(&blocked)))
+                .contains("Pre-check blocked: MAS blocked")
+        );
+
+        assert!(
+            format_slim_estimate_detail(Locale::ZhHans, "Demo", Some(Err("boom")))
+                .contains("空间预估失败：boom")
+        );
+        assert!(
+            format_slim_estimate_detail(Locale::En, "Demo", Some(Err("boom")))
+                .contains("Space estimation failed: boom")
+        );
     }
 }
