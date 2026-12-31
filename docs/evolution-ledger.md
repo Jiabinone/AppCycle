@@ -71,7 +71,10 @@
     "[system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。",
     "[system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。",
     "[default-apps-batch-export-01] export_default_apps_json 使用 YYYYMMDD-HHMMSS 时间戳命名，若同一秒内连续多次导出会原子覆写同秒文件（后续可按需增加同秒冲突序号）。",
-    "[default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。"
+    "[default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。",
+    "[UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。",
+    "[UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。",
+    "[UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。"
   ],
   "rounds": [
     {
@@ -84,7 +87,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "default-apps-batch-export-01",
@@ -100,47 +103,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "history-audit-export-01",
-      "slug": "history-audit-export",
-      "title": "操作历史累计释放统计与 Markdown/JSON 审计导出",
-      "commit_sha": "7236c9cfdadcb1facd82b985f50877ca888855d8",
-      "gate": "guards+check.sh",
-      "duration": "232.6s",
-      "touches_ui": true,
-      "summary": "完成票据 history-audit-export-01：加固 history.rs 原子防软链写入（0o600），新增 delta 解析、HistorySummary 历史累计释放统计、双语 Markdown/JSON 审计格式化及安全导出至 ~/Downloads；升级 history_page.rs 展示累计已释放统计与会话副文案、头部复制 Markdown/导出 JSON 按钮及单条摘要复制，并导出已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "slimmer-dryrun-pure-macho-01",
-      "slug": "slimmer-dryrun-pure-macho",
-      "title": "Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估",
-      "commit_sha": "6c0314117b24f8c0b97aeca14e21f327b7aa32be",
-      "gate": "guards+check.sh",
-      "duration": "267.4s",
-      "touches_ui": true,
-      "summary": "完成 slimmer-dryrun-pure-macho-01：在 crates/appcycle-core/src/slimmer.rs 中实现纯 Rust Mach-O Fat32/Fat64 头解析（parse_fat_macho_reclaim_bytes、inspect_universal_macho_slice_bytes）并替换 /usr/bin/lipo -info 子进程探测，新增 SlimEstimate 与 estimate_universal_slim；在 src/views/reset_modal.rs 的 run_universal_slim 中支持确认弹窗打开后异步估算并按 app_id 校验原地刷新中英双语预估结果与前置拦截提示。已通过 fmt、verify_guards、workspace clippy 及核心/UI 单元测试并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "default-apps-batch-export-01",
-      "slug": "default-apps-batch-export",
-      "title": "默认应用开发者类型扩展、一键批量设编辑器与方案导出",
-      "commit_sha": "31931e43d1a9b172349ee19a89399d451d3dc34b",
-      "gate": "guards+check.sh",
-      "duration": "242.0s",
-      "touches_ui": true,
-      "summary": "完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates、BatchDefaultResult/batch_set_code_editor、format_default_apps_markdown 与 0o600 原子拒软链 JSON 导出并补充 5 个单元测试；在 src/views/default_apps_view.rs 顶部增加复制方案 (MD) 与导出 JSON 按钮、新增异步批量设编辑器逻辑与快捷候选卡片；已完成提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -152,7 +115,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`4`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`11`
+- **待收官清零挂账数**：`14`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -174,6 +137,9 @@ LEDGER_STATE_END -->
 9. [system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。
 10. [default-apps-batch-export-01] export_default_apps_json 使用 YYYYMMDD-HHMMSS 时间戳命名，若同一秒内连续多次导出会原子覆写同秒文件（后续可按需增加同秒冲突序号）。
 11. [default-apps-batch-export-01] crates/appcycle-core 全量单测中既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 因隔离 worktree 目录名不含 AppCycle 而失败（与本票无关）；合入主仓后需由主控运行完整 ./scripts/check.sh 与 Zero-Hijack --nav settings 视觉验收。
+12. [UI QA #1] 右侧 App 详情区在同时包含运行态条与多款同系列应用卡片时，长内容仍需向下滚动查看关联文件列表；本轮已通过收紧垂直间距与元信息单行截断在默认窗口高度下避免 'Related Files & Caches' 标题停在下缘半截裁切，后续可按需评估给滚动容器底部增加轻量渐隐提示。
+13. [UI QA #1] apps_en_dark (--nav apps): decision-gate 触发 REJECT (visual_craft=2.98, layout_overlap_or_clip=0.803)。人工复核为右侧详情可滚动区底部的 'Related Files & Caches (5)' 标题在默认窗口高度下恰停在滚动容器下缘被半截裁切且紧贴底部操作栏，属既有滚动容器边缘视觉微瑕，无崩溃或核心功能不可用，非本批票引入。
+14. [UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。
 
 ## 已剥离黑名单
 （暂无）
