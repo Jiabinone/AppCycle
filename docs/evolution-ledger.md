@@ -822,6 +822,17 @@
       "touches_ui": false,
       "summary": "已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出：\n1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]，拦截 --actionable 单独传入与 --sleep-blockers --orphans 互斥冲突。\n2. 新建 src/cli_runtime_ext.rs 实现 appcycle ports 暴露面审计（--exposed / --loopback 互斥过滤、--markdown / --json 互斥输出、终端文本 Loopback / LAN 0.0.0.0 / LAN Bind 标签与暴露面汇总）、--release-dev --yes [--force] 安全批量释放（拦截缺 --yes 及与 <PORT>/--kill 冲突，复用 select_batch_release_targets 与 terminate_single_process + 退出确认），以及 run_cli_ps_sleep_blockers 终端表格/Markdown/JSON 输出。\n3. 在 src/i18n/cli.rs 更新中英文帮助文案与参数冲突/安全拦截提示并补全双语测试。\n4. 验证通过：cargo fmt --all -- --check、bash scripts/verify_guards.sh、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings（零警告）、cargo test --locked --bin appcycle cli（39 passed, 0 failed），并已提交 a8f941591f6541237b199253b6106557314f446a 且导出并通过 git bundle verify。",
       "ui_qa_views": []
+    },
+    {
+      "id": "core-guards-modularize-and-formula-fix-01",
+      "slug": "core-guards-modularize-and-formula-fix",
+      "title": "Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固",
+      "commit_sha": "3bdf2d9d73636fda5f25ba6e4dbec041ffa7f721",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "287.9s",
+      "touches_ui": false,
+      "summary": "完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula 安装校验复用 queue::is_valid_formula_token 并补充单测 (796 行)；在 scripts/with-build-lock.sh 中加固跨 worktree 共享 CARGO_TARGET_DIR 时的入口源码 mtime 指纹刷新逻辑。已完成 verify_guards、cargo fmt、clippy、496 项 appcycle-core 单测、with-build-lock.sh 隔离目录验证及 bundle 导出校验。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -992,7 +1003,9 @@
     "[migration-full-stack-bundle-01] 多 worktree 复用主仓共享 CARGO_TARGET_DIR（scripts/with-build-lock.sh）时，若并行 worktree 基于较旧 commit 编译了 appcycle-core，其产物 mtime 会晚于主工作区已合并的新增模块（如 doctor::remediation、migration::bundle），导致 Cargo 增量指纹误复用旧版 libappcycle_core.rlib。建议后续在主控合入验收前对 workspace crate 执行 cargo clean -p appcycle-core 或在 scripts/with-build-lock.sh 中为不同 worktree 隔离/清理本地 workspace 产物指纹。",
     "[runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行",
     "[runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进",
-    "[cli-ports-exposure-and-sleep-blockers-01] src/cli_runtime_ext.rs 含完整单元测试共 741 行（满足 ≤ 800 行仓库硬护栏，后续若继续扩展更多运行态子命令建议再拆测试/渲染子模块）；单元测试严格遵循无副作用原则，未在单测中对本机进程执行真实 terminate_single_process 查杀或强制依赖本机 pmset 活跃断言，可在合入主仓后结合真机 CLI 冒烟（appcycle ports --exposed --markdown / appcycle ps --sleep-blockers --markdown）做一次人工确认。"
+    "[cli-ports-exposure-and-sleep-blockers-01] src/cli_runtime_ext.rs 含完整单元测试共 741 行（满足 ≤ 800 行仓库硬护栏，后续若继续扩展更多运行态子命令建议再拆测试/渲染子模块）；单元测试严格遵循无副作用原则，未在单测中对本机进程执行真实 terminate_single_process 查杀或强制依赖本机 pmset 活跃断言，可在合入主仓后结合真机 CLI 冒烟（appcycle ports --exposed --markdown / appcycle ps --sleep-blockers --markdown）做一次人工确认。",
+    "[core-guards-modularize-and-formula-fix-01] crates/appcycle-core/src/discover.rs 当前为 796 行，后续新增 Discover 功能或单测建议将其拆分至 crates/appcycle-core/src/discover/ 子模块（如 tests.rs 或 github.rs）。",
+    "[core-guards-modularize-and-formula-fix-01] scripts/verify_guards.sh 的第 3 项检查仅按文件名 starts_with(\"tests\") 跳过单测文件，本票通过给 *_tests.rs 顶部保留 #[cfg(test)] 保持兼容；后续若需统一支持 *_tests.rs 命名约定，可在专门护栏票中扩展 verify_guards.sh。"
   ],
   "rounds": [
     {
@@ -1164,7 +1177,7 @@
       "at": "2026-12-31T23:42:12+08:00"
     }
   ],
-  "cleanup_batches_done": 4,
+  "cleanup_batches_done": 5,
   "ui_since_last_qa": 1,
   "pending_round_items": [
     {
@@ -1176,6 +1189,17 @@
       "duration": "355.0s",
       "touches_ui": false,
       "summary": "已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出：\n1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]，拦截 --actionable 单独传入与 --sleep-blockers --orphans 互斥冲突。\n2. 新建 src/cli_runtime_ext.rs 实现 appcycle ports 暴露面审计（--exposed / --loopback 互斥过滤、--markdown / --json 互斥输出、终端文本 Loopback / LAN 0.0.0.0 / LAN Bind 标签与暴露面汇总）、--release-dev --yes [--force] 安全批量释放（拦截缺 --yes 及与 <PORT>/--kill 冲突，复用 select_batch_release_targets 与 terminate_single_process + 退出确认），以及 run_cli_ps_sleep_blockers 终端表格/Markdown/JSON 输出。\n3. 在 src/i18n/cli.rs 更新中英文帮助文案与参数冲突/安全拦截提示并补全双语测试。\n4. 验证通过：cargo fmt --all -- --check、bash scripts/verify_guards.sh、cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings（零警告）、cargo test --locked --bin appcycle cli（39 passed, 0 failed），并已提交 a8f941591f6541237b199253b6106557314f446a 且导出并通过 git bundle verify。",
+      "ui_qa_views": []
+    },
+    {
+      "id": "core-guards-modularize-and-formula-fix-01",
+      "slug": "core-guards-modularize-and-formula-fix",
+      "title": "Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固",
+      "commit_sha": "3bdf2d9d73636fda5f25ba6e4dbec041ffa7f721",
+      "gate": "guards+core-fmt+clippy+test",
+      "duration": "287.9s",
+      "touches_ui": false,
+      "summary": "完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula 安装校验复用 queue::is_valid_formula_token 并补充单测 (796 行)；在 scripts/with-build-lock.sh 中加固跨 worktree 共享 CARGO_TARGET_DIR 时的入口源码 mtime 指纹刷新逻辑。已完成 verify_guards、cargo fmt、clippy、496 项 appcycle-core 单测、with-build-lock.sh 隔离目录验证及 bundle 导出校验。",
       "ui_qa_views": []
     }
   ],
@@ -1202,10 +1226,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`21`
-- **已交付项数**：`64`
+- **已交付项数**：`65`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`159`
+- **待收官清零挂账数**：`161`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1274,6 +1298,7 @@ LEDGER_STATE_END -->
 | 62 | `migration-full-stack-bundle-01` | 换机迁移中心升级：全栈 Mac 换机档案一键导出与导入差异还原 | `b6fcedfb` | guards+check.sh | 407.4s | 已完成单票 migration-full-stack-bundle-01（全栈 Mac 换机档案一键导出与导入差异还原）：在 crates/appcycle-core/src/migration/bundle.rs 实现 MacMigrationBundle 聚合构建、0o600 原子导出、O_NOFOLLOW + 4 MiB 安全校验加载、导入差异分析（Brewfile/默认应用/自定义源/工具 |
 | 63 | `runtime-open-files-and-single-proc-inspector-01` | 运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视 | `6b5c54ec` | guards+check.sh | 446.4s | 完成运行监控进程打开文件/卷宗锁定透视与单进程家族直达检视（runtime-open-files-and-single-proc-inspector-01）：在 appcycle-core/runtime/open_files.rs 实现 lsof -n -P -w -p <pid> -F ftn 纯解析引擎、只读探测与 Markdown 报告生成并补齐单测；在 runtime_page/open |
 | 64 | `cli-ports-exposure-and-sleep-blockers-01` | 无头 CLI 运行态深度运维：端口暴露审计/批量释放与休眠拦截排查 | `a7988cf6` | guards+check.sh | 355.0s | 已完成单票 cli-ports-exposure-and-sleep-blockers-01 的 TDD 实现、定向验证与隔离 bundle 导出： 1. 在 src/cli_runtime.rs 挂载 cli_runtime_ext 子模块并扩展 PsCliOptions / parse_ps_options，支持 appcycle ps --sleep-blockers [--actionab |
+| 65 | `core-guards-modularize-and-formula-fix-01` | Core 红线拆分、Discover Formula 校验修复与跨 Worktree 热缓存加固 | `3bdf2d9d` | guards+core-fmt+clippy+test | 287.9s | 完成单票 core-guards-modularize-and-formula-fix-01：将 residuals/reset.rs (575 行) 与 batch_uninstall.rs (555 行) 的单元测试拆分至独立模块 reset_tests.rs (223 行) 与 batch_uninstall_tests.rs (233 行)；修复 discover.rs 中 Formula |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1435,6 +1460,8 @@ LEDGER_STATE_END -->
 157. [runtime-open-files-and-single-proc-inspector-01] Zero-Hijack 视觉快检（--nav runtime 下中英文与深浅色单进程家族检视与打开文件面板排版验证）按契约留待主控合入后统一执行
 158. [runtime-open-files-and-single-proc-inspector-01] 若需在打开文件列表为外置卷宗新增整卷筛选或一键定位挂载卷根路径，可作为后续增量优化推进
 159. [cli-ports-exposure-and-sleep-blockers-01] src/cli_runtime_ext.rs 含完整单元测试共 741 行（满足 ≤ 800 行仓库硬护栏，后续若继续扩展更多运行态子命令建议再拆测试/渲染子模块）；单元测试严格遵循无副作用原则，未在单测中对本机进程执行真实 terminate_single_process 查杀或强制依赖本机 pmset 活跃断言，可在合入主仓后结合真机 CLI 冒烟（appcycle ports --exposed --markdown / appcycle ps --sleep-blockers --markdown）做一次人工确认。
+160. [core-guards-modularize-and-formula-fix-01] crates/appcycle-core/src/discover.rs 当前为 796 行，后续新增 Discover 功能或单测建议将其拆分至 crates/appcycle-core/src/discover/ 子模块（如 tests.rs 或 github.rs）。
+161. [core-guards-modularize-and-formula-fix-01] scripts/verify_guards.sh 的第 3 项检查仅按文件名 starts_with("tests") 跳过单测文件，本票通过给 *_tests.rs 顶部保留 #[cfg(test)] 保持兼容；后续若需统一支持 *_tests.rs 命名约定，可在专门护栏票中扩展 verify_guards.sh。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
