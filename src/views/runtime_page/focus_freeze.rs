@@ -18,6 +18,8 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::runtime_actions::RuntimeSubTab;
 
+mod open_files_panel;
+
 const HEAVY_FREEZE_MIN_BYTES: u64 = 300 * 1024 * 1024;
 const HEAVY_FREEZE_MAX_COUNT: usize = 5;
 
@@ -49,6 +51,7 @@ fn clear_inspected_process() {
     INSPECTED_PROC.with(|cell| {
         *cell.borrow_mut() = None;
     });
+    open_files_panel::clear_open_files_state();
 }
 
 fn format_focus_freeze_label(count: usize, total_bytes: u64, loc: Locale) -> String {
@@ -207,6 +210,7 @@ impl AppCycleView {
             return;
         }
         let seq = INSPECT_SEQ.fetch_add(1, Ordering::Relaxed);
+        open_files_panel::clear_open_files_state();
         INSPECTED_PROC.with(|cell| {
             *cell.borrow_mut() = Some(ProcessInspectState {
                 pid,
@@ -249,6 +253,23 @@ impl AppCycleView {
         pid: u32,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.render_process_inspector_inner(pid, true, cx)
+    }
+
+    pub(crate) fn render_process_inspector_drawer(
+        &self,
+        pid: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.render_process_inspector_inner(pid, false, cx)
+    }
+
+    fn render_process_inspector_inner(
+        &self,
+        pid: u32,
+        indented: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let state = INSPECTED_PROC.with(|cell| {
             cell.borrow()
                 .as_ref()
@@ -259,11 +280,12 @@ impl AppCycleView {
         let loc = current_locale();
         let p = self.p();
         let pid_id = pid as usize;
+        let left_margin = if indented { px(16.0) } else { px(0.0) };
 
         match state {
             ProcessInspectLoad::Loading => Some(
                 div()
-                    .ml(px(16.0))
+                    .ml(left_margin)
                     .px(px(10.0))
                     .py(px(6.0))
                     .rounded(px(6.0))
@@ -281,7 +303,7 @@ impl AppCycleView {
             ),
             ProcessInspectLoad::Error(err) => Some(
                 div()
-                    .ml(px(16.0))
+                    .ml(left_margin)
                     .px(px(10.0))
                     .py(px(6.0))
                     .rounded(px(6.0))
@@ -331,10 +353,15 @@ impl AppCycleView {
                 };
                 let cmd_for_copy = detail.command_line.clone();
                 let detail_for_md = detail.clone();
+                let proc_name = open_files_panel::derive_proc_name(
+                    &detail.exe_path,
+                    &detail.command_line,
+                    detail.pid,
+                );
 
                 Some(
                     div()
-                        .ml(px(16.0))
+                        .ml(left_margin)
                         .px(px(10.0))
                         .py(px(8.0))
                         .rounded(px(6.0))
@@ -481,6 +508,7 @@ impl AppCycleView {
                                 .text_color(p.text)
                                 .child(detail.command_line),
                         )
+                        .child(self.render_open_files_section(detail.pid, proc_name, cx))
                         .into_any_element(),
                 )
             }

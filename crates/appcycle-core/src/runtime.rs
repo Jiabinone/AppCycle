@@ -23,6 +23,7 @@ use crate::runtime_control::prune_dead_frozen_pids;
 pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_browser_url};
 #[path = "runtime/inspector.rs"]
 pub mod inspector;
+pub mod open_files;
 pub mod orphans_audit;
 #[path = "runtime/ports_exposure.rs"]
 pub mod ports_exposure;
@@ -37,6 +38,10 @@ pub use crate::runtime_control::{
 pub use inspector::{
     HeavyFreezeCandidate, HeavyFreezePlan, ProcessInspectDetail, format_process_inspect_markdown,
     inspect_process_detail, parse_ps_inspect_line, select_heavy_freeze_candidates,
+};
+pub use open_files::{
+    OpenFileCategory, OpenFileEntry, ProcessOpenFilesSummary, format_open_files_markdown,
+    inspect_process_open_files, parse_lsof_field_output,
 };
 pub use report::{
     RuntimeExportReport, RuntimeReportSummary, export_runtime_json_to_dir,

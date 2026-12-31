@@ -33,8 +33,16 @@ impl AppCycleView {
         let loc = current_locale();
         let p = self.p();
         let fid = stable_elem_id(&fam.family_key);
-        let expanded =
-            fam.process_count > 1 && self.runtime.expanded_families.contains(&fam.family_key);
+        let is_multi_proc = fam.process_count > 1;
+        let expanded = is_multi_proc && self.runtime.expanded_families.contains(&fam.family_key);
+        let single_member = if fam.process_count == 1 {
+            fam.members.first()
+        } else {
+            None
+        };
+        let single_inspected = single_member
+            .is_some_and(|m| crate::views::runtime_page::focus_freeze::is_process_inspected(m.pid));
+        let card_active = expanded || single_inspected;
         let frozen = fam.is_frozen();
         let partial_frozen = fam.is_partially_frozen();
         let kill_token = format!("fam:{}", fam.family_key);
@@ -56,11 +64,15 @@ impl AppCycleView {
 
         let mut wrap = div()
             .rounded(px(9.0))
-            .bg(if expanded { p.surface_elevated } else { p.bg })
+            .bg(if card_active {
+                p.surface_elevated
+            } else {
+                p.bg
+            })
             .border_1()
             .border_color(if frozen {
                 p.warning
-            } else if expanded {
+            } else if card_active {
                 p.border_strong
             } else {
                 p.border
@@ -70,7 +82,7 @@ impl AppCycleView {
             .child(
                 div()
                     .id(("rt-fam-hdr", fid))
-                    .when(fam.process_count > 1, |d| {
+                    .when(is_multi_proc, |d| {
                         d.cursor_pointer().hover(|s| s.bg(p.surface_hover))
                     })
                     .px(px(12.0))
@@ -80,10 +92,12 @@ impl AppCycleView {
                     .justify_between()
                     .gap(px(10.0))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.runtime.expanded_families.remove(&fkey_toggle) {
-                            this.runtime.expanded_families.insert(fkey_toggle.clone());
+                        if is_multi_proc {
+                            if !this.runtime.expanded_families.remove(&fkey_toggle) {
+                                this.runtime.expanded_families.insert(fkey_toggle.clone());
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
                     }))
                     .child(
                         div()
@@ -237,50 +251,126 @@ impl AppCycleView {
                                             .child(format!("CPU {:.1}%", fam.total_cpu_pct)),
                                     ),
                             )
-                            .when(!fam.is_protected, |d| {
+                            .when(single_member.is_some() || !fam.is_protected, |d| {
                                 d.child(
                                     div()
                                         .flex()
                                         .items_center()
                                         .gap(px(5.0))
-                                        .child(
-                                            div()
-                                                .id(("rt-btn-freeze", fid))
-                                                .cursor_pointer()
-                                                .px(px(8.0))
-                                                .py(px(4.0))
-                                                .rounded(px(6.0))
-                                                .bg(if frozen { p.warning_soft } else { p.surface })
-                                                .border_1()
-                                                .border_color(if frozen {
-                                                    p.warning
-                                                } else {
-                                                    p.border_strong
-                                                })
-                                                .hover(|s| s.bg(p.surface_hover))
-                                                .text_size(px(11.0))
-                                                .text_color(if frozen {
-                                                    p.warning
-                                                } else {
-                                                    p.text_muted
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.action_toggle_freeze_family(
-                                                        fkey_freeze.clone(),
-                                                        cx,
-                                                    );
-                                                }))
-                                                .child(if frozen {
-                                                    pick_for(loc, "恢复", "Resume")
-                                                } else {
-                                                    pick_for(loc, "冻结", "Freeze")
-                                                }),
-                                        )
-                                        .when(fam.app_path.is_some(), |btns| {
+                                        .when_some(single_member.cloned(), |btns, mem| {
+                                            let m_pid = mem.pid;
+                                            let m_exe = mem.exe_path.clone();
                                             btns.child(
                                                 div()
-                                                    .id(("rt-btn-restart", fid))
+                                                    .id(("rt-fam-inspect", fid))
+                                                    .cursor_pointer()
+                                                    .px(px(8.0))
+                                                    .py(px(4.0))
+                                                    .rounded(px(6.0))
+                                                    .bg(if single_inspected {
+                                                        p.accent_soft
+                                                    } else {
+                                                        p.surface
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if single_inspected {
+                                                        p.accent
+                                                    } else {
+                                                        p.border_strong
+                                                    })
+                                                    .hover(|s| {
+                                                        s.bg(p.surface_hover).border_color(p.accent)
+                                                    })
+                                                    .text_size(px(11.0))
+                                                    .text_color(if single_inspected {
+                                                        p.accent_text
+                                                    } else {
+                                                        p.text_muted
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.trigger_inspect_process_pid(
+                                                            m_pid,
+                                                            m_exe.clone(),
+                                                            cx,
+                                                        );
+                                                    }))
+                                                    .child(pick_for(loc, "检视", "Inspect")),
+                                            )
+                                        })
+                                        .when(!fam.is_protected, |btns| {
+                                            btns.child(
+                                                div()
+                                                    .id(("rt-btn-freeze", fid))
+                                                    .cursor_pointer()
+                                                    .px(px(8.0))
+                                                    .py(px(4.0))
+                                                    .rounded(px(6.0))
+                                                    .bg(if frozen {
+                                                        p.warning_soft
+                                                    } else {
+                                                        p.surface
+                                                    })
+                                                    .border_1()
+                                                    .border_color(if frozen {
+                                                        p.warning
+                                                    } else {
+                                                        p.border_strong
+                                                    })
+                                                    .hover(|s| s.bg(p.surface_hover))
+                                                    .text_size(px(11.0))
+                                                    .text_color(if frozen {
+                                                        p.warning
+                                                    } else {
+                                                        p.text_muted
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.action_toggle_freeze_family(
+                                                            fkey_freeze.clone(),
+                                                            cx,
+                                                        );
+                                                    }))
+                                                    .child(if frozen {
+                                                        pick_for(loc, "恢复", "Resume")
+                                                    } else {
+                                                        pick_for(loc, "冻结", "Freeze")
+                                                    }),
+                                            )
+                                            .when(fam.app_path.is_some(), |btns| {
+                                                btns.child(
+                                                    div()
+                                                        .id(("rt-btn-restart", fid))
+                                                        .cursor_pointer()
+                                                        .px(px(8.0))
+                                                        .py(px(4.0))
+                                                        .rounded(px(6.0))
+                                                        .bg(p.surface)
+                                                        .border_1()
+                                                        .border_color(p.border_strong)
+                                                        .hover(|s| s.bg(p.surface_hover))
+                                                        .text_size(px(11.0))
+                                                        .text_color(p.text_muted)
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                this.action_quit_family(
+                                                                    fkey_restart.clone(),
+                                                                    true,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                        .child(pick_for(
+                                                            loc,
+                                                            "重启释放",
+                                                            "Relaunch",
+                                                        )),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .id(("rt-btn-quit", fid))
                                                     .cursor_pointer()
                                                     .px(px(8.0))
                                                     .py(px(4.0))
@@ -290,86 +380,63 @@ impl AppCycleView {
                                                     .border_color(p.border_strong)
                                                     .hover(|s| s.bg(p.surface_hover))
                                                     .text_size(px(11.0))
-                                                    .text_color(p.text_muted)
+                                                    .text_color(p.text)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         cx.stop_propagation();
                                                         this.action_quit_family(
-                                                            fkey_restart.clone(),
-                                                            true,
+                                                            fkey_quit.clone(),
+                                                            false,
                                                             cx,
                                                         );
                                                     }))
-                                                    .child(pick_for(loc, "重启释放", "Relaunch")),
+                                                    .child(pick_for(loc, "退出", "Quit")),
                                             )
-                                        })
-                                        .child(
-                                            div()
-                                                .id(("rt-btn-quit", fid))
-                                                .cursor_pointer()
-                                                .px(px(8.0))
-                                                .py(px(4.0))
-                                                .rounded(px(6.0))
-                                                .bg(p.surface)
-                                                .border_1()
-                                                .border_color(p.border_strong)
-                                                .hover(|s| s.bg(p.surface_hover))
-                                                .text_size(px(11.0))
-                                                .text_color(p.text)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.action_quit_family(
-                                                        fkey_quit.clone(),
-                                                        false,
-                                                        cx,
-                                                    );
-                                                }))
-                                                .child(pick_for(loc, "退出", "Quit")),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(("rt-btn-kill", fid))
-                                                .cursor_pointer()
-                                                .px(px(8.0))
-                                                .py(px(4.0))
-                                                .rounded(px(6.0))
-                                                .bg(if confirm_armed {
-                                                    p.danger
-                                                } else {
-                                                    p.surface
-                                                })
-                                                .border_1()
-                                                .border_color(p.danger)
-                                                .hover(|s| {
-                                                    s.bg(if confirm_armed {
+                                            .child(
+                                                div()
+                                                    .id(("rt-btn-kill", fid))
+                                                    .cursor_pointer()
+                                                    .px(px(8.0))
+                                                    .py(px(4.0))
+                                                    .rounded(px(6.0))
+                                                    .bg(if confirm_armed {
                                                         p.danger
                                                     } else {
-                                                        p.danger_soft
+                                                        p.surface
                                                     })
-                                                })
-                                                .text_size(px(11.0))
-                                                .text_color(if confirm_armed {
-                                                    gpui::rgb(0xffffff)
-                                                } else {
-                                                    p.danger
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    if this.arm_or_confirm_force_kill(
-                                                        kill_token.clone(),
-                                                        cx,
-                                                    ) {
-                                                        this.action_force_kill_family(
-                                                            fkey_kill.clone(),
+                                                    .border_1()
+                                                    .border_color(p.danger)
+                                                    .hover(|s| {
+                                                        s.bg(if confirm_armed {
+                                                            p.danger
+                                                        } else {
+                                                            p.danger_soft
+                                                        })
+                                                    })
+                                                    .text_size(px(11.0))
+                                                    .text_color(if confirm_armed {
+                                                        gpui::rgb(0xffffff)
+                                                    } else {
+                                                        p.danger
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        if this.arm_or_confirm_force_kill(
+                                                            kill_token.clone(),
                                                             cx,
-                                                        );
-                                                    }
-                                                }))
-                                                .child(if confirm_armed {
-                                                    pick_for(loc, "确认强退?", "Confirm?")
-                                                } else {
-                                                    pick_for(loc, "强退", "Force Quit")
-                                                }),
-                                        ),
+                                                        ) {
+                                                            this.action_force_kill_family(
+                                                                fkey_kill.clone(),
+                                                                cx,
+                                                            );
+                                                        }
+                                                    }))
+                                                    .child(if confirm_armed {
+                                                        pick_for(loc, "确认强退?", "Confirm?")
+                                                    } else {
+                                                        pick_for(loc, "强退", "Force Quit")
+                                                    }),
+                                            )
+                                        }),
                                 )
                             }),
                     ),
@@ -556,6 +623,20 @@ impl AppCycleView {
                                 .child(i18n_rt::extra_sub_procs(loc, extra)),
                         )
                     }),
+            );
+        }
+
+        if let Some(mem) = single_member
+            && let Some(panel) = self.render_process_inspector_drawer(mem.pid, cx)
+        {
+            wrap = wrap.child(
+                div()
+                    .px(px(12.0))
+                    .pb(px(10.0))
+                    .pt(px(8.0))
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(panel),
             );
         }
 
