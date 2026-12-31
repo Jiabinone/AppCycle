@@ -163,6 +163,8 @@ pub(crate) struct LargeFilesUiState {
     pub(crate) removing: bool,
     pub(crate) scanned_once: bool,
     pub(crate) min_mb: u64,
+    pub(crate) custom_root: Option<String>,
+    pub(crate) stale_only: bool,
     pub(crate) kind_filter: Option<LargeFileKind>,
     pub(crate) sort_by_age: bool,
     pub(crate) report: Option<LargeFilesReport>,

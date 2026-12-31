@@ -12,6 +12,8 @@ use crate::i18n::{Locale, current_locale, pick_for};
 use crate::space_lens::is_space_protected_path;
 use crate::trash::move_to_trash;
 
+pub mod report;
+
 const MAX_SCAN_DEPTH: usize = 10;
 const MAX_VISITED_ENTRIES: usize = 120_000;
 
@@ -80,6 +82,7 @@ pub enum LargeFileKind {
     DiskImage,
     Audio,
     Document,
+    AiModel,
     Other,
 }
 
@@ -91,6 +94,7 @@ impl LargeFileKind {
             Self::DiskImage => pick_for(loc, "镜像与安装包", "Disk Image"),
             Self::Audio => pick_for(loc, "音频", "Audio"),
             Self::Document => pick_for(loc, "文档", "Document"),
+            Self::AiModel => pick_for(loc, "模型权重", "AI Model"),
             Self::Other => pick_for(loc, "其他", "Other"),
         }
     }
@@ -117,6 +121,8 @@ impl LargeFileKind {
             "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "key" | "pages"
             | "numbers" | "epub" | "mobi" | "rtf" | "odt" | "ods" | "odp" | "csv" | "txt"
             | "md" => Self::Document,
+            "gguf" | "safetensors" | "onnx" | "ckpt" | "pt" | "pth" | "mlmodel" | "mlx"
+            | "ggml" => Self::AiModel,
             _ => Self::Other,
         }
     }
@@ -352,6 +358,57 @@ pub fn scan_large_files(min_mb: u64, limit: usize) -> LargeFilesReport {
     )
 }
 
+/// 扫描用户显式选择的自定义目录中的大文件（允许根目录本身为隐藏目录如 `~/.ollama`，
+/// 严格拒绝不存在、非目录、符号链接或受保护系统/隐私目录）。
+pub fn scan_large_files_in_custom_dir(
+    dir: &Path,
+    min_mb: u64,
+    limit: usize,
+) -> Result<LargeFilesReport, String> {
+    let loc = current_locale();
+    let display = shorten_home(dir);
+    let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(
+                loc,
+                "目录不存在或无法访问",
+                "Directory does not exist or is inaccessible"
+            )
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(err(
+            "拒绝扫描符号链接目录",
+            "Refusing to scan symbolic link directory",
+        ));
+    }
+    if !meta.is_dir() {
+        return Err(err("所选路径不是目录", "Selected path is not a directory"));
+    }
+    let canon = dir.canonicalize().map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(loc, "无法解析目录路径", "Cannot resolve directory path")
+        )
+    })?;
+    if is_space_protected_path(dir)
+        || is_space_protected_path(&canon)
+        || is_inside_opaque_bundle(&canon)
+    {
+        return Err(err(
+            "受保护的系统或敏感隐私目录，拒绝扫描",
+            "Protected system or sensitive privacy directory; scan denied",
+        ));
+    }
+    Ok(scan_large_files_in_roots(
+        &[dir.to_path_buf()],
+        min_mb.saturating_mul(1024 * 1024),
+        limit,
+    ))
+}
+
 fn remove_one_large_file(
     raw: &str,
     canon_roots: &[PathBuf],
@@ -502,6 +559,15 @@ mod tests {
             ("/tmp/os.ISO", LargeFileKind::DiskImage),
             ("/tmp/track.flac", LargeFileKind::Audio),
             ("/tmp/report.PDF", LargeFileKind::Document),
+            ("/tmp/llama.GGUF", LargeFileKind::AiModel),
+            ("/tmp/weights.safetensors", LargeFileKind::AiModel),
+            ("/tmp/model.onnx", LargeFileKind::AiModel),
+            ("/tmp/sd.ckpt", LargeFileKind::AiModel),
+            ("/tmp/net.pt", LargeFileKind::AiModel),
+            ("/tmp/net.pth", LargeFileKind::AiModel),
+            ("/tmp/vision.mlmodel", LargeFileKind::AiModel),
+            ("/tmp/qwen.mlx", LargeFileKind::AiModel),
+            ("/tmp/legacy.ggml", LargeFileKind::AiModel),
             ("/tmp/no_ext", LargeFileKind::Other),
             ("/tmp/blob.bin", LargeFileKind::Other),
         ];
@@ -515,12 +581,15 @@ mod tests {
             LargeFileKind::DiskImage,
             LargeFileKind::Audio,
             LargeFileKind::Document,
+            LargeFileKind::AiModel,
             LargeFileKind::Other,
         ] {
             let zh = kind.label_for(Locale::ZhHans);
             let en = kind.label_for(Locale::En);
             assert!(!zh.is_empty() && !en.is_empty() && zh != en);
         }
+        assert_eq!(LargeFileKind::AiModel.label_for(Locale::ZhHans), "模型权重");
+        assert_eq!(LargeFileKind::AiModel.label_for(Locale::En), "AI Model");
     }
 
     #[test]

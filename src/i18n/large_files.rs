@@ -37,14 +37,29 @@ pub fn confirm_remove(
     )
 }
 
-pub fn header_title(loc: Locale, count: usize, total_size: &str, loading: bool) -> String {
+pub fn header_title(
+    loc: Locale,
+    count: usize,
+    total_size: &str,
+    loading: bool,
+    custom_root: Option<&str>,
+) -> String {
     if loading {
-        return pick_for(
-            loc,
-            "正在扫描个人目录中的大文件与陈旧文件…",
-            "Scanning personal folders for large and old files…",
-        )
-        .into();
+        return if custom_root.is_some() {
+            pick_for(
+                loc,
+                "正在扫描所选目录中的大文件与 AI 模型权重…",
+                "Scanning selected folder for large files and AI models…",
+            )
+            .into()
+        } else {
+            pick_for(
+                loc,
+                "正在扫描个人目录中的大文件与陈旧文件…",
+                "Scanning personal folders for large and old files…",
+            )
+            .into()
+        };
     }
     match loc {
         Locale::ZhHans => format!("发现 {count} 个大文件 · 共占 {total_size}"),
@@ -52,12 +67,18 @@ pub fn header_title(loc: Locale, count: usize, total_size: &str, loading: bool) 
     }
 }
 
-pub fn header_hint(loc: Locale, truncated: bool) -> &'static str {
+pub fn header_hint(loc: Locale, truncated: bool, custom_root: Option<&str>) -> &'static str {
     if truncated {
         pick_for(
             loc,
             "按真实物理占用统计（已自动修正稀疏文件体积），当前展示体积最大的前 200 项。",
             "Sized by true physical disk usage (sparse files accounted for); showing top 200 items.",
+        )
+    } else if custom_root.is_some() {
+        pick_for(
+            loc,
+            "按真实物理占用统计（已自动修正稀疏文件体积），当前仅扫描所选自定义目录。",
+            "Sized by true physical disk usage (sparse files accounted for) in the selected folder.",
         )
     } else {
         pick_for(
@@ -66,6 +87,37 @@ pub fn header_hint(loc: Locale, truncated: bool) -> &'static str {
             "Sized by true physical disk usage (sparse files accounted for) across personal folders.",
         )
     }
+}
+
+pub fn btn_choose_folder(loc: Locale) -> &'static str {
+    pick_for(loc, "选择目录…", "Choose Folder…")
+}
+
+pub fn btn_default_folders(loc: Locale) -> &'static str {
+    pick_for(loc, "恢复默认目录", "Default Folders")
+}
+
+pub fn custom_root_label(loc: Locale, root: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("自定义目录：{root}"),
+        Locale::En => format!("Folder: {root}"),
+    }
+}
+
+pub fn btn_copy_md(loc: Locale) -> &'static str {
+    pick_for(loc, "复制 Markdown", "Copy MD")
+}
+
+pub fn btn_export_md(loc: Locale) -> &'static str {
+    pick_for(loc, "导出 Markdown", "Export MD")
+}
+
+pub fn pick_folder_prompt(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选择要扫描大文件或 AI 模型的目录",
+        "Choose a folder to scan for large files or AI models",
+    )
 }
 
 pub fn threshold_label(loc: Locale) -> &'static str {
@@ -120,6 +172,13 @@ pub fn filter_all(loc: Locale, count: usize) -> String {
     }
 }
 
+pub fn filter_stale(loc: Locale, count: usize) -> String {
+    match loc {
+        Locale::ZhHans => format!("仅看陈旧 (180天+) ({count})"),
+        Locale::En => format!("Stale (180d+) ({count})"),
+    }
+}
+
 pub fn filter_kind(label: &str, count: usize) -> String {
     format!("{label} ({count})")
 }
@@ -128,15 +187,22 @@ pub fn btn_finder(loc: Locale) -> &'static str {
     pick_for(loc, "访达", "Finder")
 }
 
-pub fn loading_state(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "正在扫描 Downloads、Desktop、Documents、Movies 等目录…",
-        "Scanning Downloads, Desktop, Documents, Movies, and other personal folders…",
-    )
+pub fn loading_state(loc: Locale, custom_root: Option<&str>) -> String {
+    match custom_root {
+        Some(root) => match loc {
+            Locale::ZhHans => format!("正在扫描 {root} 中的大文件与 AI 模型权重…"),
+            Locale::En => format!("Scanning {root} for large files and AI models…"),
+        },
+        None => pick_for(
+            loc,
+            "正在扫描 Downloads、Desktop、Documents、Movies 等目录…",
+            "Scanning Downloads, Desktop, Documents, Movies, and other personal folders…",
+        )
+        .into(),
+    }
 }
 
-pub fn empty_state(loc: Locale, scanned_once: bool, has_kind_filter: bool, min_mb: u64) -> String {
+pub fn empty_state(loc: Locale, scanned_once: bool, has_filter: bool, min_mb: u64) -> String {
     if !scanned_once {
         return pick_for(
             loc,
@@ -145,11 +211,11 @@ pub fn empty_state(loc: Locale, scanned_once: bool, has_kind_filter: bool, min_m
         )
         .into();
     }
-    if has_kind_filter {
+    if has_filter {
         return pick_for(
             loc,
-            "当前分类下没有符合条件的大文件。",
-            "No matching large files in this category.",
+            "当前筛选条件下没有符合条件的大文件。",
+            "No matching large files under the current filters.",
         )
         .into();
     }
@@ -174,6 +240,43 @@ pub fn toast_select_first(loc: Locale) -> &'static str {
 
 pub fn toast_revealed_in_finder(loc: Locale) -> &'static str {
     pick_for(loc, "已在访达中定位该文件", "Revealed file in Finder")
+}
+
+pub fn toast_scan_first(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "请先完成一次扫描再导出清单。",
+        "Run a scan before exporting a report.",
+    )
+}
+
+pub fn toast_copied_md(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "已复制大文件清单 (Markdown) 到剪贴板",
+        "Copied large files Markdown report to clipboard",
+    )
+}
+
+pub fn toast_copy_md_failed(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("复制大文件清单失败：{err}"),
+        Locale::En => format!("Failed to copy large files report: {err}"),
+    }
+}
+
+pub fn toast_exported_md(loc: Locale, path: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已导出大文件清单至 {path}"),
+        Locale::En => format!("Exported large files report to {path}"),
+    }
+}
+
+pub fn toast_export_md_failed(loc: Locale, err: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("导出大文件清单失败：{err}"),
+        Locale::En => format!("Failed to export large files report: {err}"),
+    }
 }
 
 pub fn toast_removed(loc: Locale, count: usize, size_label: &str) -> String {

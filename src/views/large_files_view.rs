@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
+use appcycle_core::fs_utils::expand_home;
 use appcycle_core::large_files::{
     LargeFileItem, LargeFileKind, default_large_file_roots, remove_large_files, scan_large_files,
+    scan_large_files_in_custom_dir,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -16,7 +18,11 @@ use crate::theme::Palette;
 use crate::ui::{badge, card, checkbox};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
+mod actions;
+use actions::{STALE_FILE_MIN_DAYS, visible_large_file_items, visible_large_file_paths_for_remove};
+
 const ALL_KINDS: &[LargeFileKind] = &[
+    LargeFileKind::AiModel,
     LargeFileKind::Video,
     LargeFileKind::Archive,
     LargeFileKind::DiskImage,
@@ -40,6 +46,13 @@ fn muted_label(text: &'static str, p: Palette) -> Div {
 
 fn kind_colors(kind: LargeFileKind, p: Palette) -> (Rgba, Rgba) {
     match kind {
+        LargeFileKind::AiModel => {
+            if p.bg.r < 0.5 {
+                (rgba(0x06b6d426), rgb(0x22d3ee))
+            } else {
+                (rgba(0x0891b21a), rgb(0x0e7490))
+            }
+        }
         LargeFileKind::Video => (p.accent_soft, p.accent_text),
         LargeFileKind::Archive => (p.warning_soft, p.warning),
         LargeFileKind::DiskImage => (p.danger_soft, p.danger),
@@ -93,30 +106,44 @@ impl AppCycleView {
             return;
         }
         let min_mb = self.effective_large_file_min_mb();
+        let custom_root = self.roadmap.large_files.custom_root.clone();
         self.roadmap.large_files.min_mb = min_mb;
         self.roadmap.large_files.loading = true;
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let report = cx
+            let res = cx
                 .background_executor()
-                .spawn(async move { scan_large_files(min_mb, 200) })
+                .spawn(async move {
+                    match custom_root.as_deref() {
+                        Some(raw) => scan_large_files_in_custom_dir(&expand_home(raw), min_mb, 200),
+                        None => Ok(scan_large_files(min_mb, 200)),
+                    }
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                let valid: HashSet<&str> =
-                    report.items.iter().map(|i| i.abs_path.as_str()).collect();
-                view.roadmap
-                    .large_files
-                    .selected_paths
-                    .retain(|path| valid.contains(path.as_str()));
-                if let Some(kind) = view.roadmap.large_files.kind_filter
-                    && !report.items.iter().any(|i| i.kind == kind)
-                {
-                    view.roadmap.large_files.kind_filter = None;
-                }
-                view.roadmap.large_files.report = Some(report);
                 view.roadmap.large_files.loading = false;
-                view.roadmap.large_files.scanned_once = true;
+                match res {
+                    Ok(report) => {
+                        let valid: HashSet<&str> =
+                            report.items.iter().map(|i| i.abs_path.as_str()).collect();
+                        view.roadmap
+                            .large_files
+                            .selected_paths
+                            .retain(|path| valid.contains(path.as_str()));
+                        if let Some(kind) = view.roadmap.large_files.kind_filter
+                            && !report.items.iter().any(|i| i.kind == kind)
+                        {
+                            view.roadmap.large_files.kind_filter = None;
+                        }
+                        view.roadmap.large_files.report = Some(report);
+                        view.roadmap.large_files.scanned_once = true;
+                    }
+                    Err(err) => {
+                        view.roadmap.large_files.custom_root = None;
+                        view.set_toast(err, cx);
+                    }
+                }
                 cx.notify();
             });
         })
@@ -127,33 +154,13 @@ impl AppCycleView {
         if self.roadmap.large_files.removing {
             return;
         }
-        let paths: Vec<String> = self
-            .roadmap
-            .large_files
-            .report
-            .as_ref()
-            .map(|r| {
-                let kind_filter = self.roadmap.large_files.kind_filter;
-                r.items
-                    .iter()
-                    .filter(|i| {
-                        kind_filter.is_none_or(|k| i.kind == k)
-                            && self
-                                .roadmap
-                                .large_files
-                                .selected_paths
-                                .contains(&i.abs_path)
-                    })
-                    .map(|i| i.abs_path.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-
+        let paths = visible_large_file_paths_for_remove(&self.roadmap.large_files);
         if paths.is_empty() {
             self.set_toast(i18n::toast_select_first(current_locale()), cx);
             return;
         }
 
+        let custom_root = self.roadmap.large_files.custom_root.clone();
         let use_trash = self.settings.use_trash;
         self.roadmap.large_files.removing = true;
         cx.notify();
@@ -162,7 +169,10 @@ impl AppCycleView {
             let (result, vol) = cx
                 .background_executor()
                 .spawn(async move {
-                    let roots = default_large_file_roots();
+                    let roots = match custom_root.as_deref() {
+                        Some(raw) => vec![expand_home(raw)],
+                        None => default_large_file_roots(),
+                    };
                     let res = remove_large_files(&paths, &roots, use_trash);
                     let vol = if res.removed > 0 {
                         appcycle_core::fs_utils::root_volume_space()
@@ -329,24 +339,10 @@ impl AppCycleView {
             .unwrap_or(&[]);
         let total_bytes = st.report.as_ref().map(|r| r.total_bytes).unwrap_or(0);
         let truncated = st.report.as_ref().map(|r| r.truncated).unwrap_or(false);
+        let has_report = st.report.is_some() && !st.loading;
+        let custom_root = st.custom_root.clone();
 
-        let mut visible: Vec<LargeFileItem> = all_items
-            .iter()
-            .filter(|i| st.kind_filter.is_none_or(|k| i.kind == k))
-            .cloned()
-            .collect();
-        visible.sort_by(|a, b| {
-            if st.sort_by_age {
-                b.age_days
-                    .cmp(&a.age_days)
-                    .then_with(|| b.size_bytes.cmp(&a.size_bytes))
-            } else {
-                b.size_bytes
-                    .cmp(&a.size_bytes)
-                    .then_with(|| b.age_days.cmp(&a.age_days))
-            }
-            .then_with(|| a.abs_path.cmp(&b.abs_path))
-        });
+        let visible = visible_large_file_items(st);
 
         let (selected_count, selected_bytes) = visible.iter().fold((0usize, 0u64), |acc, i| {
             if st.selected_paths.contains(&i.abs_path) {
@@ -360,11 +356,25 @@ impl AppCycleView {
         let all_visible_selected = !visible_paths.is_empty()
             && visible_paths.iter().all(|x| st.selected_paths.contains(x));
 
+        let stale_total = all_items
+            .iter()
+            .filter(|i| i.age_days >= STALE_FILE_MIN_DAYS)
+            .count();
+        let base_count = if st.stale_only {
+            stale_total
+        } else {
+            all_items.len()
+        };
         let kind_counts: Vec<(LargeFileKind, usize)> = ALL_KINDS
             .iter()
             .copied()
             .filter_map(|kind| {
-                let cnt = all_items.iter().filter(|i| i.kind == kind).count();
+                let cnt = all_items
+                    .iter()
+                    .filter(|i| {
+                        i.kind == kind && (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
+                    })
+                    .count();
                 (cnt > 0).then_some((kind, cnt))
             })
             .collect();
@@ -433,6 +443,38 @@ impl AppCycleView {
             .on_click(cx.listener(|this, _, _, cx| this.trigger_large_files_scan(cx)))
             .child(i18n::btn_rescan(loc, st.loading));
 
+        let choose_folder_btn = secondary_btn_shell("btn-lf-choose-folder", !st.loading, p)
+            .on_click(cx.listener(|this, _, _, cx| this.pick_large_files_folder_action(cx)))
+            .child(i18n::btn_choose_folder(loc));
+
+        let default_folders_btn = custom_root.as_ref().map(|root| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.0))
+                .child(badge(
+                    i18n::custom_root_label(loc, root),
+                    p.accent_soft,
+                    p.accent_text,
+                ))
+                .child(
+                    secondary_btn_shell("btn-lf-default-folders", !st.loading, p)
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.reset_large_files_roots_action(cx)),
+                        )
+                        .child(i18n::btn_default_folders(loc)),
+                )
+        });
+
+        let copy_md_btn = secondary_btn_shell("btn-lf-copy-md", has_report, p)
+            .on_click(cx.listener(|this, _, _, cx| this.copy_large_files_markdown_action(cx)))
+            .child(i18n::btn_copy_md(loc));
+
+        let export_md_btn = secondary_btn_shell("btn-lf-export-md", has_report, p)
+            .on_click(cx.listener(|this, _, _, cx| this.export_large_files_markdown_action(cx)))
+            .child(i18n::btn_export_md(loc));
+
         let threshold_row = div()
             .flex()
             .items_center()
@@ -470,61 +512,87 @@ impl AppCycleView {
                     .child(i18n::sort_by_age(loc)),
             );
 
-        let control_card = card(p)
-            .p(px(14.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(i18n::header_title(
-                                        loc,
-                                        all_items.len(),
-                                        &format_size(total_bytes),
-                                        st.loading,
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(p.text_muted)
-                                    .child(i18n::header_hint(loc, truncated)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(rescan_btn)
-                            .child(select_btn)
-                            .child(remove_btn),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .child(threshold_row)
-                    .child(sort_row),
-            );
+        let control_card =
+            card(p)
+                .p(px(14.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(i18n::header_title(
+                                            loc,
+                                            all_items.len(),
+                                            &format_size(total_bytes),
+                                            st.loading,
+                                            custom_root.as_deref(),
+                                        )),
+                                )
+                                .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
+                                    i18n::header_hint(loc, truncated, custom_root.as_deref()),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(rescan_btn)
+                                .child(select_btn)
+                                .child(remove_btn),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(choose_folder_btn)
+                                .children(default_folders_btn),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(copy_md_btn)
+                                .child(export_md_btn),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(threshold_row)
+                        .child(sort_row),
+                );
 
         let filter_bar = div()
             .flex()
@@ -537,7 +605,15 @@ impl AppCycleView {
                         this.roadmap.large_files.kind_filter = None;
                         cx.notify();
                     }))
-                    .child(i18n::filter_all(loc, all_items.len())),
+                    .child(i18n::filter_all(loc, base_count)),
+            )
+            .child(
+                filter_pill_shell("lf-stale-only", st.stale_only, p)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.roadmap.large_files.stale_only = !this.roadmap.large_files.stale_only;
+                        cx.notify();
+                    }))
+                    .child(i18n::filter_stale(loc, stale_total)),
             )
             .children(
                 kind_counts
@@ -555,9 +631,14 @@ impl AppCycleView {
 
         let list_body = if st.loading || visible.is_empty() {
             let msg = if st.loading {
-                i18n::loading_state(loc).to_string()
+                i18n::loading_state(loc, custom_root.as_deref())
             } else {
-                i18n::empty_state(loc, st.scanned_once, st.kind_filter.is_some(), min_mb)
+                i18n::empty_state(
+                    loc,
+                    st.scanned_once,
+                    st.kind_filter.is_some() || st.stale_only,
+                    min_mb,
+                )
             };
             card(p)
                 .p(px(28.0))
