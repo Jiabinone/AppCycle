@@ -389,6 +389,17 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "universal-batch-slimmer-and-cli-01",
+      "slug": "universal-batch-slimmer-and-cli",
+      "title": "全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI",
+      "commit_sha": "ac5de7637380f06835ef8b094fc02941f04e02a4",
+      "gate": "guards+check.sh",
+      "duration": "298.6s",
+      "touches_ui": false,
+      "summary": "已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 appcycle slim 无头 CLI 并挂载至 src/cli.rs，同步补全 src/i18n/cli.rs 中 appcycle clean 与 appcycle slim 的中英文帮助文案；通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings) 及 appcycle-core slimmer（7/7）与 appcycle cli（19/19）定向测试，已提交并导出验证 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -480,7 +491,9 @@
     "[app-selective-reset-and-backup-01] Visual QA via scripts/bundle.sh and peekaboo was intentionally skipped in the isolated worker branch and should be run by the coordinator after merge.",
     "[app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots.",
     "[btm-audit-report-and-zombie-batch-clean-01] 合入主仓后需在真机 GUI 状态下跑 Zero-Hijack 视觉快检（确认 Startup -> BTM 视图顶部工具栏在窄窗口下按钮自适应换行与深浅色主题对比度）。",
-    "[btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。"
+    "[btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。",
+    "[universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected || app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。",
+    "[universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。"
   ],
   "rounds": [
     {
@@ -566,7 +579,19 @@
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "pending_round_items": [
+    {
+      "id": "universal-batch-slimmer-and-cli-01",
+      "slug": "universal-batch-slimmer-and-cli",
+      "title": "全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI",
+      "commit_sha": "ac5de7637380f06835ef8b094fc02941f04e02a4",
+      "gate": "guards+check.sh",
+      "duration": "298.6s",
+      "touches_ui": false,
+      "summary": "已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 appcycle slim 无头 CLI 并挂载至 src/cli.rs，同步补全 src/i18n/cli.rs 中 appcycle clean 与 appcycle slim 的中英文帮助文案；通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings) 及 appcycle-core slimmer（7/7）与 appcycle cli（19/19）定向测试，已提交并导出验证 git bundle。",
+      "ui_qa_views": []
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "app-selective-reset-and-backup-01",
@@ -603,10 +628,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`10`
-- **已交付项数**：`30`
+- **已交付项数**：`31`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`80`
+- **待收官清零挂账数**：`82`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -641,6 +666,7 @@ LEDGER_STATE_END -->
 | 28 | `large-files-duplicate-radar-01` | 大文件雷达精确重复副本侦测与一键保留最新去重 | `ca3d7ebb` | guards+check.sh | 315.9s | 完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。 |
 | 29 | `app-selective-reset-and-backup-01` | 应用精准分类重置与重置前配置一键备份 | `55f16fde` | guards+check.sh | 579.5s | Implemented selective per-category app reset and pre-reset configuration backup across appcycle-core and GPUI UI, with background execution and unit tests, committed as 61c7dcca97baf764e8ce46e1a916123 |
 | 30 | `btm-audit-report-and-zombie-batch-clean-01` | macOS 后台任务（BTM）审计报告导出与可直管僵尸项一键批量清理 | `6f506822` | guards+check.sh | 215.1s | 完成单票 btm-audit-report-and-zombie-batch-clean-01：新增 core 层 BTM 审计统计/用户态安全僵尸筛选/双语 Markdown 报告/0o600 原子 JSON 导出模块，并在 UI 层 btm_actions 与 btm_view 接入「清理僵尸 (N)」「复制审计」「导出 JSON」工具栏按钮与批量清理执行逻辑，通过 fmt、guards、wo |
+| 31 | `universal-batch-slimmer-and-cli-01` | 全机 Universal 二进制批量瘦身引擎与 `appcycle slim` 无头 CLI | `ac5de763` | guards+check.sh | 298.6s | 已完成票据 universal-batch-slimmer-and-cli-01：在 crates/appcycle-core/src/slimmer/batch.rs 落地全机 Universal 二进制批量扫描与安全瘦身引擎（scan_universal_apps、format_slim_report_markdown、slim_apps_batch），在 src/cli_slim.rs 实现 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -723,6 +749,8 @@ LEDGER_STATE_END -->
 78. [app-selective-reset-and-backup-01] Future enhancement: add an in-app UI viewer/restore flow for reset-backups/manifest.json snapshots.
 79. [btm-audit-report-and-zombie-batch-clean-01] 合入主仓后需在真机 GUI 状态下跑 Zero-Hijack 视觉快检（确认 Startup -> BTM 视图顶部工具栏在窄窗口下按钮自适应换行与深浅色主题对比度）。
 80. [btm-audit-report-and-zombie-batch-clean-01] 批量清理用户级僵尸项当前为直接点击触发（已严格限定 ~/Library/LaunchAgents/ 且排除 com.apple. 与软链）；如需二次确认弹窗，可在后续迭代中为 PendingRoadmapConfirm 新增枚举分支。
+81. [universal-batch-slimmer-and-cli-01] AppEntry 在核心模型中无 is_system 字段，已在 scan_universal_apps 中以 app.protected // app.source == AppSource::System 及路径存在性替代过滤受保护系统应用。
+82. [universal-batch-slimmer-and-cli-01] 实际调用 macOS lipo/codesign 对真实 .app 执行 --apply --yes 的端到端 CLI 运行未在隔离分支内触发，留待主控合入后按需实测；核心扫描/安全跳过/Markdown 渲染与 CLI 参数/安全拦截均已通过单元测试。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
