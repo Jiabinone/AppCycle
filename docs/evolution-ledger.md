@@ -720,6 +720,19 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "discover-preinstall-preview-drawer-01",
+      "slug": "discover-preinstall-preview-drawer",
+      "title": "应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制",
+      "commit_sha": "081bcb26b43c5105ecd89229ff55fb33520d9ad8",
+      "gate": "guards+check.sh",
+      "duration": "350.7s",
+      "touches_ui": true,
+      "summary": "已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -873,7 +886,10 @@
     "[cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。",
     "[app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。",
     "[app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。",
-    "[UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。"
+    "[UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。",
+    "[discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。",
+    "[discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。",
+    "[discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。"
   ],
   "rounds": [
     {
@@ -1022,7 +1038,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "cli-large-files-and-snapshots-ops-01",
@@ -1047,9 +1063,36 @@
       "ui_qa_views": [
         "--nav apps"
       ]
+    },
+    {
+      "id": "discover-preinstall-preview-drawer-01",
+      "slug": "discover-preinstall-preview-drawer",
+      "title": "应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制",
+      "commit_sha": "081bcb26b43c5105ecd89229ff55fb33520d9ad8",
+      "gate": "guards+check.sh",
+      "duration": "350.7s",
+      "touches_ui": true,
+      "summary": "已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "discover-preinstall-preview-drawer-01",
+      "slug": "discover-preinstall-preview-drawer",
+      "title": "应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制",
+      "commit_sha": "081bcb26b43c5105ecd89229ff55fb33520d9ad8",
+      "gate": "guards+check.sh",
+      "duration": "350.7s",
+      "touches_ui": true,
+      "summary": "已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1058,10 +1101,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`18`
-- **已交付项数**：`56`
+- **已交付项数**：`57`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`142`
+- **待收官清零挂账数**：`145`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1122,6 +1165,7 @@ LEDGER_STATE_END -->
 | 54 | `runtime-sleep-blockers-inspector-01` | 运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出 | `e5792e34` | guards+check.sh | 405.7s | 已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及 |
 | 55 | `cli-large-files-and-snapshots-ops-01` | 无头 CLI 空间与 APFS 快照运维升级 | `6bd8e4de` | guards+check.sh | 923.0s | 完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 s |
 | 56 | `app-capabilities-schemes-inspector-01` | 应用详情协议与文档能力透视：纯 Rust 解析 Info.plist URL Schemes 与支持文件类型 | `f26b736f` | guards+check.sh | 289.0s | 已完成 app-capabilities-schemes-inspector-01：在 crates/appcycle-core/src/scanner/capabilities.rs 实现纯 Rust 零子进程 Info.plist 协议与文档能力解析（兼容 bool/string/integer 多形态 LSUIElement/LSBackgroundOnly、URL Schemes 去重保序 |
+| 57 | `discover-preinstall-preview-drawer-01` | 应用发现页安装前深度预览抽屉：实时元数据、依赖/Caveats 检视与安装命令一键复制 | `081bcb26` | guards+check.sh | 350.7s | 已完成 `discover-preinstall-preview-drawer-01` 的核心预检引擎与发现页内联预览抽屉 UI 实现、TDD 单元测试、定向验证、提交及隔离 Bundle 导出验证。 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1266,6 +1310,9 @@ LEDGER_STATE_END -->
 140. [app-capabilities-schemes-inspector-01] src/views/app_detail_extra/capabilities.rs 经 cargo fmt 格式化后为 675 行（符合仓库 <= 800 行硬红线与 verify_guards.sh，但高于规格书参考建议的 <= 520 行，后续如需可继续拆分子渲染函数）；视觉截图验收与完整集成测试待主控合入后统一执行。
 141. [app-capabilities-schemes-inspector-01] 可在后续迭代为 URL Schemes 胶囊补充鼠标悬停提示或展示 CFBundleURLName / CFBundleTypeRole，以及对超大规模 CFBundleDocumentTypes 的按需重扫按钮。
 142. [UI QA #16] runtime_en_light（--nav runtime --lang en --appearance light）：新增第 4 枚「Sleep Blockers」子页签后，英文模式下左侧 4 个子页签与右侧工具按钮同处一行空间不足，导致左侧子页签折为 2 行且右侧按钮组垂直居中悬浮，触发 decision-gate ui-qa 的 layout_overlap_or_clip=0.4237 与 visual_craft=2.9433（肉眼复核无实际重叠、裁切或不可用）；建议将运行监控页签栏与右侧操作栏拆分为独立行或改为顶部对齐并收紧英文页签文案（关联票：runtime-sleep-blockers-inspector-01）。
+143. [discover-preinstall-preview-drawer-01] src/views/discover_page/preview_drawer.rs 为 499 行（满足 <= 800 行硬红线，但略高于规格书中建议的 420 行，若需可后续进一步精简）。
+144. [discover-preinstall-preview-drawer-01] UI 渲染与 Zero-Hijack 视觉快检（`--nav discover` 中英文与深浅色主题截图）未在隔离分支内执行，需在主仓合入后统一验收。
+145. [discover-preinstall-preview-drawer-01] `fetch_discover_install_preview` 的真实 `brew info --json=v2` 子进程分支未在本票单测中联调实测（单测已覆盖离线降级与 `merge_brew_package_info` 合并逻辑）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
