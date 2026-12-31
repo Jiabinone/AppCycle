@@ -12,6 +12,8 @@ use crate::i18n_core;
 use crate::models::{StartupItem, StartupScope};
 
 const MAX_XML_EXCERPT_CHARS: usize = 4000;
+const CALENDAR_INTERVAL_KEYS: [&str; 5] = ["Month", "Day", "Weekday", "Hour", "Minute"];
+const MAX_CALENDAR_ENTRIES: usize = 6;
 
 /// 解析后的 launchd `.plist` 启动配置快照（用于单条排障卡片复制）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +24,7 @@ pub struct StartupPlistInspection {
     pub run_at_load: Option<bool>,
     pub keep_alive: Option<String>,
     pub start_interval_secs: Option<u64>,
+    pub start_calendar_interval: Option<String>,
     pub working_directory: Option<String>,
     pub stdout_path: Option<String>,
     pub stderr_path: Option<String>,
@@ -79,6 +82,84 @@ fn summarize_keep_alive(val: &Value) -> Option<String> {
         Value::Boolean(b) => Some(b.to_string()),
         Value::Dictionary(dict) if dict.is_empty() => Some("dict ({})".to_string()),
         Value::Dictionary(dict) => Some(format!("dict ({})", format_sorted_dict_entries(dict))),
+        _ => None,
+    }
+}
+
+fn format_calendar_int(val: &Value) -> Option<String> {
+    val.as_unsigned_integer()
+        .map(|n| n.to_string())
+        .or_else(|| val.as_signed_integer().map(|n| n.to_string()))
+}
+
+fn format_calendar_extra_scalar(val: &Value) -> Option<String> {
+    match val {
+        Value::Boolean(b) => Some(b.to_string()),
+        Value::Integer(_) => format_calendar_int(val),
+        Value::Real(r) => Some(r.to_string()),
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
+fn summarize_calendar_dict(dict: &plist::Dictionary) -> Option<String> {
+    if dict.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for key in CALENDAR_INTERVAL_KEYS {
+        if let Some(formatted) = dict.get(key).and_then(format_calendar_int) {
+            parts.push(format!("{key}={formatted}"));
+        }
+    }
+    let mut extras: Vec<(&str, String)> = dict
+        .iter()
+        .filter(|(k, _)| {
+            let key = k.trim();
+            !key.is_empty() && !CALENDAR_INTERVAL_KEYS.contains(&k.as_str())
+        })
+        .filter_map(|(k, v)| format_calendar_extra_scalar(v).map(|val| (k.as_str(), val)))
+        .collect();
+    extras.sort_by(|a, b| a.0.cmp(b.0));
+    for (k, v) in extras {
+        parts.push(format!("{k}={v}"));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
+/// 将 launchd `StartCalendarInterval`（单字典或字典数组）格式化为可读触发摘要。
+pub fn summarize_start_calendar_interval(val: &Value) -> Option<String> {
+    match val {
+        Value::Dictionary(dict) => summarize_calendar_dict(dict),
+        Value::Array(arr) => {
+            let entries: Vec<String> = arr
+                .iter()
+                .filter_map(Value::as_dictionary)
+                .filter_map(summarize_calendar_dict)
+                .collect();
+            if entries.is_empty() {
+                None
+            } else if entries.len() > MAX_CALENDAR_ENTRIES {
+                let omitted = entries.len() - MAX_CALENDAR_ENTRIES;
+                Some(format!(
+                    "{} (+{omitted})",
+                    entries[..MAX_CALENDAR_ENTRIES].join("; ")
+                ))
+            } else {
+                Some(entries.join("; "))
+            }
+        }
         _ => None,
     }
 }
@@ -166,6 +247,9 @@ pub fn inspect_startup_plist(path: &Path) -> Result<StartupPlistInspection, Stri
         v.as_unsigned_integer()
             .or_else(|| v.as_signed_integer().and_then(|n| u64::try_from(n).ok()))
     });
+    let start_calendar_interval = dict
+        .get("StartCalendarInterval")
+        .and_then(summarize_start_calendar_interval);
 
     let mut xml_buf = Vec::new();
     val.to_writer_xml(&mut xml_buf).map_err(|e| {
@@ -186,6 +270,7 @@ pub fn inspect_startup_plist(path: &Path) -> Result<StartupPlistInspection, Stri
         run_at_load,
         keep_alive,
         start_interval_secs,
+        start_calendar_interval,
         working_directory: non_empty_str(dict, "WorkingDirectory"),
         stdout_path: non_empty_str(dict, "StandardOutPath"),
         stderr_path: non_empty_str(dict, "StandardErrorPath"),
@@ -279,6 +364,22 @@ pub fn format_startup_plist_summary(
         s.map(|v| format!("`{v}`"))
             .unwrap_or_else(|| "-".to_string())
     };
+    let mut triggers = format!(
+        "`RunAtLoad={}` · `KeepAlive={}` · `StartInterval={}`",
+        info.run_at_load
+            .map_or("-", |b| if b { "true" } else { "false" }),
+        info.keep_alive.as_deref().unwrap_or("-"),
+        info.start_interval_secs.map_or_else(
+            || "-".to_string(),
+            |s| match loc {
+                Locale::ZhHans => format!("{s} 秒"),
+                Locale::En => format!("{s}s"),
+            },
+        ),
+    );
+    if let Some(cal) = info.start_calendar_interval.as_deref() {
+        let _ = write!(triggers, " · `StartCalendarInterval={cal}`");
+    }
     let rows = [
         ("Label", format!("`{}`", info.label)),
         (pick_for(loc, "状态", "Status"), status_summary(item, loc)),
@@ -297,22 +398,7 @@ pub fn format_startup_plist_summary(
                 .map(|c| format!("`{c}`"))
                 .unwrap_or_else(|| pick_for(loc, "未声明", "Not specified").into()),
         ),
-        (
-            pick_for(loc, "触发规则", "Triggers"),
-            format!(
-                "`RunAtLoad={}` · `KeepAlive={}` · `StartInterval={}`",
-                info.run_at_load
-                    .map_or("-", |b| if b { "true" } else { "false" }),
-                info.keep_alive.as_deref().unwrap_or("-"),
-                info.start_interval_secs.map_or_else(
-                    || "-".to_string(),
-                    |s| match loc {
-                        Locale::ZhHans => format!("{s} 秒"),
-                        Locale::En => format!("{s}s"),
-                    },
-                ),
-            ),
-        ),
+        (pick_for(loc, "触发规则", "Triggers"), triggers),
         (
             "WorkingDirectory",
             opt_code(info.working_directory.as_deref()),
@@ -498,296 +584,4 @@ pub fn export_startup_audit_markdown_to_downloads(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use plist::{Dictionary, Value};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_temp_dir(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "appcycle-startup-audit-{tag}-{}-{nanos}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("create temp dir");
-        dir
-    }
-
-    fn sample_plist_dict() -> Dictionary {
-        let mut ka = Dictionary::new();
-        ka.insert("SuccessfulExit".into(), Value::Boolean(false));
-        ka.insert("Crashed".into(), Value::Boolean(true));
-
-        let mut dict = Dictionary::new();
-        dict.insert("Label".into(), Value::String("com.example.worker".into()));
-        dict.insert(
-            "ProgramArguments".into(),
-            Value::Array(vec![
-                Value::String("/Applications/My App.app/Contents/MacOS/worker".into()),
-                Value::String("--mode".into()),
-                Value::String("daemon".into()),
-            ]),
-        );
-        dict.insert("Program".into(), Value::String("/usr/bin/fallback".into()));
-        dict.insert("RunAtLoad".into(), Value::Boolean(true));
-        dict.insert("KeepAlive".into(), Value::Dictionary(ka));
-        dict.insert("StartInterval".into(), Value::Integer(300.into()));
-        dict.insert(
-            "WorkingDirectory".into(),
-            Value::String("/var/tmp/worker".into()),
-        );
-        dict.insert(
-            "StandardOutPath".into(),
-            Value::String("/tmp/worker.out.log".into()),
-        );
-        dict.insert(
-            "StandardErrorPath".into(),
-            Value::String("/tmp/worker.err.log".into()),
-        );
-        dict
-    }
-
-    #[test]
-    fn inspect_xml_and_binary_plist_extracts_args_triggers_and_xml() {
-        let dir = make_temp_dir("xml-bin");
-        let xml_path = dir.join("com.example.worker.xml.plist");
-        let bin_path = dir.join("com.example.worker.bin.plist");
-        let val = Value::Dictionary(sample_plist_dict());
-        val.to_file_xml(&xml_path).expect("write xml plist");
-        val.to_file_binary(&bin_path).expect("write binary plist");
-
-        for p in [&xml_path, &bin_path] {
-            let info = inspect_startup_plist(p).expect("inspect plist");
-            assert_eq!(info.label, "com.example.worker");
-            assert_eq!(
-                info.command_line.as_deref(),
-                Some("'/Applications/My App.app/Contents/MacOS/worker' --mode daemon")
-            );
-            assert_eq!(info.run_at_load, Some(true));
-            let ka = info.keep_alive.as_deref().expect("keep_alive");
-            assert!(ka.contains("SuccessfulExit=false"));
-            assert!(ka.contains("Crashed=true"));
-            assert_eq!(info.start_interval_secs, Some(300));
-            assert_eq!(info.working_directory.as_deref(), Some("/var/tmp/worker"));
-            assert_eq!(info.stdout_path.as_deref(), Some("/tmp/worker.out.log"));
-            assert_eq!(info.stderr_path.as_deref(), Some("/tmp/worker.err.log"));
-            assert!(info.xml_excerpt.contains("<key>Label</key>"));
-            assert!(info.xml_excerpt.contains("com.example.worker"));
-        }
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn inspect_fallback_program_boolean_keepalive_and_rejects_symlinks_and_invalid() {
-        let dir = make_temp_dir("edge");
-        let fallback_path = dir.join("fallback.plist");
-        let mut dict = Dictionary::new();
-        dict.insert("Label".into(), Value::String("com.example.simple".into()));
-        dict.insert(
-            "Program".into(),
-            Value::String("/usr/local/bin/simple".into()),
-        );
-        dict.insert("KeepAlive".into(), Value::Boolean(true));
-        Value::Dictionary(dict)
-            .to_file_xml(&fallback_path)
-            .expect("write fallback plist");
-
-        let info = inspect_startup_plist(&fallback_path).expect("inspect fallback");
-        assert_eq!(info.command_line.as_deref(), Some("/usr/local/bin/simple"));
-        assert_eq!(info.keep_alive.as_deref(), Some("true"));
-
-        // 符号链接必须被拒绝
-        #[cfg(unix)]
-        {
-            let link_path = dir.join("link.plist");
-            std::os::unix::fs::symlink(&fallback_path, &link_path).expect("create symlink");
-            assert!(inspect_startup_plist(&link_path).is_err());
-        }
-
-        // 不存在路径与非字典 plist 必须报错
-        assert!(inspect_startup_plist(&dir.join("missing.plist")).is_err());
-        let array_plist = dir.join("array.plist");
-        Value::Array(vec![Value::String("x".into())])
-            .to_file_xml(&array_plist)
-            .expect("write array plist");
-        assert!(inspect_startup_plist(&array_plist).is_err());
-
-        // 超长含中文 UTF-8 XML 必须安全截断
-        let long_path = dir.join("long.plist");
-        let mut long_dict = Dictionary::new();
-        long_dict.insert("Label".into(), Value::String("com.example.long".into()));
-        long_dict.insert("Program".into(), Value::String("中文路径".repeat(1500)));
-        Value::Dictionary(long_dict)
-            .to_file_xml(&long_path)
-            .expect("write long plist");
-        let long_info = inspect_startup_plist(&long_path).expect("inspect long plist");
-        assert!(
-            long_info.xml_excerpt.contains("truncated") || long_info.xml_excerpt.contains("截断")
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn sample_item(
-        id: usize,
-        name: &str,
-        scope: StartupScope,
-        enabled: bool,
-        missing_binary: bool,
-        running_pid: Option<u32>,
-        description: &str,
-    ) -> StartupItem {
-        StartupItem {
-            id,
-            name: name.into(),
-            publisher: "Example Inc".into(),
-            path: format!("~/Library/LaunchAgents/{name}.plist"),
-            scope,
-            enabled,
-            protected: false,
-            description: description.into(),
-            program_path: Some("/usr/local/bin/example".into()),
-            missing_binary,
-            running_pid,
-        }
-    }
-
-    #[test]
-    fn format_plist_summary_renders_bilingual_troubleshooting_card() {
-        let item = sample_item(
-            1,
-            "com.example.worker",
-            crate::models::StartupScope::UserAgent,
-            true,
-            false,
-            Some(4321),
-            "启动命令：/usr/local/bin/worker",
-        );
-        let info = StartupPlistInspection {
-            label: "com.example.worker".to_string(),
-            path: "~/Library/LaunchAgents/com.example.worker.plist".to_string(),
-            command_line: Some("/usr/local/bin/worker --daemon".to_string()),
-            run_at_load: Some(true),
-            keep_alive: Some("dict (Crashed=true)".to_string()),
-            start_interval_secs: Some(60),
-            working_directory: Some("/var/tmp".to_string()),
-            stdout_path: Some("/tmp/out.log".to_string()),
-            stderr_path: Some("/tmp/err.log".to_string()),
-            xml_excerpt: "<plist><dict><key>Label</key></dict></plist>".to_string(),
-        };
-
-        let zh = format_startup_plist_summary(&item, &info, Locale::ZhHans);
-        assert!(zh.contains("com.example.worker"));
-        assert!(zh.contains("PID 4321"));
-        assert!(zh.contains("/usr/local/bin/worker --daemon"));
-        assert!(zh.contains("RunAtLoad"));
-        assert!(zh.contains("KeepAlive"));
-        assert!(zh.contains("60"));
-        assert!(zh.contains("/tmp/out.log"));
-        assert!(zh.contains("```xml"));
-
-        let en = format_startup_plist_summary(&item, &info, Locale::En);
-        assert!(en.contains("Command"));
-        assert!(en.contains("Running"));
-        assert!(en.contains("```xml"));
-    }
-
-    #[test]
-    fn format_audit_markdown_escapes_pipes_newlines_and_summarizes_counts() {
-        let a = sample_item(
-            1,
-            "homebrew.mxcl.redis",
-            StartupScope::UserAgent,
-            true,
-            false,
-            Some(9001),
-            "启动命令：/opt/homebrew/opt/redis/bin/redis-server | line1\nline2",
-        );
-        let b = sample_item(
-            2,
-            "com.broken.daemon",
-            StartupScope::SystemDaemon,
-            false,
-            true,
-            None,
-            "启动程序：/missing/bin",
-        );
-        let refs = vec![&a, &b];
-        let zh = format_startup_audit_markdown(&refs, "全部", Locale::ZhHans);
-        assert!(zh.contains("全部") && zh.contains("2") && zh.contains("\\|"));
-        assert!(!zh.contains("line1\nline2") && zh.contains("line1 line2"));
-        assert!(zh.contains("9001") && zh.contains("com.broken.daemon"));
-
-        let en = format_startup_audit_markdown(&refs, "All", Locale::En);
-        assert!(en.contains("Missing Binary") && en.contains("All"));
-        assert!(format_startup_audit_markdown(&[], "Broken", Locale::En).contains("0"));
-    }
-
-    #[test]
-    fn export_audit_markdown_writes_0600_and_rejects_symlinks() {
-        let dir = make_temp_dir("export");
-        let a = sample_item(
-            1,
-            "com.example.agent",
-            StartupScope::UserAgent,
-            true,
-            false,
-            None,
-            "cmd",
-        );
-        let refs = vec![&a];
-        let out_path = export_startup_audit_markdown_to_dir(&refs, "All", &dir, Locale::En)
-            .expect("export markdown");
-        let fname = out_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        assert!(fname.starts_with("AppCycle-Startup-") && fname.ends_with(".md"));
-        assert_eq!(fname.len(), "AppCycle-Startup-YYYYMMDD-HHMMSS.md".len());
-        assert!(
-            std::fs::read_to_string(&out_path)
-                .expect("read md")
-                .contains("com.example.agent")
-        );
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&out_path)
-                .expect("meta")
-                .permissions()
-                .mode()
-                & 0o777;
-            assert_eq!(mode, 0o600);
-
-            let real_dir = dir.join("real");
-            std::fs::create_dir_all(&real_dir).expect("mkdir real");
-            let sym_dir = dir.join("symdir");
-            std::os::unix::fs::symlink(&real_dir, &sym_dir).expect("symlink dir");
-            assert!(
-                export_startup_audit_markdown_to_dir(&refs, "All", &sym_dir, Locale::En).is_err()
-            );
-
-            let decoy = dir.join("decoy.md");
-            std::fs::write(&decoy, "decoy").expect("write decoy");
-            let sym_target = real_dir.join("AppCycle-Startup-20261231-120000.md");
-            std::os::unix::fs::symlink(&decoy, &sym_target).expect("symlink target");
-            assert!(
-                export_startup_audit_markdown_to_dir_at(
-                    &refs,
-                    "All",
-                    &real_dir,
-                    Locale::En,
-                    "20261231-120000"
-                )
-                .is_err()
-            );
-            assert_eq!(
-                std::fs::read_to_string(&decoy).expect("read decoy"),
-                "decoy"
-            );
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;
