@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 12,
+  "last_completed_round": 13,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -716,49 +716,19 @@
       "visual_qa": "PASS: Batch #10 Zero-Hijack UI QA 4/4 PASS (all exit_code=0, isolated processes verified cleaned): settings_zh_dark=PASS (visual_craft=3.24), cleanup_zh_dark=PASS (visual_craft=3.23, 「复制",
       "delivered_total": 36,
       "at": "2026-12-31T22:08:21+08:00"
+    },
+    {
+      "round": 13,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "MINOR: Batch #11 Zero-Hijack 视觉抽检共抓取 4 张截图（均已清理隔离进程，无残留）：1) discover_zh_dark.png (--nav discover --lang zh-Hans --appearance dark): verdict=UNCERTAIN, visual_craft=2.9565, exit_code=2, fa",
+      "delivered_total": 39,
+      "at": "2026-12-31T22:26:30+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "cli-startup-and-btm-audit-01",
-      "slug": "cli-startup-and-btm-audit",
-      "title": "无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出",
-      "commit_sha": "96dd9160e6c0ff99277155170a61789035f9501c",
-      "gate": "guards+check.sh",
-      "duration": "425.4s",
-      "touches_ui": false,
-      "summary": "已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 Apple 用户级 `LaunchAgent` 的幂等 `--enable`/`--disable` 安全启停，并在 `src/cli.rs`（703 行）与 `src/i18n/cli.rs`（714 行）完成分发、帮助文档与测试接线。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings` 及 `cargo test --locked --bin appcycle cli`（24 passed），已提交并导出校验通过的增量 bundle（`cli-startup-and-btm-audit-01.bundle`）。",
-      "ui_qa_views": []
-    },
-    {
-      "id": "app-bundle-anatomy-lens-01",
-      "slug": "app-bundle-anatomy-lens",
-      "title": "应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告",
-      "commit_sha": "3a2676345df7c25e30bc05b3744cfe9b46c762de",
-      "gate": "guards+check.sh",
-      "duration": "441.7s",
-      "touches_ui": true,
-      "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "reset-backup-vault-and-restore-01",
-      "slug": "reset-backup-vault-and-restore",
-      "title": "应用重置备份保险箱与一键原子还原（History → 回滚快照双保险箱）",
-      "commit_sha": "0825835ea3e07c471d799949a73682ac7793bfe6",
-      "gate": "guards+check.sh",
-      "duration": "1487.9s",
-      "touches_ui": true,
-      "summary": "完成单票 reset-backup-vault-and-restore-01：在 Core 层新增 residuals::backup_vault 实现重置备份扫描、统计汇总、安全原子还原与目录删除，并在 UI 层 History -> 回滚快照 顶部升级为双保险箱分段视图（应用版本快照 / 重置配置备份），支持 KPI 汇总、内联二次确认、Finder 定位、双语提示及 History/释放空间联动；已完成 guards、fmt、workspace clippy 与 core/bin 单测并导出隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -767,7 +737,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`12`
+- **最近完成轮次**：`13`
 - **已交付项数**：`39`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -945,3 +915,4 @@ LEDGER_STATE_END -->
 | R10 | 3 | MINOR: Batch #8 Zero-Hijack 抽检完成（4 张截图，隔离进程已全部清理）：1) updates_zh_dark.png: PASS, visual_craft=3.12, exit_code=0；2) runtime_en_dark.png: REJECT (broken_media=0.72 | 30 | `2026-12-31T21:50:39+08:00` |
 | R11 | 3 | PASS: Batch #9 Zero-Hijack 视觉快检完成（共 4 张截图，均正常渲染且隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.83, exit_code=2, fail_reasons=[]); startup_zh_dark: PASS (vis | 33 | `2026-12-31T21:56:57+08:00` |
 | R12 | 3 | PASS: Batch #10 Zero-Hijack UI QA 4/4 PASS (all exit_code=0, isolated processes verified cleaned): settings_zh_dark=PASS (visual_craft=3.24), cleanup_zh_dark=PA | 36 | `2026-12-31T22:08:21+08:00` |
+| R13 | 3 | MINOR: Batch #11 Zero-Hijack 视觉抽检共抓取 4 张截图（均已清理隔离进程，无残留）：1) discover_zh_dark.png (--nav discover --lang zh-Hans --appearance dark): verdict=UNCERTAIN, visual_cr | 39 | `2026-12-31T22:26:30+08:00` |
