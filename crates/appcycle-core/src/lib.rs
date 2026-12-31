@@ -15,6 +15,7 @@ pub mod console_log;
 pub mod default_apps;
 pub mod discover;
 pub mod discover_hot;
+pub mod doctor;
 pub mod electron;
 pub mod extensions;
 mod extensions_clean;

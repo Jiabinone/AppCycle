@@ -22,6 +22,9 @@ use appcycle_core::{
 
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
+#[path = "cli_doctor.rs"]
+mod cli_doctor;
+
 /// 向标准输出安全写入一行：当下游管道提前关闭（`BrokenPipe` / `EPIPE`，例如 `| head -n 5`）时，
 /// 干净返回 `Err(ExitCode::SUCCESS)` 终止输出，绝不触发 `println!` 的主线程 Panic。
 pub(crate) fn write_stdout_line(args: std::fmt::Arguments<'_>) -> Result<(), ExitCode> {
@@ -596,6 +599,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "snapshots" => Some(crate::cli_evolution::run_cli_snapshots(rest, as_json)),
         "trend" => Some(crate::cli_evolution::run_cli_trend(rest, as_json)),
         "audit" => Some(crate::cli_evolution::run_cli_audit(rest, as_json)),
+        "doctor" => Some(cli_doctor::run_cli_doctor(rest, as_json)),
         _ => {
             eprintln!(
                 "{}",
@@ -678,6 +682,7 @@ mod tests {
             "appcycle snapshots",
             "appcycle trend",
             "appcycle audit",
+            "appcycle doctor",
         ] {
             assert!(zh.contains(cmd), "zh help missing {}", cmd);
             assert!(en.contains(cmd), "en help missing {}", cmd);

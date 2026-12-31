@@ -42,6 +42,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle trend [--record] [--json] 对比历史磁盘空间增长趋势或记录当前基线
   appcycle audit [--duplicates-only] [--include-system] [--json]
                                      审计全机应用签名、公证、隐私权限与重复安装副本
+  appcycle doctor [--json] [--markdown] [--strict]
+                                     执行全机健康体检（评分、诊断清单与修复建议；--strict 遇严重项返回非零）
   appcycle --version                 输出版本号",
             version
         ),
@@ -74,6 +76,8 @@ Usage:
   appcycle trend [--record] [--json] Compare storage growth against baseline or record a baseline
   appcycle audit [--duplicates-only] [--include-system] [--json]
                                      Audit app signatures, notarization, entitlements, and duplicate installs
+  appcycle doctor [--json] [--markdown] [--strict]
+                                     Run full system health check (score, findings, fixes; --strict exits non-zero on critical)
   appcycle --version                 Print version",
             version
         ),
@@ -571,5 +575,112 @@ pub fn ports_found_header(count: usize, loc: Locale) -> String {
             count,
             if count == 1 { "port" } else { "ports" }
         ),
+    }
+}
+
+// ── CLI Doctor ────────────────────────────────────────────────────────────────
+
+pub fn err_doctor_unexpected_arg(arg: &str, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!("doctor 子命令不接受位置参数：{}", arg),
+        Locale::En => format!(
+            "The `doctor` subcommand does not accept positional arguments: {}",
+            arg
+        ),
+    }
+}
+
+pub fn err_doctor_conflicting_formats(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选项 --json 与 --markdown 不能同时使用，请择一指定",
+        "Options --json and --markdown cannot be used together",
+    )
+}
+
+pub fn doctor_header(score: u8, grade: &str, generated_at: &str, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!(
+            "AppCycle 全机健康体检 · 评分 {}/100（{}）· {}",
+            score, grade, generated_at
+        ),
+        Locale::En => format!(
+            "AppCycle System Doctor · Score {}/100 ({}) · {}",
+            score, grade, generated_at
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn doctor_metrics_line_storage(
+    avail: &str,
+    total: &str,
+    free_pct: f32,
+    snapshots: usize,
+    cleanable: &str,
+    loc: Locale,
+) -> String {
+    match loc {
+        Locale::ZhHans => format!(
+            "  存储: 可用 {} / {} ({:.1}%) · APFS 快照 {} · 可清理 {}",
+            avail, total, free_pct, snapshots, cleanable
+        ),
+        Locale::En => format!(
+            "  Storage: {} / {} free ({:.1}%) · APFS snapshots {} · Cleanable {}",
+            avail, total, free_pct, snapshots, cleanable
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn doctor_metrics_line_system(
+    apps: usize,
+    duplicates: usize,
+    pressure: &str,
+    orphans: usize,
+    broken_startup: usize,
+    fda_granted: bool,
+    loc: Locale,
+) -> String {
+    let fda = if fda_granted {
+        pick_for(loc, "已授权", "Granted")
+    } else {
+        pick_for(loc, "未授权", "Missing")
+    };
+    match loc {
+        Locale::ZhHans => format!(
+            "  系统: 应用 {} · 重复组 {} · 内存压力 {} · 孤儿进程 {} · 失效启动项 {} · FDA {}",
+            apps, duplicates, pressure, orphans, broken_startup, fda
+        ),
+        Locale::En => format!(
+            "  System: {} apps · {} duplicate groups · Memory {} · {} orphans · {} broken startup · FDA {}",
+            apps, duplicates, pressure, orphans, broken_startup, fda
+        ),
+    }
+}
+
+pub fn doctor_no_findings(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "未发现异常诊断项，整机运行健康。",
+        "No diagnostic issues found. Your Mac looks healthy.",
+    )
+}
+
+pub fn doctor_findings_header(count: usize, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!("诊断发现（共 {} 项）：", count),
+        Locale::En => format!(
+            "Findings ({} {}):",
+            count,
+            if count == 1 { "item" } else { "items" }
+        ),
+    }
+}
+
+pub fn doctor_suggested_cmd(cmd: &str, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!("      建议执行: {}", cmd),
+        Locale::En => format!("      Suggested: {}", cmd),
     }
 }

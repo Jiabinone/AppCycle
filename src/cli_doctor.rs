@@ -1,0 +1,226 @@
+//! 无头 CLI 全机健康体检子命令：`appcycle doctor [--json] [--markdown] [--strict]`。
+
+use std::process::ExitCode;
+
+use appcycle_core::doctor::{
+    DoctorReport, DoctorSeverity, memory_pressure_label_for, render_doctor_markdown,
+    run_system_doctor,
+};
+use appcycle_core::plist_safe::sanitize_terminal_text;
+use appcycle_core::{AppSettings, format_size, serialize_pretty_json};
+
+use crate::cli::{cli_println, has_flag, print_json, validate_flags};
+use crate::i18n::{Locale, cli as i18n_cli, current_locale};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DoctorCliOptions {
+    pub as_json: bool,
+    pub as_markdown: bool,
+    pub strict: bool,
+}
+
+pub(crate) fn parse_doctor_options(
+    rest: &[String],
+    loc: Locale,
+) -> Result<DoctorCliOptions, String> {
+    validate_flags(rest, &["--json", "--markdown", "--strict"], &[])?;
+    for arg in rest {
+        if !arg.starts_with('-') {
+            return Err(i18n_cli::err_doctor_unexpected_arg(
+                &sanitize_terminal_text(arg),
+                loc,
+            ));
+        }
+    }
+    let as_json = has_flag(rest, "--json");
+    let as_markdown = has_flag(rest, "--markdown");
+    if as_json && as_markdown {
+        return Err(i18n_cli::err_doctor_conflicting_formats(loc).to_string());
+    }
+    Ok(DoctorCliOptions {
+        as_json,
+        as_markdown,
+        strict: has_flag(rest, "--strict"),
+    })
+}
+
+pub(crate) fn doctor_exit_code(report: &DoctorReport, strict: bool) -> ExitCode {
+    if strict
+        && report
+            .findings
+            .iter()
+            .any(|f| f.severity == DoctorSeverity::Critical)
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `appcycle doctor [--json] [--markdown] [--strict]`
+pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
+    let loc = current_locale();
+    let opts = match parse_doctor_options(rest, loc) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("{}", e);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let settings = AppSettings::load();
+    let report = run_system_doctor(&settings);
+
+    if opts.as_json {
+        let code = print_json(serialize_pretty_json(&report));
+        if code != ExitCode::SUCCESS {
+            return code;
+        }
+        return doctor_exit_code(&report, opts.strict);
+    }
+
+    if opts.as_markdown {
+        cli_println!("{}", render_doctor_markdown(&report, loc));
+        return doctor_exit_code(&report, opts.strict);
+    }
+
+    cli_println!(
+        "{}",
+        i18n_cli::doctor_header(
+            report.score,
+            report.grade.label_for(loc),
+            &sanitize_terminal_text(&report.generated_at),
+            loc
+        )
+    );
+    let m = &report.metrics;
+    let avail = if m.volume_total_bytes > 0 {
+        format_size(m.volume_available_bytes)
+    } else {
+        "-".to_string()
+    };
+    let total = if m.volume_total_bytes > 0 {
+        format_size(m.volume_total_bytes)
+    } else {
+        "-".to_string()
+    };
+    cli_println!(
+        "{}",
+        i18n_cli::doctor_metrics_line_storage(
+            &avail,
+            &total,
+            m.volume_free_ratio * 100.0,
+            m.apfs_snapshot_count,
+            &format_size(m.cleanable_bytes),
+            loc
+        )
+    );
+    cli_println!(
+        "{}",
+        i18n_cli::doctor_metrics_line_system(
+            m.app_count,
+            m.duplicate_app_groups,
+            memory_pressure_label_for(m.memory_pressure, loc),
+            m.orphan_process_count,
+            m.broken_startup_count,
+            m.fda_granted,
+            loc
+        )
+    );
+
+    if report.findings.is_empty() {
+        cli_println!("{}", i18n_cli::doctor_no_findings(loc));
+    } else {
+        cli_println!(
+            "{}",
+            i18n_cli::doctor_findings_header(report.findings.len(), loc)
+        );
+        for f in &report.findings {
+            let ded = if f.deduction > 0 {
+                format!(" -{}", f.deduction)
+            } else {
+                String::new()
+            };
+            cli_println!(
+                "  - [{}|{}{}] {} — {}",
+                f.severity.label_for(loc),
+                f.category.label_for(loc),
+                ded,
+                sanitize_terminal_text(&f.title),
+                sanitize_terminal_text(&f.detail)
+            );
+            if let Some(cmd) = &f.suggested_command {
+                cli_println!(
+                    "{}",
+                    i18n_cli::doctor_suggested_cmd(&sanitize_terminal_text(cmd), loc)
+                );
+            }
+        }
+    }
+
+    doctor_exit_code(&report, opts.strict)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::doctor::{DoctorInput, evaluate_doctor_report};
+    use appcycle_core::proc_ffi::MemoryPressure;
+
+    fn vec_s(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn doctor_flag_validation_rejects_unknown_conflict_and_positionals() {
+        assert_eq!(
+            parse_doctor_options(&vec_s(&[]), Locale::En),
+            Ok(DoctorCliOptions {
+                as_json: false,
+                as_markdown: false,
+                strict: false,
+            })
+        );
+        assert_eq!(
+            parse_doctor_options(&vec_s(&["--json", "--strict"]), Locale::En),
+            Ok(DoctorCliOptions {
+                as_json: true,
+                as_markdown: false,
+                strict: true,
+            })
+        );
+        assert_eq!(
+            parse_doctor_options(&vec_s(&["--markdown"]), Locale::ZhHans),
+            Ok(DoctorCliOptions {
+                as_json: false,
+                as_markdown: true,
+                strict: false,
+            })
+        );
+
+        assert!(parse_doctor_options(&vec_s(&["--json", "--markdown"]), Locale::En).is_err());
+        assert!(parse_doctor_options(&vec_s(&["--json", "--markdown"]), Locale::ZhHans).is_err());
+        assert!(parse_doctor_options(&vec_s(&["--unknown"]), Locale::En).is_err());
+        assert!(parse_doctor_options(&vec_s(&["extra-arg"]), Locale::En).is_err());
+    }
+
+    #[test]
+    fn doctor_strict_exit_code_fails_only_when_critical_present() {
+        let mut warning_only = DoctorInput {
+            volume_available_bytes: 200 * 1024 * 1024 * 1024,
+            volume_total_bytes: 500 * 1024 * 1024 * 1024,
+            apfs_snapshot_count: 9,
+            fda_granted: true,
+            generated_at: "2026-12-31 20:00:00".to_string(),
+            ..DoctorInput::default()
+        };
+        let warn_report = evaluate_doctor_report(&warning_only, Locale::En);
+        assert_eq!(doctor_exit_code(&warn_report, false), ExitCode::SUCCESS);
+        assert_eq!(doctor_exit_code(&warn_report, true), ExitCode::SUCCESS);
+
+        warning_only.memory_pressure = MemoryPressure::Critical;
+        let crit_report = evaluate_doctor_report(&warning_only, Locale::En);
+        assert_eq!(doctor_exit_code(&crit_report, false), ExitCode::SUCCESS);
+        assert_eq!(doctor_exit_code(&crit_report, true), ExitCode::FAILURE);
+    }
+}
