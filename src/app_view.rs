@@ -171,6 +171,9 @@ pub struct AppCycleView {
 impl AppCycleView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut settings = AppSettings::load();
+        if let Some(opts) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
+            opts.apply_to_settings(&mut settings);
+        }
         crate::i18n::sync_locale(settings.language);
         settings.launch_at_login = is_login_autostart_enabled();
         let initial_theme = if settings.dark_mode {

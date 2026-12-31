@@ -13,6 +13,8 @@
 ## 2. 验证命令
 - **Rust 全项检查（提交前必跑）**：`./scripts/check.sh`（依次运行 `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo test --locked --workspace`）。
 - **架构与依赖护栏**：改动依赖或边界时补跑 `./scripts/verify_guards.sh` 与 `./scripts/check_dependencies.sh`。
+- **并发构建锁**：多 worktree / 后台演化场景统一通过 `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <cmd>` 串行执行 `cargo` 与打包。
+- **Zero-Hijack 后台视觉验收**：`APPCYCLE_FAST_BUNDLE=1 ./scripts/bundle.sh` 后直接启动 `dist/AppCycle.app/Contents/MacOS/AppCycle --no-activate --no-tray --no-scan --nav <section> --lang <zh-Hans|en> --appearance <dark|light>`，配合 `peekaboo window list --pid` / `peekaboo see --no-elements --pid --window-id` 与 `decision-gate`（`ui-qa`）验收并 kill 隔离进程。
 - **官网构建验收**：改动 `website/` 或 `assets/` / `docs/screenshots/` 后运行 `(cd website && pnpm run build)`（会自动同步图标与截图并执行 `tsc -b && vite build`），并在真实浏览器检查渲染与图片加载。
 
 ## 3. 协作、视觉与文档约定

@@ -165,7 +165,7 @@ pub(crate) fn print_json(res: Result<String, String>) -> ExitCode {
 pub fn try_run_cli() -> Option<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let first = args.first()?.as_str();
-    if is_macos_psn_arg(first) {
+    if is_macos_psn_arg(first) || crate::launch_opts::is_gui_launch_flag(first) {
         return None;
     }
 

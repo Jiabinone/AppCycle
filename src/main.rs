@@ -5,6 +5,7 @@ mod cli;
 mod cli_evolution;
 mod cli_runtime;
 mod i18n;
+mod launch_opts;
 mod notify;
 mod runtime_actions;
 mod search_ime;
@@ -244,7 +245,13 @@ pub(crate) fn open_or_focus_main_window(
     rescan: bool,
 ) {
     close_tray_popover();
-    set_dock_icon_visible(true);
+    let allow_activate = cx
+        .try_global::<launch_opts::GuiLaunchOptions>()
+        .map(|o| !o.no_activate)
+        .unwrap_or(true);
+    if allow_activate {
+        set_dock_icon_visible(true);
+    }
     let state = cx.global::<GlobalTrayState>().clone();
 
     if let Some(handle) = state.main_window.borrow().as_ref().cloned() {
@@ -255,12 +262,16 @@ pub(crate) fn open_or_focus_main_window(
             if rescan && !view.scanning {
                 view.trigger_scan(cx);
             }
-            window.activate_window();
+            if allow_activate {
+                window.activate_window();
+            }
             cx.notify();
         });
         if updated.is_ok() {
             show_main_window();
-            cx.activate(true);
+            if allow_activate {
+                cx.activate(true);
+            }
             return;
         }
         *state.main_window.borrow_mut() = None;
@@ -277,6 +288,7 @@ pub(crate) fn open_or_focus_main_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(1080.0), px(640.0))),
+            focus: allow_activate,
             titlebar: Some(TitlebarOptions {
                 title: Some("AppCycle".into()),
                 appears_transparent: true,
@@ -332,7 +344,9 @@ pub(crate) fn open_or_focus_main_window(
         }
     })
     .detach();
-    cx.activate(true);
+    if allow_activate {
+        cx.activate(true);
+    }
 }
 
 pub(crate) fn refresh_app_menus(cx: &mut App) {
@@ -352,13 +366,20 @@ fn main() -> ExitCode {
     if let Some(code) = cli::try_run_cli() {
         return code;
     }
+    let gui_launch_opts = match launch_opts::parse_current_args() {
+        Ok(opts) => opts,
+        Err(err) => {
+            eprintln!("{err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let _ = appcycle_core::runtime::recover_stale_frozen_processes_on_startup();
     install_termination_signal_safety_net();
     let app = gpui_platform::application();
     app.on_reopen(|cx| {
         open_or_focus_main_window(cx, None, false);
     });
-    app.run(|cx: &mut App| {
+    app.run(move |cx: &mut App| {
         let tray_state = GlobalTrayState {
             controller: Rc::new(RefCell::new(None)),
             main_window: Rc::new(RefCell::new(None)),
@@ -368,6 +389,7 @@ fn main() -> ExitCode {
             last_popover_blur_close: Rc::new(Cell::new(None)),
             has_launched_once: Rc::new(Cell::new(false)),
         };
+        cx.set_global(gui_launch_opts.clone());
         cx.set_global(tray_state.clone());
         cx.on_app_quit(|_cx| {
             cleanup_before_quit();
@@ -378,7 +400,9 @@ fn main() -> ExitCode {
             cleanup_before_quit();
             cx.quit();
         });
-        i18n::sync_locale(appcycle_core::AppSettings::load().language);
+        let effective_lang =
+            gui_launch_opts.effective_language(appcycle_core::AppSettings::load().language);
+        i18n::sync_locale(effective_lang);
         cx.bind_keys([
             KeyBinding::new("cmd-q", QuitApp, None),
             KeyBinding::new("cmd-v", PasteText, Some("TextInput")),
@@ -388,7 +412,9 @@ fn main() -> ExitCode {
             KeyBinding::new("cmd-a", SelectAllText, Some("TextInput")),
         ]);
         refresh_app_menus(cx);
-        notify::request_notification_permission();
+        if !gui_launch_opts.no_activate {
+            notify::request_notification_permission();
+        }
 
         // 全局托盘轮询器：不随主窗口销毁而停止，确保待机态点击托盘随时可唤回
         cx.spawn(async move |cx| {
@@ -433,7 +459,7 @@ fn main() -> ExitCode {
         })
         .detach();
 
-        open_or_focus_main_window(cx, None, false);
+        open_or_focus_main_window(cx, gui_launch_opts.initial_nav, false);
     });
     ExitCode::SUCCESS
 }
