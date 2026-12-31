@@ -122,10 +122,10 @@ fn osascript_real_socket_handshake_auth_and_lock_cleanup() {
 
 #[test]
 fn non_privileged_helper_expires_after_idle_timeout() {
-    let ttl = if std::env::var_os("APPCYCLE_TEST_FULL_TTL").is_some() {
+    let ttl: u64 = if std::env::var_os("APPCYCLE_TEST_FULL_TTL").is_some() {
         300
     } else {
-        1
+        2
     };
     let (uid, gid) = current_uid_gid().unwrap();
     let (dir, socket, token_path, token) = prepare_session_dir(uid).unwrap();
@@ -162,7 +162,9 @@ fn non_privileged_helper_expires_after_idle_timeout() {
     while dir.exists() && start.elapsed() < Duration::from_secs(ttl + 3) {
         std::thread::sleep(Duration::from_millis(15));
     }
-    assert!(start.elapsed() >= Duration::from_millis(ttl.saturating_mul(800)));
+    // Perl `time()` has 1s integer granularity, so `now - last_active >= ttl`
+    // is only guaranteed to take strictly more than `(ttl - 1)` seconds.
+    assert!(start.elapsed() >= Duration::from_millis(ttl.saturating_sub(1).saturating_mul(900)));
     assert!(!socket.exists() && !dir.exists());
 }
 

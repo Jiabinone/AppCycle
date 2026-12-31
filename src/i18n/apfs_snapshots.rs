@@ -91,6 +91,22 @@ pub fn btn_refresh(loc: Locale, loading: bool) -> &'static str {
     }
 }
 
+pub fn btn_create(loc: Locale, busy: bool) -> &'static str {
+    if busy {
+        pick_for(loc, "处理中…", "Working…")
+    } else {
+        pick_for(loc, "创建快照", "Create Snapshot")
+    }
+}
+
+pub fn btn_copy_markdown(loc: Locale) -> &'static str {
+    pick_for(loc, "复制 Markdown", "Copy Markdown")
+}
+
+pub fn btn_export_json(loc: Locale) -> &'static str {
+    pick_for(loc, "导出 JSON", "Export JSON")
+}
+
 pub fn btn_thin_10(loc: Locale, busy: bool) -> &'static str {
     if busy {
         pick_for(loc, "处理中…", "Working…")
@@ -149,8 +165,8 @@ pub fn loading_state(loc: Locale) -> &'static str {
 pub fn busy_banner(loc: Locale) -> &'static str {
     pick_for(
         loc,
-        "正在执行 APFS 本地快照清理，请稍候…",
-        "Cleaning local APFS snapshots, please wait…",
+        "正在执行 APFS 本地快照操作，请稍候…",
+        "Running APFS local snapshot operation, please wait…",
     )
 }
 
@@ -198,4 +214,27 @@ pub fn history_thin_meta(loc: Locale, gb: u64) -> String {
 
 pub fn history_delete_title(loc: Locale) -> &'static str {
     pick_for(loc, "删除 APFS 本地快照", "Delete APFS Local Snapshot")
+}
+
+pub fn history_create_title(loc: Locale) -> &'static str {
+    pick_for(loc, "创建 APFS 本地快照", "Create APFS Local Snapshot")
+}
+
+pub fn history_export_title(loc: Locale) -> &'static str {
+    pick_for(loc, "导出 APFS 快照报告", "Export APFS Snapshots Report")
+}
+
+pub fn toast_copied_markdown(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "已复制 APFS 快照 Markdown 审计清单到剪贴板",
+        "Copied APFS snapshots Markdown report to clipboard",
+    )
+}
+
+pub fn toast_exported_json(loc: Locale, display_path: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已导出快照审计报告到 {display_path}"),
+        Locale::En => format!("Exported snapshots report to {display_path}"),
+    }
 }

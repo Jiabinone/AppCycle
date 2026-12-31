@@ -10,6 +10,12 @@ use crate::console_log::append_console_log;
 use crate::fs_utils::root_volume_space;
 use crate::i18n::{Locale, current_locale, pick_for};
 
+#[path = "apfs_snapshots_report.rs"]
+mod report;
+pub use report::{
+    ApfsSnapshotCreateOutput, export_apfs_snapshots_json, format_apfs_snapshots_markdown,
+};
+
 const TMUTIL_BIN: &str = "/usr/bin/tmutil";
 const DEFAULT_VOLUME: &str = "/";
 const LOG_TAG: &str = "apfs-snapshots";
@@ -440,6 +446,54 @@ pub fn validate_thin_gb(gb: u64) -> Result<u64, String> {
     Ok(gb.saturating_mul(BYTES_PER_DECIMAL_GB))
 }
 
+/// 从 `tmutil localsnapshot` 输出中提取并校验合法的 17 位快照日期令牌（`YYYY-MM-DD-HHMMSS`）。
+pub fn parse_created_snapshot_date(output: &str) -> Option<String> {
+    for line in output.lines() {
+        for token in line.split_whitespace() {
+            if is_valid_snapshot_date(token) {
+                return Some(token.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 创建新的 APFS 本地快照（调用 `/usr/bin/tmutil localsnapshot`）。
+pub fn create_local_apfs_snapshot() -> Result<String, String> {
+    let locale = current_locale();
+    #[cfg(not(target_os = "macos"))]
+    {
+        return Err(pick_for(
+            locale,
+            "仅支持在 macOS 上创建 APFS 本地快照",
+            "Creating APFS local snapshots is only supported on macOS",
+        )
+        .to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let summary = run_tmutil_logged(locale, "localsnapshot", &["localsnapshot"])?;
+        Ok(format_created_snapshot_message(locale, &summary))
+    }
+}
+
+fn format_created_snapshot_message(locale: Locale, summary: &str) -> String {
+    if let Some(date_token) = parse_created_snapshot_date(summary)
+        && let Some(display) = format_snapshot_date(&date_token)
+    {
+        return match locale {
+            Locale::ZhHans => format!("已创建本地 APFS 快照：{}", display),
+            Locale::En => format!("Created local APFS snapshot: {}", display),
+        };
+    }
+    match (locale, summary.is_empty()) {
+        (Locale::ZhHans, true) => "已创建本地 APFS 快照".to_string(),
+        (Locale::ZhHans, false) => format!("已创建本地 APFS 快照：{}", summary),
+        (Locale::En, true) => "Created local APFS snapshot".to_string(),
+        (Locale::En, false) => format!("Created local APFS snapshot: {}", summary),
+    }
+}
+
 /// 安全瘦身 APFS 本地快照（调用 `/usr/bin/tmutil thinlocalsnapshots / <bytes> 4`）。
 pub fn thin_local_apfs_snapshots(gb: u64) -> Result<String, String> {
     let locale = current_locale();
@@ -665,5 +719,59 @@ com.apple.apfs.2026-04-13-010203.local
                 assert!(!snap.display_time.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn parse_created_snapshot_date_extracts_valid_and_rejects_injection() {
+        assert_eq!(
+            parse_created_snapshot_date("Created local snapshot with date: 2026-12-31-204500")
+                .as_deref(),
+            Some("2026-12-31-204500")
+        );
+        assert_eq!(
+            parse_created_snapshot_date(
+                "  Note: creating...\nCreated local snapshot with date: 2026-01-05-090501 \n"
+            )
+            .as_deref(),
+            Some("2026-01-05-090501")
+        );
+        assert_eq!(
+            parse_created_snapshot_date("Created local snapshot with date: 2026-99-99-999999"),
+            None
+        );
+        assert_eq!(
+            parse_created_snapshot_date(
+                "Created local snapshot with date: 2026-12-31-204500;rm -rf /"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_created_snapshot_date("Created local snapshot with date: ../2026-12-31-204500"),
+            None
+        );
+        assert_eq!(parse_created_snapshot_date(""), None);
+    }
+
+    #[test]
+    fn format_created_snapshot_message_formats_bilingual_output() {
+        let zh = format_created_snapshot_message(
+            Locale::ZhHans,
+            "Created local snapshot with date: 2026-12-31-204500",
+        );
+        let en = format_created_snapshot_message(
+            Locale::En,
+            "Created local snapshot with date: 2026-12-31-204500",
+        );
+        assert_eq!(zh, "已创建本地 APFS 快照：2026-12-31 20:45:00");
+        assert_eq!(en, "Created local APFS snapshot: 2026-12-31 20:45:00");
+
+        assert_eq!(
+            format_created_snapshot_message(Locale::ZhHans, ""),
+            "已创建本地 APFS 快照"
+        );
+        assert_eq!(
+            format_created_snapshot_message(Locale::En, ""),
+            "Created local APFS snapshot"
+        );
     }
 }

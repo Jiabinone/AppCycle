@@ -1,7 +1,10 @@
 use appcycle_core::apfs_snapshots::{
-    ApfsSnapshot, delete_local_apfs_snapshot, list_local_apfs_snapshots, thin_local_apfs_snapshots,
+    ApfsSnapshot, create_local_apfs_snapshot, delete_local_apfs_snapshot,
+    export_apfs_snapshots_json, format_apfs_snapshots_markdown, list_local_apfs_snapshots,
+    thin_local_apfs_snapshots,
 };
-use appcycle_core::fs_utils::root_volume_space;
+use appcycle_core::console_log::copy_text_to_clipboard;
+use appcycle_core::fs_utils::{root_volume_space, shorten_home};
 use appcycle_core::{HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -39,11 +42,27 @@ impl AppCycleView {
         .detach();
     }
 
+    pub(crate) fn execute_apfs_create(&mut self, cx: &mut Context<Self>) {
+        self.run_apfs_mutation(
+            create_local_apfs_snapshot,
+            |loc, msg| {
+                (
+                    HistoryKind::Config,
+                    i18n::history_create_title(loc).into(),
+                    msg.to_string(),
+                    None,
+                )
+            },
+            cx,
+        );
+    }
+
     pub(crate) fn execute_apfs_thin(&mut self, gb: u64, cx: &mut Context<Self>) {
         self.run_apfs_mutation(
             move || thin_local_apfs_snapshots(gb),
-            move |loc| {
+            move |loc, _| {
                 (
+                    HistoryKind::Clean,
                     i18n::history_thin_title(loc).into(),
                     i18n::history_thin_detail(loc, gb),
                     Some(i18n::history_thin_meta(loc, gb)),
@@ -57,8 +76,9 @@ impl AppCycleView {
         let token_bg = date_token.clone();
         self.run_apfs_mutation(
             move || delete_local_apfs_snapshot(&token_bg),
-            move |loc| {
+            move |loc, _| {
                 (
+                    HistoryKind::Clean,
                     i18n::history_delete_title(loc).into(),
                     date_token.clone(),
                     None,
@@ -71,7 +91,7 @@ impl AppCycleView {
     fn run_apfs_mutation<F, H>(&mut self, op: F, history_entry: H, cx: &mut Context<Self>)
     where
         F: FnOnce() -> Result<String, String> + Send + 'static,
-        H: FnOnce(Locale) -> (String, String, Option<String>) + 'static,
+        H: FnOnce(Locale, &str) -> (HistoryKind, String, String, Option<String>) + 'static,
     {
         if self.roadmap.apfs_snapshots.busy {
             return;
@@ -92,8 +112,8 @@ impl AppCycleView {
                 view.volume_space = vol_space;
                 match res {
                     Ok(msg) => {
-                        let (title, detail, meta) = history_entry(loc);
-                        view.push_history(HistoryKind::Clean, title, detail, meta);
+                        let (kind, title, detail, meta) = history_entry(loc, &msg);
+                        view.push_history(kind, title, detail, meta);
                         view.set_toast(msg, cx);
                     }
                     Err(err) => view.set_toast(err, cx),
@@ -133,6 +153,7 @@ impl AppCycleView {
 
         let can_refresh = !st.busy && !st.loading;
         let can_thin = can_refresh && !snapshots.is_empty();
+        let can_export = report.is_some();
 
         let warning_banner = report.and_then(|r| {
             if r.error.is_none() && r.available {
@@ -162,7 +183,7 @@ impl AppCycleView {
             p,
             loc,
             (avail_text, count_text, latest_text),
-            (can_refresh, can_thin, st.loading, st.busy),
+            (can_refresh, can_thin, can_export, st.loading, st.busy),
             cx,
         );
         let list_card = self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx);
@@ -184,11 +205,24 @@ impl AppCycleView {
         p: Palette,
         loc: Locale,
         metrics: (String, String, String),
-        flags: (bool, bool, bool, bool),
+        flags: (bool, bool, bool, bool, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (avail_text, count_text, latest_text) = metrics;
-        let (can_refresh, can_thin, loading, busy) = flags;
+        let (can_refresh, can_thin, can_export, loading, busy) = flags;
+
+        let btn_create = action_btn(
+            "btn-apfs-create",
+            i18n::btn_create(loc, busy),
+            can_refresh,
+            (p.accent, p.accent, rgb(0xffffff)),
+            p,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.roadmap.apfs_snapshots.busy && !this.roadmap.apfs_snapshots.loading {
+                this.execute_apfs_create(cx);
+            }
+        }));
 
         let btn_refresh = action_btn(
             "btn-apfs-refresh",
@@ -209,7 +243,7 @@ impl AppCycleView {
                 "btn-apfs-thin-10",
                 10u64,
                 i18n::btn_thin_10(loc, busy),
-                (p.accent, p.accent, rgb(0xffffff)),
+                (p.accent_soft, p.accent, p.accent_text),
             ),
             (
                 "btn-apfs-thin-30",
@@ -238,6 +272,64 @@ impl AppCycleView {
                 },
             ))
         });
+
+        let btn_copy_md = action_btn(
+            "btn-apfs-copy-md",
+            i18n::btn_copy_markdown(loc),
+            can_export,
+            (p.surface_elevated, p.border_strong, p.text),
+            p,
+        )
+        .when(can_export, |el| el.hover(|s| s.bg(p.surface_hover)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(report) = this.roadmap.apfs_snapshots.report.clone() {
+                let cur_loc = current_locale();
+                let md = format_apfs_snapshots_markdown(&report, cur_loc);
+                match copy_text_to_clipboard(&md) {
+                    Ok(()) => this.set_toast(i18n::toast_copied_markdown(cur_loc), cx),
+                    Err(err) => this.set_toast(err, cx),
+                }
+            }
+        }));
+
+        let btn_export_json = action_btn(
+            "btn-apfs-export-json",
+            i18n::btn_export_json(loc),
+            can_export,
+            (p.surface_elevated, p.border_strong, p.text),
+            p,
+        )
+        .when(can_export, |el| el.hover(|s| s.bg(p.surface_hover)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(report) = this.roadmap.apfs_snapshots.report.clone() {
+                cx.spawn(async move |this, cx| {
+                    let res = cx
+                        .background_executor()
+                        .spawn(async move { export_apfs_snapshots_json(&report) })
+                        .await;
+                    let _ = this.update(cx, |view, cx| {
+                        let cur_loc = current_locale();
+                        match res {
+                            Ok(path) => {
+                                let display_path = shorten_home(&path);
+                                view.push_history(
+                                    HistoryKind::Config,
+                                    i18n::history_export_title(cur_loc).into(),
+                                    display_path.clone(),
+                                    None,
+                                );
+                                view.set_toast(
+                                    i18n::toast_exported_json(cur_loc, &display_path),
+                                    cx,
+                                );
+                            }
+                            Err(err) => view.set_toast(err, cx),
+                        }
+                    });
+                })
+                .detach();
+            }
+        }));
 
         let header = div()
             .flex()
@@ -279,8 +371,11 @@ impl AppCycleView {
             .flex_wrap()
             .items_center()
             .gap(px(8.0))
+            .child(btn_create)
             .child(btn_refresh)
-            .children(thin_buttons);
+            .children(thin_buttons)
+            .child(btn_copy_md)
+            .child(btn_export_json);
 
         card(p)
             .p(px(16.0))

@@ -2,7 +2,9 @@
 
 use std::process::ExitCode;
 
-use appcycle_core::apfs_snapshots::list_local_apfs_snapshots;
+use appcycle_core::apfs_snapshots::{
+    ApfsSnapshotCreateOutput, create_local_apfs_snapshot, list_local_apfs_snapshots,
+};
 use appcycle_core::large_files::scan_large_files;
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::security_audit::{detect_duplicate_apps, run_security_audit};
@@ -106,20 +108,46 @@ pub(crate) fn run_cli_large_files(rest: &[String], as_json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `appcycle snapshots [--json]`
+/// `appcycle snapshots [--create] [--json]`
 pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
-    if let Err(e) = validate_flags(rest, &["--json"], &[])
+    if let Err(e) = validate_flags(rest, &["--create", "--json"], &[])
         .and_then(|()| reject_unexpected_positionals(rest, &[]))
     {
         eprintln!("{e}");
         return ExitCode::FAILURE;
     }
-    let report = list_local_apfs_snapshots();
-    if as_json {
-        return print_json(serialize_pretty_json(&report));
-    }
 
     let loc = current_locale();
+    let created_message = if has_flag(rest, "--create") {
+        match create_local_apfs_snapshot() {
+            Ok(msg) => Some(msg),
+            Err(err) => {
+                eprintln!("{}", sanitize_terminal_text(&err));
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
+
+    let report = list_local_apfs_snapshots();
+    if as_json {
+        return match created_message {
+            Some(msg) => {
+                let payload = ApfsSnapshotCreateOutput {
+                    created_message: msg,
+                    report,
+                };
+                print_json(serialize_pretty_json(&payload))
+            }
+            None => print_json(serialize_pretty_json(&report)),
+        };
+    }
+
+    if let Some(msg) = &created_message {
+        cli_println!("{}", sanitize_terminal_text(msg));
+    }
+
     if let Some(err) = &report.error {
         eprintln!("{}", sanitize_terminal_text(err));
         return ExitCode::FAILURE;
@@ -364,6 +392,7 @@ pub(crate) fn run_cli_audit(rest: &[String], as_json: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use appcycle_core::apfs_snapshots::ApfsSnapshotsReport;
 
     fn vec_s(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
@@ -398,5 +427,34 @@ mod tests {
             )
             .is_ok()
         );
+        assert!(
+            validate_flags(
+                &vec_s(&["--create", "--json"]),
+                &["--create", "--json"],
+                &[]
+            )
+            .is_ok()
+        );
+        assert!(validate_flags(&vec_s(&["--unknown"]), &["--create", "--json"], &[]).is_err());
+    }
+
+    #[test]
+    fn snapshots_create_cli_output_serializes_created_message_and_report() {
+        let payload = ApfsSnapshotCreateOutput {
+            created_message: "Created local APFS snapshot: 2026-12-31 20:45:00".to_string(),
+            report: ApfsSnapshotsReport {
+                volume: "/".to_string(),
+                available: true,
+                snapshots: Vec::new(),
+                volume_total_bytes: 1000,
+                volume_available_bytes: 500,
+                error: None,
+            },
+        };
+        let json = serialize_pretty_json(&payload).expect("serialize");
+        assert!(json.contains("\"created_message\""));
+        assert!(json.contains("Created local APFS snapshot: 2026-12-31 20:45:00"));
+        assert!(json.contains("\"report\""));
+        assert!(json.contains("\"volume\": \"/\""));
     }
 }
