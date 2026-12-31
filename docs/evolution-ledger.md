@@ -670,6 +670,19 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "startup-launchd-inspector-and-logs-01",
+      "slug": "startup-launchd-inspector-and-logs",
+      "title": "launchd 自启动深度检视器与日志尾部直览",
+      "commit_sha": "d1d8e5f72e2448f8f4fb01a38658c93d7b27efdb",
+      "gate": "guards+check.sh",
+      "duration": "981.1s",
+      "touches_ui": true,
+      "summary": "端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_drawer.rs 与 src/views/startup_page.rs 实现行尾「检视/收起」按钮及行内抽屉（触发策略胶囊、启动命令行与复制、stdout/stderr 切换与只读等宽滚动预览、刷新/定位/复制排障单，2 项单测通过）；已通过 verify_guards.sh、cargo fmt --check、workspace clippy 及相关单元测试，并已提交导出至隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ],
   "blacklist": [
@@ -813,7 +826,9 @@
     "[history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。",
     "[updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh",
     "[updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项",
-    "[updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）"
+    "[updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）",
+    "[startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。",
+    "[startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。"
   ],
   "rounds": [
     {
@@ -954,7 +969,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "updates-selective-batch-and-skip-running-01",
@@ -968,9 +983,36 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "startup-launchd-inspector-and-logs-01",
+      "slug": "startup-launchd-inspector-and-logs",
+      "title": "launchd 自启动深度检视器与日志尾部直览",
+      "commit_sha": "d1d8e5f72e2448f8f4fb01a38658c93d7b27efdb",
+      "gate": "guards+check.sh",
+      "duration": "981.1s",
+      "touches_ui": true,
+      "summary": "端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_drawer.rs 与 src/views/startup_page.rs 实现行尾「检视/收起」按钮及行内抽屉（触发策略胶囊、启动命令行与复制、stdout/stderr 切换与只读等宽滚动预览、刷新/定位/复制排障单，2 项单测通过）；已通过 verify_guards.sh、cargo fmt --check、workspace clippy 及相关单元测试，并已提交导出至隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "startup-launchd-inspector-and-logs-01",
+      "slug": "startup-launchd-inspector-and-logs",
+      "title": "launchd 自启动深度检视器与日志尾部直览",
+      "commit_sha": "d1d8e5f72e2448f8f4fb01a38658c93d7b27efdb",
+      "gate": "guards+check.sh",
+      "duration": "981.1s",
+      "touches_ui": true,
+      "summary": "端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_drawer.rs 与 src/views/startup_page.rs 实现行尾「检视/收起」按钮及行内抽屉（触发策略胶囊、启动命令行与复制、stdout/stderr 切换与只读等宽滚动预览、刷新/定位/复制排障单，2 项单测通过）；已通过 verify_guards.sh、cargo fmt --check、workspace clippy 及相关单元测试，并已提交导出至隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav startup"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -979,10 +1021,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`17`
-- **已交付项数**：`52`
+- **已交付项数**：`53`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`132`
+- **待收官清零挂账数**：`134`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1039,6 +1081,7 @@ LEDGER_STATE_END -->
 | 50 | `runtime-ports-exposure-and-batch-release-01` | 本地端口雷达安全暴露审计与开发端口一键批量释放 | `7b438718` | guards+check.sh | 388.0s | 已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposur |
 | 51 | `history-filter-and-retention-prune-01` | 操作历史中心组合筛选与安全保留裁剪 | `e4c2e091` | guards+check.sh | 349.1s | 完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 |
 | 52 | `updates-selective-batch-and-skip-running-01` | 软件更新中心多选定向批量升级与跳过运行中应用 | `b1c1a77c` | guards+check.sh | 491.9s | 已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect |
+| 53 | `startup-launchd-inspector-and-logs-01` | launchd 自启动深度检视器与日志尾部直览 | `d1d8e5f7` | guards+check.sh | 981.1s | 端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_ |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1173,6 +1216,8 @@ LEDGER_STATE_END -->
 130. [updates-selective-batch-and-skip-running-01] 合入主仓后需补跑 --nav updates（zh-Hans/en、dark/light）Zero-Hijack 视觉验收与全量 ./scripts/check.sh
 131. [updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项
 132. [updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）
+133. [startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。
+134. [startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
