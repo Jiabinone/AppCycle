@@ -644,6 +644,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "history-filter-and-retention-prune-01",
+      "slug": "history-filter-and-retention-prune",
+      "title": "操作历史中心组合筛选与安全保留裁剪",
+      "commit_sha": "e4c2e091f742d1b5fad0361faf47f5a571668c34",
+      "gate": "guards+check.sh",
+      "duration": "349.1s",
+      "touches_ui": true,
+      "summary": "完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 src/views/history_page.rs 完成二级筛选栏、导出数据源统一、空态一键重置以及 5 秒两段确认（仅留近 30/50 条与清空记录防误触）；通过 verify_guards.sh、cargo fmt --check、workspace clippy (--no-deps -D warnings) 与 appcycle/appcycle-core 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
   "blacklist": [
@@ -782,7 +795,9 @@
     "[adopt-center-filter-and-brewfile-01] 隔离分支未运行 scripts/bundle.sh 与 peekaboo 视觉截图，待合入主仓后由主控执行增量全量门禁与中英文/深浅色 Zero-Hijack 视觉快检。",
     "[adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。",
     "[runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。",
-    "[runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。"
+    "[runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。",
+    "[history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。",
+    "[history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。"
   ],
   "rounds": [
     {
@@ -915,7 +930,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "adopt-center-filter-and-brewfile-01",
@@ -942,6 +957,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "history-filter-and-retention-prune-01",
+      "slug": "history-filter-and-retention-prune",
+      "title": "操作历史中心组合筛选与安全保留裁剪",
+      "commit_sha": "e4c2e091f742d1b5fad0361faf47f5a571668c34",
+      "gate": "guards+check.sh",
+      "duration": "349.1s",
+      "touches_ui": true,
+      "summary": "完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 src/views/history_page.rs 完成二级筛选栏、导出数据源统一、空态一键重置以及 5 秒两段确认（仅留近 30/50 条与清空记录防误触）；通过 verify_guards.sh、cargo fmt --check、workspace clippy (--no-deps -D warnings) 与 appcycle/appcycle-core 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -957,6 +985,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "history-filter-and-retention-prune-01",
+      "slug": "history-filter-and-retention-prune",
+      "title": "操作历史中心组合筛选与安全保留裁剪",
+      "commit_sha": "e4c2e091f742d1b5fad0361faf47f5a571668c34",
+      "gate": "guards+check.sh",
+      "duration": "349.1s",
+      "touches_ui": true,
+      "summary": "完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 src/views/history_page.rs 完成二级筛选栏、导出数据源统一、空态一键重置以及 5 秒两段确认（仅留近 30/50 条与清空记录防误触）；通过 verify_guards.sh、cargo fmt --check、workspace clippy (--no-deps -D warnings) 与 appcycle/appcycle-core 单元测试，并导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ]
 }
@@ -967,10 +1008,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`16`
-- **已交付项数**：`50`
+- **已交付项数**：`51`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`127`
+- **待收官清零挂账数**：`129`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1025,6 +1066,7 @@ LEDGER_STATE_END -->
 | 48 | `brew-hub-doctor-and-health-01` | Homebrew 控制台原生 brew doctor 健康诊断与修复建议 | `ad17e8c2` | guards+check.sh | 272.0s | 已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew |
 | 49 | `adopt-center-filter-and-brewfile-01` | Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出 | `4bc92083` | guards+check.sh | 301.3s | 按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全 |
 | 50 | `runtime-ports-exposure-and-batch-release-01` | 本地端口雷达安全暴露审计与开发端口一键批量释放 | `7b438718` | guards+check.sh | 388.0s | 已完成 runtime-ports-exposure-and-batch-release-01 端到端交付：1) 在 crates/appcycle-core/src/runtime/ports_exposure.rs 实现暴露面分级 (classify_port_exposure)、汇总 (summarize_port_exposures)、筛选 (filter_ports_by_exposur |
+| 51 | `history-filter-and-retention-prune-01` | 操作历史中心组合筛选与安全保留裁剪 | `e4c2e091` | guards+check.sh | 349.1s | 完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1154,6 +1196,8 @@ LEDGER_STATE_END -->
 125. [adopt-center-filter-and-brewfile-01] 本票严格限定在 owned_paths 内未修改 adopt_actions.rs；当前在点击遮罩与「取消」按钮时会重置策略筛选，若需在重新打开弹窗或启动批量接管后自动重置筛选，可在合入后于 open_batch_adopt_modal 补充接线。
 126. [runtime-ports-exposure-and-batch-release-01] 合入主仓后可补充 Zero-Hijack 视觉快检（检查端口页暗/亮双主题下暴露面徽章、筛选胶囊与批量释放按钮换行与对比度）。
 127. [runtime-ports-exposure-and-batch-release-01] 如需在后续迭代增强，可为批量释放成功事件接入 HistoryKind::Clean 操作历史记录及按 PID 合并展示其监听端口列表的 Tooltip。
+128. [history-filter-and-retention-prune-01] 合入主仓后由主控执行全量 scripts/check.sh 门禁及 Zero-Hijack 深浅色/中英文视觉验收（含 >30/>50 条记录下的保留裁剪按钮与空态重置态）。
+129. [history-filter-and-retention-prune-01] 当 history.json 通过老版本仅包含“X 天前”等非标准相对标签时，当前归类为 Older；如有历史样本出现此类格式可按需扩充解析分支。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
