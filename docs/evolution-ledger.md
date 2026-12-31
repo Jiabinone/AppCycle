@@ -900,7 +900,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "adopt-center-filter-and-brewfile-01",
@@ -916,47 +916,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "project-purge-sort-search-and-report-01",
-      "slug": "project-purge-sort-search-and-report",
-      "title": "开发者项目清理多维排序、陈旧智选与审计导出",
-      "commit_sha": "0fd26dff0c24d0580bafc6e8f9020594d028779e",
-      "gate": "guards+check.sh",
-      "duration": "248.2s",
-      "touches_ui": true,
-      "summary": "完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_purge_markdown（含 escape_markdown_cell 表格转义）及 0o600 防同秒覆写/拒软链的 export_purge_json_to_dir / export_purge_json_to_downloads，并附带完整单元测试；2) 在 src/views/purge_view/extra.rs 通过 OnceLock<Mutex<PurgeSortMode>> 持久化排序状态，提供带 whitespace_nowrap() 的排序胶囊、智选陈旧 ≥30天、复制报告与导出 JSON（记录 HistoryKind::Config）工具条，并最小化接线至 src/views/purge_view.rs；3) 全项 fmt、verify_guards.sh、workspace clippy（--no-deps -D warnings）及定向单测（appcycle-core project_purge 7/7、appcycle purge 2/2）全部通过，并已提交导出至 project-purge-sort-search-and-report-01.bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "brew-hub-doctor-and-health-01",
-      "slug": "brew-hub-doctor-and-health",
-      "title": "Homebrew 控制台原生 brew doctor 健康诊断与修复建议",
-      "commit_sha": "ad17e8c2ee6d12985d4e635215ede2c51faeaf04",
-      "gate": "guards+check.sh",
-      "duration": "272.0s",
-      "touches_ui": true,
-      "summary": "已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew_hub_view/doctor_ui.rs 实现「环境诊断 / Brew Doctor」按钮、异步诊断触发、可折叠内联诊断卡片（健康徽标、告警分类胶囊、建议命令一键复制、报告复制、HistoryKind::Config 记录与 Toast 提示）；全部护栏、fmt、workspace clippy 及定向单元测试均已通过，并已提交导出隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    },
-    {
-      "id": "adopt-center-filter-and-brewfile-01",
-      "slug": "adopt-center-filter-and-brewfile",
-      "title": "Homebrew 纳管中心策略筛选与 Cask Brewfile 一键导出",
-      "commit_sha": "4bc92083e80a35715df7c1de268407b93ba5d570",
-      "gate": "guards+check.sh",
-      "duration": "301.3s",
-      "touches_ui": true,
-      "summary": "按 TDD 完成 Homebrew 纳管中心策略筛选、风险数量透视及 Brewfile / CLI / Markdown 一键导出功能：在 crates/appcycle-core/src/adopt/plan.rs 实现 AdoptStrategyFilter、AdoptPlanSummary、summarize_adopt_candidates、matches_adopt_filter 与安全导出格式化函数（含 is_valid_cask_token 校验、升序去重与 escape_markdown_cell 转义）；在 src/views/adopt_modal/plan_ui.rs 与 src/views/adopt_modal.rs 实现模块局部 AtomicU8 筛选状态、4 枚带计数策略胶囊、运行中计数标签、空态重置与 3 枚导出按钮（支持已勾选优先/当前视图回退作用域及双语 Toast），并导出验证通过的隔离 Git Bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
