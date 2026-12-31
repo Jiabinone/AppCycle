@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,64 +26,44 @@ pub struct DefaultAppSlot {
     pub candidates: Vec<DefaultAppCandidate>,
 }
 
-struct SlotDef {
-    id: &'static str,
-    spec: &'static str,
-    is_url_scheme: bool,
+const DEFAULT_SLOTS: &[(&str, &str, bool)] = &[
+    ("https", "https", true),
+    ("mailto", "mailto", true),
+    ("markdown", "net.daringfireball.markdown", false),
+    ("json", "public.json", false),
+    ("yaml", "public.yaml", false),
+    ("xml", "public.xml", false),
+    ("csv", "public.comma-separated-values-text", false),
+    ("plaintext", "public.plain-text", false),
+    ("source", "public.source-code", false),
+    ("shell", "public.shell-script", false),
+    ("html", "public.html", false),
+    ("pdf", "com.adobe.pdf", false),
+    ("png", "public.png", false),
+    ("svg", "public.svg-image", false),
+    ("mp4", "public.mpeg-4", false),
+    ("zip", "public.zip-archive", false),
+];
+
+fn slot_category(id: &str, loc: Locale) -> &'static str {
+    match id {
+        "yaml" | "xml" | "csv" | "shell" | "html" => pick_for(loc, "代码与文档", "Code & Docs"),
+        "svg" => pick_for(loc, "媒体与归档", "Media & Archives"),
+        _ => i18n_core::default_slot_category(id, loc),
+    }
 }
 
-const DEFAULT_SLOTS: &[SlotDef] = &[
-    SlotDef {
-        id: "https",
-        spec: "https",
-        is_url_scheme: true,
-    },
-    SlotDef {
-        id: "mailto",
-        spec: "mailto",
-        is_url_scheme: true,
-    },
-    SlotDef {
-        id: "markdown",
-        spec: "net.daringfireball.markdown",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "json",
-        spec: "public.json",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "plaintext",
-        spec: "public.plain-text",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "source",
-        spec: "public.source-code",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "pdf",
-        spec: "com.adobe.pdf",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "png",
-        spec: "public.png",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "mp4",
-        spec: "public.mpeg-4",
-        is_url_scheme: false,
-    },
-    SlotDef {
-        id: "zip",
-        spec: "public.zip-archive",
-        is_url_scheme: false,
-    },
-];
+fn slot_label(id: &str, loc: Locale) -> &'static str {
+    match id {
+        "yaml" => pick_for(loc, "YAML 配置 (.yaml/.yml)", "YAML Config (.yaml/.yml)"),
+        "xml" => pick_for(loc, "XML 文档 (.xml)", "XML Document (.xml)"),
+        "csv" => pick_for(loc, "CSV 表格 (.csv)", "CSV Table (.csv)"),
+        "shell" => pick_for(loc, "Shell 脚本 (.sh)", "Shell Script (.sh)"),
+        "html" => pick_for(loc, "HTML 网页 (.html)", "HTML Page (.html)"),
+        "svg" => pick_for(loc, "SVG 矢量图 (.svg)", "SVG Vector Image (.svg)"),
+        _ => i18n_core::default_slot_label(id, loc),
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod macos_ls {
@@ -307,11 +288,11 @@ pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
 
     DEFAULT_SLOTS
         .iter()
-        .map(|def| {
+        .map(|&(id, spec, is_url_scheme)| {
             #[cfg(target_os = "macos")]
             let (current, raw_handlers) = (
-                macos_ls::get_default_handler(def.spec, def.is_url_scheme),
-                macos_ls::list_all_handlers(def.spec, def.is_url_scheme),
+                macos_ls::get_default_handler(spec, is_url_scheme),
+                macos_ls::list_all_handlers(spec, is_url_scheme),
             );
             #[cfg(not(target_os = "macos"))]
             let (current, raw_handlers): (Option<String>, Vec<String>) = (None, Vec::new());
@@ -341,11 +322,11 @@ pub fn scan_default_app_slots(apps: &[AppEntry]) -> Vec<DefaultAppSlot> {
             candidates.truncate(18);
 
             DefaultAppSlot {
-                id: def.id.to_string(),
-                category: i18n_core::default_slot_category(def.id, loc).to_string(),
-                label: i18n_core::default_slot_label(def.id, loc).to_string(),
-                spec: def.spec.to_string(),
-                is_url_scheme: def.is_url_scheme,
+                id: id.to_string(),
+                category: slot_category(id, loc).to_string(),
+                label: slot_label(id, loc).to_string(),
+                spec: spec.to_string(),
+                is_url_scheme,
                 current_bundle_id: current,
                 current_app_name,
                 candidates,
@@ -366,7 +347,7 @@ pub fn set_default_app_for_slot(
     }
     let allowed = DEFAULT_SLOTS
         .iter()
-        .any(|d| d.spec == spec && d.is_url_scheme == is_url_scheme);
+        .any(|&(_, s, u)| s == spec && u == is_url_scheme);
     if !allowed {
         return Err(i18n_core::fmt1(
             loc,
@@ -393,5 +374,374 @@ pub fn set_default_app_for_slot(
     {
         let _ = (spec, is_url_scheme, bundle_id);
         Err(pick_for(loc, "仅支持 macOS", "Supported on macOS only").into())
+    }
+}
+
+pub fn is_code_text_slot(slot_id: &str) -> bool {
+    matches!(
+        slot_id,
+        "markdown" | "json" | "yaml" | "xml" | "csv" | "plaintext" | "source" | "shell" | "html"
+    )
+}
+
+/// 聚合可处理至少 2 个代码/文本槽位的常见编辑器候选，按可覆盖槽位数降序、名称升序排列（最多 8 个）。
+pub fn common_code_editor_candidates(
+    slots: &[DefaultAppSlot],
+) -> Vec<(DefaultAppCandidate, usize)> {
+    let mut counts: HashMap<String, (DefaultAppCandidate, usize)> = HashMap::new();
+    for slot in slots.iter().filter(|s| is_code_text_slot(&s.id)) {
+        let mut seen_in_slot = HashSet::new();
+        for cand in &slot.candidates {
+            let key = cand.bundle_id.to_lowercase();
+            if key.is_empty() || !seen_in_slot.insert(key.clone()) {
+                continue;
+            }
+            counts
+                .entry(key)
+                .and_modify(|(_, c)| *c += 1)
+                .or_insert_with(|| (cand.clone(), 1));
+        }
+    }
+    let mut out: Vec<(DefaultAppCandidate, usize)> = counts
+        .into_values()
+        .filter(|(_, count)| *count >= 2)
+        .collect();
+    out.sort_by(|(a, ca), (b, cb)| {
+        cb.cmp(ca)
+            .then_with(|| {
+                a.display_name
+                    .to_lowercase()
+                    .cmp(&b.display_name.to_lowercase())
+            })
+            .then_with(|| a.bundle_id.to_lowercase().cmp(&b.bundle_id.to_lowercase()))
+    });
+    out.truncate(8);
+    out
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchDefaultResult {
+    pub updated: usize,
+    pub skipped: usize,
+    pub failed: Vec<(String, String)>,
+}
+
+/// 批量将已注册给定 Bundle ID 的代码/文本类槽位统一设为该应用。
+pub fn batch_set_code_editor(slots: &[DefaultAppSlot], bundle_id: &str) -> BatchDefaultResult {
+    let loc = current_locale();
+    let mut res = BatchDefaultResult::default();
+    if !is_valid_bundle_id(bundle_id) {
+        res.failed.push((
+            bundle_id.to_string(),
+            i18n_core::err_invalid_bundle_id(bundle_id, loc),
+        ));
+        return res;
+    }
+    for slot in slots.iter().filter(|s| is_code_text_slot(&s.id)) {
+        let registered = slot
+            .candidates
+            .iter()
+            .any(|c| c.bundle_id.eq_ignore_ascii_case(bundle_id));
+        let already = slot
+            .current_bundle_id
+            .as_deref()
+            .is_some_and(|cur| cur.eq_ignore_ascii_case(bundle_id));
+        if !registered || already {
+            res.skipped += 1;
+            continue;
+        }
+        match set_default_app_for_slot(&slot.spec, slot.is_url_scheme, bundle_id) {
+            Ok(()) => res.updated += 1,
+            Err(e) => res.failed.push((slot.label.clone(), e)),
+        }
+    }
+    res
+}
+
+fn md_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace(['\r', '\n'], " ")
+}
+
+/// 将当前默认应用槽位格式化为中英文 Markdown 表格摘要。
+pub fn format_default_apps_markdown(slots: &[DefaultAppSlot], loc: Locale) -> String {
+    let title = pick_for(loc, "# 默认应用配置方案", "# Default Apps Plan");
+    if slots.is_empty() {
+        let empty = pick_for(
+            loc,
+            "暂无默认应用配置记录。",
+            "No default app records available.",
+        );
+        return format!("{title}\n\n{empty}\n");
+    }
+    let header = match loc {
+        Locale::ZhHans => {
+            "| 分类 | 类型 / 协议 | UTI / Scheme | 当前默认应用 | Bundle ID |\n| --- | --- | --- | --- | --- |"
+        }
+        Locale::En => {
+            "| Category | Type / Scheme | UTI / Scheme | Current Default App | Bundle ID |\n| --- | --- | --- | --- | --- |"
+        }
+    };
+    let mut lines = Vec::with_capacity(slots.len() + 3);
+    lines.push(title.to_string());
+    lines.push(String::new());
+    lines.push(header.to_string());
+    for s in slots {
+        let bid = s.current_bundle_id.as_deref().unwrap_or("-");
+        lines.push(format!(
+            "| {} | {} | `{}` | {} | `{}` |",
+            md_cell(&s.category),
+            md_cell(&s.label),
+            md_cell(&s.spec),
+            md_cell(&s.current_app_name),
+            md_cell(bid),
+        ));
+    }
+    lines.join("\n") + "\n"
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefaultAppsExport {
+    pub exported_at: String,
+    pub slot_count: usize,
+    pub slots: Vec<DefaultAppSlot>,
+}
+
+fn local_compact_timestamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let local = secs.saturating_add(crate::release_date::local_utc_offset_secs());
+    let days = local.div_euclid(86_400);
+    let sec_of_day = local.rem_euclid(86_400) as u32;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let year = y + i64::from(month <= 2);
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        year,
+        month,
+        day,
+        sec_of_day / 3600,
+        (sec_of_day % 3600) / 60,
+        sec_of_day % 60
+    )
+}
+
+/// 将默认应用方案原子写入指定目录（0600 权限，拒绝符号链接）。
+pub fn export_default_apps_json_to_dir(
+    slots: &[DefaultAppSlot],
+    dir: &Path,
+) -> Result<PathBuf, String> {
+    let loc = current_locale();
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                loc,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    } else {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick_for(loc, "创建导出目录失败", "Failed to create export directory"),
+                e
+            )
+        })?;
+    }
+    let payload = DefaultAppsExport {
+        exported_at: crate::fs_utils::now_timestamp_label(),
+        slot_count: slots.len(),
+        slots: slots.to_vec(),
+    };
+    let json = serde_json::to_string_pretty(&payload).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick_for(loc, "序列化 JSON 失败", "Failed to serialize JSON"),
+            e
+        )
+    })?;
+    let path = dir.join(format!(
+        "AppCycle-DefaultApps-{}.json",
+        local_compact_timestamp()
+    ));
+    crate::fs_utils::write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
+    Ok(path)
+}
+
+pub fn export_default_apps_json(slots: &[DefaultAppSlot]) -> Result<PathBuf, String> {
+    let loc = current_locale();
+    let home = crate::fs_utils::home_dir().ok_or_else(|| i18n_core::err_no_home_dir(loc))?;
+    export_default_apps_json_to_dir(slots, &home.join("Downloads"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_slot(
+        id: &str,
+        spec: &str,
+        current: Option<&str>,
+        cands: &[(&str, &str)],
+    ) -> DefaultAppSlot {
+        DefaultAppSlot {
+            id: id.to_string(),
+            category: slot_category(id, Locale::En).to_string(),
+            label: slot_label(id, Locale::En).to_string(),
+            spec: spec.to_string(),
+            is_url_scheme: id == "https" || id == "mailto",
+            current_bundle_id: current.map(str::to_string),
+            current_app_name: current.unwrap_or("System Default").to_string(),
+            candidates: cands
+                .iter()
+                .map(|(bid, name)| DefaultAppCandidate {
+                    bundle_id: (*bid).to_string(),
+                    display_name: (*name).to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn new_developer_slots_have_zh_and_en_labels_and_categories() {
+        for id in ["yaml", "xml", "csv", "shell", "html", "svg"] {
+            assert!(DEFAULT_SLOTS.iter().any(|d| d.0 == id));
+            assert!(!slot_category(id, Locale::ZhHans).is_empty());
+            assert!(!slot_category(id, Locale::En).is_empty());
+            assert_ne!(slot_label(id, Locale::ZhHans), slot_label(id, Locale::En));
+        }
+        assert!(is_code_text_slot("yaml") && is_code_text_slot("shell"));
+        assert!(!is_code_text_slot("https") && !is_code_text_slot("svg"));
+    }
+
+    #[test]
+    fn common_code_editor_candidates_aggregates_dedups_filters_and_sorts() {
+        let mut many_cands: Vec<(&str, &str)> = vec![
+            ("com.todesktop.230313mzl4w4u92", "Cursor"),
+            ("com.todesktop.230313mzl4w4u92", "Cursor"),
+            ("com.microsoft.VSCode", "VS Code"),
+            ("dev.zed.Zed", "Zed"),
+            ("com.onlyone.app", "OnlyOne"),
+        ];
+        let extra = [
+            ("org.vim.MacVim", "MacVim"),
+            ("com.barebones.bbedit", "BBEdit"),
+            ("abnerworks.Typora", "Typora"),
+            ("com.sublimetext.4", "Sublime Text"),
+            ("com.jetbrains.intellij", "IntelliJ"),
+            ("com.panic.Nova", "Nova"),
+        ];
+        many_cands.extend_from_slice(&extra);
+        let mut shared_two = vec![
+            ("com.todesktop.230313mzl4w4u92", "Cursor"),
+            ("com.microsoft.VSCode", "VS Code"),
+            ("dev.zed.Zed", "Zed"),
+        ];
+        shared_two.extend_from_slice(&extra);
+        let slots = vec![
+            sample_slot(
+                "https",
+                "https",
+                None,
+                &[("com.todesktop.230313mzl4w4u92", "Cursor")],
+            ),
+            sample_slot("markdown", "net.daringfireball.markdown", None, &many_cands),
+            sample_slot("json", "public.json", None, &shared_two),
+            sample_slot(
+                "yaml",
+                "public.yaml",
+                None,
+                &[("com.todesktop.230313mzl4w4u92", "Cursor")],
+            ),
+        ];
+
+        let agg = common_code_editor_candidates(&slots);
+        assert_eq!(agg.len(), 8);
+        assert_eq!((agg[0].0.display_name.as_str(), agg[0].1), ("Cursor", 3));
+        assert_eq!((agg[1].0.display_name.as_str(), agg[1].1), ("BBEdit", 2));
+        assert!(!agg.iter().any(|(c, _)| c.bundle_id == "com.onlyone.app"));
+    }
+
+    #[test]
+    fn batch_set_code_editor_skips_already_and_unregistered_and_rejects_invalid_bid() {
+        let slots = vec![
+            sample_slot(
+                "https",
+                "https",
+                None,
+                &[("com.microsoft.VSCode", "VS Code")],
+            ),
+            sample_slot(
+                "markdown",
+                "net.daringfireball.markdown",
+                Some("com.microsoft.VSCode"),
+                &[("com.microsoft.VSCode", "VS Code")],
+            ),
+            sample_slot("json", "public.json", None, &[("dev.zed.Zed", "Zed")]),
+        ];
+        let res = batch_set_code_editor(&slots, "com.microsoft.VSCode");
+        assert_eq!((res.updated, res.skipped, res.failed.len()), (0, 2, 0));
+
+        let invalid = batch_set_code_editor(&slots, "bad id!");
+        assert_eq!((invalid.updated, invalid.failed.len()), (0, 1));
+    }
+
+    #[test]
+    fn format_default_apps_markdown_handles_empty_and_bilingual_tables() {
+        assert!(format_default_apps_markdown(&[], Locale::ZhHans).contains("默认应用"));
+        assert!(format_default_apps_markdown(&[], Locale::En).contains("Default Apps"));
+
+        let mut slot = sample_slot(
+            "yaml",
+            "public.yaml",
+            Some("dev.zed.Zed"),
+            &[("dev.zed.Zed", "Zed")],
+        );
+        slot.current_app_name = "Zed | Preview".to_string();
+        let slots = vec![slot];
+        let md_zh = format_default_apps_markdown(&slots, Locale::ZhHans);
+        let md_en = format_default_apps_markdown(&slots, Locale::En);
+        assert!(md_zh.contains("| 分类 |") && md_en.contains("| Category |"));
+        assert!(md_zh.contains("Zed \\| Preview") && md_en.contains("`dev.zed.Zed`"));
+    }
+
+    #[test]
+    fn export_default_apps_json_to_dir_writes_0600_and_roundtrips() {
+        let tmp =
+            std::env::temp_dir().join(format!("appcycle-defapps-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let slots = vec![sample_slot(
+            "yaml",
+            "public.yaml",
+            Some("dev.zed.Zed"),
+            &[("dev.zed.Zed", "Zed")],
+        )];
+        let path = export_default_apps_json_to_dir(&slots, &tmp).unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("AppCycle-DefaultApps-") && name.ends_with(".json"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let parsed: DefaultAppsExport =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed.slot_count, 1);
+        assert_eq!(parsed.slots, slots);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
