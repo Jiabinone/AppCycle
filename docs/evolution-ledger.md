@@ -440,6 +440,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "discover-batch-install-queue-01",
+      "slug": "discover-batch-install-queue",
+      "title": "应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile",
+      "commit_sha": "1bba3504b53d0529e5ba3820d749cec80241fdb3",
+      "gate": "guards+check.sh",
+      "duration": "227.8s",
+      "touches_ui": true,
+      "summary": "完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views/discover_page.rs 与 src/views/discover_page/batch_queue.rs 实现跨搜索词卡片勾选、底部装机清单栏（清空、复制 Brewfile、串行静默批量安装、实时进度条与随时取消），通过 cargo fmt、scripts/verify_guards.sh、workspace clippy 及全部相关单元测试并导出已校验的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -539,7 +552,10 @@
     "[settings-profile-backup-and-restore-01] appcycle_core::discover::pick_import_json_path / pick_export_json_path 当前对话框标题文案写死为自定义源提示，后续如需在非 owned_paths 的 discover.rs 中抽出带自定义 prompt 参数的重载，可让导出/导入弹窗提示更贴合配置档案语境。",
     "[settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。",
     "[cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。",
-    "[cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。"
+    "[cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。",
+    "[discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。",
+    "[discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。",
+    "[discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。"
   ],
   "rounds": [
     {
@@ -632,7 +648,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 2,
+  "ui_since_last_qa": 3,
   "pending_round_items": [
     {
       "id": "cleanup-item-peek-and-report-01",
@@ -645,6 +661,19 @@
       "summary": "已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链接，上限 512 直接子项与 8000 条目体积统计，按体积降序取 Top N 并计算占比）及双语 Markdown 审计报告生成（format_cleanup_report_markdown，含顶部汇总、CleanupKind 分类统计表与按体积降序明细表），并在 cleanup.rs 重导出；2）在 src/views/cleanup_page/peek_drawer.rs 基于 thread_local RefCell 管理展开/加载/缓存状态，实现顶部「复制清单 / Copy Report」按钮、行尾「检视 / Peek」（收起 / Hide）+「定位 / Reveal」按钮组与异步内联目录透视抽屉（含加载态、Refresh、截断提示、Top-8 子项占比条与点击 Finder 定位），并将 cleanup_page.rs 行数控制为 774 行；3）已通过 verify_guards.sh、cargo fmt --all -- --check、workspace clippy (--no-deps -D warnings)、appcycle-core cleanup 全部 28 项测试与 --bin appcycle 全部 79 项测试，并导出且验证 git bundle。",
       "ui_qa_views": [
         "--nav cleanup"
+      ]
+    },
+    {
+      "id": "discover-batch-install-queue-01",
+      "slug": "discover-batch-install-queue",
+      "title": "应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile",
+      "commit_sha": "1bba3504b53d0529e5ba3820d749cec80241fdb3",
+      "gate": "guards+check.sh",
+      "duration": "227.8s",
+      "touches_ui": true,
+      "summary": "完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views/discover_page.rs 与 src/views/discover_page/batch_queue.rs 实现跨搜索词卡片勾选、底部装机清单栏（清空、复制 Brewfile、串行静默批量安装、实时进度条与随时取消），通过 cargo fmt、scripts/verify_guards.sh、workspace clippy 及全部相关单元测试并导出已校验的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
       ]
     }
   ],
@@ -674,6 +703,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "discover-batch-install-queue-01",
+      "slug": "discover-batch-install-queue",
+      "title": "应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile",
+      "commit_sha": "1bba3504b53d0529e5ba3820d749cec80241fdb3",
+      "gate": "guards+check.sh",
+      "duration": "227.8s",
+      "touches_ui": true,
+      "summary": "完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views/discover_page.rs 与 src/views/discover_page/batch_queue.rs 实现跨搜索词卡片勾选、底部装机清单栏（清空、复制 Brewfile、串行静默批量安装、实时进度条与随时取消），通过 cargo fmt、scripts/verify_guards.sh、workspace clippy 及全部相关单元测试并导出已校验的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ]
 }
@@ -684,10 +726,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`11`
-- **已交付项数**：`34`
+- **已交付项数**：`35`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`88`
+- **待收官清零挂账数**：`91`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -726,6 +768,7 @@ LEDGER_STATE_END -->
 | 32 | `tray-popover-freeze-and-quick-ops-01` | 菜单栏托盘浮窗极客控台升级：高占应用秒冻结/解冻与端口保鲜 | `7dfaa67a` | guards+check.sh | 222.8s | 完成单票 tray-popover-freeze-and-quick-ops-01：在 src/views/tray_runtime_card.rs 与 src/views/tray_popover.rs 中实现高占应用秒冻结/解冻胶囊按钮（冻结/解冻 / Freeze/Thaw）及已冻结态标识、全部解冻 (N) / Thaw All (N) 快捷入口、浮窗创建/重获焦点时的监听端口按需保鲜（en |
 | 33 | `settings-profile-backup-and-restore-01` | 配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环 | `f3c22ff8` | guards+check.sh | 339.6s | 完成配置中心一键导出/导入配置档案（Profile JSON）与安全校验闭环：在 appcycle-core 实现版本化 SettingsProfileArchive 与 SettingsProfileImportResult、0o600 原子拒软链导出（含 Downloads 防同秒覆写导出）、兼容版本化与裸 AppSettings JSON 的安全解析清洗（拒高版本 schema_versio |
 | 34 | `cleanup-item-peek-and-report-01` | 系统清理页升级：清理项内联目录透视（Peek）与 Markdown 审计清单导出 | `d281469f` | guards+check.sh | 205.1s | 已完成单票 cleanup-item-peek-and-report-01（系统清理页清理项内联目录透视 Peek 与 Markdown 审计清单导出）：1）在 crates/appcycle-core/src/cleanup/inspect.rs 实现只读目录透视（peek_cleanup_target / peek_cleanup_path，使用 symlink_metadata 不跟随符号链 |
+| 35 | `discover-batch-install-queue-01` | 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile | `1bba3504` | guards+check.sh | 227.8s | 完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -816,6 +859,9 @@ LEDGER_STATE_END -->
 86. [settings-profile-backup-and-restore-01] 合入主仓后需按验收标准在主仓执行 Zero-Hijack --nav settings 的中英文深浅色模式视觉快检，确认配置档案卡片排版。
 87. [cleanup-item-peek-and-report-01] 本次隔离分支内按契约未执行 scripts/bundle.sh 打包与 peekaboo 真实桌面截图验收，合入主仓后可统一在暗色/浅色主题与中英文下做一次 Zero-Hijack 视觉快检，重点确认清理项内联抽屉展开后的行距与多标签徽标对齐。
 88. [cleanup-item-peek-and-report-01] 若用户完成一次系统清理删除操作，PEEK_STATE 中已缓存的路径快照不会自动失效，当前可通过抽屉右上角「重新扫描 / Refresh」手动刷新，后续如需自动同步可在清理执行完成后清理对应缓存键。
+89. [discover-batch-install-queue-01] crates/appcycle-core/src/discover.rs 中 install_discover_item 对 DiscoverSource::Formula 仍使用 is_valid_cask_token 校验，含 '+'/'/' 或大写字母的 Formula（如 gtk+3、tap/formula）在队列允许勾选但实际调用 brew install 时会被原函数拦截；遵循本票仅在 discover.rs 增加 pub mod queue; 的范围约束未改原函数，后续可统一改为 queue::is_valid_formula_token。
+90. [discover-batch-install-queue-01] DiscoverQueueEntry 按规格书未保留 download_url 字段；若本机无 Homebrew 且队列仅含 Cask，批量安装将返回提示需 Homebrew 或无直链错误，合入主仓后按需决定是否前置提示安装 Homebrew。
+91. [discover-batch-install-queue-01] 按契约未在隔离分支内执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需合入主仓后统一跑增量全量门禁与深浅色/中英文视觉快检。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
