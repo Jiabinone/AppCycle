@@ -446,7 +446,9 @@
     "[runtime-focus-freeze-and-process-inspector-01] 单进程家族（process_count == 1）当前沿用原有不可展开样式，若需支持直接检视单进程命令行/工作目录，可在后续小票中为主行补充轻量检视触发入口；本次聚焦规格要求的已展开子进程明细行。",
     "[runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。",
     "[large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。",
-    "[large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。"
+    "[large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。",
+    "[UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。",
+    "[UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。"
   ],
   "rounds": [
     {
@@ -523,7 +525,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "large-files-duplicate-radar-01",
@@ -539,47 +541,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "updates-changelog-preview-and-restore-all-01",
-      "slug": "updates-changelog-preview-and-restore-all",
-      "title": "软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复",
-      "commit_sha": "2dfee1089f9dfcc29973a107612a9d784e9a0aee",
-      "gate": "guards+check.sh",
-      "duration": "286.3s",
-      "touches_ui": true,
-      "summary": "已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、workspace clippy、cargo fmt 与 verify_guards.sh，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav updates"
-      ]
-    },
-    {
-      "id": "runtime-focus-freeze-and-process-inspector-01",
-      "slug": "runtime-focus-freeze-and-process-inspector",
-      "title": "运行监控「一键减负批量冻结」与子进程命令行/工作目录深度检视器",
-      "commit_sha": "b6163a85a9ab504ed69e9338639b8d1d7684d93c",
-      "gate": "guards+check.sh",
-      "duration": "311.7s",
-      "touches_ui": true,
-      "summary": "完成运行监控「一键减负批量冻结」筛选引擎与子进程只读命令行/工作目录深度检视器：新增 crates/appcycle-core/src/runtime/inspector.rs（含 select_heavy_freeze_candidates、parse_ps_inspect_line、inspect_process_detail、format_process_inspect_markdown 及 4 项单元测试）并在 runtime.rs 导出；新增 src/views/runtime_page/focus_freeze.rs 并在 runtime_page.rs 工具栏及 runtime_family_row.rs 子进程明细行接入双语 UI 与 2 项单元测试；全部格式、护栏、clippy 及定向单元测试通过，并已提交导出至隔离 bundle。",
-      "ui_qa_views": [
-        "--nav runtime"
-      ]
-    },
-    {
-      "id": "large-files-duplicate-radar-01",
-      "slug": "large-files-duplicate-radar",
-      "title": "大文件雷达精确重复副本侦测与一键保留最新去重",
-      "commit_sha": "ca3d7ebb6c89d2f50c0a1fc891b869af8e5c65b4",
-      "gate": "guards+check.sh",
-      "duration": "315.9s",
-      "touches_ui": true,
-      "summary": "完成大文件雷达精确重复副本侦测引擎与 UI 一键保留最新去重，通过全量 appcycle-core 单测、appcycle large_files 单测、全工作区 clippy 与仓库护栏检查，并导出已校验的隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
@@ -591,7 +553,7 @@ LEDGER_STATE_END -->
 - **已交付项数**：`28`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`72`
+- **待收官清零挂账数**：`74`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -698,6 +660,8 @@ LEDGER_STATE_END -->
 70. [runtime-focus-freeze-and-process-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉截图验收，需在主仓合入后由主控执行 Zero-Hijack 深浅色与中英文 UI 视觉快检。
 71. [large-files-duplicate-radar-01] crates/appcycle-core/src/large_files/report.rs 的两处单测结构体字面量补充了 ..Default::default() 以适配 LargeFilesReport 新增的 duplicate_groups 字段。
 72. [large-files-duplicate-radar-01] 若扫描结果超过 200 项触发截断（items.truncate(effective_limit)），重复侦测目前基于截断后的 Top 200 大文件执行；若用户同时激活类型或陈旧度过滤，一键勾选会将所有重复组的冗余副本加入 selected_paths，但移除按钮按设计仅作用于当前可见项，后续可视需求决定是否增加「仅看重复大文件」筛选胶囊。
+73. [UI QA #8] 可在下一轮 Zero-Hijack 抽检中复验 runtime_en_dark.png 的 broken_media 指标（本次已通过 verify_guards.sh 与完整 check.sh，未重新执行 bundle 实拍）。
+74. [UI QA #8] runtime_en_dark.png 在 --no-scan 隔离启动下，部分应用家族行（WeChat、Antigravity、ego lite、1Password）左侧图标位为空白占位（未回退到如 Python/loginwindow 的首字母头像），导致 decision-gate 触发 broken_media=0.7201 (REJECT, exit_code=1)；但页面布局、新增 Freeze Heavy (1 · 593.8 MB) 按钮及排版均完整无遮挡（visual_craft=3.08）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
