@@ -683,6 +683,19 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "runtime-sleep-blockers-inspector-01",
+      "slug": "runtime-sleep-blockers-inspector",
+      "title": "运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出",
+      "commit_sha": "e5792e3428d5903d84800a66836e40e3a8fbb76e",
+      "gate": "guards+check.sh",
+      "duration": "405.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及表格转义的中英双语 Markdown 报告导出；在 GUI 运行监控页接入第 4 枚「休眠拦截 / Sleep Blockers」子页签、态势横幅、筛选胶囊、安全校验终止按钮与复制报告按钮。全部文件严格 <= 800 行且生产代码零 unwrap/expect/panic/xattr；verify_guards.sh、cargo fmt --check、workspace clippy、appcycle-core 全量单测（443 passed）与 appcycle 定向单测（2 passed）均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "blacklist": [
@@ -828,7 +841,10 @@
     "[updates-selective-batch-and-skip-running-01] 当前「忽略选中」统一写入 settings.ignore_app 永久忽略规则，若后续需要可追加「仅跳过当前版本」切换项",
     "[updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）",
     "[startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。",
-    "[startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。"
+    "[startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。",
+    "[runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。",
+    "[runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。",
+    "[runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。"
   ],
   "rounds": [
     {
@@ -969,7 +985,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "updates-selective-batch-and-skip-running-01",
@@ -996,6 +1012,19 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "runtime-sleep-blockers-inspector-01",
+      "slug": "runtime-sleep-blockers-inspector",
+      "title": "运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出",
+      "commit_sha": "e5792e3428d5903d84800a66836e40e3a8fbb76e",
+      "gate": "guards+check.sh",
+      "duration": "405.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及表格转义的中英双语 Markdown 报告导出；在 GUI 运行监控页接入第 4 枚「休眠拦截 / Sleep Blockers」子页签、态势横幅、筛选胶囊、安全校验终止按钮与复制报告按钮。全部文件严格 <= 800 行且生产代码零 unwrap/expect/panic/xattr；verify_guards.sh、cargo fmt --check、workspace clippy、appcycle-core 全量单测（443 passed）与 appcycle 定向单测（2 passed）均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -1011,6 +1040,19 @@
       "ui_qa_views": [
         "--nav startup"
       ]
+    },
+    {
+      "id": "runtime-sleep-blockers-inspector-01",
+      "slug": "runtime-sleep-blockers-inspector",
+      "title": "运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出",
+      "commit_sha": "e5792e3428d5903d84800a66836e40e3a8fbb76e",
+      "gate": "guards+check.sh",
+      "duration": "405.7s",
+      "touches_ui": true,
+      "summary": "已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及表格转义的中英双语 Markdown 报告导出；在 GUI 运行监控页接入第 4 枚「休眠拦截 / Sleep Blockers」子页签、态势横幅、筛选胶囊、安全校验终止按钮与复制报告按钮。全部文件严格 <= 800 行且生产代码零 unwrap/expect/panic/xattr；verify_guards.sh、cargo fmt --check、workspace clippy、appcycle-core 全量单测（443 passed）与 appcycle 定向单测（2 passed）均通过，并已提交导出至已验证的 git bundle。",
+      "ui_qa_views": [
+        "--nav runtime"
+      ]
     }
   ]
 }
@@ -1021,10 +1063,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`17`
-- **已交付项数**：`53`
+- **已交付项数**：`54`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`134`
+- **待收官清零挂账数**：`137`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1082,6 +1124,7 @@ LEDGER_STATE_END -->
 | 51 | `history-filter-and-retention-prune-01` | 操作历史中心组合筛选与安全保留裁剪 | `e4c2e091` | guards+check.sh | 349.1s | 完成单票 history-filter-and-retention-prune-01：在 crates/appcycle-core/src/history/query.rs 实现类型/释放空间/时间范围（今天/近两天/更早，兼容中英文相对标签与 YYYY-MM-DD / MM-DD 绝对日期）组合筛选与分层保留裁剪引擎；在 src/views/history_page/query_bar.rs 与 |
 | 52 | `updates-selective-batch-and-skip-running-01` | 软件更新中心多选定向批量升级与跳过运行中应用 | `b1c1a77c` | guards+check.sh | 491.9s | 已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect |
 | 53 | `startup-launchd-inspector-and-logs-01` | launchd 自启动深度检视器与日志尾部直览 | `d1d8e5f7` | guards+check.sh | 981.1s | 端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_ |
+| 54 | `runtime-sleep-blockers-inspector-01` | 运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出 | `e5792e34` | guards+check.sh | 405.7s | 已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及 |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1218,6 +1261,9 @@ LEDGER_STATE_END -->
 132. [updates-selective-batch-and-skip-running-01] 多选态与跳过运行中开关使用模块内 thread_local 状态，不跨应用重启持久化（未改动 settings schema）
 133. [startup-launchd-inspector-and-logs-01] 视觉布局尚未在隔离分支内执行真实窗口渲染与截图验收（遵循契约禁止跑 scripts/bundle.sh 与 peekaboo），合入主仓后需通过 Zero-Hijack 验证 --nav startup（zh-Hans/en、dark/light）下的行内抽屉排版、长命令行换行与按钮溢出表现。
 134. [startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。
+135. [runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。
+136. [runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。
+137. [runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
