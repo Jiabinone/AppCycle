@@ -827,7 +827,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "space-lens-breakdown-and-top-files-01",
@@ -869,47 +869,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "space-lens-breakdown-and-top-files-01",
-      "slug": "space-lens-breakdown-and-top-files",
-      "title": "空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视",
-      "commit_sha": "c289a1b52c59ff27647b43b146e8158bc472fda2",
-      "gate": "guards+check.sh",
-      "duration": "319.0s",
-      "touches_ui": true,
-      "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "apps-bulk-select-and-batch-uninstall-01",
-      "slug": "apps-bulk-select-and-batch-uninstall",
-      "title": "应用管理页多选模式：批量安全卸载队列与选中清单导出",
-      "commit_sha": "b8ffd783c5919a41ddb6c1f19bb0b60b58fe03d0",
-      "gate": "guards+check.sh",
-      "duration": "626.8s",
-      "touches_ui": true,
-      "summary": "已完成应用管理页多选模式与批量安全卸载队列及选中清单导出端到端实现：在 crates/appcycle-core/src/batch_uninstall.rs 实现受保护/系统应用拦截、保留应用共享残留保护、跨选中应用残留去重、Markdown 资产清单导出与隔离 tempdir 真实批量移除执行引擎；在 src/views/apps_page/bulk_ops.rs、src/views/apps_page.rs 和 src/views/apps_list.rs 完成多选开关、行首复选框与锁定态、批量操作条、二次确认覆层弹窗及异步执行后状态同步。所有仓库护栏、fmt、workspace clippy、appcycle-core 全部 382 项单测及 appcycle bulk_ops 定向单测均通过，并已提交导出至已验证的 git bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "apfs-snapshots-retention-prune-01",
-      "slug": "apfs-snapshots-retention-prune",
-      "title": "APFS 本地快照保留策略批量裁剪工作台",
-      "commit_sha": "575bc51bb8ae305329bca856380af5f4c958e254",
-      "gate": "guards+check.sh",
-      "duration": "279.3s",
-      "touches_ui": true,
-      "summary": "已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、workspace clippy 与定向单元测试均已通过，已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
