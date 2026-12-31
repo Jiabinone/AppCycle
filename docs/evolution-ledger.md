@@ -1377,7 +1377,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 3,
+  "ui_since_last_qa": 0,
   "pending_round_items": [
     {
       "id": "default-apps-uti-inspector-and-category-filter-01",
@@ -1393,47 +1393,7 @@
       ]
     }
   ],
-  "recent_ui_tickets": [
-    {
-      "id": "large-files-folder-hotspots-and-dup-filter-01",
-      "slug": "large-files-folder-hotspots-and-dup-filter",
-      "title": "大文件雷达升级：热点目录聚合透视、仅看重复快筛与 Space Lens 直达",
-      "commit_sha": "f6134cfe1a8c4230383e0068fa5217b68ff17bed",
-      "gate": "guards+check.sh",
-      "duration": "512.3s",
-      "touches_ui": true,
-      "summary": "已完成大文件雷达升级单票（large-files-folder-hotspots-and-dup-filter-01）：在 appcycle-core 新增热点目录聚合模块 large_files::folders（LargeFileFolderHotspot、aggregate_large_file_folders、item_matches_folder）并附完整单元测试；在 large_files_view 新增 hotspots 模块实现热点目录 Top 5 聚合卡片、一键跳转 Space Lens、仅看重复筛选胶囊（Duplicates (N)）及与类型/陈旧度/目录过滤的组合筛选与重扫状态复位，且导出并校验隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav cleanup"
-      ]
-    },
-    {
-      "id": "apps-linked-ecosystem-lens-01",
-      "slug": "apps-linked-ecosystem-lens",
-      "title": "应用详情「关联后台生态」全景卡片（启动项 + 系统扩展 + BTM 直达治理）",
-      "commit_sha": "cbe0c413fe4f2c3c0fb64d6b4dd6017d991ed83c",
-      "gate": "guards+check.sh",
-      "duration": "978.8s",
-      "touches_ui": true,
-      "summary": "已完成单票 apps-linked-ecosystem-lens-01（TDD 先行）：1) 在 crates/appcycle-core/src/app_ecosystem.rs 实现 AppEcosystemSnapshot、多信号精准匹配引擎 collect_app_ecosystem（launchd bundle_id/路径/安全尾段匹配与 <4 字符和 com.apple.* 防误匹配、ExtensionItem 宿主/标识/路径匹配、BTM 宿主/路径/linked_launchd 关联、启用态优先+字典序稳定排序与去重）及双语 Markdown 清单 format_app_ecosystem_markdown；2) 在 src/views/app_detail_extra/ecosystem.rs 与 src/views/app_detail_extra.rs 实现可折叠「关联后台生态 / Linked Ecosystem」全景卡片（thread_local! 折叠状态、三组计数徽标、复制生态清单、launchd 就地异步启停闭环写 HistoryKind::Config 与 Toast、按需扫描或直达 Extensions/BTM 子页并智能预填不丢项的检索词）。已通过 verify_guards.sh、cargo fmt --check、workspace clippy -D warnings、appcycle-core 全部 515 项单测及 --bin appcycle ecosystem 4 项单测，并提交导出校验了隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "default-apps-uti-inspector-and-category-filter-01",
-      "slug": "default-apps-uti-inspector-and-category-filter",
-      "title": "默认应用中心升级：分类快筛与任意扩展名/UTI/协议实时探测改绑",
-      "commit_sha": "ed67e3ae65340a516b626deba6ba920ffdf0bb7e",
-      "gate": "guards+check.sh",
-      "duration": "479.1s",
-      "touches_ui": true,
-      "summary": "已完成单票 default-apps-uti-inspector-and-category-filter-01 的 TDD 实现与验证：在 appcycle-core::default_apps::probe 中实现文件扩展名/UTI/URL Scheme 输入规范化、macOS CoreServices 原生 UTI 解析（含开发后缀静态回退表）、实时探测与安全改绑校验；在 default_apps_view::probe_bar 中实现槽位分类快筛（全部/浏览器与邮件/代码与文档/媒体与归档）、开发者快捷探测胶囊、剪贴板探测及探测结果一键改绑卡片，并接入 default_apps_view.rs。所有定向检查、clippy、core 全量单测及 binary 单测均通过，改动已提交并导出验证隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav settings"
-      ]
-    }
-  ]
+  "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
 
