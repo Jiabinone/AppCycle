@@ -1013,6 +1013,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "doctor-history-trend-and-diff-01",
+      "slug": "doctor-history-trend-and-diff",
+      "title": "全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分）",
+      "commit_sha": "ec828d1ee122a7d1a3ddc79a8535a5d02c9f189a",
+      "gate": "guards+check.sh",
+      "duration": "482.8s",
+      "touches_ui": true,
+      "summary": "Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, symlink/corrupt-JSON resilience) and pure diff engine (diff_doctor_with_previous, latest_diff_from_history) in crates/appcycle-core/src/doctor/history.rs; added cached GPUI history trend bar strip (last 14 runs), score/disk delta badges, resolved/added collapsed summary lines, and bilingual Clear action in src/views/doctor_view/history_strip.rs with minimal wiring in src/views/doctor_view.rs. All guards, fmt, workspace clippy, 22 core doctor tests, and 5 UI doctor_view tests passed; exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
   "blacklist": [
@@ -1220,7 +1233,9 @@
     "[security-audit-duplicate-prune-and-detail-drawer-01] 重复副本去重完成后的本地缓存刷新暂沿用内存状态同步（`self.apps`、`roadmap.security_audit.report`、`reclaimed_total_bytes`、`volume_space`、`HistoryKind::Uninstall`），未额外触发全量快照写盘。",
     "[space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。",
     "[space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。",
-    "[UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`\n   |     |                        |\n   |     |                        no `remove_space_bookmark` in `space_lens`\n   |     no `plan_space_batch_delete` in `space_lens`\n\nFor more information about this error, try `rustc --explain E0432`.\nerror: could not compile `appcycle` (bin \"appcycle\") due to 3 previous errors\n"
+    "[UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`\n   |     |                        |\n   |     |                        no `remove_space_bookmark` in `space_lens`\n   |     no `plan_space_batch_delete` in `space_lens`\n\nFor more information about this error, try `rustc --explain E0432`.\nerror: could not compile `appcycle` (bin \"appcycle\") due to 3 previous errors\n",
+    "[doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.",
+    "[doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle."
   ],
   "rounds": [
     {
@@ -1433,7 +1448,7 @@
     }
   ],
   "cleanup_batches_done": 8,
-  "ui_since_last_qa": 0,
+  "ui_since_last_qa": 1,
   "pending_round_items": [
     {
       "id": "space-lens-multi-select-and-quick-bookmarks-01",
@@ -1447,9 +1462,36 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "doctor-history-trend-and-diff-01",
+      "slug": "doctor-history-trend-and-diff",
+      "title": "全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分）",
+      "commit_sha": "ec828d1ee122a7d1a3ddc79a8535a5d02c9f189a",
+      "gate": "guards+check.sh",
+      "duration": "482.8s",
+      "touches_ui": true,
+      "summary": "Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, symlink/corrupt-JSON resilience) and pure diff engine (diff_doctor_with_previous, latest_diff_from_history) in crates/appcycle-core/src/doctor/history.rs; added cached GPUI history trend bar strip (last 14 runs), score/disk delta badges, resolved/added collapsed summary lines, and bilingual Clear action in src/views/doctor_view/history_strip.rs with minimal wiring in src/views/doctor_view.rs. All guards, fmt, workspace clippy, 22 core doctor tests, and 5 UI doctor_view tests passed; exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
     }
   ],
-  "recent_ui_tickets": []
+  "recent_ui_tickets": [
+    {
+      "id": "doctor-history-trend-and-diff-01",
+      "slug": "doctor-history-trend-and-diff",
+      "title": "全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分）",
+      "commit_sha": "ec828d1ee122a7d1a3ddc79a8535a5d02c9f189a",
+      "gate": "guards+check.sh",
+      "duration": "482.8s",
+      "touches_ui": true,
+      "summary": "Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, symlink/corrupt-JSON resilience) and pure diff engine (diff_doctor_with_previous, latest_diff_from_history) in crates/appcycle-core/src/doctor/history.rs; added cached GPUI history trend bar strip (last 14 runs), score/disk delta badges, resolved/added collapsed summary lines, and bilingual Clear action in src/views/doctor_view/history_strip.rs with minimal wiring in src/views/doctor_view.rs. All guards, fmt, workspace clippy, 22 core doctor tests, and 5 UI doctor_view tests passed; exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav settings"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -1458,10 +1500,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`26`
-- **已交付项数**：`79`
+- **已交付项数**：`80`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`196`
+- **待收官清零挂账数**：`198`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1545,6 +1587,7 @@ LEDGER_STATE_END -->
 | 77 | `uninstall-modal-residual-picker-and-backup-01` | 卸载确认弹窗升级：残留分类精细勾选与卸载前配置一键备份 | `0d579cc1` | guards+check.sh | 480.8s | 完成单票 uninstall-modal-residual-picker-and-backup-01：在 crates/appcycle-core 新增 uninstall_plan 模块实现卸载残留预设（CleanAll/KeepConfig/AppOnly）、共享目录保护汇总、可备份配置筛选与复位保险箱复用备份；在 src/views/uninstall_modal 扩展 520px 弹窗，新 |
 | 78 | `security-audit-duplicate-prune-and-detail-drawer-01` | 安全审计中心升级：应用签名权限内联取证抽屉与重复副本安全去重 | `a17babf5` | guards+check.sh | 411.7s | 完成单票 security-audit-duplicate-prune-and-detail-drawer-01：在 appcycle-core::security_audit::triage 中实现重复副本主副本推荐算法、.app 本体安全去重移除（含保护路径与系统目录护栏）、报告同步重算、敏感权限中英文风险解读与单应用取证摘要格式化；在桌面端 security_audit_view 与 tri |
 | 79 | `space-lens-multi-select-and-quick-bookmarks-01` | 空间透视升级：多选批量安全清理与自定义目录快捷书签 | `2edb4cfb` | guards+check.sh | 301.7s | 完成空间透视多选批量安全清理与自定义目录快捷书签闭环（Core 领域逻辑 + GPUI 视图接入 + 单元测试 + 隔离 Bundle 导出验证）。 |
+| 80 | `doctor-history-trend-and-diff-01` | 全机健康体检历史趋势与前后对比工作台（分数变化趋势条 + 已解决/新增诊断项差分） | `ec828d1e` | guards+check.sh | 482.8s | Completed doctor-history-trend-and-diff-01 via TDD: implemented DoctorHistoryEntry persistence (0o600 atomic nofollow write at ~/Library/Application Support/AppCycle/doctor-history.json, 30-entry cap, |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1743,6 +1786,8 @@ LEDGER_STATE_END -->
 194. [space-lens-multi-select-and-quick-bookmarks-01] src/views/space_lens_view/batch_bookmarks.rs 当前为 784 行（已满足 <= 800 行红线），后续若继续扩展多选或书签交互可进一步拆分测试或纯辅助函数。
 195. [space-lens-multi-select-and-quick-bookmarks-01] 多选与书签胶囊均使用双语文本与既有语义色板（accent/danger/surface），合入主仓后可结合 Zero-Hijack 视觉快检确认实际宽窄窗口下的换行排布效果。
 196. [UI QA Batch #22] APPCYCLE_FAST_BUNDLE=1 scripts/bundle.sh 失败 (24.8s): ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `save_space_bookmarks` in `space_lens`    /     /                        /    /     /                        no `remove_space_bookmark` in `space_lens`    /     no `plan_space_batch_delete` in `space_lens`  For more information about this error, try `rustc --explain E0432`. error: could not compile `appcycle` (bin "appcycle") due to 3 previous errors
+197. [doctor-history-trend-and-diff-01] crates/appcycle-core/src/doctor/history.rs (554 lines) and src/views/doctor_view/history_strip.rs (468 lines) pass the 800-line hard guard, though they exceed the 420-line soft target in the spec mainly due to comprehensive inline #[cfg(test)] suites and cargo fmt multi-line expansion.
+198. [doctor-history-trend-and-diff-01] Isolated worker did not run scripts/bundle.sh or peekaboo visual QA per contract; run Zero-Hijack visual verification on Settings -> Doctor (zh-Hans/en, dark/light) after merging the bundle.
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
