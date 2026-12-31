@@ -8,6 +8,13 @@ use crate::i18n_core;
 use crate::models::AppEntry;
 use crate::security_profile::is_valid_bundle_id;
 
+pub mod plan_import;
+pub use plan_import::{
+    DefaultAppImportApplyResult, DefaultAppImportEntry, DefaultAppImportPlan,
+    DefaultAppImportStatus, apply_default_apps_import_plan, load_default_apps_export_file,
+    plan_default_apps_import,
+};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DefaultAppCandidate {
     pub bundle_id: String,

@@ -16,6 +16,8 @@ use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::SettingsSubTab;
 
+mod plan_import_ui;
+
 impl AppCycleView {
     pub(crate) fn render_settings_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = crate::i18n::current_locale();
@@ -242,6 +244,7 @@ impl AppCycleView {
         let slots_json = slots.clone();
         let editor_cands = common_code_editor_candidates(&slots);
         let loading = self.roadmap.default_apps_loading;
+        let import_applying = plan_import_ui::is_import_applying();
 
         div()
             .flex_1()
@@ -295,6 +298,8 @@ impl AppCycleView {
                                 bar.child(
                                     div()
                                         .id("btn-defapps-copy-md")
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0()
                                         .cursor_pointer()
                                         .px(px(10.0))
                                         .py(px(5.0))
@@ -325,6 +330,8 @@ impl AppCycleView {
                                 .child(
                                     div()
                                         .id("btn-defapps-export-json")
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0()
                                         .cursor_pointer()
                                         .px(px(10.0))
                                         .py(px(5.0))
@@ -369,10 +376,34 @@ impl AppCycleView {
                                         }))
                                         .child(pick_for(loc, "导出 JSON", "Export JSON")),
                                 )
+                                .child(
+                                    div()
+                                        .id("btn-defapps-import-json")
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0()
+                                        .px(px(10.0))
+                                        .py(px(5.0))
+                                        .rounded(px(8.0))
+                                        .bg(p.surface_elevated)
+                                        .border_1()
+                                        .border_color(p.border_strong)
+                                        .text_size(px(11.0))
+                                        .text_color(p.text)
+                                        .when(!loading && !import_applying, |d| {
+                                            d.cursor_pointer().hover(|s| s.bg(p.surface_hover))
+                                        })
+                                        .when(loading || import_applying, |d| d.opacity(0.6))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.trigger_import_default_apps_plan(cx);
+                                        }))
+                                        .child(pick_for(loc, "导入方案", "Import Plan")),
+                                )
                             })
                             .child(
                                 div()
                                     .id("btn-defapps-refresh")
+                                    .whitespace_nowrap()
+                                    .flex_shrink_0()
                                     .cursor_pointer()
                                     .px(px(10.0))
                                     .py(px(5.0))
@@ -393,6 +424,9 @@ impl AppCycleView {
                             ),
                     ),
             )
+            .when_some(self.render_default_apps_import_preview(cx), |col, preview| {
+                col.child(preview)
+            })
             .when(!editor_cands.is_empty(), |col| {
                 col.child(
                     card(p)
