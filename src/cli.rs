@@ -22,6 +22,8 @@ use appcycle_core::{
 
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
+#[path = "cli_clean.rs"]
+mod cli_clean;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
 
@@ -599,6 +601,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "snapshots" => Some(crate::cli_evolution::run_cli_snapshots(rest, as_json)),
         "trend" => Some(crate::cli_evolution::run_cli_trend(rest, as_json)),
         "audit" => Some(crate::cli_evolution::run_cli_audit(rest, as_json)),
+        "clean" => Some(cli_clean::run_cli_clean(rest, as_json)),
         "doctor" => Some(cli_doctor::run_cli_doctor(rest, as_json)),
         _ => {
             eprintln!(

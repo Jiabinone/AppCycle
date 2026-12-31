@@ -8,6 +8,13 @@ use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
 use crate::models::{CleanupItem, CleanupKind};
 
+#[path = "cleanup/batch.rs"]
+mod batch;
+pub use batch::{
+    CleanupApplyReport, CleanupPlan, CleanupPlanOptions, CleanupSkipReason, build_cleanup_plan,
+    execute_cleanup_plan, format_cleanup_plan_markdown, parse_cleanup_kind_token,
+};
+
 const MIN_KNOWN_CACHE_BYTES: u64 = 5 * 1024 * 1024;
 const MIN_DYNAMIC_CACHE_BYTES: u64 = 10 * 1024 * 1024;
 
