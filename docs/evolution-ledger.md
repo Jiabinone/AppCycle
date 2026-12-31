@@ -326,6 +326,17 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "cli-clean-automation-01",
+      "slug": "cli-clean-automation",
+      "title": "无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环",
+      "commit_sha": "5d1df89dd0f40c1115db528f3aefec9b9bacecbf",
+      "gate": "guards+check.sh",
+      "duration": "337.4s",
+      "touches_ui": false,
+      "summary": "已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cleanup_plan 与 format_cleanup_plan_markdown，并在 cleanup.rs 重导出；在 src/cli_clean.rs 与 src/cli.rs 接入无头 CLI 子命令 `appcycle clean`（支持 --kind、--all、--limit、--apply、--yes、--json、--markdown 与安全护栏），所有护栏、clippy 与定向单测均通过并导出已校验的隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -403,7 +414,9 @@
     "[brew-services-diagnostics-and-logs-01] 内置折叠控制台抽屉（src/views/brew_console.rs）按倒序（最新行在上）展示最近 80 条记录；当前已保留标准正序写入（摘要→stdout→stderr）以保证「复制日志 / Copy Log」符合时间顺序，若后续希望单次服务的 stdout+stderr 都达 40 行时顶部仍直接可见摘要标题，可在控制台视图增加分组卡片或调节展示条数。",
     "[brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。",
     "[updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。",
-    "[updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。"
+    "[updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。",
+    "[cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。",
+    "[cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。"
   ],
   "rounds": [
     {
@@ -486,6 +499,17 @@
       "ui_qa_views": [
         "--nav updates"
       ]
+    },
+    {
+      "id": "cli-clean-automation-01",
+      "slug": "cli-clean-automation",
+      "title": "无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环",
+      "commit_sha": "5d1df89dd0f40c1115db528f3aefec9b9bacecbf",
+      "gate": "guards+check.sh",
+      "duration": "337.4s",
+      "touches_ui": false,
+      "summary": "已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cleanup_plan 与 format_cleanup_plan_markdown，并在 cleanup.rs 重导出；在 src/cli_clean.rs 与 src/cli.rs 接入无头 CLI 子命令 `appcycle clean`（支持 --kind、--all、--limit、--apply、--yes、--json、--markdown 与安全护栏），所有护栏、clippy 与定向单测均通过并导出已校验的隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "recent_ui_tickets": [
@@ -511,10 +535,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`8`
-- **已交付项数**：`25`
+- **已交付项数**：`26`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`66`
+- **待收官清零挂账数**：`68`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -544,6 +568,7 @@ LEDGER_STATE_END -->
 | 23 | `command-palette-power-actions-01` | 全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检 | `1a95bc70` | guards+check.sh | 317.5s | 完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown |
 | 24 | `brew-services-diagnostics-and-logs-01` | Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制 | `3ee92144` | guards+check.sh | 252.3s | 完成 Homebrew 后台服务 plist 诊断、尾部日志限流直览与 Markdown 诊断单复制：在 crates/appcycle-core/src/brew_manage/diagnostics.rs 实现安全 plist 解析（复用 plist_safe）、8 KiB / 40 行限流与拒绝符号链接/FIFO 的尾部日志读取、控制字符净化及双语 Markdown/控制台格式化；在 src |
 | 25 | `updates-changelog-preview-and-restore-all-01` | 软件更新页变更说明展开预览、官方发布页直达与忽略规则批量恢复 | `2dfee108` | guards+check.sh | 286.3s | 已完成单票 updates-changelog-preview-and-restore-all-01：新增 updates_report::notes 变更说明清洗、安全/破坏性提示识别、HTTPS 官方发布页推导与单条 Markdown 生成，新增 AppSettings::clear_all_ignored，完成软件更新页变更说明内联抽屉与已忽略更新面板汇总及全部恢复功能，并通过全部定向单测、 |
+| 26 | `cli-clean-automation-01` | 无头 CLI 安全清理子命令：`appcycle clean` 自动化预览、分类筛选与安全执行闭环 | `5d1df89d` | guards+check.sh | 337.4s | 已完成单票 cli-clean-automation-01：在 crates/appcycle-core/src/cleanup/batch.rs 实现 CleanupPlanOptions、CleanupSkipReason、CleanupPlan、CleanupApplyReport、parse_cleanup_kind_token、build_cleanup_plan、execute_cle |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -612,6 +637,8 @@ LEDGER_STATE_END -->
 64. [brew-services-diagnostics-and-logs-01] 主控合入 bundle 后需在完整桌面环境跑 Zero-Hijack 视觉快检，验证 Brew Hub -> 后台服务 在中英文及深浅色主题下「日志 / Logs」「复制诊断 / Copy Diag」按钮的紧凑对齐与折叠控制台展开效果。
 65. [updates-changelog-preview-and-restore-all-01] 本次严格遵循隔离分支契约，未在本地打包 .app 或执行 Peekaboo 视觉验收；合入主仓后建议在 Dark/Light 与中英文模式下核验软件更新卡片按钮区、展开抽屉及已忽略汇总栏的紧凑排布。
 66. [updates-changelog-preview-and-restore-all-01] 当前按钮与汇总栏文案通过模块内 pick_for(loc, zh, en) 实现双语对齐，后续如统一收口至 src/i18n/updates.rs 可一并迁移。
+67. [cli-clean-automation-01] 按票面约束未修改 src/i18n/cli.rs；合入主仓后可在 help_text 中补充 appcycle clean 用法说明与对应单测。
+68. [cli-clean-automation-01] 隔离分支内仅执行定向 clippy、appcycle-core cleanup 与 appcycle cli 单测；合入主仓后需在主控运行全量 ./scripts/check.sh 验证。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
