@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 7,
+  "last_completed_round": 8,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -446,51 +446,19 @@
       "visual_qa": "MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: PASS (visual_craft=3.17, e",
       "delivered_total": 21,
       "at": "2026-12-31T21:28:34+08:00"
+    },
+    {
+      "round": 8,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）：\n1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exit_code=0（清晰呈现新增「回滚快照」子标签页，",
+      "delivered_total": 24,
+      "at": "2026-12-31T21:36:50+08:00"
     }
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 0,
-  "pending_round_items": [
-    {
-      "id": "rollback-vault-center-and-prune-01",
-      "slug": "rollback-vault-center-and-prune",
-      "title": "回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理",
-      "commit_sha": "28c78d1e1823968487f03901822b9f877765f5bf",
-      "gate": "guards+check.sh",
-      "duration": "334.1s",
-      "touches_ui": true,
-      "summary": "完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault 二次确认弹窗，以及双语回滚保险箱视图（3 张统计卡、批量清理、单条恢复/删除与空状态引导），通过 fmt、verify_guards、workspace clippy 与定向单测，并提交导出已验证的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "command-palette-power-actions-01",
-      "slug": "command-palette-power-actions",
-      "title": "全局命令面板 (`⌘K`) 极客进化：进程家族秒冻结/解冻、应用 Finder 定位与一键系统体检",
-      "commit_sha": "1a95bc704c004b937464b0ddc062b585b0f3de07",
-      "gate": "guards+check.sh",
-      "duration": "317.5s",
-      "touches_ui": true,
-      "summary": "完成单票 command-palette-power-actions-01：拆分纯匹配与意图解析逻辑至 src/views/command_palette_actions.rs（732 行）并挂载为 command_palette.rs（716 行）内部子模块；实现 freeze/resume/reveal 前缀意图解析、受保护进程家族过滤、Finder 定位、后台系统体检并复制 Markdown 报告（RunDoctorCopyReport）及一键检查更新（CheckUpdatesNow），更新 ⌘K 输入占位符与底部单行语法提示。所有 guards、fmt、clippy（--no-deps -D warnings）及 7 项 command_palette 单元测试均已通过，隔离 bundle 已导出并校验。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "brew-services-diagnostics-and-logs-01",
-      "slug": "brew-services-diagnostics-and-logs",
-      "title": "Homebrew 后台服务 plist 诊断、尾部日志直览与诊断单复制",
-      "commit_sha": "3ee92144255f551be38cce13dd53d518cf8cbb0e",
-      "gate": "guards+check.sh",
-      "duration": "252.3s",
-      "touches_ui": true,
-      "summary": "完成 Homebrew 后台服务 plist 诊断、尾部日志限流直览与 Markdown 诊断单复制：在 crates/appcycle-core/src/brew_manage/diagnostics.rs 实现安全 plist 解析（复用 plist_safe）、8 KiB / 40 行限流与拒绝符号链接/FIFO 的尾部日志读取、控制字符净化及双语 Markdown/控制台格式化；在 src/views/brew_hub_view/service_logs.rs 与 brew_hub_view.rs 接入「日志 / Logs」与「复制诊断 / Copy Diag」按钮、折叠控制台展开与双语 Toast；已通过 fmt、verify_guards、workspace clippy、appcycle-core 全量单测（315 passed）及 appcycle service_logs 定向单测（2 passed），并导出校验隔离 bundle。",
-      "ui_qa_views": [
-        "--nav discover"
-      ]
-    }
-  ],
+  "pending_round_items": [],
   "recent_ui_tickets": []
 }
 LEDGER_STATE_END -->
@@ -499,7 +467,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`7`
+- **最近完成轮次**：`8`
 - **已交付项数**：`24`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
@@ -617,3 +585,4 @@ LEDGER_STATE_END -->
 | R5 | 3 | PASS: Batch #4 Zero-Hijack 视觉快检全部 PASS（4/4，零崩溃、零白屏、零遮挡/裁切，隔离进程已彻底清理）： - history_zh_dark (--nav history --lang zh-Hans --appearance dark): PASS / visual_craft=3. | 15 | `2026-12-31T21:12:51+08:00` |
 | R6 | 3 | PASS: Batch #5 Zero-Hijack 视觉快检全部通过（4/4 PASS，无残留隔离进程）： 1. runtime_zh_dark (--nav runtime --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.07, exi | 18 | `2026-12-31T21:21:20+08:00` |
 | R7 | 3 | MINOR: Batch #6 Zero-Hijack 抽检 4 组视图（零崩溃/白屏/严重遮挡/文字裁切，所有 fail_reasons 均为空，隔离进程已全部清理）：apps_zh_dark: UNCERTAIN (visual_craft=2.57, exit_code=2); history_en_light: | 21 | `2026-12-31T21:28:34+08:00` |
+| R8 | 3 | PASS: Batch #7 Zero-Hijack 视觉快检（4/4 PASS，无残留隔离进程）： 1. history_zh_dark.png (--nav history --lang zh-Hans --appearance dark): verdict=PASS, visual_craft=3.13, exi | 24 | `2026-12-31T21:36:50+08:00` |
