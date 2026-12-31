@@ -477,6 +477,19 @@
       "touches_ui": false,
       "summary": "已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 Apple 用户级 `LaunchAgent` 的幂等 `--enable`/`--disable` 安全启停，并在 `src/cli.rs`（703 行）与 `src/i18n/cli.rs`（714 行）完成分发、帮助文档与测试接线。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings` 及 `cargo test --locked --bin appcycle cli`（24 passed），已提交并导出校验通过的增量 bundle（`cli-startup-and-btm-audit-01.bundle`）。",
       "ui_qa_views": []
+    },
+    {
+      "id": "app-bundle-anatomy-lens-01",
+      "slug": "app-bundle-anatomy-lens",
+      "title": "应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告",
+      "commit_sha": "3a2676345df7c25e30bc05b3744cfe9b46c762de",
+      "gate": "guards+check.sh",
+      "duration": "441.7s",
+      "touches_ui": true,
+      "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -584,7 +597,9 @@
     "[brew-formula-pin-and-info-01] 可在后续迭代为内联详情卡片中的依赖胶囊增加一键跳转检视交互（当前为最多 12 枚只读胶囊 +N 折叠提示）",
     "[cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。",
     "[cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。",
-    "[cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。"
+    "[cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。",
+    "[app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).",
+    "[app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed."
   ],
   "rounds": [
     {
@@ -685,7 +700,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "cli-startup-and-btm-audit-01",
@@ -697,6 +712,19 @@
       "touches_ui": false,
       "summary": "已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 Apple 用户级 `LaunchAgent` 的幂等 `--enable`/`--disable` 安全启停，并在 `src/cli.rs`（703 行）与 `src/i18n/cli.rs`（714 行）完成分发、帮助文档与测试接线。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings` 及 `cargo test --locked --bin appcycle cli`（24 passed），已提交并导出校验通过的增量 bundle（`cli-startup-and-btm-audit-01.bundle`）。",
       "ui_qa_views": []
+    },
+    {
+      "id": "app-bundle-anatomy-lens-01",
+      "slug": "app-bundle-anatomy-lens",
+      "title": "应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告",
+      "commit_sha": "3a2676345df7c25e30bc05b3744cfe9b46c762de",
+      "gate": "guards+check.sh",
+      "duration": "441.7s",
+      "touches_ui": true,
+      "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -712,6 +740,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "app-bundle-anatomy-lens-01",
+      "slug": "app-bundle-anatomy-lens",
+      "title": "应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告",
+      "commit_sha": "3a2676345df7c25e30bc05b3744cfe9b46c762de",
+      "gate": "guards+check.sh",
+      "duration": "441.7s",
+      "touches_ui": true,
+      "summary": "Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatalyst, Qt, JVM, Python, Native), symlink-safe bounded traversal, section breakdown, top heavy entries, .lproj localization summary, bilingual Markdown report formatting, and an expandable on-demand Bundle Anatomy UI card in app detail view with copy report, reveal Contents in Finder, and rescan actions. Committed and exported verified git bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -722,10 +763,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`12`
-- **已交付项数**：`37`
+- **已交付项数**：`38`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`96`
+- **待收官清零挂账数**：`98`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -767,6 +808,7 @@ LEDGER_STATE_END -->
 | 35 | `discover-batch-install-queue-01` | 应用发现页装机勾选清单：批量静默安装队列与一键复制 Brewfile | `1bba3504` | guards+check.sh | 227.8s | 完成应用发现页装机勾选清单（discover-batch-install-queue-01）：在 crates/appcycle-core/src/discover/queue.rs 实现安全 token 校验、可批量安装判定、队列摘要统计、Brewfile 生成与条目还原；在 src/views/roadmap_state.rs 挂载 DiscoverQueueState；在 src/views |
 | 36 | `brew-formula-pin-and-info-01` | Homebrew 控制台升级：Formula 版本锁定（Pin/Unpin）与包元数据/Caveats 深度检视器 | `cf0c67f3` | guards+check.sh | 748.4s | 已完成单票 brew-formula-pin-and-info-01 的 TDD 端到端交付：1) Core 层在 crates/appcycle-core/src/brew_manage/pin_info.rs 实现 BrewPackageInfo、parse_pinned_formulas、is_formula_pinned、pin_brew_formula、unpin_brew_formul |
 | 37 | `cli-startup-and-btm-audit-01` | 无头 CLI 自启动与后台任务审计：appcycle startup 筛选、安全启停与报告导出 | `96dd9160` | guards+check.sh | 425.4s | 已完成单票 `cli-startup-and-btm-audit-01`（`appcycle startup` 无头 CLI 自启动与 BTM 后台任务审计、报告导出及安全启停）：新建 `src/cli_startup.rs`（732 行）实现参数校验与互斥拦截、`launchd` 列表/筛选/`--json`/`--markdown`、`--btm [--zombies]` 审计输出、以及仅限非 |
+| 38 | `app-bundle-anatomy-lens-01` | 应用包深度透视：.app 内部体积解剖、运行框架/Electron 版本识别与包结构报告 | `3a267634` | guards+check.sh | 441.7s | Implemented app-bundle-anatomy-lens-01 using TDD: added pure-Rust read-only .app bundle anatomy inspection and runtime framework detection (Electron with Info.plist version extraction, Tauri, MacCatal |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -865,6 +907,8 @@ LEDGER_STATE_END -->
 94. [cli-startup-and-btm-audit-01] BTM 扫描（scan_btm_entries）与实际 launchd 启停（toggle_startup_item）涉及本机 sfltool/launchctl 系统状态，本次在隔离分支内通过单元测试验证了参数解析、筛选逻辑、安全护栏与 JSON 组装，未在真实用户 LaunchAgents 上执行写入式启停实操；合入主仓后可在真实环境做一次端到端只读 `--json`/`--markdown` 冒烟验证。
 95. [cli-startup-and-btm-audit-01] 当前仅运行了定向 CLI 单测（`cargo test --locked --bin appcycle cli`，24 passed / 63 filtered out），合入主仓后需按常规门禁运行全量 `./scripts/check.sh`。
 96. [cli-startup-and-btm-audit-01] 多 worktree 共享热 CARGO_TARGET_DIR 时，若旧基线 worktree 后于主仓构建 appcycle-core，其较新的 .rlib 与 .d 指纹可能导致主仓误判 appcycle-core 为 Fresh 并链接旧版符号；建议后续在合并门禁脚本或 with-build-lock.sh 中，对主仓合并检查前执行一次轻量 touch crates/appcycle-core/src/lib.rs（或仅清理 workspace 自身产物 cargo clean -p appcycle-core -p appcycle），既保留三方依赖热缓存又杜绝跨 worktree 脏缓存。
+97. [app-bundle-anatomy-lens-01] UI visual verification deferred to coordinator merge phase (Zero-Hijack --nav apps screenshot QA in dark/light and zh-Hans/en modes, per worker contract).
+98. [app-bundle-anatomy-lens-01] Optional future enhancement: detect additional nested framework/plugin resource localizations beyond top-level Resources and Frameworks/*.framework if needed.
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
