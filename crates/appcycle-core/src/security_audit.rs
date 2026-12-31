@@ -1,5 +1,7 @@
 //! 全机安全与隐私审计核心引擎（重复应用检测、签名/公证/沙盒/敏感权限聚合与过滤）。
 
+pub mod triage;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

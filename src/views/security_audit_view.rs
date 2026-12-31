@@ -1,7 +1,11 @@
+#[path = "security_audit_view/triage_ui.rs"]
+mod triage_ui;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use appcycle_core::models::format_size;
+use appcycle_core::security_audit::triage::pick_recommended_keep_app_id;
 use appcycle_core::security_audit::{
     AuditRiskLevel, CapabilityBucket, DuplicateAppCopy, DuplicateAppGroup, SecurityAuditFilter,
     SecurityAuditItem, SecurityAuditReport, detect_duplicate_apps, filter_audit_items,
@@ -291,35 +295,53 @@ impl AppCycleView {
             );
         }
 
-        let inspect_btn = btn_box(
+        let expanded = triage_ui::is_expanded(app_id);
+        let toggle_colors = if expanded {
+            (p.accent_soft, p.accent, p.accent_text)
+        } else {
+            (p.surface, p.border_strong, p.text)
+        };
+        let mut inspect_btn = btn_box(
             ("sa-item-inspect", idx),
-            (9.0, 4.5, 11.0),
-            (p.surface, p.border_strong, p.text),
-            i18n_sa::btn_inspect_tcc(loc),
+            (10.0, 4.5, 11.0),
+            toggle_colors,
+            triage_ui::btn_drawer_toggle_label(loc, expanded),
         )
         .cursor_pointer()
-        .hover(move |s| s.bg(p.surface_hover))
-        .on_click(cx.listener(move |this, _, _, cx| this.focus_app_in_list(app_id, true, cx)));
+        .on_click(cx.listener(move |_, _, _, cx| {
+            triage_ui::toggle_expanded_app(app_id);
+            cx.notify();
+        }));
+        if !expanded {
+            inspect_btn = inspect_btn.hover(move |s| s.bg(p.surface_hover));
+        }
 
-        hrow(12.0)
+        let mut card_box = vstack(8.0)
             .id(("sa-item", idx))
             .p(px(10.0))
             .rounded(px(10.0))
             .bg(p.surface_elevated)
             .border_1()
-            .border_color(p.border)
+            .border_color(if expanded { p.accent } else { p.border })
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_start()
-                    .gap(px(10.0))
-                    .child(icon_for(icons, app_id, &item.name, 30.0))
-                    .child(content),
-            )
-            .child(inspect_btn)
-            .into_any_element()
+                hrow(12.0)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .items_start()
+                            .gap(px(10.0))
+                            .child(icon_for(icons, app_id, &item.name, 30.0))
+                            .child(content),
+                    )
+                    .child(inspect_btn),
+            );
+
+        if expanded {
+            card_box = card_box.child(triage_ui::render_audit_detail_drawer(item, loc, p, cx));
+        }
+        card_box.into_any_element()
     }
 
     fn render_sa_duplicates_list(
@@ -336,6 +358,7 @@ impl AppCycleView {
         scroll_card("sa-dup-scroll", 10.0, p)
             .children(duplicates.into_iter().enumerate().map(|(gi, group)| {
                 let first_id = group.copies.first().map(|c| c.app_id).unwrap_or(0);
+                let keep_app_id = pick_recommended_keep_app_id(&group);
                 let reclaim = format_size(group.reclaimable_bytes);
                 let header = hrow(8.0)
                     .child(
@@ -372,7 +395,10 @@ impl AppCycleView {
                     .child(header)
                     .child(
                         vstack(5.0).children(group.copies.into_iter().enumerate().map(
-                            |(ci, copy)| self.render_dup_copy_row(gi * 100 + ci, copy, loc, p, cx),
+                            |(ci, copy)| {
+                                let is_keep = keep_app_id == Some(copy.app_id);
+                                self.render_dup_copy_row(gi * 100 + ci, copy, is_keep, loc, p, cx)
+                            },
                         )),
                     )
             }))
@@ -383,11 +409,59 @@ impl AppCycleView {
         &self,
         key: usize,
         copy: DuplicateAppCopy,
+        is_recommended_keep: bool,
         loc: Locale,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (reveal_path, app_id) = (copy.path.clone(), copy.app_id);
+        let mut path_row = hstack(6.0)
+            .flex_wrap()
+            .child(txt(11.0, p.text, copy.path.clone()));
+        if is_recommended_keep {
+            path_row = path_row.child(triage_ui::recommended_keep_badge(loc, p));
+        }
+
+        let mut actions = hstack(6.0)
+            .flex_shrink_0()
+            .child(
+                btn_box(
+                    ("sa-dup-finder", key),
+                    (8.0, 4.0, 11.0),
+                    (p.surface_elevated, p.border_strong, p.text),
+                    i18n_sa::btn_finder(loc),
+                )
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.surface_hover))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Err(err) = reveal_in_finder(&reveal_path) {
+                        this.set_toast(err, cx);
+                    }
+                })),
+            )
+            .child(
+                btn_box(
+                    ("sa-dup-focus", key),
+                    (8.0, 4.0, 11.0),
+                    (p.accent_soft, p.accent, p.accent_text),
+                    i18n_sa::btn_inspect_app(loc),
+                )
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.focus_app_in_list(app_id, true, cx);
+                })),
+            );
+        if !is_recommended_keep {
+            actions = actions.child(triage_ui::render_dup_prune_actions(
+                self.settings.use_trash,
+                key,
+                &copy,
+                loc,
+                p,
+                cx,
+            ));
+        }
+
         hrow(10.0)
             .id(("sa-dup-copy", key))
             .px(px(9.0))
@@ -395,49 +469,23 @@ impl AppCycleView {
             .rounded(px(8.0))
             .bg(p.surface)
             .border_1()
-            .border_color(p.border)
+            .border_color(if is_recommended_keep {
+                p.success
+            } else {
+                p.border
+            })
             .child(
                 vstack(2.0)
                     .flex_1()
                     .min_w(px(0.0))
-                    .child(txt(11.0, p.text, copy.path))
+                    .child(path_row)
                     .child(txt(
                         10.0,
                         p.text_subtle,
                         format!("v{} · {}", copy.version, format_size(copy.total_bytes)),
                     )),
             )
-            .child(
-                hstack(6.0)
-                    .flex_shrink_0()
-                    .child(
-                        btn_box(
-                            ("sa-dup-finder", key),
-                            (8.0, 4.0, 11.0),
-                            (p.surface_elevated, p.border_strong, p.text),
-                            i18n_sa::btn_finder(loc),
-                        )
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.surface_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Err(err) = reveal_in_finder(&reveal_path) {
-                                this.set_toast(err, cx);
-                            }
-                        })),
-                    )
-                    .child(
-                        btn_box(
-                            ("sa-dup-focus", key),
-                            (8.0, 4.0, 11.0),
-                            (p.accent_soft, p.accent, p.accent_text),
-                            i18n_sa::btn_inspect_app(loc),
-                        )
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.focus_app_in_list(app_id, true, cx);
-                        })),
-                    ),
-            )
+            .child(actions)
             .into_any_element()
     }
 }
