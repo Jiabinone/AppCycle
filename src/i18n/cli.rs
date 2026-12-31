@@ -49,6 +49,9 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      安全清理应用缓存、孤儿残留、安装包、Xcode 与 AI 模型缓存
   appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
                                      盘点并批量瘦身 Universal (arm64 + x86_64) 应用冗余 Intel 切片
+  appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
+  appcycle startup (--enable | --disable) <label> [--json]
+                                     审计 launchd 自启动项与 BTM 后台任务，或安全启停用户级 LaunchAgent
   appcycle --version                 输出版本号",
             version
         ),
@@ -88,6 +91,9 @@ Usage:
                                      Safely clean app caches, orphans, installers, Xcode, and AI model caches
   appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
                                      Inspect and batch-thin redundant x86_64 slices from Universal apps
+  appcycle startup [--broken | --enabled | --disabled | --btm [--zombies]] [--json | --markdown]
+  appcycle startup (--enable | --disable) <label> [--json]
+                                     Audit launchd startup items & BTM tasks, or safely toggle user LaunchAgents
   appcycle --version                 Print version",
             version
         ),
