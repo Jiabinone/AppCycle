@@ -14,6 +14,8 @@ use crate::models::{AppEntry, AppSource};
 #[path = "migration/report.rs"]
 mod report;
 pub use report::*;
+#[path = "migration/bundle.rs"]
+pub mod bundle;
 
 const MAX_BREWFILE_BYTES: u64 = 2 * 1024 * 1024;
 /// 单次导入最多保留的条目数（防紧凑 JSON/Brewfile 构造数万条导致 UI 卡顿）。

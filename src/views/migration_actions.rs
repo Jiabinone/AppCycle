@@ -18,6 +18,14 @@ use crate::i18n::{Locale, brew as i18n, current_locale, pick_for};
 pub(crate) use appcycle_core::migration::is_third_party_tap_entry;
 
 impl AppCycleView {
+    pub(crate) fn close_migration_modal(&mut self, cx: &mut Context<Self>) {
+        if !self.roadmap.migration.installing {
+            self.roadmap.migration.open = false;
+            self.clear_bundle_import_state();
+            cx.notify();
+        }
+    }
+
     pub(crate) fn open_migration_modal(&mut self, cx: &mut Context<Self>) {
         self.roadmap.migration.open = true;
         self.roadmap.migration.loading_preview = true;
@@ -206,6 +214,7 @@ impl AppCycleView {
                         view.roadmap.migration.imported_path = Some(path);
                         view.roadmap.migration.imported_entries = entries;
                         view.roadmap.migration.selected_indices = auto_sel.into_iter().collect();
+                        view.clear_bundle_import_state();
                         let toast = i18n::toast_mig_loaded(
                             loc,
                             is_json,

@@ -14,6 +14,9 @@ use crate::theme::Palette;
 use crate::ui::{badge, checkbox};
 use crate::views::migration_actions::is_third_party_tap_entry;
 
+#[path = "migration_bundle.rs"]
+mod migration_bundle;
+
 fn mig_toolbar_btn(
     id: &'static str,
     label: &'static str,
@@ -84,6 +87,7 @@ impl AppCycleView {
         let selected_count = st.selected_indices.len();
         let missing_count = diff_summary.missing_total;
         let has_third_party = imported.iter().any(is_third_party_tap_entry);
+        let has_bundle_preview = self.has_bundle_import_preview();
         let installing = st.installing;
 
         div()
@@ -99,10 +103,7 @@ impl AppCycleView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if !this.roadmap.migration.installing {
-                        this.roadmap.migration.open = false;
-                        cx.notify();
-                    }
+                    this.close_migration_modal(cx);
                 }),
             )
             .child(
@@ -163,10 +164,7 @@ impl AppCycleView {
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.roadmap.migration.installing {
-                                            this.roadmap.migration.open = false;
-                                            cx.notify();
-                                        }
+                                        this.close_migration_modal(cx);
                                     }))
                                     .child(pick_for(loc, "关闭", "Close")),
                             ),
@@ -174,6 +172,7 @@ impl AppCycleView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(8.0))
                             .child(
@@ -230,8 +229,55 @@ impl AppCycleView {
                                         "导入 Brewfile / JSON 并比对…",
                                         "Import Brewfile / JSON…",
                                     )),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-mig-export-bundle")
+                                    .cursor_pointer()
+                                    .px(px(12.0))
+                                    .py(px(7.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface_elevated)
+                                    .border_1()
+                                    .border_color(p.border_strong)
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.export_full_bundle_action(cx);
+                                    }))
+                                    .child(pick_for(
+                                        loc,
+                                        "导出全栈档案",
+                                        "Export Full Bundle",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-mig-import-bundle")
+                                    .cursor_pointer()
+                                    .px(px(12.0))
+                                    .py(px(7.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.accent_soft)
+                                    .border_1()
+                                    .border_color(p.accent)
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.accent)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.import_full_bundle_action(cx);
+                                    }))
+                                    .child(pick_for(
+                                        loc,
+                                        "导入全栈档案…",
+                                        "Import Bundle…",
+                                    )),
                             ),
                     )
+                    .when_some(self.render_bundle_import_summary_card(cx), |d, card| {
+                        d.child(card)
+                    })
                     .when_some(st.install_progress.clone(), |d, (cur, total, label)| {
                         d.child(
                             div()
@@ -278,7 +324,43 @@ impl AppCycleView {
                                 ),
                         )
                     })
-                    .child(if imported.is_empty() {
+                    .child(if imported.is_empty() && has_bundle_preview {
+                        div()
+                            .p(px(12.0))
+                            .rounded(px(9.0))
+                            .bg(p.bg)
+                            .border_1()
+                            .border_color(p.border)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(p.text_muted)
+                                    .child(pick_for(
+                                        loc,
+                                        "此全栈档案不含 Brewfile 条目；请使用上方按钮还原默认应用、合并自定义源或复制换机手册。",
+                                        "This bundle has no Brewfile entries; use the actions above to restore defaults, merge sources, or copy the runbook.",
+                                    )),
+                            )
+                            .child(
+                                mig_toolbar_btn(
+                                    "btn-mig-bundle-back",
+                                    pick_for(loc, "返回预览", "Back to Preview"),
+                                    true,
+                                    false,
+                                    p,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.clear_bundle_import_state();
+                                    this.roadmap.migration.imported_path = None;
+                                    cx.notify();
+                                })),
+                            )
+                            .into_any_element()
+                    } else if imported.is_empty() {
                         div()
                             .flex_1()
                             .min_h(px(240.0))
@@ -491,6 +573,7 @@ impl AppCycleView {
                                                             .selected_indices
                                                             .clear();
                                                         this.roadmap.migration.imported_path = None;
+                                                        this.clear_bundle_import_state();
                                                         cx.notify();
                                                     }
                                                 })),
