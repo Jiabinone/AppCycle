@@ -655,12 +655,16 @@ async def run_tdd_worker(
    - 严禁留假按钮、占位 stub 或内部备注文案；中英文 i18n（`src/i18n/`、`crates/appcycle-core/src/i18n*.rs`）100% 完整对齐；
    - 严禁修改版本号或 `scripts/release.sh`。
 5. **必要单元测试不可省**：必须编写覆盖核心路径与关键边界的单元测试（遵循 TDD）。
-6. **分支内定向验证（所有 cargo 命令必须走编译锁，禁止在 worker 内打 `.app` 包或跑 `peekaboo`）**：
-   - 所有 `cargo` 编译/检查/测试**必须**通过 `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <cmd>` 执行（自动排队串行编译、后台 `taskpolicy -b` 调度、并启用 `sccache` 跨 worktree 缓存）；
-   - 必跑护栏：`bash scripts/verify_guards.sh` 与 `cargo fmt --all -- --check`；
-   - 按实际改动运行定向验证：
-     - 仅 `crates/appcycle-core/`：`APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo clippy --locked -p appcycle-core --all-targets -- -D warnings` 与 `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo test --locked -p appcycle-core`
-     - 涉及 `src/`：`APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo clippy --locked --workspace --all-targets -- -D warnings` 与 `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo test --locked --bin appcycle <本票相关测试名>`（若同时改了 core，也跑 `-p appcycle-core`）
+6. **分支内定向验证（所有 cargo 命令必须走编译锁，禁止打包多条命令长时间霸锁，禁止在 worker 内打 `.app` 包或跑 `peekaboo`）**：
+   - 所有 `cargo` 编译/检查/测试**必须逐条**通过 `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <单条cargo命令>` 执行（脚本自动复用主仓共享热 `CARGO_TARGET_DIR` 并以 `nice -n 10` 满速增量编译；**严禁**用 `with-build-lock.sh bash -c "cmd1 && cmd2"` 把多条命令塞进同一把锁里长期霸占！）；
+   - 无需拿锁的轻检查先跑：`bash scripts/verify_guards.sh` 与 `cargo fmt --all -- --check`；
+   - 按实际改动逐条运行定向验证（注意 `clippy` 务必带 `--no-deps`）：
+     - 仅 `crates/appcycle-core/`：
+       1. `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo clippy --locked -p appcycle-core --all-targets --no-deps -- -D warnings`
+       2. `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo test --locked -p appcycle-core`
+     - 涉及 `src/`：
+       1. `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings`
+       2. `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh cargo test --locked --bin appcycle <本票相关测试名>`（若同时改了 core，再单跑一条 `-p appcycle-core`）
      - 涉及 `website/`：`(cd website && pnpm run build)`
      - 涉及 `Cargo.toml`/`Cargo.lock`：`bash scripts/check_dependencies.sh`
    - **禁止**在隔离工人分支内运行 `scripts/bundle.sh`、`scripts/install.sh` 或 `peekaboo` 视觉截图（合入主仓后由主控在热缓存上统一跑增量全量门禁与批量 Zero-Hijack 视觉快检）。

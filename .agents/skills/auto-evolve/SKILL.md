@@ -62,5 +62,5 @@ Call BOTH tools in parallel in a single turn:
 
 - Keep all work on `auto-evolve/YYYYMMDD`; leave `dev` / `master`, remote pushes, and `./scripts/release.sh` untouched.
 - Enforce every `AGENTS.md` and `scripts/verify_guards.sh` redline: Rust files ≤ 800 lines, zero `unwrap`/`expect`/`panic!`/`xattr` in production Rust, `deny.toml` compliance with `--locked` builds, Release bundle ≤ 8.0 MB, EN/ZH i18n parity, and user-facing copy only.
-- Serialize builds across worktrees via `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <cmd>` (`taskpolicy -b` + auto `sccache`).
+- Serialize builds across worktrees via `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <single-cargo-cmd>` (shared warm `CARGO_TARGET_DIR` + `nice -n 10` priority; wrap one cargo command per lock acquisition).
 - Run Zero-Hijack UI QA against `dist/AppCycle.app/Contents/MacOS/AppCycle` with `--no-activate --no-tray --no-scan --nav <section> --lang <zh-Hans|en> --appearance <dark|light>` so the user's cursor, focus, and installed `/Applications/AppCycle.app` stay untouched.
