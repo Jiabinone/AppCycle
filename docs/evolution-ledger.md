@@ -605,6 +605,19 @@
       "touches_ui": false,
       "summary": "完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_toolchain.rs、src/cli.rs 与 src/i18n/cli.rs 接入 `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]` 子命令与双语帮助说明；完成格式、守卫、clippy 及核心/二进制定向单测并导出隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "brew-hub-doctor-and-health-01",
+      "slug": "brew-hub-doctor-and-health",
+      "title": "Homebrew 控制台原生 brew doctor 健康诊断与修复建议",
+      "commit_sha": "ad17e8c2ee6d12985d4e635215ede2c51faeaf04",
+      "gate": "guards+check.sh",
+      "duration": "272.0s",
+      "touches_ui": true,
+      "summary": "已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew_hub_view/doctor_ui.rs 实现「环境诊断 / Brew Doctor」按钮、异步诊断触发、可折叠内联诊断卡片（健康徽标、告警分类胶囊、建议命令一键复制、报告复制、HistoryKind::Config 记录与 Toast 提示）；全部护栏、fmt、workspace clippy 及定向单元测试均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "blacklist": [
@@ -737,7 +750,9 @@
     "[apfs-snapshots-retention-prune-01] 若后续需支持自定义保留数量或按天保留，可直接扩展 ApfsRetentionPolicy 并复用 plan_apfs_retention 与内联确认框架。",
     "[project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。",
     "[cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。",
-    "[cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。"
+    "[cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。",
+    "[brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。",
+    "[brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。"
   ],
   "rounds": [
     {
@@ -862,7 +877,7 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "project-purge-sort-search-and-report-01",
@@ -887,6 +902,19 @@
       "touches_ui": false,
       "summary": "完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_toolchain.rs、src/cli.rs 与 src/i18n/cli.rs 接入 `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]` 子命令与双语帮助说明；完成格式、守卫、clippy 及核心/二进制定向单测并导出隔离 git bundle。",
       "ui_qa_views": []
+    },
+    {
+      "id": "brew-hub-doctor-and-health-01",
+      "slug": "brew-hub-doctor-and-health",
+      "title": "Homebrew 控制台原生 brew doctor 健康诊断与修复建议",
+      "commit_sha": "ad17e8c2ee6d12985d4e635215ede2c51faeaf04",
+      "gate": "guards+check.sh",
+      "duration": "272.0s",
+      "touches_ui": true,
+      "summary": "已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew_hub_view/doctor_ui.rs 实现「环境诊断 / Brew Doctor」按钮、异步诊断触发、可折叠内联诊断卡片（健康徽标、告警分类胶囊、建议命令一键复制、报告复制、HistoryKind::Config 记录与 Toast 提示）；全部护栏、fmt、workspace clippy 及定向单元测试均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -902,6 +930,19 @@
       "ui_qa_views": [
         "--nav cleanup"
       ]
+    },
+    {
+      "id": "brew-hub-doctor-and-health-01",
+      "slug": "brew-hub-doctor-and-health",
+      "title": "Homebrew 控制台原生 brew doctor 健康诊断与修复建议",
+      "commit_sha": "ad17e8c2ee6d12985d4e635215ede2c51faeaf04",
+      "gate": "guards+check.sh",
+      "duration": "272.0s",
+      "touches_ui": true,
+      "summary": "已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew_hub_view/doctor_ui.rs 实现「环境诊断 / Brew Doctor」按钮、异步诊断触发、可折叠内联诊断卡片（健康徽标、告警分类胶囊、建议命令一键复制、报告复制、HistoryKind::Config 记录与 Toast 提示）；全部护栏、fmt、workspace clippy 及定向单元测试均已通过，并已提交导出隔离 bundle。",
+      "ui_qa_views": [
+        "--nav discover"
+      ]
     }
   ]
 }
@@ -912,10 +953,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`15`
-- **已交付项数**：`47`
+- **已交付项数**：`48`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`121`
+- **待收官清零挂账数**：`123`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -967,6 +1008,7 @@ LEDGER_STATE_END -->
 | 45 | `apfs-snapshots-retention-prune-01` | APFS 本地快照保留策略批量裁剪工作台 | `575bc51b` | guards+check.sh | 279.3s | 已完成单票 apfs-snapshots-retention-prune-01（APFS 本地快照保留策略批量裁剪工作台）：在 appcycle-core 新增 retention 子模块实现确定性裁剪规划、最新 1 份保底护栏、串行批量删除与双语摘要，并在桌面 UI apfs_snapshots_view 新增智能保留裁剪工作台与内联二次确认、历史审计及 Toast 反馈；所有护栏、fmt、wo |
 | 46 | `project-purge-sort-search-and-report-01` | 开发者项目清理多维排序、陈旧智选与审计导出 | `0fd26dff` | guards+check.sh | 248.2s | 完成开发者项目清理（Project Purge）多维排序、零重扫陈旧智选与审计导出：1) 在 crates/appcycle-core/src/project_purge/report.rs 实现 PurgeSortMode（SizeDesc / StaleDesc / NameAsc）、sort_purge_groups、select_stale_purge_artifacts、format_p |
 | 47 | `cli-toolchain-audit-and-upgrade-01` | 无头 CLI 开发工具链盘点与安全批量升级：`appcycle toolchain` | `337dbbac` | guards+check.sh | 412.1s | 完成单票 cli-toolchain-audit-and-upgrade-01：在 crates/appcycle-core/src/toolchain/report.rs 实现开发工具链盘点摘要、9 大生态名称规范化与精确前缀过滤、双语 Markdown 报告生成与安全批量升级执行器，并在 crates/appcycle-core/src/toolchain.rs 导出；在 src/cli_to |
+| 48 | `brew-hub-doctor-and-health-01` | Homebrew 控制台原生 brew doctor 健康诊断与修复建议 | `ad17e8c2` | guards+check.sh | 272.0s | 已完成 Homebrew 控制台原生 brew doctor 健康诊断引擎与内联诊断卡片（brew-hub-doctor-and-health-01）：在 crates/appcycle-core/src/brew_manage/doctor.rs 实现超时受控执行、Warning 分段解析、6 类告警识别、白名单安全修复命令提取及双语 Markdown 报告生成；在 src/views/brew |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1090,6 +1132,8 @@ LEDGER_STATE_END -->
 119. [project-purge-sort-search-and-report-01] 已按隔离交付契约跳过 .app 打包与 peekaboo 截图，合入主仓后可补做 Zero-Hijack 视觉快检（中英文 + 深浅色下开发者项目清理工具栏换行与按钮排版）。
 120. [cli-toolchain-audit-and-upgrade-01] 当前 --eco 过滤严格支持规格书列出的 9 类生态（npm/pnpm/bun/cargo/rustup/uv/pipx/go/gh），未把 inspect_installed_toolchains 中的 NVM 单独作为 --eco 筛选值暴露；如有需要后续可在 SUPPORTED_TOOLCHAIN_ECOSYSTEMS 中补充 nvm。
 121. [cli-toolchain-audit-and-upgrade-01] 本次单元与定向测试覆盖参数解析、生态过滤、Markdown 报告转义及空/异常升级短路；真实联网探测与包管理器现场升级路径未在离线单元测试中触发外部命令执行。
+122. [brew-hub-doctor-and-health-01] 主仓合入后建议执行 Zero-Hijack 视觉验收：打开 Discover -> Homebrew 控制台，检查中英文及深浅色模式下顶部「环境诊断 / Brew Doctor」按钮与内联诊断展开卡片的间距与滚动容器表现。
+123. [brew-hub-doctor-and-health-01] 如后续 `brew doctor` 出现多行建议命令或含环境变量导出的 PATH 修复指引，可在只读卡片中按需扩充多条命令列表预览（当前按规格仅提取首条白名单命令供一键复制）。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
