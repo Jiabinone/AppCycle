@@ -18,6 +18,8 @@ use crate::ui::{badge, card, progress_bar, section_header};
 pub(crate) mod focus_freeze;
 #[path = "runtime_page/report_actions.rs"]
 mod report_actions;
+#[path = "runtime_page/sleep_blockers.rs"]
+mod sleep_blockers;
 
 impl AppCycleView {
     pub(crate) fn render_runtime_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -26,6 +28,9 @@ impl AppCycleView {
         let snap = &self.runtime.snapshot;
         let mem = snap.memory;
         let tab = self.runtime.tab;
+
+        let is_sampling = self.runtime.sampling
+            || (tab == RuntimeSubTab::SleepBlockers && sleep_blockers::is_sleep_blockers_loading());
 
         let actions = div()
             .flex()
@@ -41,31 +46,30 @@ impl AppCycleView {
                     .h(px(28.0))
                     .px(px(11.0))
                     .rounded(px(8.0))
-                    .bg(if self.runtime.sampling {
+                    .bg(if is_sampling {
                         p.accent_soft
                     } else {
                         p.surface
                     })
                     .border_1()
-                    .border_color(if self.runtime.sampling {
-                        p.accent
-                    } else {
-                        p.border
-                    })
+                    .border_color(if is_sampling { p.accent } else { p.border })
                     .hover(|s| s.bg(p.surface_hover))
                     .flex()
                     .items_center()
                     .text_size(px(12.0))
-                    .text_color(if self.runtime.sampling {
+                    .text_color(if is_sampling {
                         p.accent_text
                     } else {
                         p.text_muted
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
+                        if this.runtime.tab == RuntimeSubTab::SleepBlockers {
+                            this.trigger_refresh_sleep_blockers(cx);
+                        }
                         let need_ports = this.runtime.tab == RuntimeSubTab::Ports;
                         this.refresh_runtime_now(need_ports, cx);
                     }))
-                    .child(if self.runtime.sampling {
+                    .child(if is_sampling {
                         pick_for(loc, "采样中…", "Sampling…")
                     } else {
                         pick_for(loc, "↻ 立即采样", "↻ Sample")
@@ -77,6 +81,7 @@ impl AppCycleView {
             RuntimeSubTab::Families => self.render_runtime_families_list(cx),
             RuntimeSubTab::Orphans => self.render_runtime_orphans_list(cx),
             RuntimeSubTab::Ports => self.render_runtime_ports_list(cx),
+            RuntimeSubTab::SleepBlockers => self.render_runtime_sleep_blockers_list(cx),
         };
 
         div()
@@ -380,6 +385,7 @@ impl AppCycleView {
                     snap.ports.len(),
                 ),
             ),
+            (RuntimeSubTab::SleepBlockers, sleep_blockers::tab_label(loc)),
         ];
 
         div()
@@ -387,76 +393,86 @@ impl AppCycleView {
             .items_center()
             .justify_between()
             .gap(px(8.0))
-            .child(div().flex().items_center().gap(px(6.0)).children(
-                tabs.into_iter().enumerate().map(|(i, (t, label))| {
-                    let active = cur == t;
-                    div()
-                        .id(("runtime-sub-tab", i))
-                        .cursor_pointer()
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .rounded(px(8.0))
-                        .bg(if active { p.accent_soft } else { p.surface })
-                        .border_1()
-                        .border_color(if active { p.accent } else { p.border })
-                        .hover(|s| s.bg(p.surface_hover))
-                        .text_size(px(12.0))
-                        .font_weight(if active {
-                            FontWeight::MEDIUM
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if active { p.accent_text } else { p.text_muted })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.runtime.tab = t;
-                            if t == RuntimeSubTab::Ports {
-                                this.refresh_runtime_now(true, cx);
-                            }
-                            cx.notify();
-                        }))
-                        .child(label)
-                }),
-            ))
-            .when(cur != RuntimeSubTab::Ports, |d| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .when(cur == RuntimeSubTab::Families, |d| {
-                            d.child(self.render_focus_freeze_button(cx))
-                        })
-                        .child(self.render_runtime_report_actions(cx))
-                        .child(
-                            div()
-                                .id("runtime-sort-toggle")
-                                .cursor_pointer()
-                                .flex_shrink_0()
-                                .whitespace_nowrap()
-                                .px(px(10.0))
-                                .py(px(5.0))
-                                .rounded(px(8.0))
-                                .bg(p.surface)
-                                .border_1()
-                                .border_color(p.border)
-                                .hover(|s| s.bg(p.surface_hover))
-                                .text_size(px(12.0))
-                                .text_color(p.text_muted)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.runtime.sort_by_cpu = !this.runtime.sort_by_cpu;
-                                    cx.notify();
-                                }))
-                                .child(if self.runtime.sort_by_cpu {
-                                    pick_for(loc, "排序：CPU 占用 ↓", "Sort: CPU ↓")
-                                } else {
-                                    pick_for(loc, "排序：物理内存 ↓", "Sort: Memory ↓")
-                                }),
-                        ),
-                )
-            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.0))
+                    .children(tabs.into_iter().enumerate().map(|(i, (t, label))| {
+                        let active = cur == t;
+                        div()
+                            .id(("runtime-sub-tab", i))
+                            .cursor_pointer()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .px(px(12.0))
+                            .py(px(6.0))
+                            .rounded(px(8.0))
+                            .bg(if active { p.accent_soft } else { p.surface })
+                            .border_1()
+                            .border_color(if active { p.accent } else { p.border })
+                            .hover(|s| s.bg(p.surface_hover))
+                            .text_size(px(12.0))
+                            .font_weight(if active {
+                                FontWeight::MEDIUM
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(if active { p.accent_text } else { p.text_muted })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.runtime.tab = t;
+                                if t == RuntimeSubTab::Ports {
+                                    this.refresh_runtime_now(true, cx);
+                                } else if t == RuntimeSubTab::SleepBlockers {
+                                    this.ensure_sleep_blockers_loaded(cx);
+                                }
+                                cx.notify();
+                            }))
+                            .child(label)
+                    })),
+            )
+            .when(
+                matches!(cur, RuntimeSubTab::Families | RuntimeSubTab::Orphans),
+                |d| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .when(cur == RuntimeSubTab::Families, |d| {
+                                d.child(self.render_focus_freeze_button(cx))
+                            })
+                            .child(self.render_runtime_report_actions(cx))
+                            .child(
+                                div()
+                                    .id("runtime-sort-toggle")
+                                    .cursor_pointer()
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(8.0))
+                                    .bg(p.surface)
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .hover(|s| s.bg(p.surface_hover))
+                                    .text_size(px(12.0))
+                                    .text_color(p.text_muted)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.runtime.sort_by_cpu = !this.runtime.sort_by_cpu;
+                                        cx.notify();
+                                    }))
+                                    .child(if self.runtime.sort_by_cpu {
+                                        pick_for(loc, "排序：CPU 占用 ↓", "Sort: CPU ↓")
+                                    } else {
+                                        pick_for(loc, "排序：物理内存 ↓", "Sort: Memory ↓")
+                                    }),
+                            ),
+                    )
+                },
+            )
             .into_any_element()
     }
 

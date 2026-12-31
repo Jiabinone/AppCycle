@@ -28,6 +28,7 @@ pub mod orphans_audit;
 pub mod ports_exposure;
 #[path = "runtime/report.rs"]
 mod report;
+pub mod sleep_blockers;
 pub use crate::runtime_control::{
     force_kill_family, format_port_endpoint, freeze_app_family, quit_family_graceful,
     recover_stale_frozen_processes_on_startup, registered_frozen_count, terminate_single_process,

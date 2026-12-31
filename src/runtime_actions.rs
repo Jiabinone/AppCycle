@@ -42,6 +42,7 @@ pub(crate) enum RuntimeSubTab {
     Families,
     Orphans,
     Ports,
+    SleepBlockers,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
