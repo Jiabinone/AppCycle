@@ -186,6 +186,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apps-inventory-report-and-diagnostics-01",
+      "slug": "apps-inventory-report-and-diagnostics",
+      "title": "应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制",
+      "commit_sha": "7380542a72bc7b11e0d96bc6153dbde00835a942",
+      "gate": "guards+check.sh",
+      "duration": "548.9s",
+      "touches_ui": true,
+      "summary": "Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and formula injection defense, export_apps_inventory_csv_to_dir/to_downloads with 0o600 atomic nofollow writes and symlink rejection, format_app_diagnostics_markdown with/without AppSecurityProfile), wired bilingual UI and actions in src/i18n/apps.rs, src/views/apps_page.rs, and src/views/app_detail_extra.rs. Verified cargo fmt --all -- --check, scripts/verify_guards.sh, workspace clippy --no-deps -- -D warnings, appcycle-core scanner::report (4/4) and full core suite (283/284, 1 unrelated worktree cwd test), --bin appcycle (40/40), and created/verified git bundle at /Users/jiabinfeng/.gemini/antigravity/brain/5bb40c99-564a-49d1-b097-dff91c287d23/scratch/bundles/apps-inventory-report-and-diagnostics-01.bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "blacklist": [
@@ -242,7 +255,10 @@
     "[startup-launchd-plist-audit-and-export-01] 后续可按需补充对 launchd StartCalendarInterval 日历触发规则的结构化摘要展示。",
     "[runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains(\"AppCycle\")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。",
     "[runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。",
-    "[runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。"
+    "[runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。",
+    "[apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.",
+    "[apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain \"AppCycle\".",
+    "[apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature."
   ],
   "rounds": [
     {
@@ -279,7 +295,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "startup-launchd-plist-audit-and-export-01",
@@ -306,6 +322,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apps-inventory-report-and-diagnostics-01",
+      "slug": "apps-inventory-report-and-diagnostics",
+      "title": "应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制",
+      "commit_sha": "7380542a72bc7b11e0d96bc6153dbde00835a942",
+      "gate": "guards+check.sh",
+      "duration": "548.9s",
+      "touches_ui": true,
+      "summary": "Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and formula injection defense, export_apps_inventory_csv_to_dir/to_downloads with 0o600 atomic nofollow writes and symlink rejection, format_app_diagnostics_markdown with/without AppSecurityProfile), wired bilingual UI and actions in src/i18n/apps.rs, src/views/apps_page.rs, and src/views/app_detail_extra.rs. Verified cargo fmt --all -- --check, scripts/verify_guards.sh, workspace clippy --no-deps -- -D warnings, appcycle-core scanner::report (4/4) and full core suite (283/284, 1 unrelated worktree cwd test), --bin appcycle (40/40), and created/verified git bundle at /Users/jiabinfeng/.gemini/antigravity/brain/5bb40c99-564a-49d1-b097-dff91c287d23/scratch/bundles/apps-inventory-report-and-diagnostics-01.bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -321,6 +350,19 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "apps-inventory-report-and-diagnostics-01",
+      "slug": "apps-inventory-report-and-diagnostics",
+      "title": "应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制",
+      "commit_sha": "7380542a72bc7b11e0d96bc6153dbde00835a942",
+      "gate": "guards+check.sh",
+      "duration": "548.9s",
+      "touches_ui": true,
+      "summary": "Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and formula injection defense, export_apps_inventory_csv_to_dir/to_downloads with 0o600 atomic nofollow writes and symlink rejection, format_app_diagnostics_markdown with/without AppSecurityProfile), wired bilingual UI and actions in src/i18n/apps.rs, src/views/apps_page.rs, and src/views/app_detail_extra.rs. Verified cargo fmt --all -- --check, scripts/verify_guards.sh, workspace clippy --no-deps -- -D warnings, appcycle-core scanner::report (4/4) and full core suite (283/284, 1 unrelated worktree cwd test), --bin appcycle (40/40), and created/verified git bundle at /Users/jiabinfeng/.gemini/antigravity/brain/5bb40c99-564a-49d1-b097-dff91c287d23/scratch/bundles/apps-inventory-report-and-diagnostics-01.bundle.",
+      "ui_qa_views": [
+        "--nav apps"
+      ]
     }
   ]
 }
@@ -331,10 +373,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`4`
-- **已交付项数**：`14`
+- **已交付项数**：`15`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`45`
+- **待收官清零挂账数**：`48`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -353,6 +395,7 @@ LEDGER_STATE_END -->
 | 12 | `large-files-custom-folder-and-ai-radar-01` | 大文件雷达升级：自定义目录扫描、AI 模型权重识别、陈旧文件筛选与 Markdown 清单导出 | `a30a05da` | guards+check.sh | 393.3s | 端到端完成大文件雷达升级（custom folder / AI 模型权重识别 / 180天+陈旧筛选 / Markdown 复制与原子导出）：1) core 层 large_files.rs 新增 LargeFileKind::AiModel（覆盖 .gguf/.safetensors/.onnx/.ckpt/.pt/.pth/.mlmodel/.mlx/.ggml 及双语标签）与 scan_la |
 | 13 | `startup-launchd-plist-audit-and-export-01` | launchd 自启动升级：plist 启动参数/触发规则解析复制与全量自启动审计报告导出 | `4472f694` | guards+check.sh | 529.8s | 已完成单票 startup-launchd-plist-audit-and-export-01：新增 crates/appcycle-core/src/startup/audit.rs（纯 Rust 安全解析 XML/Binary .plist 启动命令、RunAtLoad/KeepAlive/StartInterval、目录/日志路径与可读 XML 片段，生成单条排障卡片及全量筛选视图 Mark |
 | 14 | `runtime-snapshot-report-and-cli-export-01` | 运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持 | `25aea3d0` | guards+check.sh | 405.2s | 完成运行监控内存与进程家族诊断报告导出及 `appcycle ps --markdown` CLI 支持：在 appcycle-core/src/runtime/report.rs 实现 RuntimeReportSummary、summarize_runtime_snapshot、format_runtime_markdown（含双语、内存/CPU 排序、仅孤儿模式及表格与控制符清洗）与 0o6 |
+| 15 | `apps-inventory-report-and-diagnostics-01` | 应用管理升级：筛选清单 Markdown/CSV 资产导出与单应用排障诊断信息一键复制 | `7380542a` | guards+check.sh | 548.9s | Completed ticket apps-inventory-report-and-diagnostics-01 via TDD: added crates/appcycle-core/src/scanner/report.rs (format_apps_inventory_markdown, format_apps_inventory_csv with RFC 4180 quoting and |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -400,6 +443,9 @@ LEDGER_STATE_END -->
 43. [runtime-snapshot-report-and-cli-export-01] crates/appcycle-core/src/tests_runtime.rs:116 的现有单测 native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 断言 cwd.contains("AppCycle")，在不含 AppCycle 字样的隔离 worktree 目录（workflow-self-a1c91f2b）下会失败，合入主仓后应通过全量门禁，亦可后续在独立票中改为动态匹配当前仓库名。
 44. [runtime-snapshot-report-and-cli-export-01] UI 新增的「复制诊断 / Copy Report」与「导出 JSON / Export JSON」按钮已按深浅色主题与 whitespace_nowrap 规范接入，待主控合入后统一走 bundle.sh 与 Zero-Hijack 视觉快检。
 45. [runtime-snapshot-report-and-cli-export-01] cli.rs 中的帮助文本（src/i18n/cli.rs）未在本次 owned_paths 内，后续可按需在 CLI 帮助文档中补充 --markdown 参数说明。
+46. [apps-inventory-report-and-diagnostics-01] Visual inspection via bundle.sh + peekaboo on --nav apps (zh-Hans/en, dark/light) was intentionally deferred per isolation contract for post-merge verification on the main repo.
+47. [apps-inventory-report-and-diagnostics-01] In cargo test --locked -p appcycle-core, 283/284 passed; pre-existing tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof failed only because the isolated worktree path does not contain "AppCycle".
+48. [apps-inventory-report-and-diagnostics-01] format_app_diagnostics_markdown reports AppEntry::running state cleanly; optionally passing live runtime footprint bytes from AppCycleView.runtime.app_footprint_bytes(app.id) could enrich diagnostics further in a future iteration without changing the current spec signature.
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
