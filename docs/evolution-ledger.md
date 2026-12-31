@@ -274,6 +274,19 @@
         "--nav discover",
         "--nav apps"
       ]
+    },
+    {
+      "id": "rollback-vault-center-and-prune-01",
+      "slug": "rollback-vault-center-and-prune",
+      "title": "回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理",
+      "commit_sha": "28c78d1e1823968487f03901822b9f877765f5bf",
+      "gate": "guards+check.sh",
+      "duration": "334.1s",
+      "touches_ui": true,
+      "summary": "完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault 二次确认弹窗，以及双语回滚保险箱视图（3 张统计卡、批量清理、单条恢复/删除与空状态引导），通过 fmt、verify_guards、workspace clippy 与定向单测，并提交导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
     }
   ],
   "blacklist": [
@@ -341,7 +354,10 @@
     "[ui-cli-polish-slimmer-modal-brew-deps-and-help-01] 合入主仓后可由主控运行 Zero-Hijack 视觉快检，核对 Homebrew AutoDeps 窄窗下行尾「反查依赖 / Used By」按钮排版及瘦身确认框禁用态视觉样式。",
     "[UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。",
     "[UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。",
-    "[UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。"
+    "[UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。",
+    "[rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。",
+    "[rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。",
+    "[rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。"
   ],
   "rounds": [
     {
@@ -402,9 +418,37 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "rollback-vault-center-and-prune-01",
+      "slug": "rollback-vault-center-and-prune",
+      "title": "回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理",
+      "commit_sha": "28c78d1e1823968487f03901822b9f877765f5bf",
+      "gate": "guards+check.sh",
+      "duration": "334.1s",
+      "touches_ui": true,
+      "summary": "完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault 二次确认弹窗，以及双语回滚保险箱视图（3 张统计卡、批量清理、单条恢复/删除与空状态引导），通过 fmt、verify_guards、workspace clippy 与定向单测，并提交导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "rollback-vault-center-and-prune-01",
+      "slug": "rollback-vault-center-and-prune",
+      "title": "回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理",
+      "commit_sha": "28c78d1e1823968487f03901822b9f877765f5bf",
+      "gate": "guards+check.sh",
+      "duration": "334.1s",
+      "touches_ui": true,
+      "summary": "完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault 二次确认弹窗，以及双语回滚保险箱视图（3 张统计卡、批量清理、单条恢复/删除与空状态引导），通过 fmt、verify_guards、workspace clippy 与定向单测，并提交导出已验证的隔离 git bundle。",
+      "ui_qa_views": [
+        "--nav history"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -413,10 +457,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`7`
-- **已交付项数**：`21`
+- **已交付项数**：`22`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`56`
+- **待收官清零挂账数**：`59`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -442,6 +486,7 @@ LEDGER_STATE_END -->
 | 19 | `storage-trend-view-modularize-and-cleanup-01` | storage_trend_view.rs 模块化拆分与行数红线加固 | `327b8d47` | guards+check.sh | 178.8s | 完成 storage_trend_view.rs 模块化拆分与行数红线加固：将 render_trend_breakdown、render_delta_row、render_changes_card 及相关常量迁入 src/views/storage_trend_view/breakdown.rs（289 行），主模块 src/views/storage_trend_view.rs 降至 622  |
 | 20 | `startup-audit-modularize-and-calendar-trigger-01` | 拆分 startup/audit.rs 测试子模块并补齐 StartCalendarInterval 日历触发摘要 | `79a523aa` | guards+core-fmt+clippy+test | 201.2s | 已完成 startup-audit-modularize-and-calendar-trigger-01：将 crates/appcycle-core/src/startup/audit.rs 的单元测试拆至 crates/appcycle-core/src/startup/audit/tests.rs（587 行 / 405 行，均低于 800 行），并在 StartupPlistInspect |
 | 21 | `ui-cli-polish-slimmer-modal-brew-deps-and-help-01` | UI/CLI 整理：瘦身弹窗联动禁用、Brew AutoDeps 反查依赖与 CLI ps --markdown 帮助补齐 | `865d90e9` | guards+check.sh | 135.9s | 完成单票 ui-cli-polish-slimmer-modal-brew-deps-and-help-01：1) NativeConfirmModal 支持 confirm_disabled 禁用态，在 Universal 瘦身预估阻塞（blocked_reason）或无二进制（binary_count == 0）时同步置灰确认按钮并拦截点击与 Enter 提交；2) Homebrew Auto |
+| 22 | `rollback-vault-center-and-prune-01` | 回滚保险箱中心（History -> 回滚快照）：全机更新快照总览、一键回滚与过期快照批量清理 | `28c78d1e` | guards+check.sh | 334.1s | 完成回滚保险箱中心（History -> 回滚快照）端到端交付：在 appcycle-core::rollback::vault 实现全机回滚快照汇总、大小写不敏感孤儿识别、按时间降序筛选过期快照与批量清理执行器及单元测试；在桌面端接入 HistorySubTab::Rollbacks、RollbackVaultUiState、PruneRollbacks/RestoreRollbackVault |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -500,6 +545,9 @@ LEDGER_STATE_END -->
 54. [UI QA #6] GPUI 当前未引入 pointer-events: none 渐变覆盖层，已在 app-detail-scroll 底部增加 pb(28px) 留白并以 border_strong 强化与底部操作栏的衔接层次；后续如需渐隐遮罩可评估在 GPUI 渲染层安全实现。
 55. [UI QA #6] apps_zh_dark (--nav apps, zh-Hans, dark) decision-gate 评分 visual_craft=2.57 (UNCERTAIN, exit_code=2)：详情页底部双行操作栏略显紧凑，且「关联文件与缓存」滚动区域底部边缘与操作栏衔接处可增加渐变遮罩或内边距以提升视觉层次。
 56. [UI QA #6] discover_zh_dark (--nav discover, zh-Hans, dark) decision-gate 评分 visual_craft=2.97 (UNCERTAIN, exit_code=2)：筛选胶囊与热搜标签在深色模式下同行排布略偏紧凑，空目录占位卡片可适当微调对比度。
+57. [rollback-vault-center-and-prune-01] src/i18n/startup.rs 新增 6 行最小匹配接线，将 PendingRoadmapConfirm::{PruneRollbacks, RestoreRollbackVault} 委托给 roadmap_confirm 中的双语文案辅助函数。
+58. [rollback-vault-center-and-prune-01] src/views/rollback_vault_view.rs 经 cargo fmt 格式化后为 731 行（通过全仓 <= 800 行护栏，但高于规格书建议的 520 行），后续如需进一步精简可拆出异步动作子模块。
+59. [rollback-vault-center-and-prune-01] 按隔离分支契约未执行 bundle.sh 或 peekaboo 视觉截图；合入主仓后需用 --nav history 验证中英文、深浅色下的回滚快照子标签页渲染。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
