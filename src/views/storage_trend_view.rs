@@ -2,8 +2,8 @@ use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::storage_trend::{
     StorageBaseline, StorageDiffReport, TimelineBarPoint, build_timeline_points, clear_baselines,
-    delete_baseline_by_id, diff_current_against_baseline, export_storage_diff_json_to_downloads,
-    format_elapsed_for, format_signed_bytes, format_storage_diff_markdown, load_baselines,
+    delete_baseline_by_id, export_storage_diff_json_to_downloads, format_elapsed_for,
+    format_signed_bytes, format_storage_diff_markdown, load_baselines,
     next_baseline_id_after_delete, record_manual_baseline,
 };
 use appcycle_core::{HistoryKind, format_size};
@@ -20,8 +20,9 @@ use crate::ui::{badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 mod breakdown;
+mod forecast_card;
 
-const MAX_PILL_BASELINES: usize = 30;
+pub(super) const MAX_PILL_BASELINES: usize = 30;
 
 fn txt(s: impl Into<String>, sz: f32, c: Rgba) -> Div {
     div().text_size(px(sz)).text_color(c).child(s.into())
@@ -257,8 +258,9 @@ impl AppCycleView {
             .as_deref()
             .and_then(|id| st.baselines.iter().find(|b| b.id == id))
             .or_else(|| st.baselines.first())?;
-        Some(diff_current_against_baseline(
+        Some(forecast_card::resolve_storage_diff(
             selected,
+            &st.baselines,
             &self.apps,
             &self.cleanup_items,
             self.volume_space,
@@ -415,8 +417,12 @@ impl AppCycleView {
 
     pub(crate) fn render_storage_trend_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (loc, p, st) = (current_locale(), self.p(), &self.roadmap.storage_trend);
+        let sel_id = st
+            .selected_baseline_id
+            .as_deref()
+            .filter(|id| st.baselines.iter().any(|b| b.id == *id))
+            .or_else(|| st.baselines.first().map(|b| b.id.as_str()));
         let diff_report = self.current_storage_diff();
-        let sel_id = diff_report.as_ref().map(|d| d.baseline_id.as_str());
         let body: AnyElement = match &diff_report {
             Some(diff) => self
                 .render_trend_breakdown(diff, loc, p, cx)
@@ -430,7 +436,7 @@ impl AppCycleView {
             .flex_1()
             .min_h(px(0.0))
             .overflow_hidden()
-            .child(self.render_trend_controls(loc, p, sel_id, cx))
+            .child(self.render_trend_controls(loc, p, sel_id, diff_report.as_ref(), cx))
             .when_some(diff_report.as_ref(), |d, diff| {
                 d.child(render_kpi_row(diff, loc, p))
             })
@@ -442,6 +448,7 @@ impl AppCycleView {
         loc: Locale,
         p: Palette,
         sel_id: Option<&str>,
+        diff: Option<&StorageDiffReport>,
         cx: &mut Context<Self>,
     ) -> Div {
         let st = &self.roadmap.storage_trend;
@@ -518,9 +525,14 @@ impl AppCycleView {
                     .child(actions),
             )
             .when_some(pills, |d, el| d.child(el))
+            .when_some(
+                self.render_compare_target_row(loc, p, sel_id, diff, cx),
+                |d, el| d.child(el),
+            )
             .when_some(self.render_timeline_panel(loc, p, sel_id, cx), |d, el| {
                 d.child(el)
             })
+            .when_some(self.render_forecast_card(loc, p, cx), |d, el| d.child(el))
     }
 
     fn render_timeline_panel(

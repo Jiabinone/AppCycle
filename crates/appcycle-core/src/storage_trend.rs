@@ -14,6 +14,9 @@ use crate::models::{AppEntry, CleanupItem, deduped_total_bytes, format_size};
 pub mod report;
 pub use report::*;
 
+pub mod forecast;
+pub use forecast::*;
+
 pub const MAX_STORAGE_BASELINES: usize = 30;
 pub const DEFAULT_AUTO_RECORD_INTERVAL_SECS: u64 = 6 * 3600;
 
