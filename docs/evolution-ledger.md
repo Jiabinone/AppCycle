@@ -5,7 +5,7 @@
   "branch": "auto-evolve/20261231",
   "base_branch": "dev",
   "started_at": "2026-12-31T20:18:17+08:00",
-  "last_completed_round": 0,
+  "last_completed_round": 1,
   "delivered": [
     {
       "id": "history-audit-export-01",
@@ -58,48 +58,19 @@
     "[system-doctor-cli-01] 规格中建议命令示例曾写为 `appcycle runtime --orphans`，实际 CLI 子命令为 `appcycle ps --orphans`，已对齐真实可用命令。",
     "[system-doctor-cli-01] 未在本隔离分支内运行全量 `scripts/check.sh`、`bundle.sh` 与 `peekaboo` 视觉验收（按契约合入主仓后由主控统一执行）。"
   ],
-  "rounds": [],
-  "cleanup_batches_done": 0,
-  "ui_since_last_qa": 2,
-  "pending_round_items": [
+  "rounds": [
     {
-      "id": "history-audit-export-01",
-      "slug": "history-audit-export",
-      "title": "操作历史累计释放统计与 Markdown/JSON 审计导出",
-      "commit_sha": "7236c9cfdadcb1facd82b985f50877ca888855d8",
-      "gate": "guards+check.sh",
-      "duration": "232.6s",
-      "touches_ui": true,
-      "summary": "完成票据 history-audit-export-01：加固 history.rs 原子防软链写入（0o600），新增 delta 解析、HistorySummary 历史累计释放统计、双语 Markdown/JSON 审计格式化及安全导出至 ~/Downloads；升级 history_page.rs 展示累计已释放统计与会话副文案、头部复制 Markdown/导出 JSON 按钮及单条摘要复制，并导出已校验的隔离 git bundle。",
-      "ui_qa_views": [
-        "--nav history"
-      ]
-    },
-    {
-      "id": "slimmer-dryrun-pure-macho-01",
-      "slug": "slimmer-dryrun-pure-macho",
-      "title": "Universal 二进制纯 Rust Mach-O Fat 解析与瘦身前空间预估",
-      "commit_sha": "6c0314117b24f8c0b97aeca14e21f327b7aa32be",
-      "gate": "guards+check.sh",
-      "duration": "267.4s",
-      "touches_ui": true,
-      "summary": "完成 slimmer-dryrun-pure-macho-01：在 crates/appcycle-core/src/slimmer.rs 中实现纯 Rust Mach-O Fat32/Fat64 头解析（parse_fat_macho_reclaim_bytes、inspect_universal_macho_slice_bytes）并替换 /usr/bin/lipo -info 子进程探测，新增 SlimEstimate 与 estimate_universal_slim；在 src/views/reset_modal.rs 的 run_universal_slim 中支持确认弹窗打开后异步估算并按 app_id 校验原地刷新中英双语预估结果与前置拦截提示。已通过 fmt、verify_guards、workspace clippy 及核心/UI 单元测试并导出验证隔离 bundle。",
-      "ui_qa_views": [
-        "--nav apps"
-      ]
-    },
-    {
-      "id": "system-doctor-cli-01",
-      "slug": "system-doctor-cli",
-      "title": "全机健康体检引擎与 `appcycle doctor` CLI",
-      "commit_sha": "a8c5b5e86511252cbfc6c834b2fbb57ebe65e50f",
-      "gate": "guards+check.sh",
-      "duration": "694.9s",
-      "touches_ui": false,
-      "summary": "已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i18n/cli.rs` 接入 `appcycle doctor [--json] [--markdown] [--strict]` 中英双语 CLI。已通过 `verify_guards.sh`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets --no-deps -- -D warnings`、`appcycle-core` 6 项单测、`appcycle` 11 项 CLI 相关单测及 `doctor --json`/`--markdown` 实机冒烟，并提交导出验证 bundle。",
-      "ui_qa_views": []
+      "round": 1,
+      "kind": "round",
+      "count": 3,
+      "visual_qa": "累计满 3 票 UI 改动后自动触发批量快检",
+      "delivered_total": 3,
+      "at": "2026-12-31T20:33:37+08:00"
     }
   ],
+  "cleanup_batches_done": 0,
+  "ui_since_last_qa": 2,
+  "pending_round_items": [],
   "recent_ui_tickets": [
     {
       "id": "history-audit-export-01",
@@ -135,7 +106,7 @@ LEDGER_STATE_END -->
 - **演化分支**：`auto-evolve/20261231`
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
-- **最近完成轮次**：`0`
+- **最近完成轮次**：`1`
 - **已交付项数**：`3`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
@@ -166,4 +137,6 @@ LEDGER_STATE_END -->
 （暂无）
 
 ## 轮次验收与视觉评分日志
-（暂无）
+| 轮次 | 交付数 | 视觉快检 | 累计交付 | 时间 |
+| --- | --- | --- | --- | --- |
+| R1 | 3 | 累计满 3 票 UI 改动后自动触发批量快检 | 3 | `2026-12-31T20:33:37+08:00` |
