@@ -696,6 +696,17 @@
       "ui_qa_views": [
         "--nav runtime"
       ]
+    },
+    {
+      "id": "cli-large-files-and-snapshots-ops-01",
+      "slug": "cli-large-files-and-snapshots-ops",
+      "title": "无头 CLI 空间与 APFS 快照运维升级",
+      "commit_sha": "6bd8e4de6372c3b0bbfef503b05583989b101962",
+      "gate": "guards+check.sh",
+      "duration": "923.0s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 src/cli_evolution_ops.rs 并在 src/cli_evolution.rs 接入委托调用，升级 large-files（--dir/--kind/--stale-days/--duplicates/--markdown/--json 及严格参数校验）与 snapshots（--prune-keep/--prune-older-days 默认只读 dry-run 预演、--apply --yes 双重安全门禁、--markdown/--json），同步更新 src/i18n/cli.rs 中英文帮助文案，并通过 verify_guards.sh、cargo fmt --check、workspace clippy 及定向单元测试（appcycle cli 33 passed、appcycle-core large_files 21 passed），导出并校验隔离 git bundle。",
+      "ui_qa_views": []
     }
   ],
   "blacklist": [
@@ -844,7 +855,9 @@
     "[startup-launchd-inspector-and-logs-01] src/views/startup_page/inspector_drawer.rs 当前 796 行（接近 800 行上限），后续若继续扩展抽屉内交互，建议将非 UI 状态机或单测拆至独立子模块。",
     "[runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。",
     "[runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。",
-    "[runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。"
+    "[runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。",
+    "[cli-large-files-and-snapshots-ops-01] appcycle large-files 在传入 --kind/--stale-days/--duplicates 且同时传入 --limit 时，目前按规格先通过 scan_large_files/scan_large_files_in_custom_dir 取前 limit 项再过滤；若后续需要先过滤后截断，可在 core 层新增带过滤条件的扫描入口。",
+    "[cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。"
   ],
   "rounds": [
     {
@@ -994,7 +1007,19 @@
   ],
   "cleanup_batches_done": 4,
   "ui_since_last_qa": 2,
-  "pending_round_items": [],
+  "pending_round_items": [
+    {
+      "id": "cli-large-files-and-snapshots-ops-01",
+      "slug": "cli-large-files-and-snapshots-ops",
+      "title": "无头 CLI 空间与 APFS 快照运维升级",
+      "commit_sha": "6bd8e4de6372c3b0bbfef503b05583989b101962",
+      "gate": "guards+check.sh",
+      "duration": "923.0s",
+      "touches_ui": false,
+      "summary": "完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 src/cli_evolution_ops.rs 并在 src/cli_evolution.rs 接入委托调用，升级 large-files（--dir/--kind/--stale-days/--duplicates/--markdown/--json 及严格参数校验）与 snapshots（--prune-keep/--prune-older-days 默认只读 dry-run 预演、--apply --yes 双重安全门禁、--markdown/--json），同步更新 src/i18n/cli.rs 中英文帮助文案，并通过 verify_guards.sh、cargo fmt --check、workspace clippy 及定向单元测试（appcycle cli 33 passed、appcycle-core large_files 21 passed），导出并校验隔离 git bundle。",
+      "ui_qa_views": []
+    }
+  ],
   "recent_ui_tickets": [
     {
       "id": "startup-launchd-inspector-and-logs-01",
@@ -1031,10 +1056,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`18`
-- **已交付项数**：`54`
+- **已交付项数**：`55`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`137`
+- **待收官清零挂账数**：`139`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -1093,6 +1118,7 @@ LEDGER_STATE_END -->
 | 52 | `updates-selective-batch-and-skip-running-01` | 软件更新中心多选定向批量升级与跳过运行中应用 | `b1c1a77c` | guards+check.sh | 491.9s | 已完成单票 updates-selective-batch-and-skip-running-01：在 crates/appcycle-core/src/updates_report/plan.rs 实现稳定勾选键、运行中应用匹配（优先 bundle_id、其次同源忽略大小写名称、工具链返回 false）、批升级资格判定、build_selective_upgrade_plan 与 collect |
 | 53 | `startup-launchd-inspector-and-logs-01` | launchd 自启动深度检视器与日志尾部直览 | `d1d8e5f7` | guards+check.sh | 981.1s | 端到端完成 launchd 自启动深度检视器与日志尾部直览（startup-launchd-inspector-and-logs-01）：在 crates/appcycle-core/src/startup/logs.rs 实现路径安全校验与有界尾部日志读取、双路快照组装及中英文 Markdown 排障单生成（6 项单测通过）；在 src/views/startup_page/inspector_ |
 | 54 | `runtime-sleep-blockers-inspector-01` | 运行监控休眠拦截雷达：实时透视 pmset 防休眠断言、安全终止与报告导出 | `e5792e34` | guards+check.sh | 405.7s | 已完成单票 runtime-sleep-blockers-inspector-01：在 appcycle-core 新增原生 /usr/bin/pmset -g assertions 解析引擎（sleep_blockers.rs），支持系统级态势计数、进程级断言与 Details/Created for PID 元信息提取、超 24 小时时长解析、关键系统/电源守护进程保护护栏、类别/关键词筛选及 |
+| 55 | `cli-large-files-and-snapshots-ops-01` | 无头 CLI 空间与 APFS 快照运维升级 | `6bd8e4de` | guards+check.sh | 923.0s | 完成单票 cli-large-files-and-snapshots-ops-01：新增核心层大文件过滤引擎 crates/appcycle-core/src/large_files/filter.rs（LargeFileQueryFilter、parse_large_file_kind_arg、filter_large_files_report 及 6 项单测），新增无头 CLI 运维子模块 s |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -1232,6 +1258,8 @@ LEDGER_STATE_END -->
 135. [runtime-sleep-blockers-inspector-01] Spec 中提及 HistoryKind::Runtime，但当前 crates/appcycle-core/src/models.rs 仅包含 Install/Update/Uninstall/Clean/Config；遵循 owned_paths 边界未修改 models.rs，暂复用 HistoryKind::Clean 记录终止历史（与 runtime_actions.rs 现有释放端口/强杀一致）。
 136. [runtime-sleep-blockers-inspector-01] 隔离分支内按契约未执行 scripts/bundle.sh 与 peekaboo 视觉验收，待主控合入后统一执行增量构建与 Zero-Hijack 深浅色视觉快检。
 137. [runtime-sleep-blockers-inspector-01] 可按需在后续票中补充命令面板直达「休眠拦截」页签或 CLI 导出支持。
+138. [cli-large-files-and-snapshots-ops-01] appcycle large-files 在传入 --kind/--stale-days/--duplicates 且同时传入 --limit 时，目前按规格先通过 scan_large_files/scan_large_files_in_custom_dir 取前 limit 项再过滤；若后续需要先过滤后截断，可在 core 层新增带过滤条件的扫描入口。
+139. [cli-large-files-and-snapshots-ops-01] appcycle snapshots 的 --apply 真实 tmutil 删除与 --dir 真实磁盘扫描未在单元测试中触发真实系统快照修改，合入主仓后可结合常规全量门禁做无损 dry-run 冒烟。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
