@@ -1,0 +1,468 @@
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use appcycle_core::doctor::{
+    DoctorFindingSummary, DoctorGrade, DoctorHistoryDiff, DoctorHistoryEntry, DoctorReport,
+    MAX_DOCTOR_HISTORY_ENTRIES, clear_doctor_history, latest_diff_from_history,
+    load_doctor_history, record_doctor_history,
+};
+use appcycle_core::models::format_size;
+use appcycle_core::plist_safe::sanitize_terminal_text;
+use gpui::{
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba,
+    StatefulInteractiveElement, Styled, div, px,
+};
+
+use super::{action_btn, hstack, txt, vstack};
+use crate::app_view::AppCycleView;
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::theme::Palette;
+use crate::ui::{badge, card};
+
+const MAX_TREND_BARS: usize = 14;
+const MIN_DISK_DELTA_BYTES: u64 = 10 * 1024 * 1024;
+
+static HISTORY_CACHE: OnceLock<Mutex<Option<Vec<DoctorHistoryEntry>>>> = OnceLock::new();
+
+fn lock_history_cache() -> MutexGuard<'static, Option<Vec<DoctorHistoryEntry>>> {
+    HISTORY_CACHE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn cached_doctor_history() -> Vec<DoctorHistoryEntry> {
+    let mut guard = lock_history_cache();
+    if let Some(entries) = guard.as_ref() {
+        return entries.clone();
+    }
+    let loaded = load_doctor_history();
+    *guard = Some(loaded.clone());
+    loaded
+}
+
+pub(super) fn record_and_cache_doctor_run(report: &DoctorReport) {
+    let updated = match record_doctor_history(report) {
+        Ok(entries) => entries,
+        Err(_) => {
+            let mut entries = cached_doctor_history();
+            entries.push(DoctorHistoryEntry::from_report(report));
+            if entries.len() > MAX_DOCTOR_HISTORY_ENTRIES {
+                entries.drain(..entries.len() - MAX_DOCTOR_HISTORY_ENTRIES);
+            }
+            entries
+        }
+    };
+    *lock_history_cache() = Some(updated);
+}
+
+fn clear_and_uncache_doctor_history() -> Result<(), String> {
+    clear_doctor_history()?;
+    *lock_history_cache() = Some(Vec::new());
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DeltaTone {
+    Positive,
+    Negative,
+    Warning,
+    Neutral,
+}
+
+impl DeltaTone {
+    fn colors(self, p: Palette) -> (Rgba, Rgba) {
+        match self {
+            Self::Positive => (p.success_soft, p.success),
+            Self::Negative => (p.danger_soft, p.danger),
+            Self::Warning => (p.warning_soft, p.warning),
+            Self::Neutral => (p.surface, p.text_muted),
+        }
+    }
+}
+
+pub(super) fn recent_history_slice(
+    entries: &[DoctorHistoryEntry],
+    max_len: usize,
+) -> &[DoctorHistoryEntry] {
+    &entries[entries.len().saturating_sub(max_len)..]
+}
+
+pub(super) fn format_score_delta_badge(delta: i16, loc: Locale) -> (String, DeltaTone) {
+    if delta > 0 {
+        (format!("+{delta} ↑"), DeltaTone::Positive)
+    } else if delta < 0 {
+        (format!("{delta} ↓"), DeltaTone::Negative)
+    } else {
+        (
+            pick_for(loc, "持平", "No change").into(),
+            DeltaTone::Neutral,
+        )
+    }
+}
+
+pub(super) fn format_disk_delta_badge(
+    delta_bytes: i64,
+    loc: Locale,
+) -> Option<(String, DeltaTone)> {
+    let abs = delta_bytes.unsigned_abs();
+    if abs < MIN_DISK_DELTA_BYTES {
+        return None;
+    }
+    let mag = format_size(abs);
+    if delta_bytes > 0 {
+        Some((
+            match loc {
+                Locale::ZhHans => format!("可用 +{mag}"),
+                Locale::En => format!("Disk +{mag}"),
+            },
+            DeltaTone::Positive,
+        ))
+    } else {
+        Some((
+            match loc {
+                Locale::ZhHans => format!("可用 -{mag}"),
+                Locale::En => format!("Disk -{mag}"),
+            },
+            DeltaTone::Warning,
+        ))
+    }
+}
+
+pub(super) fn format_finding_summary_line(
+    is_resolved: bool,
+    items: &[DoctorFindingSummary],
+    loc: Locale,
+) -> Option<String> {
+    if items.is_empty() {
+        return None;
+    }
+    let sep = pick_for(loc, "、", ", ");
+    let names = items
+        .iter()
+        .take(2)
+        .map(|i| sanitize_terminal_text(&i.title))
+        .collect::<Vec<_>>()
+        .join(sep);
+    let extra = items.len().saturating_sub(2);
+    let suffix = if extra > 0 {
+        format!(" +{extra}")
+    } else {
+        String::new()
+    };
+    Some(match (loc, is_resolved) {
+        (Locale::ZhHans, true) => format!("已解决 {} 项：{names}{suffix}", items.len()),
+        (Locale::ZhHans, false) => format!("新增 {} 项：{names}{suffix}", items.len()),
+        (Locale::En, true) => format!("Resolved {}: {names}{suffix}", items.len()),
+        (Locale::En, false) => format!("Added {}: {names}{suffix}", items.len()),
+    })
+}
+
+fn trend_range_subtitle(slice: &[DoctorHistoryEntry], loc: Locale) -> String {
+    let min_s = slice.iter().map(|e| e.score).min().unwrap_or(0);
+    let max_s = slice.iter().map(|e| e.score).max().unwrap_or(0);
+    let latest_ts = slice
+        .last()
+        .map(|e| sanitize_terminal_text(&e.timestamp_label))
+        .unwrap_or_default();
+    match loc {
+        Locale::ZhHans => format!(
+            "最近 {} 次 · 最高 {max_s} · 最低 {min_s} · 最近 {latest_ts}",
+            slice.len()
+        ),
+        Locale::En => format!(
+            "Last {} runs · High {max_s} · Low {min_s} · Latest {latest_ts}",
+            slice.len()
+        ),
+    }
+}
+
+fn grade_bar_color(grade: DoctorGrade, p: Palette) -> Rgba {
+    match grade {
+        DoctorGrade::Excellent => p.success,
+        DoctorGrade::Good => p.accent,
+        DoctorGrade::Fair => p.warning,
+        DoctorGrade::Attention => p.danger,
+    }
+}
+
+fn render_trend_bars(slice: &[DoctorHistoryEntry], p: Palette) -> AnyElement {
+    let last_idx = slice.len().saturating_sub(1);
+    hstack(6.0)
+        .items_end()
+        .h(px(42.0))
+        .px(px(8.0))
+        .py(px(5.0))
+        .rounded(px(8.0))
+        .bg(p.surface_elevated)
+        .border_1()
+        .border_color(p.border)
+        .children(slice.iter().enumerate().map(|(i, entry)| {
+            let bar_h = ((f32::from(entry.score) / 100.0) * 20.0).max(4.0);
+            let score_color = if i == last_idx { p.text } else { p.text_subtle };
+            div()
+                .flex_1()
+                .min_w(px(8.0))
+                .max_w(px(34.0))
+                .h_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_end()
+                .gap(px(2.0))
+                .child(txt(9.0, score_color, format!("{}", entry.score)))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(bar_h))
+                        .rounded(px(3.0))
+                        .bg(grade_bar_color(entry.grade, p)),
+                )
+        }))
+        .into_any_element()
+}
+
+fn render_diff_line(dot_color: Rgba, text: String, p: Palette) -> AnyElement {
+    hstack(6.0)
+        .min_w(px(0.0))
+        .child(
+            div()
+                .flex_shrink_0()
+                .w(px(6.0))
+                .h(px(6.0))
+                .rounded_full()
+                .bg(dot_color),
+        )
+        .child(
+            txt(11.0, p.text_muted, text)
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate(),
+        )
+        .into_any_element()
+}
+
+fn render_diff_box(diff: &DoctorHistoryDiff, loc: Locale, p: Palette) -> AnyElement {
+    let (delta_text, delta_tone) = format_score_delta_badge(diff.score_delta, loc);
+    let (d_bg, d_fg) = delta_tone.colors(p);
+    let mut badges = hstack(6.0)
+        .flex_wrap()
+        .child(badge(delta_text, d_bg, d_fg).whitespace_nowrap())
+        .child(txt(
+            11.0,
+            p.text_muted,
+            format!("{} → {}", diff.previous_score, diff.current_score),
+        ));
+    if let Some((disk_text, disk_tone)) = format_disk_delta_badge(diff.disk_delta_bytes, loc) {
+        let (k_bg, k_fg) = disk_tone.colors(p);
+        badges = badges.child(badge(disk_text, k_bg, k_fg).whitespace_nowrap());
+    }
+    if diff.persisting_count > 0 {
+        let persist = match loc {
+            Locale::ZhHans => format!("持续 {} 项", diff.persisting_count),
+            Locale::En => format!("{} persisting", diff.persisting_count),
+        };
+        badges = badges.child(txt(10.5, p.text_subtle, persist));
+    }
+
+    let mut diff_box = vstack(5.0)
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(8.0))
+        .bg(p.surface_elevated)
+        .border_1()
+        .border_color(p.border)
+        .child(badges);
+
+    if diff.resolved.is_empty() && diff.added.is_empty() {
+        let same = pick_for(
+            loc,
+            "诊断项与上次一致，无新增或已解决项",
+            "Findings unchanged since previous checkup",
+        );
+        diff_box = diff_box.child(txt(11.0, p.text_muted, same).truncate());
+    } else {
+        if let Some(line) = format_finding_summary_line(true, &diff.resolved, loc) {
+            diff_box = diff_box.child(render_diff_line(p.success, line, p));
+        }
+        if let Some(line) = format_finding_summary_line(false, &diff.added, loc) {
+            diff_box = diff_box.child(render_diff_line(p.danger, line, p));
+        }
+    }
+    diff_box.into_any_element()
+}
+
+impl AppCycleView {
+    pub(super) fn render_doctor_history_strip(
+        &self,
+        loc: Locale,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let entries = cached_doctor_history();
+        if entries.is_empty() {
+            return div().into_any_element();
+        }
+        let slice = recent_history_slice(&entries, MAX_TREND_BARS);
+        let subtitle = trend_range_subtitle(slice, loc);
+        let clear_btn = action_btn(
+            "btn-doctor-history-clear",
+            (p.surface_elevated, p.border_strong, p.text_muted),
+            pick_for(loc, "清空记录", "Clear"),
+        )
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.surface_hover))
+        .on_click(cx.listener(|this, _, _, cx| {
+            let cur = current_locale();
+            match clear_and_uncache_doctor_history() {
+                Ok(()) => this.set_toast(
+                    pick_for(
+                        cur,
+                        "已清空健康体检历史记录",
+                        "Cleared system checkup history",
+                    ),
+                    cx,
+                ),
+                Err(e) => this.set_toast(e, cx),
+            }
+            cx.notify();
+        }));
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.0))
+            .child(
+                vstack(2.0)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(
+                        txt(
+                            12.5,
+                            p.text,
+                            pick_for(loc, "健康趋势与变化对比", "Health Trend & Diff"),
+                        )
+                        .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(txt(10.5, p.text_muted, subtitle).truncate()),
+            )
+            .child(clear_btn);
+
+        let footer = match latest_diff_from_history(&entries) {
+            Some(diff) => render_diff_box(&diff, loc, p),
+            None => txt(
+                11.0,
+                p.text_subtle,
+                pick_for(
+                    loc,
+                    "已记录首次体检基线，再次运行体检后将展示前后分数与诊断项变化对比。",
+                    "Baseline recorded. Run checkup again to compare score and finding changes.",
+                ),
+            )
+            .truncate()
+            .into_any_element(),
+        };
+
+        card(p)
+            .p(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(header)
+            .child(render_trend_bars(slice, p))
+            .child(footer)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(id: &str, title: &str) -> DoctorFindingSummary {
+        DoctorFindingSummary {
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+
+    #[test]
+    fn score_delta_badge_formats_positive_negative_and_zero() {
+        assert_eq!(
+            format_score_delta_badge(12, Locale::ZhHans),
+            ("+12 ↑".into(), DeltaTone::Positive)
+        );
+        assert_eq!(
+            format_score_delta_badge(-5, Locale::En),
+            ("-5 ↓".into(), DeltaTone::Negative)
+        );
+        assert_eq!(
+            format_score_delta_badge(0, Locale::ZhHans),
+            ("持平".into(), DeltaTone::Neutral)
+        );
+        assert_eq!(
+            format_score_delta_badge(0, Locale::En),
+            ("No change".into(), DeltaTone::Neutral)
+        );
+    }
+
+    #[test]
+    fn disk_delta_badge_skips_small_changes_and_formats_significant_deltas() {
+        assert!(format_disk_delta_badge(5 * 1024 * 1024, Locale::En).is_none());
+        assert!(format_disk_delta_badge(-5 * 1024 * 1024, Locale::ZhHans).is_none());
+        let (pos_zh, tone_pos) =
+            format_disk_delta_badge(2 * 1024 * 1024 * 1024, Locale::ZhHans).expect("pos");
+        assert_eq!(tone_pos, DeltaTone::Positive);
+        assert!(pos_zh.starts_with("可用 +"));
+        let (neg_en, tone_neg) =
+            format_disk_delta_badge(-1024 * 1024 * 1024, Locale::En).expect("neg");
+        assert_eq!(tone_neg, DeltaTone::Warning);
+        assert!(neg_en.starts_with("Disk -"));
+    }
+
+    #[test]
+    fn finding_summary_line_collapses_after_two_items_in_both_locales() {
+        assert!(format_finding_summary_line(true, &[], Locale::ZhHans).is_none());
+        let two = vec![summary("a", "APFS 快照过多"), summary("b", "孤儿进程")];
+        assert_eq!(
+            format_finding_summary_line(true, &two, Locale::ZhHans).as_deref(),
+            Some("已解决 2 项：APFS 快照过多、孤儿进程")
+        );
+        let three = vec![
+            summary("a", "Low disk"),
+            summary("b", "High cache"),
+            summary("c", "No FDA"),
+        ];
+        assert_eq!(
+            format_finding_summary_line(false, &three, Locale::En).as_deref(),
+            Some("Added 3: Low disk, High cache +1")
+        );
+    }
+
+    #[test]
+    fn recent_history_slice_caps_to_latest_n_entries() {
+        let entries: Vec<DoctorHistoryEntry> = (0..20)
+            .map(|i| DoctorHistoryEntry {
+                timestamp_unix: i,
+                timestamp_label: format!("t-{i}"),
+                score: 80,
+                grade: DoctorGrade::Good,
+                critical_count: 0,
+                warning_count: 0,
+                info_count: 0,
+                disk_available_bytes: 0,
+                finding_ids: vec![],
+                finding_titles: Default::default(),
+            })
+            .collect();
+        let slice = recent_history_slice(&entries, 14);
+        assert_eq!(
+            (
+                slice.len(),
+                slice.first().map(|e| e.timestamp_unix),
+                slice.last().map(|e| e.timestamp_unix)
+            ),
+            (14, Some(6), Some(19))
+        );
+    }
+}

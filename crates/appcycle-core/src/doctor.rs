@@ -651,5 +651,9 @@ pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
 pub mod remediation;
 pub use remediation::*;
 
+#[path = "doctor/history.rs"]
+pub mod history;
+pub use history::*;
+
 #[cfg(test)]
 mod tests;

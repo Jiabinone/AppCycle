@@ -23,6 +23,9 @@ use crate::theme::Palette;
 use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::{CleanupSubTab, SettingsSubTab, StartupSubTab};
 
+#[path = "doctor_view/history_strip.rs"]
+mod history_strip;
+
 const METRIC_LABELS: [(&str, &str); 5] = [
     ("系统卷可用空间", "Disk Available"),
     ("快照与可清缓存", "Snapshots & Caches"),
@@ -43,7 +46,11 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             let report = cx
                 .background_executor()
-                .spawn(async move { run_system_doctor(&settings) })
+                .spawn(async move {
+                    let report = run_system_doctor(&settings);
+                    history_strip::record_and_cache_doctor_run(&report);
+                    report
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
@@ -137,6 +144,7 @@ impl AppCycleView {
             .min_h(px(0.0))
             .child(self.render_doctor_summary(rep, st.loading, st.scanned_once, loc, p, cx))
             .child(render_doctor_metrics_strip(rep, loc, p))
+            .child(self.render_doctor_history_strip(loc, p, cx))
             .child(self.render_doctor_filter_bar(rep, loc, p, cx))
             .child(self.render_doctor_findings(rep, st.loading, loc, p, cx))
     }
