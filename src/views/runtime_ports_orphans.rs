@@ -1,5 +1,8 @@
 //! 「运行监控」子视图：孤儿与后台暗桩进程溯源闭环（联动自启动与深度清理）+ 零 `lsof` 本地端口雷达。
 
+#[path = "runtime_ports_extra.rs"]
+mod runtime_ports_extra;
+
 use std::path::Path;
 
 use appcycle_core::fs_utils::{home_dir, shorten_home};
@@ -369,39 +372,8 @@ impl AppCycleView {
     pub(crate) fn render_runtime_ports_list(&self, cx: &mut Context<Self>) -> AnyElement {
         let loc = current_locale();
         let p = self.p();
-        let q = self
-            .runtime
-            .search
-            .query
-            .trim()
-            .trim_start_matches(':')
-            .to_lowercase();
         let cat = self.runtime.port_filter;
-        let list: Vec<&ListeningPortItem> = self
-            .runtime
-            .snapshot
-            .ports
-            .iter()
-            .filter(|pt| {
-                if !cat.matches(pt.port) {
-                    return false;
-                }
-                if q.is_empty() {
-                    return true;
-                }
-                pt.port.to_string().contains(&q)
-                    || pt.process_name.to_lowercase().contains(&q)
-                    || pt.pid.to_string().contains(&q)
-                    || pt
-                        .project_cwd
-                        .as_deref()
-                        .is_some_and(|c| c.to_lowercase().contains(&q))
-                    || pt
-                        .host_family_name
-                        .as_deref()
-                        .is_some_and(|h| h.to_lowercase().contains(&q))
-            })
-            .collect();
+        let list = self.filtered_listening_port_refs();
 
         let chips = [
             PortCategoryFilter::All,
@@ -424,36 +396,37 @@ impl AppCycleView {
                     .border_color(p.border)
                     .bg(p.surface_elevated)
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
-                    .child(div().flex().items_center().gap(px(6.0)).children(
-                        chips.into_iter().enumerate().map(|(i, f)| {
-                            let active = cat == f;
-                            div()
-                                .id(("port-cat-chip", i))
-                                .cursor_pointer()
-                                .px(px(9.0))
-                                .py(px(4.0))
-                                .rounded(px(999.0))
-                                .bg(if active { p.accent_soft } else { p.surface })
-                                .border_1()
-                                .border_color(if active { p.accent } else { p.border })
-                                .text_size(px(11.0))
-                                .text_color(if active { p.accent_text } else { p.text_muted })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.runtime.port_filter = f;
-                                    cx.notify();
-                                }))
-                                .child(i18n_rt::port_chip_label(loc, f))
-                        }),
-                    ))
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child(i18n_rt::ports_hint(loc)),
-                    ),
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.0))
+                            .children(chips.into_iter().enumerate().map(|(i, f)| {
+                                let active = cat == f;
+                                div()
+                                    .id(("port-cat-chip", i))
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(4.0))
+                                    .rounded(px(999.0))
+                                    .bg(if active { p.accent_soft } else { p.surface })
+                                    .border_1()
+                                    .border_color(if active { p.accent } else { p.border })
+                                    .text_size(px(11.0))
+                                    .text_color(if active { p.accent_text } else { p.text_muted })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.runtime.port_filter = f;
+                                        cx.notify();
+                                    }))
+                                    .child(i18n_rt::port_chip_label(loc, f))
+                            })),
+                    )
+                    .child(self.render_ports_export_actions(!list.is_empty(), cx)),
             )
             .child(
                 div()
@@ -480,6 +453,17 @@ impl AppCycleView {
                             .enumerate()
                             .map(|(idx, pt)| self.render_port_row(idx, pt, cx)),
                     ),
+            )
+            .child(
+                div()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .border_t_1()
+                    .border_color(p.border)
+                    .bg(p.surface_elevated)
+                    .text_size(px(11.0))
+                    .text_color(p.text_subtle)
+                    .child(i18n_rt::ports_hint(loc)),
             )
             .into_any_element()
     }
@@ -643,6 +627,10 @@ impl AppCycleView {
                                 }
                             }))
                             .child(i18n_rt::btn_copy_addr(loc)),
+                    )
+                    .when_some(
+                        self.render_port_open_button(pid_port_id, pt, cx),
+                        |d, btn| d.child(btn),
                     )
                     .when_some(cwd_for_open, |d, cwd| {
                         d.child(

@@ -10,7 +10,9 @@ use crate::theme::{Palette, ThemeMode};
 use crate::ui::{badge, progress_bar};
 use crate::views::bundled_asset_path;
 use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab};
-use crate::views::tray_runtime_card::PopoverTopConsumer;
+use crate::views::tray_runtime_card::{
+    PopoverActivePort, PopoverTopConsumer, select_popover_active_ports,
+};
 
 /// 菜单栏快捷状态浮窗（紧凑轻量 Popover，贴近屏幕右上角菜单栏正下方弹出）。
 pub struct TrayPopoverView {
@@ -61,6 +63,8 @@ struct PopoverSnapshot {
     vol: Option<appcycle_core::fs_utils::VolumeSpace>,
     mem: SystemMemorySnapshot,
     top_consumers: Vec<PopoverTopConsumer>,
+    active_port_count: usize,
+    active_ports: Vec<PopoverActivePort>,
 }
 
 impl Default for PopoverSnapshot {
@@ -78,6 +82,8 @@ impl Default for PopoverSnapshot {
             vol: None,
             mem: SystemMemorySnapshot::default(),
             top_consumers: Vec::new(),
+            active_port_count: 0,
+            active_ports: Vec::new(),
         }
     }
 }
@@ -116,6 +122,8 @@ impl Render for TrayPopoverView {
                             process_count: f.process_count,
                         })
                         .collect();
+                    let (active_port_count, active_ports) =
+                        select_popover_active_ports(&v.runtime.snapshot.ports);
                     PopoverSnapshot {
                         theme_mode: v.theme,
                         app_count: v.apps.len(),
@@ -129,6 +137,8 @@ impl Render for TrayPopoverView {
                         vol: v.volume_space,
                         mem: v.runtime.snapshot.memory,
                         top_consumers,
+                        active_port_count,
+                        active_ports,
                     }
                 })
             })
@@ -470,7 +480,14 @@ impl Render for TrayPopoverView {
                     ),
             )
             // 统一内存压力与 Top 大户快退卡片
-            .child(self.render_tray_runtime_card(snap.mem, snap.top_consumers, p, cx))
+            .child(self.render_tray_runtime_card(
+                snap.mem,
+                snap.top_consumers,
+                snap.active_port_count,
+                snap.active_ports,
+                p,
+                cx,
+            ))
             // 待更新速览
             .child(
                 div()

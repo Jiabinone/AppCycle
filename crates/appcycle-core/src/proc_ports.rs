@@ -1,8 +1,16 @@
 //! macOS `libproc` 原生监听端口扫描与进程工作目录查询（零 `/usr/sbin/lsof` 子进程开销）。
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+
+use crate::fs_utils::{home_dir, now_timestamp_label, shorten_home, write_file_atomic_nofollow};
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::proc_ffi::{PortProtocol, RawListeningPort};
+use crate::runtime::ListeningPortItem;
 
 #[cfg(target_os = "macos")]
 mod macos_ports {
@@ -234,3 +242,358 @@ mod macos_ports {
 }
 
 pub use macos_ports::{query_proc_cwd, scan_listening_ports_for_pids};
+
+/// 为可直连的本地 TCP 监听端口构造安全的浏览器 URL；UDP、端口 0 或异常绑定地址返回 `None`。
+pub fn port_browser_url(port: u16, protocol: PortProtocol, bind_addr: &str) -> Option<String> {
+    if protocol != PortProtocol::Tcp || port == 0 {
+        return None;
+    }
+    let trimmed = bind_addr.trim();
+    let scheme = if matches!(port, 443 | 8443) {
+        "https"
+    } else {
+        "http"
+    };
+    if matches!(trimmed, "0.0.0.0" | "*" | "::" | "127.0.0.1" | "::1") {
+        return Some(format!("{scheme}://localhost:{port}"));
+    }
+    if !trimmed.is_empty()
+        && trimmed.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        && trimmed.parse::<Ipv4Addr>().is_ok()
+    {
+        return Some(format!("{scheme}://{trimmed}:{port}"));
+    }
+    None
+}
+
+fn escape_md_cell(raw: &str) -> String {
+    raw.replace(['\r', '\n'], " ").replace('|', "\\|")
+}
+
+/// 生成中英双语 Markdown 本地监听端口清单表格。
+pub fn format_ports_markdown(ports: &[ListeningPortItem], loc: Locale) -> String {
+    let mut out = String::new();
+    out.push_str(pick_for(
+        loc,
+        "# AppCycle 本地监听端口清单\n\n",
+        "# AppCycle Listening Ports Report\n\n",
+    ));
+    out.push_str(&match loc {
+        Locale::ZhHans => format!("- 导出时间：{}\n", now_timestamp_label()),
+        Locale::En => format!("- Exported at: {}\n", now_timestamp_label()),
+    });
+    out.push_str(&match loc {
+        Locale::ZhHans => format!("- 活跃端口：{} 个\n\n", ports.len()),
+        Locale::En => format!("- Active ports: {}\n\n", ports.len()),
+    });
+
+    if ports.is_empty() {
+        out.push_str(pick_for(
+            loc,
+            "当前筛选条件下暂无活跃监听端口。\n",
+            "No active listening ports match the current filter.\n",
+        ));
+        return out;
+    }
+
+    out.push_str(pick_for(
+        loc,
+        "| 端口 | 协议 | 绑定地址 | 进程 | PID | 内存 | 项目目录或路径 |\n| --- | --- | --- | --- | --- | --- | --- |\n",
+        "| Port | Protocol | Bind Address | Process | PID | Memory | Project / Path |\n| --- | --- | --- | --- | --- | --- | --- |\n",
+    ));
+
+    for pt in ports {
+        let location = pt
+            .project_cwd
+            .clone()
+            .unwrap_or_else(|| shorten_home(Path::new(&pt.exe_path)));
+        out.push_str(&format!(
+            "| :{} | {} | {} | {} | {} | {} | {} |\n",
+            pt.port,
+            pt.protocol.label(),
+            escape_md_cell(&pt.bind_addr),
+            escape_md_cell(&pt.process_name),
+            pt.pid,
+            crate::format_size(pt.footprint_bytes),
+            escape_md_cell(&location),
+        ));
+    }
+    out
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PortsExportReport {
+    pub exported_at: String,
+    pub port_count: usize,
+    pub ports: Vec<ListeningPortItem>,
+}
+
+fn compact_local_timestamp() -> String {
+    let unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
+    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (
+        doy - (153 * mp + 2) / 5 + 1,
+        if mp < 10 { mp + 3 } else { mp - 9 },
+    );
+    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        year,
+        month,
+        day,
+        sec_of_day / 3600,
+        (sec_of_day % 3600) / 60,
+        sec_of_day % 60
+    )
+}
+
+fn export_ports_json_to_dir_at(
+    ports: &[ListeningPortItem],
+    dir: &Path,
+    loc: Locale,
+    stamp: &str,
+) -> Result<PathBuf, String> {
+    if let Ok(meta) = std::fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                loc,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    } else {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick_for(loc, "创建导出目录失败", "Failed to create export directory"),
+                e
+            )
+        })?;
+        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
+            format!(
+                "{}: {}",
+                pick_for(
+                    loc,
+                    "校验导出目录失败",
+                    "Failed to inspect export directory"
+                ),
+                e
+            )
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(pick_for(
+                loc,
+                "导出目录无效或为符号链接",
+                "Export directory is invalid or a symbolic link",
+            )
+            .into());
+        }
+    }
+
+    let payload = PortsExportReport {
+        exported_at: now_timestamp_label(),
+        port_count: ports.len(),
+        ports: ports.to_vec(),
+    };
+    let json = serde_json::to_string_pretty(&payload).map_err(|e| {
+        format!(
+            "{}: {}",
+            pick_for(loc, "序列化 JSON 失败", "Failed to serialize JSON"),
+            e
+        )
+    })?;
+    let path = dir.join(format!("AppCycle-Ports-{stamp}.json"));
+    write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
+    Ok(path)
+}
+
+/// 将当前监听端口清单以格式化 JSON 原子写入指定目录（`0o600` 权限，拒绝符号链接）。
+pub fn export_ports_json_to_dir(
+    ports: &[ListeningPortItem],
+    dir: &Path,
+) -> Result<PathBuf, String> {
+    let stamp = compact_local_timestamp();
+    export_ports_json_to_dir_at(ports, dir, current_locale(), &stamp)
+}
+
+/// 将当前监听端口清单以格式化 JSON 原子写入 `~/Downloads/AppCycle-Ports-<YYYYMMDD-HHMMSS>.json`。
+pub fn export_ports_json(ports: &[ListeningPortItem]) -> Result<PathBuf, String> {
+    let loc = current_locale();
+    let downloads = home_dir()
+        .map(|h| h.join("Downloads"))
+        .ok_or_else(|| crate::i18n_core::err_no_home_dir(loc))?;
+    export_ports_json_to_dir(ports, &downloads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_port(
+        port: u16,
+        protocol: PortProtocol,
+        bind_addr: &str,
+        process_name: &str,
+        project_cwd: Option<&str>,
+    ) -> ListeningPortItem {
+        ListeningPortItem {
+            port,
+            protocol,
+            bind_addr: bind_addr.to_string(),
+            pid: 4242,
+            start_tvsec: 100,
+            process_name: process_name.to_string(),
+            exe_path: "/opt/homebrew/bin/node".to_string(),
+            icon_png_path: None,
+            icon_text: "NO".to_string(),
+            icon_color: 0x16a34a,
+            project_cwd: project_cwd.map(str::to_string),
+            host_family_name: None,
+            host_app_id: None,
+            footprint_bytes: 64 * 1024 * 1024,
+            is_protected: false,
+        }
+    }
+
+    #[test]
+    fn port_browser_url_maps_tcp_wildcards_https_ipv4_and_rejects_unsafe() {
+        assert_eq!(
+            port_browser_url(3000, PortProtocol::Tcp, "0.0.0.0").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            port_browser_url(5173, PortProtocol::Tcp, "*").as_deref(),
+            Some("http://localhost:5173")
+        );
+        assert_eq!(
+            port_browser_url(8080, PortProtocol::Tcp, "::").as_deref(),
+            Some("http://localhost:8080")
+        );
+        assert_eq!(
+            port_browser_url(3000, PortProtocol::Tcp, "127.0.0.1").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            port_browser_url(3000, PortProtocol::Tcp, "::1").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            port_browser_url(443, PortProtocol::Tcp, "0.0.0.0").as_deref(),
+            Some("https://localhost:443")
+        );
+        assert_eq!(
+            port_browser_url(8443, PortProtocol::Tcp, "127.0.0.1").as_deref(),
+            Some("https://localhost:8443")
+        );
+        assert_eq!(
+            port_browser_url(5173, PortProtocol::Tcp, "192.168.1.25").as_deref(),
+            Some("http://192.168.1.25:5173")
+        );
+
+        assert_eq!(port_browser_url(3000, PortProtocol::Udp, "0.0.0.0"), None);
+        assert_eq!(port_browser_url(0, PortProtocol::Tcp, "127.0.0.1"), None);
+        assert_eq!(port_browser_url(3000, PortProtocol::Tcp, ""), None);
+        assert_eq!(port_browser_url(3000, PortProtocol::Tcp, "fe80::1"), None);
+        assert_eq!(
+            port_browser_url(3000, PortProtocol::Tcp, "127.0.0.1;rm -rf /"),
+            None
+        );
+        assert_eq!(
+            port_browser_url(3000, PortProtocol::Tcp, "evil.com/path"),
+            None
+        );
+        assert_eq!(port_browser_url(3000, PortProtocol::Tcp, "999.1.1.1"), None);
+    }
+
+    #[test]
+    fn format_ports_markdown_renders_bilingual_tables_and_empty_states() {
+        let empty_zh = format_ports_markdown(&[], Locale::ZhHans);
+        assert!(empty_zh.contains("AppCycle 本地监听端口清单"));
+        assert!(empty_zh.contains("暂无活跃监听端口"));
+
+        let empty_en = format_ports_markdown(&[], Locale::En);
+        assert!(empty_en.contains("AppCycle Listening Ports Report"));
+        assert!(empty_en.contains("No active listening ports"));
+
+        let ports = vec![
+            sample_port(
+                3000,
+                PortProtocol::Tcp,
+                "0.0.0.0",
+                "next|dev",
+                Some("~/Code/web"),
+            ),
+            sample_port(5353, PortProtocol::Udp, "*", "mDNSResponder", None),
+        ];
+        let md_zh = format_ports_markdown(&ports, Locale::ZhHans);
+        assert!(md_zh.contains("| 端口 | 协议 | 绑定地址 | 进程 | PID | 内存 | 项目目录或路径 |"));
+        assert!(md_zh.contains("| :3000 | TCP | 0.0.0.0 | next\\|dev | 4242 |"));
+        assert!(md_zh.contains("~/Code/web"));
+        assert!(md_zh.contains("| :5353 | UDP | * | mDNSResponder | 4242 |"));
+
+        let md_en = format_ports_markdown(&ports, Locale::En);
+        assert!(md_en.contains(
+            "| Port | Protocol | Bind Address | Process | PID | Memory | Project / Path |"
+        ));
+        assert!(md_en.contains("Active ports: 2"));
+    }
+
+    #[test]
+    fn export_ports_json_to_dir_writes_0600_roundtrips_and_rejects_symlinks() {
+        let base =
+            std::env::temp_dir().join(format!("appcycle-ports-export-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let export_dir = base.join("out");
+
+        let ports = vec![sample_port(
+            5173,
+            PortProtocol::Tcp,
+            "127.0.0.1",
+            "vite",
+            Some("~/Code/site"),
+        )];
+        let path = export_ports_json_to_dir_at(&ports, &export_dir, Locale::En, "20261231-205000")
+            .expect("export json must succeed");
+        assert_eq!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some("AppCycle-Ports-20261231-205000.json")
+        );
+
+        let raw = std::fs::read_to_string(&path).expect("read exported json");
+        let parsed: PortsExportReport = serde_json::from_str(&raw).expect("parse exported json");
+        assert_eq!(parsed.port_count, 1);
+        assert_eq!(parsed.ports[0].port, 5173);
+        assert_eq!(parsed.ports[0].process_name, "vite");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path)
+                .expect("stat exported json")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+
+            let sym_dir = base.join("sym_out");
+            std::os::unix::fs::symlink(&export_dir, &sym_dir).expect("create symlink dir");
+            assert!(
+                export_ports_json_to_dir_at(&ports, &sym_dir, Locale::En, "20261231-205001")
+                    .is_err()
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
