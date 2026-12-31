@@ -11,7 +11,8 @@ use crate::ui::{badge, progress_bar};
 use crate::views::bundled_asset_path;
 use crate::views::roadmap_state::{CleanupSubTab, DiscoverSubTab};
 use crate::views::tray_runtime_card::{
-    PopoverActivePort, PopoverTopConsumer, select_popover_active_ports,
+    PopoverActivePort, PopoverRuntimeCardData, PopoverTopConsumer, count_frozen_families,
+    select_popover_active_ports, select_popover_top_consumers,
 };
 
 /// 菜单栏快捷状态浮窗（紧凑轻量 Popover，贴近屏幕右上角菜单栏正下方弹出）。
@@ -34,15 +35,36 @@ impl TrayPopoverView {
             }
         })
         .detach();
-        Self {
+        let view = Self {
             focus_handle,
             was_active,
-        }
+        };
+        view.ensure_popover_ports_fresh(cx);
+        view
     }
 
     pub fn reset_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.was_active = false;
         self.focus_handle.focus(window, cx);
+        self.ensure_popover_ports_fresh(cx);
+    }
+
+    /// 浮窗首次打开或重获焦点时，若主实体尚未扫描监听端口且未排队扫描，异步触发一次端口保鲜。
+    pub(crate) fn ensure_popover_ports_fresh(&self, cx: &mut Context<Self>) {
+        cx.defer(|cx| {
+            if let Some(state) = cx.try_global::<crate::GlobalTrayState>().cloned()
+                && let Some(ent) = state.main_entity.borrow().clone()
+            {
+                ent.update(cx, |view, cx| {
+                    if should_request_popover_port_scan(
+                        view.runtime.ports_scanned,
+                        view.runtime.pending_refresh_ports,
+                    ) {
+                        view.refresh_runtime_now(true, cx);
+                    }
+                });
+            }
+        });
     }
 
     pub(crate) fn mark_inactive(&mut self) {
@@ -63,6 +85,7 @@ struct PopoverSnapshot {
     vol: Option<appcycle_core::fs_utils::VolumeSpace>,
     mem: SystemMemorySnapshot,
     top_consumers: Vec<PopoverTopConsumer>,
+    frozen_family_count: usize,
     active_port_count: usize,
     active_ports: Vec<PopoverActivePort>,
 }
@@ -82,10 +105,18 @@ impl Default for PopoverSnapshot {
             vol: None,
             mem: SystemMemorySnapshot::default(),
             top_consumers: Vec::new(),
+            frozen_family_count: 0,
             active_port_count: 0,
             active_ports: Vec::new(),
         }
     }
+}
+
+fn should_request_popover_port_scan(
+    ports_scanned: bool,
+    pending_refresh_ports: Option<bool>,
+) -> bool {
+    !ports_scanned && pending_refresh_ports != Some(true)
 }
 
 impl Render for TrayPopoverView {
@@ -108,20 +139,8 @@ impl Render for TrayPopoverView {
                     let clean_bytes: u64 = v.cleanup_items.iter().map(|c| c.size_bytes).sum();
                     let startup_enabled = v.startup_items.iter().filter(|i| i.enabled).count();
                     let scan_pct = (v.scan_progress_ratio * 100.0).round().clamp(0.0, 99.0) as u32;
-                    let top_consumers: Vec<PopoverTopConsumer> = v
-                        .runtime
-                        .snapshot
-                        .families
-                        .iter()
-                        .filter(|f| !f.is_protected && f.total_footprint_bytes > 0)
-                        .take(2)
-                        .map(|f| PopoverTopConsumer {
-                            family_key: f.family_key.clone(),
-                            name: f.display_name.clone(),
-                            footprint_bytes: f.total_footprint_bytes,
-                            process_count: f.process_count,
-                        })
-                        .collect();
+                    let top_consumers = select_popover_top_consumers(&v.runtime.snapshot.families);
+                    let frozen_family_count = count_frozen_families(&v.runtime.snapshot.families);
                     let (active_port_count, active_ports) =
                         select_popover_active_ports(&v.runtime.snapshot.ports);
                     PopoverSnapshot {
@@ -137,6 +156,7 @@ impl Render for TrayPopoverView {
                         vol: v.volume_space,
                         mem: v.runtime.snapshot.memory,
                         top_consumers,
+                        frozen_family_count,
                         active_port_count,
                         active_ports,
                     }
@@ -481,10 +501,13 @@ impl Render for TrayPopoverView {
             )
             // 统一内存压力与 Top 大户快退卡片
             .child(self.render_tray_runtime_card(
-                snap.mem,
-                snap.top_consumers,
-                snap.active_port_count,
-                snap.active_ports,
+                PopoverRuntimeCardData {
+                    mem: snap.mem,
+                    top_consumers: snap.top_consumers,
+                    frozen_family_count: snap.frozen_family_count,
+                    active_port_count: snap.active_port_count,
+                    active_ports: snap.active_ports,
+                },
                 p,
                 cx,
             ))
@@ -743,5 +766,19 @@ impl Render for TrayPopoverView {
                             .child(crate::i18n::shell::popover_quit(loc)),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_request_popover_port_scan;
+
+    #[test]
+    fn popover_port_scan_requests_only_when_unscanned_and_not_already_queued() {
+        assert!(should_request_popover_port_scan(false, None));
+        assert!(should_request_popover_port_scan(false, Some(false)));
+        assert!(!should_request_popover_port_scan(false, Some(true)));
+        assert!(!should_request_popover_port_scan(true, None));
+        assert!(!should_request_popover_port_scan(true, Some(false)));
     }
 }
