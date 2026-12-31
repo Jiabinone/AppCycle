@@ -542,6 +542,19 @@
       "ui_qa_views": [
         "--nav settings"
       ]
+    },
+    {
+      "id": "space-lens-breakdown-and-top-files-01",
+      "slug": "space-lens-breakdown-and-top-files",
+      "title": "空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视",
+      "commit_sha": "c289a1b52c59ff27647b43b146e8158bc472fda2",
+      "gate": "guards+check.sh",
+      "duration": "319.0s",
+      "touches_ui": true,
+      "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [
@@ -664,7 +677,9 @@
     "[runtime-orphans-triage-and-report-01] src/views/runtime_orphans_extra.rs 当前为 548 行（远低于 800 行硬性护栏，但略高于任务单参考建议的 480 行，后续如继续扩充可拆出按钮/状态辅助子文件）。",
     "[runtime-orphans-triage-and-report-01] 本隔离分支未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一跑 `--nav runtime` 中英文与深浅色主题渲染验收。",
     "[default-apps-plan-import-and-restore-01] pick_import_json_path 目前沿用 discover.rs 中的既定文件选择器提示语；若需为默认应用方案定制专属提示语，可在后续单独票据中参数化 pick_import_json_path。",
-    "[default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。"
+    "[default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。",
+    "[space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。",
+    "[space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。"
   ],
   "rounds": [
     {
@@ -781,9 +796,37 @@
     }
   ],
   "cleanup_batches_done": 4,
-  "ui_since_last_qa": 0,
-  "pending_round_items": [],
-  "recent_ui_tickets": []
+  "ui_since_last_qa": 1,
+  "pending_round_items": [
+    {
+      "id": "space-lens-breakdown-and-top-files-01",
+      "slug": "space-lens-breakdown-and-top-files",
+      "title": "空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视",
+      "commit_sha": "c289a1b52c59ff27647b43b146e8158bc472fda2",
+      "gate": "guards+check.sh",
+      "duration": "319.0s",
+      "touches_ui": true,
+      "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ],
+  "recent_ui_tickets": [
+    {
+      "id": "space-lens-breakdown-and-top-files-01",
+      "slug": "space-lens-breakdown-and-top-files",
+      "title": "空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视",
+      "commit_sha": "c289a1b52c59ff27647b43b146e8158bc472fda2",
+      "gate": "guards+check.sh",
+      "duration": "319.0s",
+      "touches_ui": true,
+      "summary": "完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files 与 5 项核心单元测试），并在 crates/appcycle-core/src/space_lens.rs 导出；新增 src/views/space_lens_view/breakdown_ui.rs（OnceLock<Mutex<SpaceLensExtraUiState>> 托管筛选与按目录绑定的异步 Top 10 大文件抽屉、类型构成堆叠色条+图例、智能筛选胶囊栏及单元测试），并在 src/views/space_lens_view.rs 接线挂载。已通过 cargo fmt --all -- --check、scripts/verify_guards.sh、clippy --locked --workspace --all-targets --no-deps -- -D warnings、appcycle-core space_lens (9/9) 与 appcycle breakdown_ui (1/1) 测试，提交 da84287ed22b05d7c1b78f7595b1a8b347011472 并导出验证隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
+    }
+  ]
 }
 LEDGER_STATE_END -->
 
@@ -792,10 +835,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`14`
-- **已交付项数**：`42`
+- **已交付项数**：`43`
 - **已剥离黑名单项数**：`1`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`111`
+- **待收官清零挂账数**：`113`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -842,6 +885,7 @@ LEDGER_STATE_END -->
 | 40 | `universal-batch-slimmer-ui-01` | 全机 Universal 二进制批量瘦身工作台（Cleanup -> 二进制瘦身） | `cb8b18d5` | guards+check.sh | 464.3s | 端到端交付 Cleanup -> 二进制瘦身（Universal 二进制批量瘦身工作台）：在 appcycle-core 补齐 Markdown 报告 0o600 原子防重名导出与单元测试；扩展 CleanupSubTab::UniversalSlim 与 UniversalSlimUiState；新建 universal_slim_view（含 actions/list 子模块，实现后台扫描、两 |
 | 41 | `runtime-orphans-triage-and-report-01` | 运行监控孤儿/暗桩进程智能分流、一键批量清理与审计导出 | `4f1df454` | guards+check.sh | 488.0s | 完成单票 runtime-orphans-triage-and-report-01：在 crates/appcycle-core/src/runtime/orphans_audit.rs 实现孤儿与后台暗桩进程分类筛选（支持名称/路径/PID/启动项标签）、汇总指标、严格安全批量白名单（仅非受保护且 pid > 1 的 UninstalledResidual）、防注入双语 Markdown 审计格 |
 | 42 | `default-apps-plan-import-and-restore-01` | 默认应用中心升级：方案 JSON 导入、差异预览与一键批量还原 | `9b507039` | guards+check.sh | 232.4s | 完成 default-apps-plan-import-and-restore-01：在 appcycle-core/default_apps/plan_import.rs 实现安全 JSON 读取（拒软链/O_NOFOLLOW/<=2MiB/<=128 槽位/is_valid_bundle_id 校验）、五态差异规划引擎与仅对 WillChange 项执行的批量还原函数；在 src/views/ |
+| 43 | `space-lens-breakdown-and-top-files-01` | 空间透视升级：目录类型占比条、智能筛选与当前目录 Top 大文件透视 | `c289a1b5` | guards+check.sh | 319.0s | 完成 space-lens-breakdown-and-top-files-01：新增 crates/appcycle-core/src/space_lens/breakdown.rs（SpaceEntryFilter、filter_space_entries、SpaceCategory、analyze_space_breakdown 及严格有界且跳过软链的 scan_dir_top_files  |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] 合入主仓后需执行 Zero-Hijack 视觉验收（--nav history，中英文深浅色模式），核验第 4 张统计卡副文案、头部 3 枚操作按钮及单条「复制」按钮无截断或布局溢出。
@@ -955,6 +999,8 @@ LEDGER_STATE_END -->
 109. [runtime-orphans-triage-and-report-01] 本隔离分支未执行 .app 打包与 Zero-Hijack 视觉截图，待合入主仓后统一跑 `--nav runtime` 中英文与深浅色主题渲染验收。
 110. [default-apps-plan-import-and-restore-01] pick_import_json_path 目前沿用 discover.rs 中的既定文件选择器提示语；若需为默认应用方案定制专属提示语，可在后续单独票据中参数化 pick_import_json_path。
 111. [default-apps-plan-import-and-restore-01] 合入主仓后需在真机 macOS 上通过 Zero-Hijack 流程检查浅色/深色与中英文模式下的导入差异预览卡片视觉排版。
+112. [space-lens-breakdown-and-top-files-01] 在深层 Top 文件扫描中若单目录文件极多且触发 MAX_NODES=80_000 截断，当前静默返回已扫描到的 Top 10 结果；后续可视需求补充 truncated 标记提示用户。
+113. [space-lens-breakdown-and-top-files-01] 当前智能筛选切换仅作用于主列表（treemap 与类型占比条仍反映整目录全景构成），若后续需要联动筛选 treemap 可按需扩展。
 
 ## 已剥离黑名单
 | ID | 标题 | 原因 | 时间 |
