@@ -1,8 +1,9 @@
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
+use appcycle_core::history::query::filter_history_entries;
 use appcycle_core::history::{
-    clear_history, export_history_report_to_downloads, format_history_entry_summary_for,
-    format_history_markdown, summarize_history,
+    export_history_report_to_downloads, format_history_entry_summary_for, format_history_markdown,
+    summarize_history,
 };
 use appcycle_core::i18n_refresh::relocalize_timestamp_label;
 use appcycle_core::{HistoryEntry, HistoryKind, format_size};
@@ -18,21 +19,8 @@ use crate::theme::Palette;
 use crate::ui::{badge, card, section_header};
 use crate::views::roadmap_state::HistorySubTab;
 
-fn matches_history_filter(kind: HistoryKind, filter: Option<HistoryKind>) -> bool {
-    match filter {
-        None => true,
-        Some(HistoryKind::Config) => matches!(kind, HistoryKind::Config | HistoryKind::Install),
-        Some(target) => kind == target,
-    }
-}
-
-fn filtered_history(entries: &[HistoryEntry], filter: Option<HistoryKind>) -> Vec<HistoryEntry> {
-    entries
-        .iter()
-        .filter(|e| matches_history_filter(e.kind, filter))
-        .cloned()
-        .collect()
-}
+#[path = "history_page/query_bar.rs"]
+mod query_bar;
 
 fn history_header_btn(id: &'static str, label: &'static str, p: Palette) -> Stateful<gpui::Div> {
     div()
@@ -189,11 +177,8 @@ impl AppCycleView {
         }
 
         let summary = summarize_history(&self.history);
-        let filtered: Vec<&HistoryEntry> = self
-            .history
-            .iter()
-            .filter(|e| matches_history_filter(e.kind, self.history_filter))
-            .collect();
+        let filter_opts = query_bar::current_history_filter_options(self.history_filter);
+        let filtered: Vec<&HistoryEntry> = filter_history_entries(&self.history, &filter_opts);
 
         let tab_label = |zh: &str, en: &str, cnt: usize| match loc {
             Locale::ZhHans => format!("{zh} ({cnt})"),
@@ -235,7 +220,10 @@ impl AppCycleView {
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let loc = current_locale();
-                            let entries = filtered_history(&this.history, this.history_filter);
+                            let entries = query_bar::filtered_history_owned(
+                                &this.history,
+                                this.history_filter,
+                            );
                             let md = format_history_markdown(&entries, loc);
                             match copy_text_to_clipboard(&md) {
                                 Ok(()) => this.set_toast(
@@ -258,7 +246,10 @@ impl AppCycleView {
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             let loc = current_locale();
-                            let entries = filtered_history(&this.history, this.history_filter);
+                            let entries = query_bar::filtered_history_owned(
+                                &this.history,
+                                this.history_filter,
+                            );
                             match export_history_report_to_downloads(&entries, true, loc) {
                                 Ok(path) => {
                                     let short = shorten_home(&path);
@@ -285,25 +276,7 @@ impl AppCycleView {
                         })),
                     )
                 })
-                .child(
-                    history_header_btn(
-                        "clear-history",
-                        pick_for(loc, "清空记录", "Clear History"),
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.history.clear();
-                        let _ = clear_history();
-                        this.set_toast(
-                            pick_for(
-                                current_locale(),
-                                "已清空操作记录",
-                                "Activity history cleared",
-                            ),
-                            cx,
-                        );
-                    })),
-                )
+                .child(query_bar::render_clear_history_button(p, loc, cx))
                 .into_any_element()
         });
 
@@ -414,7 +387,7 @@ impl AppCycleView {
                         .rounded(px(999.0))
                         .bg(if active { p.accent_soft } else { p.surface })
                         .border_1()
-                        .border_color(if active { p.accent } else { p.border })
+                        .border_color(if active { p.accent } else { p.border_strong })
                         .text_size(px(12.0))
                         .text_color(if active { p.accent_text } else { p.text_muted })
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -424,6 +397,7 @@ impl AppCycleView {
                         .child(label)
                 }),
             ))
+            .child(query_bar::render_history_secondary_bar(self, cx))
             .child(
                 card(p)
                     .flex_1()
@@ -441,19 +415,66 @@ impl AppCycleView {
                             .flex_col()
                             .gap(px(8.0))
                             .when(filtered.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .py(px(48.0))
-                                        .flex()
-                                        .justify_center()
-                                        .text_size(px(13.0))
-                                        .text_color(p.text_subtle)
-                                        .child(pick_for(
-                                            loc,
-                                            "暂无真实变更记录 · 升级、卸载或清理后会自动记入",
-                                            "No recorded changes yet · Updates, uninstalls, and cleanups appear here",
-                                        )),
-                                )
+                                if self.history.is_empty() {
+                                    d.child(
+                                        div()
+                                            .py(px(48.0))
+                                            .flex()
+                                            .justify_center()
+                                            .text_size(px(13.0))
+                                            .text_color(p.text_subtle)
+                                            .child(pick_for(
+                                                loc,
+                                                "暂无真实变更记录 · 升级、卸载或清理后会自动记入",
+                                                "No recorded changes yet · Updates, uninstalls, and cleanups appear here",
+                                            )),
+                                    )
+                                } else {
+                                    d.child(
+                                        div()
+                                            .py(px(44.0))
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .gap(px(10.0))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.0))
+                                                    .text_color(p.text_subtle)
+                                                    .child(pick_for(
+                                                        loc,
+                                                        "当前组合筛选下暂无匹配的操作记录",
+                                                        "No activity records match the current filters",
+                                                    )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("hist-empty-reset-btn")
+                                                    .cursor_pointer()
+                                                    .whitespace_nowrap()
+                                                    .px(px(12.0))
+                                                    .py(px(6.0))
+                                                    .rounded(px(8.0))
+                                                    .bg(p.accent_soft)
+                                                    .border_1()
+                                                    .border_color(p.accent)
+                                                    .text_size(px(12.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(p.accent_text)
+                                                    .hover(|s| s.bg(p.surface_hover))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        query_bar::reset_all_history_filters(
+                                                            this, cx,
+                                                        );
+                                                    }))
+                                                    .child(pick_for(
+                                                        loc,
+                                                        "重置筛选",
+                                                        "Reset Filters",
+                                                    )),
+                                            ),
+                                    )
+                                }
                             })
                             .children(filtered.into_iter().enumerate().map(|(idx, entry)| {
                                 let (bg, fg) = match entry.kind {
@@ -603,6 +624,7 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use appcycle_core::history::query::HistoryFilterOptions;
 
     fn mk_entry(kind: HistoryKind, title: &str) -> HistoryEntry {
         HistoryEntry {
@@ -623,19 +645,34 @@ mod tests {
             mk_entry(HistoryKind::Config, "cfg"),
             mk_entry(HistoryKind::Install, "ins"),
         ];
-        assert_eq!(filtered_history(&entries, None).len(), 5);
         assert_eq!(
-            filtered_history(&entries, Some(HistoryKind::Clean))
-                .into_iter()
-                .map(|e| e.title)
-                .collect::<Vec<_>>(),
+            filter_history_entries(&entries, &HistoryFilterOptions::default()).len(),
+            5
+        );
+        assert_eq!(
+            filter_history_entries(
+                &entries,
+                &HistoryFilterOptions {
+                    kind: Some(HistoryKind::Clean),
+                    ..HistoryFilterOptions::default()
+                }
+            )
+            .into_iter()
+            .map(|e| e.title.as_str())
+            .collect::<Vec<_>>(),
             vec!["c"]
         );
         assert_eq!(
-            filtered_history(&entries, Some(HistoryKind::Config))
-                .into_iter()
-                .map(|e| e.title)
-                .collect::<Vec<_>>(),
+            filter_history_entries(
+                &entries,
+                &HistoryFilterOptions {
+                    kind: Some(HistoryKind::Config),
+                    ..HistoryFilterOptions::default()
+                }
+            )
+            .into_iter()
+            .map(|e| e.title.as_str())
+            .collect::<Vec<_>>(),
             vec!["cfg", "ins"]
         );
     }

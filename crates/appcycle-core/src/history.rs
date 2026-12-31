@@ -9,6 +9,9 @@ use crate::i18n_core;
 use crate::i18n_refresh::relocalize_timestamp_label;
 use crate::models::{HistoryEntry, HistoryKind, format_size};
 
+#[path = "history/query.rs"]
+pub mod query;
+
 const MAX_HISTORY_ENTRIES: usize = 200;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
