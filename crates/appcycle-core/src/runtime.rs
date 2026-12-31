@@ -24,6 +24,8 @@ pub use crate::proc_ports::{export_ports_json, format_ports_markdown, port_brows
 #[path = "runtime/inspector.rs"]
 pub mod inspector;
 pub mod orphans_audit;
+#[path = "runtime/ports_exposure.rs"]
+pub mod ports_exposure;
 #[path = "runtime/report.rs"]
 mod report;
 pub use crate::runtime_control::{

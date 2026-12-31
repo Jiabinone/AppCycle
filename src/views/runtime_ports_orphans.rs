@@ -10,6 +10,7 @@ use std::path::Path;
 use appcycle_core::fs_utils::{home_dir, shorten_home};
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::runtime::orphans_audit::filter_orphan_processes;
+use appcycle_core::runtime::ports_exposure::select_batch_release_targets;
 use appcycle_core::runtime::{
     ListeningPortItem, OrphanProcessItem, OrphanProcessKind, format_port_endpoint,
 };
@@ -369,6 +370,7 @@ impl AppCycleView {
         let p = self.p();
         let cat = self.runtime.port_filter;
         let list = self.filtered_listening_port_refs();
+        let batch_targets = select_batch_release_targets(&list);
 
         let chips = [
             PortCategoryFilter::All,
@@ -391,37 +393,60 @@ impl AppCycleView {
                     .border_color(p.border)
                     .bg(p.surface_elevated)
                     .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
                     .gap(px(8.0))
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .gap(px(6.0))
-                            .children(chips.into_iter().enumerate().map(|(i, f)| {
-                                let active = cat == f;
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
                                 div()
-                                    .id(("port-cat-chip", i))
-                                    .cursor_pointer()
-                                    .px(px(9.0))
-                                    .py(px(4.0))
-                                    .rounded(px(999.0))
-                                    .bg(if active { p.accent_soft } else { p.surface })
-                                    .border_1()
-                                    .border_color(if active { p.accent } else { p.border })
-                                    .text_size(px(11.0))
-                                    .text_color(if active { p.accent_text } else { p.text_muted })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.runtime.port_filter = f;
-                                        cx.notify();
-                                    }))
-                                    .child(i18n_rt::port_chip_label(loc, f))
-                            })),
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .children(chips.into_iter().enumerate().map(|(i, f)| {
+                                        let active = cat == f;
+                                        div()
+                                            .id(("port-cat-chip", i))
+                                            .cursor_pointer()
+                                            .whitespace_nowrap()
+                                            .px(px(9.0))
+                                            .py(px(4.0))
+                                            .rounded(px(999.0))
+                                            .bg(if active { p.accent_soft } else { p.surface })
+                                            .border_1()
+                                            .border_color(if active { p.accent } else { p.border })
+                                            .text_size(px(11.0))
+                                            .text_color(if active {
+                                                p.accent_text
+                                            } else {
+                                                p.text_muted
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.runtime.port_filter = f;
+                                                cx.notify();
+                                            }))
+                                            .child(i18n_rt::port_chip_label(loc, f))
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(self.render_ports_export_actions(!list.is_empty(), cx))
+                                    .child(
+                                        self.render_ports_batch_release_button(&batch_targets, cx),
+                                    ),
+                            ),
                     )
-                    .child(self.render_ports_export_actions(!list.is_empty(), cx)),
+                    .child(self.render_ports_exposure_filter_bar(cx)),
             )
             .child(
                 div()
@@ -555,11 +580,7 @@ impl AppCycleView {
                                             .child(pt.process_name.clone()),
                                     )
                                     .child(badge(format!("PID {}", pt.pid), p.track, p.text_muted))
-                                    .child(badge(
-                                        pt.bind_addr.clone(),
-                                        p.surface_elevated,
-                                        p.text_subtle,
-                                    ))
+                                    .child(self.render_port_exposure_badge(pt))
                                     .when_some(pt.host_family_name.clone(), |d, host| {
                                         if host != pt.process_name {
                                             d.child(badge(
@@ -623,6 +644,7 @@ impl AppCycleView {
                             }))
                             .child(i18n_rt::btn_copy_addr(loc)),
                     )
+                    .child(self.render_port_lsof_button(pid_port_id, pt, cx))
                     .when_some(
                         self.render_port_open_button(pid_port_id, pt, cx),
                         |d, btn| d.child(btn),

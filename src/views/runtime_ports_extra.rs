@@ -1,21 +1,186 @@
-//! 本地端口雷达扩展操作：顶部 Markdown / JSON 导出栏与单行安全浏览器直达。
+//! 本地端口雷达扩展操作：暴露面快筛、语义徽章、`lsof` 复制、Markdown / JSON 导出与两段式批量释放。
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::process::copy_to_clipboard;
+use appcycle_core::runtime::ports_exposure::{
+    BatchPortTarget, PortExposure, PortExposureFilter, PortExposureSummary, classify_port_exposure,
+    filter_ports_by_exposure, format_port_lsof_command, summarize_port_exposures,
+};
 use appcycle_core::runtime::{
     ListeningPortItem, export_ports_json, format_ports_markdown, port_browser_url,
+    terminate_single_process,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
+use crate::theme::Palette;
+use crate::ui::badge;
+
+const BATCH_ARM_TIMEOUT: Duration = Duration::from_secs(5);
+
+static EXPOSURE_FILTER_STATE: AtomicU8 = AtomicU8::new(0);
+static BATCH_RELEASE_RUNNING: AtomicBool = AtomicBool::new(false);
+static BATCH_RELEASE_ARMED: LazyLock<Mutex<Option<(String, Instant)>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+fn lock_batch_arm() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
+    BATCH_RELEASE_ARMED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(super) fn current_exposure_filter() -> PortExposureFilter {
+    match EXPOSURE_FILTER_STATE.load(Ordering::Acquire) {
+        1 => PortExposureFilter::LanExposedOnly,
+        2 => PortExposureFilter::LoopbackOnly,
+        _ => PortExposureFilter::All,
+    }
+}
+
+fn set_exposure_filter(filter: PortExposureFilter) {
+    let raw = match filter {
+        PortExposureFilter::All => 0,
+        PortExposureFilter::LanExposedOnly => 1,
+        PortExposureFilter::LoopbackOnly => 2,
+    };
+    EXPOSURE_FILTER_STATE.store(raw, Ordering::Release);
+    *lock_batch_arm() = None;
+}
+
+fn batch_arm_key(filter: PortExposureFilter, target_count: usize) -> String {
+    format!("{filter:?}:{target_count}")
+}
+
+fn is_arm_active_at(slot: &Option<(String, Instant)>, key: &str, now: Instant) -> bool {
+    slot.as_ref().is_some_and(|(armed_key, armed_at)| {
+        armed_key == key && now.saturating_duration_since(*armed_at) < BATCH_ARM_TIMEOUT
+    })
+}
+
+fn is_currently_armed(key: &str) -> bool {
+    is_arm_active_at(&lock_batch_arm(), key, Instant::now())
+}
+
+fn arm_or_consume_batch_release(key: &str, now: Instant) -> bool {
+    let mut guard = lock_batch_arm();
+    if is_arm_active_at(&guard, key, now) {
+        *guard = None;
+        true
+    } else {
+        *guard = Some((key.to_string(), now));
+        false
+    }
+}
+
+fn clear_expired_batch_arm(key: &str, now: Instant) {
+    let mut guard = lock_batch_arm();
+    if let Some((armed_key, armed_at)) = guard.as_ref()
+        && armed_key == key
+        && now.saturating_duration_since(*armed_at) >= BATCH_ARM_TIMEOUT
+    {
+        *guard = None;
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BatchReleaseOutcome {
+    released: usize,
+    skipped: usize,
+    failed: usize,
+    first_err: Option<String>,
+}
+
+fn is_skip_error(err: &str) -> bool {
+    let lower = err.to_lowercase();
+    [
+        "reused",
+        "protected",
+        "another system user",
+        "复用",
+        "保护",
+        "其他系统用户",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+fn run_batch_release_targets(targets: Vec<BatchPortTarget>) -> BatchReleaseOutcome {
+    let mut out = BatchReleaseOutcome::default();
+    for target in targets {
+        if target.pid <= 1 || target.start_tvsec == 0 || target.exe_path.trim().is_empty() {
+            out.skipped += 1;
+            continue;
+        }
+        match terminate_single_process(
+            target.pid,
+            Some(target.start_tvsec),
+            &target.exe_path,
+            &target.process_name,
+            false,
+        ) {
+            Ok(()) => out.released += 1,
+            Err(e) if is_skip_error(&e) => out.skipped += 1,
+            Err(e) => {
+                out.failed += 1;
+                if out.first_err.is_none() {
+                    out.first_err = Some(e);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn format_batch_release_toast(out: &BatchReleaseOutcome, loc: Locale) -> String {
+    if out.released == 0
+        && out.failed > 0
+        && let Some(ref err) = out.first_err
+    {
+        return match loc {
+            Locale::ZhHans => format!("批量释放端口失败：{err}"),
+            Locale::En => format!("Batch port release failed: {err}"),
+        };
+    }
+    match loc {
+        Locale::ZhHans => format!(
+            "已优雅释放 {} 个监听进程（跳过 {} · 失败 {}）",
+            out.released, out.skipped, out.failed
+        ),
+        Locale::En => format!(
+            "Gracefully released {} listening processes (Skipped {} · Failed {})",
+            out.released, out.skipped, out.failed
+        ),
+    }
+}
+
+fn exposure_filter_chip_label(
+    filter: PortExposureFilter,
+    summary: &PortExposureSummary,
+    loc: Locale,
+) -> String {
+    match filter {
+        PortExposureFilter::All => pick_for(loc, "全部暴露面", "All").to_string(),
+        PortExposureFilter::LanExposedOnly => {
+            let n = summary.lan_exposed_count + summary.interface_bound_count;
+            format!("{} ({n})", pick_for(loc, "仅局域网暴露", "LAN Exposed"))
+        }
+        PortExposureFilter::LoopbackOnly => {
+            let n = summary.loopback_count;
+            format!("{} ({n})", pick_for(loc, "仅本机回环", "Loopback"))
+        }
+    }
+}
 
 fn is_safe_http_url(url: &str) -> bool {
     let rest = if let Some(r) = url.strip_prefix("http://") {
@@ -38,7 +203,8 @@ impl AppCycleView {
             .trim_start_matches(':')
             .to_lowercase();
         let cat = self.runtime.port_filter;
-        self.runtime
+        let base: Vec<&ListeningPortItem> = self
+            .runtime
             .snapshot
             .ports
             .iter()
@@ -61,7 +227,8 @@ impl AppCycleView {
                         .as_deref()
                         .is_some_and(|h| h.to_lowercase().contains(&q))
             })
-            .collect()
+            .collect();
+        filter_ports_by_exposure(&base, current_exposure_filter())
     }
 
     fn copy_ports_markdown_action(&mut self, cx: &mut Context<Self>) {
@@ -85,10 +252,10 @@ impl AppCycleView {
                 cx,
             ),
             Err(e) => self.set_toast(
-                match loc {
-                    Locale::ZhHans => format!("复制端口清单失败：{}", e),
-                    Locale::En => format!("Failed to copy ports report: {}", e),
-                },
+                format!(
+                    "{}{e}",
+                    pick_for(loc, "复制端口清单失败：", "Failed to copy ports report: ")
+                ),
                 cx,
             ),
         }
@@ -110,25 +277,22 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
-                match res {
+                let msg = match res {
                     Ok(path) => {
                         let disp = shorten_home(Path::new(&path));
-                        view.set_toast(
-                            match loc {
-                                Locale::ZhHans => format!("已导出端口清单至 {}", disp),
-                                Locale::En => format!("Exported ports report to {}", disp),
-                            },
-                            cx,
-                        );
+                        format!(
+                            "{}{disp}",
+                            pick_for(loc, "已导出端口清单至 ", "Exported ports report to ")
+                        )
                     }
-                    Err(e) => view.set_toast(
-                        match loc {
-                            Locale::ZhHans => format!("导出端口清单失败：{}", e),
-                            Locale::En => format!("Failed to export ports report: {}", e),
-                        },
-                        cx,
-                    ),
-                }
+                    Err(e) => {
+                        format!(
+                            "{}{e}",
+                            pick_for(loc, "导出端口清单失败：", "Failed to export ports report: ")
+                        )
+                    }
+                };
+                view.set_toast(msg, cx);
             });
         })
         .detach();
@@ -147,22 +311,234 @@ impl AppCycleView {
             );
             return;
         }
-        match Command::new("/usr/bin/open").arg(url).spawn() {
-            Ok(_) => self.set_toast(
-                match loc {
-                    Locale::ZhHans => format!("已在浏览器打开 {}", url),
-                    Locale::En => format!("Opened {} in browser", url),
-                },
-                cx,
+        let msg = match Command::new("/usr/bin/open").arg(url).spawn() {
+            Ok(_) => match loc {
+                Locale::ZhHans => format!("已在浏览器打开 {url}"),
+                Locale::En => format!("Opened {url} in browser"),
+            },
+            Err(e) => format!(
+                "{}{e}",
+                pick_for(loc, "打开浏览器失败：", "Failed to open browser: ")
             ),
-            Err(e) => self.set_toast(
-                match loc {
-                    Locale::ZhHans => format!("打开浏览器失败：{}", e),
-                    Locale::En => format!("Failed to open browser: {}", e),
-                },
-                cx,
-            ),
+        };
+        self.set_toast(msg, cx);
+    }
+
+    fn execute_batch_release_ports(
+        &mut self,
+        targets: Vec<BatchPortTarget>,
+        cx: &mut Context<Self>,
+    ) {
+        if targets.is_empty() || BATCH_RELEASE_RUNNING.swap(true, Ordering::AcqRel) {
+            return;
         }
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { run_batch_release_targets(targets) })
+                .await;
+
+            let _ = this.update(cx, |view, cx| {
+                BATCH_RELEASE_RUNNING.store(false, Ordering::Release);
+                let loc = current_locale();
+                view.set_toast(format_batch_release_toast(&outcome, loc), cx);
+                view.refresh_runtime_now(true, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn render_ports_exposure_filter_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let loc = current_locale();
+        let p = self.p();
+        let summary = summarize_port_exposures(&self.runtime.snapshot.ports);
+        let active_filter = current_exposure_filter();
+        let has_lan = summary.lan_exposed_count > 0;
+        let filters = [
+            PortExposureFilter::All,
+            PortExposureFilter::LanExposedOnly,
+            PortExposureFilter::LoopbackOnly,
+        ];
+
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .children(filters.into_iter().enumerate().map(|(i, f)| {
+                let active = active_filter == f;
+                let warn_pill = f == PortExposureFilter::LanExposedOnly && has_lan;
+                let (bg, border, fg) = if active {
+                    if warn_pill {
+                        (p.warning_soft, p.warning, p.warning)
+                    } else {
+                        (p.accent_soft, p.accent, p.accent_text)
+                    }
+                } else if warn_pill {
+                    (p.surface, p.warning, p.warning)
+                } else {
+                    (p.surface, p.border, p.text_muted)
+                };
+
+                div()
+                    .id(("port-exposure-chip", i))
+                    .cursor_pointer()
+                    .whitespace_nowrap()
+                    .px(px(9.0))
+                    .py(px(4.0))
+                    .rounded(px(999.0))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .when(warn_pill, |d| d.font_weight(FontWeight::MEDIUM))
+                    .text_size(px(11.0))
+                    .text_color(fg)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        set_exposure_filter(f);
+                        cx.notify();
+                    }))
+                    .child(exposure_filter_chip_label(f, &summary, loc))
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn render_ports_batch_release_button(
+        &self,
+        targets: &[BatchPortTarget],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let loc = current_locale();
+        let p = self.p();
+        let count = targets.len();
+        let running = BATCH_RELEASE_RUNNING.load(Ordering::Acquire);
+        let key = batch_arm_key(current_exposure_filter(), count);
+        let armed = !running && count > 0 && is_currently_armed(&key);
+        let enabled = !running && count > 0;
+        let targets_owned = targets.to_vec();
+
+        let label = if running {
+            pick_for(loc, "释放中…", "Releasing…").to_string()
+        } else if armed {
+            match loc {
+                Locale::ZhHans => format!("确认释放 {count} 个进程？"),
+                Locale::En => format!("Confirm Release {count}?"),
+            }
+        } else {
+            match loc {
+                Locale::ZhHans => format!("批量释放 ({count})"),
+                Locale::En => format!("Release ({count})"),
+            }
+        };
+
+        let (bg, border, fg) = if armed {
+            (p.danger, p.danger, rgb(0xffffff))
+        } else if enabled {
+            (p.warning_soft, p.warning, p.warning)
+        } else {
+            (p.surface, p.border, p.text_subtle)
+        };
+
+        div()
+            .id("ports-batch-release-btn")
+            .whitespace_nowrap()
+            .px(px(9.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .text_size(px(11.0))
+            .when(armed, |d| d.font_weight(FontWeight::MEDIUM))
+            .text_color(fg)
+            .when(!enabled, |d| d.opacity(0.45))
+            .when(enabled, |d| {
+                d.cursor_pointer()
+                    .hover(|s| {
+                        if armed {
+                            s.bg(p.danger).text_color(rgb(0xffffff))
+                        } else {
+                            s.bg(p.danger_soft)
+                                .border_color(p.danger)
+                                .text_color(p.danger)
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if arm_or_consume_batch_release(&key, Instant::now()) {
+                            this.execute_batch_release_ports(targets_owned.clone(), cx);
+                        } else {
+                            let expire_key = key.clone();
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor().timer(BATCH_ARM_TIMEOUT).await;
+                                clear_expired_batch_arm(&expire_key, Instant::now());
+                                let _ = this.update(cx, |_, cx| cx.notify());
+                            })
+                            .detach();
+                        }
+                    }))
+            })
+            .child(label)
+            .into_any_element()
+    }
+
+    pub(super) fn render_port_exposure_badge(&self, pt: &ListeningPortItem) -> AnyElement {
+        let loc = current_locale();
+        let p = self.p();
+        let (label, bg, fg) = match classify_port_exposure(&pt.bind_addr) {
+            PortExposure::LanExposed => (
+                format!("{} · {}", pick_for(loc, "局域网", "LAN"), pt.bind_addr),
+                p.warning_soft,
+                p.warning,
+            ),
+            PortExposure::InterfaceBound => (
+                format!("{} · {}", pick_for(loc, "网卡", "NIC"), pt.bind_addr),
+                p.accent_soft,
+                p.accent_text,
+            ),
+            PortExposure::Loopback => (pt.bind_addr.clone(), p.surface_elevated, p.text_subtle),
+        };
+        badge(label, bg, fg).into_any_element()
+    }
+
+    pub(super) fn render_port_lsof_button(
+        &self,
+        pid_port_id: usize,
+        pt: &ListeningPortItem,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.p();
+        let cmd = format_port_lsof_command(pt.port, pt.protocol);
+        div()
+            .id(("port-copy-lsof", pid_port_id))
+            .cursor_pointer()
+            .whitespace_nowrap()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border_strong)
+            .hover(|s| s.bg(p.surface_hover))
+            .text_size(px(11.0))
+            .text_color(p.text_muted)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let loc = current_locale();
+                let msg = match copy_to_clipboard(&cmd) {
+                    Ok(()) => format!(
+                        "{}{cmd}",
+                        pick_for(loc, "已复制排障命令：", "Copied lsof command: ")
+                    ),
+                    Err(e) => format!(
+                        "{}{e}",
+                        pick_for(loc, "复制命令失败：", "Failed to copy command: ")
+                    ),
+                };
+                this.set_toast(msg, cx);
+            }))
+            .child("lsof")
+            .into_any_element()
     }
 
     pub(super) fn render_ports_export_actions(
@@ -173,70 +549,64 @@ impl AppCycleView {
         let loc = current_locale();
         let p = self.p();
 
+        fn export_btn(
+            id: &'static str,
+            label: &'static str,
+            has_ports: bool,
+            p: Palette,
+        ) -> Stateful<Div> {
+            div()
+                .id(id)
+                .px(px(9.0))
+                .py(px(4.0))
+                .rounded(px(6.0))
+                .bg(p.surface)
+                .border_1()
+                .border_color(if has_ports { p.border_strong } else { p.border })
+                .text_size(px(11.0))
+                .text_color(if has_ports {
+                    p.text_muted
+                } else {
+                    p.text_subtle
+                })
+                .whitespace_nowrap()
+                .when(!has_ports, |d| d.opacity(0.45))
+                .when(has_ports, |d| {
+                    d.cursor_pointer().hover(|s| {
+                        s.bg(p.surface_hover)
+                            .border_color(p.accent)
+                            .text_color(p.text)
+                    })
+                })
+                .child(label)
+        }
+
         div()
             .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(6.0))
             .child(
-                div()
-                    .id("ports-copy-md-btn")
-                    .px(px(9.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
-                    .bg(p.surface)
-                    .border_1()
-                    .border_color(if has_ports { p.border_strong } else { p.border })
-                    .text_size(px(11.0))
-                    .text_color(if has_ports {
-                        p.text_muted
-                    } else {
-                        p.text_subtle
-                    })
-                    .whitespace_nowrap()
-                    .when(!has_ports, |d| d.opacity(0.45))
-                    .when(has_ports, |d| {
-                        d.cursor_pointer()
-                            .hover(|s| {
-                                s.bg(p.surface_hover)
-                                    .border_color(p.accent)
-                                    .text_color(p.text)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.copy_ports_markdown_action(cx);
-                            }))
-                    })
-                    .child(pick_for(loc, "复制 Markdown", "Copy MD")),
+                export_btn(
+                    "ports-copy-md-btn",
+                    pick_for(loc, "复制 Markdown", "Copy MD"),
+                    has_ports,
+                    p,
+                )
+                .when(has_ports, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.copy_ports_markdown_action(cx)))
+                }),
             )
             .child(
-                div()
-                    .id("ports-export-json-btn")
-                    .px(px(9.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
-                    .bg(p.surface)
-                    .border_1()
-                    .border_color(if has_ports { p.border_strong } else { p.border })
-                    .text_size(px(11.0))
-                    .text_color(if has_ports {
-                        p.text_muted
-                    } else {
-                        p.text_subtle
-                    })
-                    .whitespace_nowrap()
-                    .when(!has_ports, |d| d.opacity(0.45))
-                    .when(has_ports, |d| {
-                        d.cursor_pointer()
-                            .hover(|s| {
-                                s.bg(p.surface_hover)
-                                    .border_color(p.accent)
-                                    .text_color(p.text)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.export_ports_json_action(cx);
-                            }))
-                    })
-                    .child(pick_for(loc, "导出 JSON", "Export JSON")),
+                export_btn(
+                    "ports-export-json-btn",
+                    pick_for(loc, "导出 JSON", "Export JSON"),
+                    has_ports,
+                    p,
+                )
+                .when(has_ports, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.export_ports_json_action(cx)))
+                }),
             )
             .into_any_element()
     }
@@ -278,7 +648,7 @@ impl AppCycleView {
 
 #[cfg(test)]
 mod tests {
-    use super::is_safe_http_url;
+    use super::*;
 
     #[test]
     fn safe_http_url_accepts_http_https_and_rejects_injection() {
@@ -292,5 +662,117 @@ mod tests {
         assert!(!is_safe_http_url("javascript:alert(1)"));
         assert!(!is_safe_http_url("http://localhost:3000\nopen"));
         assert!(!is_safe_http_url("http://localhost:3000 --flag"));
+    }
+
+    #[test]
+    fn batch_release_arm_expires_after_five_seconds_and_resets_on_filter_change() {
+        let t0 = Instant::now();
+        let key = batch_arm_key(PortExposureFilter::LanExposedOnly, 3);
+        let mut slot: Option<(String, Instant)> = None;
+
+        assert!(!is_arm_active_at(&slot, &key, t0));
+        slot = Some((key.clone(), t0));
+        assert!(is_arm_active_at(&slot, &key, t0 + Duration::from_secs(4)));
+        assert!(!is_arm_active_at(&slot, &key, t0 + Duration::from_secs(5)));
+        assert!(!is_arm_active_at(
+            &slot,
+            &batch_arm_key(PortExposureFilter::All, 3),
+            t0 + Duration::from_secs(1)
+        ));
+
+        set_exposure_filter(PortExposureFilter::All);
+        assert!(!arm_or_consume_batch_release(&key, t0));
+        assert!(arm_or_consume_batch_release(
+            &key,
+            t0 + Duration::from_secs(2)
+        ));
+        assert!(!arm_or_consume_batch_release(
+            &key,
+            t0 + Duration::from_secs(3)
+        ));
+
+        set_exposure_filter(PortExposureFilter::LoopbackOnly);
+        assert_eq!(current_exposure_filter(), PortExposureFilter::LoopbackOnly);
+        assert!(!is_currently_armed(&key));
+        set_exposure_filter(PortExposureFilter::All);
+    }
+
+    #[test]
+    fn batch_release_skips_invalid_targets_and_formats_bilingual_toast() {
+        let mk = |pid: u32, start_tvsec: u64, exe: &str, name: &str| BatchPortTarget {
+            pid,
+            start_tvsec,
+            exe_path: exe.to_string(),
+            process_name: name.to_string(),
+            ports: vec![3000],
+        };
+        let out = run_batch_release_targets(vec![
+            mk(1, 100, "/sbin/launchd", "launchd"),
+            mk(500, 0, "/usr/local/bin/node", "node"),
+            mk(501, 100, "   ", "vite"),
+        ]);
+        assert_eq!(
+            out,
+            BatchReleaseOutcome {
+                released: 0,
+                skipped: 3,
+                failed: 0,
+                first_err: None,
+            }
+        );
+
+        let ok_out = BatchReleaseOutcome {
+            released: 2,
+            skipped: 1,
+            failed: 0,
+            first_err: None,
+        };
+        assert!(format_batch_release_toast(&ok_out, Locale::ZhHans).contains("2 个监听进程"));
+        assert!(
+            format_batch_release_toast(&ok_out, Locale::En)
+                .contains("Gracefully released 2 listening processes")
+        );
+
+        let err_out = BatchReleaseOutcome {
+            released: 0,
+            skipped: 0,
+            failed: 1,
+            first_err: Some("permission denied".to_string()),
+        };
+        assert!(format_batch_release_toast(&err_out, Locale::ZhHans).contains("permission denied"));
+    }
+
+    #[test]
+    fn exposure_filter_chip_labels_align_bilingually() {
+        let summary = PortExposureSummary {
+            total: 5,
+            loopback_count: 2,
+            lan_exposed_count: 2,
+            interface_bound_count: 1,
+            releasable_process_count: 3,
+        };
+        let cases = [
+            (PortExposureFilter::All, Locale::ZhHans, "全部暴露面"),
+            (PortExposureFilter::All, Locale::En, "All"),
+            (
+                PortExposureFilter::LanExposedOnly,
+                Locale::ZhHans,
+                "仅局域网暴露 (3)",
+            ),
+            (
+                PortExposureFilter::LanExposedOnly,
+                Locale::En,
+                "LAN Exposed (3)",
+            ),
+            (
+                PortExposureFilter::LoopbackOnly,
+                Locale::ZhHans,
+                "仅本机回环 (2)",
+            ),
+            (PortExposureFilter::LoopbackOnly, Locale::En, "Loopback (2)"),
+        ];
+        for (filter, loc, expected) in cases {
+            assert_eq!(exposure_filter_chip_label(filter, &summary, loc), expected);
+        }
     }
 }
