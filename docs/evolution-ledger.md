@@ -69,6 +69,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "project-purge-modern-ecosystems-filter-01",
+      "slug": "project-purge-modern-ecosystems-filter",
+      "title": "开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选",
+      "commit_sha": "db6016538c98bd51a4f103ab9099bd1fa3ef02e5",
+      "gate": "guards+check.sh",
+      "duration": "218.1s",
+      "touches_ui": true,
+      "summary": "完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数；在 src/views/roadmap_state.rs 与 src/views/purge_view.rs 实现按类型筛选芯片（含占用聚合）、当前视图「全选当前 / 清空勾选」与中英双语文案，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "blacklist": [],
@@ -90,7 +103,9 @@
     "[UI QA #1] history_en_light (--nav history --lang en): 英文界面下历史记录相对时间仍显示中文 '今天 15:41'，建议后续统一按当前语言格式化相对时间。",
     "[brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。",
     "[brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。",
-    "[brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains(\"AppCycle\")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。"
+    "[brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains(\"AppCycle\")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。",
+    "[project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 \"AppCycle\" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。",
+    "[project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。"
   ],
   "rounds": [
     {
@@ -103,7 +118,7 @@
     }
   ],
   "cleanup_batches_done": 0,
-  "ui_since_last_qa": 1,
+  "ui_since_last_qa": 2,
   "pending_round_items": [
     {
       "id": "default-apps-batch-export-01",
@@ -130,6 +145,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "project-purge-modern-ecosystems-filter-01",
+      "slug": "project-purge-modern-ecosystems-filter",
+      "title": "开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选",
+      "commit_sha": "db6016538c98bd51a4f103ab9099bd1fa3ef02e5",
+      "gate": "guards+check.sh",
+      "duration": "218.1s",
+      "touches_ui": true,
+      "summary": "完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数；在 src/views/roadmap_state.rs 与 src/views/purge_view.rs 实现按类型筛选芯片（含占用聚合）、当前视图「全选当前 / 清空勾选」与中英双语文案，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ],
   "recent_ui_tickets": [
@@ -145,6 +173,19 @@
       "ui_qa_views": [
         "--nav discover"
       ]
+    },
+    {
+      "id": "project-purge-modern-ecosystems-filter-01",
+      "slug": "project-purge-modern-ecosystems-filter",
+      "title": "开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选",
+      "commit_sha": "db6016538c98bd51a4f103ab9099bd1fa3ef02e5",
+      "gate": "guards+check.sh",
+      "duration": "218.1s",
+      "touches_ui": true,
+      "summary": "完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数；在 src/views/roadmap_state.rs 与 src/views/purge_view.rs 实现按类型筛选芯片（含占用聚合）、当前视图「全选当前 / 清空勾选」与中英双语文案，并导出已校验的隔离 bundle。",
+      "ui_qa_views": [
+        "--nav cleanup"
+      ]
     }
   ]
 }
@@ -155,10 +196,10 @@ LEDGER_STATE_END -->
 - **基准分支**：`dev`
 - **启动时间**：`2026-12-31T20:18:17+08:00`
 - **最近完成轮次**：`1`
-- **已交付项数**：`5`
+- **已交付项数**：`6`
 - **已剥离黑名单项数**：`0`
 - **延迟视觉验收队列数**：`0`
-- **待收官清零挂账数**：`17`
+- **待收官清零挂账数**：`19`
 
 ## 已交付的功能
 | # | ID | 标题 | Commit | 门禁 | 耗时 | 说明 |
@@ -168,6 +209,7 @@ LEDGER_STATE_END -->
 | 3 | `system-doctor-cli-01` | 全机健康体检引擎与 `appcycle doctor` CLI | `a8c5b5e8` | guards+check.sh | 694.9s | 已完成单票 `system-doctor-cli-01`：在 `crates/appcycle-core/src/doctor.rs` 实现确定性全机健康评分与诊断引擎（`evaluate_doctor_report`、`run_system_doctor`、`render_doctor_markdown`），并在 `src/cli_doctor.rs`、`src/cli.rs` 与 `src/i |
 | 4 | `default-apps-batch-export-01` | 默认应用开发者类型扩展、一键批量设编辑器与方案导出 | `31931e43` | guards+check.sh | 242.0s | 完成单票 default-apps-batch-export-01：在 crates/appcycle-core/src/default_apps.rs 新增 yaml/xml/csv/shell/html/svg 6 个开发者与媒体 UTI 槽位及双语标签，实现 is_code_text_slot、common_code_editor_candidates、BatchDefaultResult/ |
 | 5 | `brew-hub-brewfile-uses-01` | Homebrew 控制台一键导出 Brewfile 与反向依赖洞察 | `e0d6402c` | guards+check.sh | 387.9s | 已完成单票 brew-hub-brewfile-uses-01：在 crates/appcycle-core/src/brew_manage.rs 实现确定性 Brewfile 生成 (format_brewfile_from_inventory)、0o600 原子导出 (export_brewfile_to_dir / export_brewfile_to_downloads) 与 Formul |
+| 6 | `project-purge-modern-ecosystems-filter-01` | 开发者项目清理升级：SwiftPM / 现代前端 / Flutter / Zig 产物识别与按类型筛选全选 | `db601653` | guards+check.sh | 218.1s | 完成单票 project-purge-modern-ecosystems-filter-01：在 crates/appcycle-core/src/project_purge.rs 新增 SwiftBuild、ModernWebCache、DartTool、ZigBuild 识别与清单校验及 summarize_purge_by_kind / filter_purge_artifacts 纯函数； |
 
 ## CLOSING_CLEANUP_QUEUE（待整理波/收官清零挂账）
 1. [history-audit-export-01] appcycle-core 全量单测中有 1 条既有用例 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof 在隔离 worktree（路径不含 "AppCycle"）下断言 cwd.contains("AppCycle") 失败，需合入主仓后在主仓跑全量检查复核。
@@ -187,6 +229,8 @@ LEDGER_STATE_END -->
 15. [brew-hub-brewfile-uses-01] 合并主仓后需在热缓存上执行 Zero-Hijack `--nav discover`（中英文深浅色）视觉快检，确认 Homebrew 控制台顶部操作栏（5 按钮）与 Leaves 行尾“反查依赖”按钮的窄窗换行与排版效果。
 16. [brew-hub-brewfile-uses-01] `AutoDeps` 列表当前无行尾操作按钮，本次按规格仅在 `render_removable`（Leaves）接入“反查依赖 / Used By”；后续如需要可评估为 `AutoDeps` 也开放只读反查依赖按钮。
 17. [brew-hub-brewfile-uses-01] 在隔离 worktree 路径运行全量 `cargo test --locked -p appcycle-core` 时，原有测试 `tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof` 因断言 `cwd.contains("AppCycle")` 出现 1 项与本票无关的目录名失败（其余 249 项全部通过）；合并回主仓 `AppCycle` 目录后可复验全绿。
+18. [project-purge-modern-ecosystems-filter-01] 全量运行 cargo test --locked -p appcycle-core 时，既有测试 tests_runtime::native_socket_scanner_detects_tcp_listener_and_cwd_without_lsof (crates/appcycle-core/src/tests_runtime.rs:116) 因隔离 worktree 目录名不含 "AppCycle" 而失败（252 passed, 1 failed）；本票相关定向测试 3 项全绿。
+19. [project-purge-modern-ecosystems-filter-01] 按隔离工人契约未在分支内打包或运行 peekaboo；合入主仓后需执行 --nav cleanup 中英文深浅色模式 Zero-Hijack 视觉验收。
 
 ## 已剥离黑名单
 （暂无）
