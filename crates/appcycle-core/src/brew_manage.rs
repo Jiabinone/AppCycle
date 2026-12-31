@@ -16,6 +16,8 @@ pub mod diagnostics;
 pub mod doctor;
 #[path = "brew_manage/pin_info.rs"]
 pub mod pin_info;
+#[path = "brew_manage/tap_cleanup.rs"]
+pub mod tap_cleanup;
 
 pub use diagnostics::{
     BrewServiceDiagnostics, DEFAULT_LOG_TAIL_BYTES, DEFAULT_LOG_TAIL_LINES, ParsedServicePlist,
@@ -26,6 +28,10 @@ pub use pin_info::{
     BrewPackageInfo, format_brew_package_info_markdown, inspect_brew_package_info,
     is_formula_pinned, parse_brew_info_v2_json, parse_pinned_formulas, pin_brew_formula,
     unpin_brew_formula,
+};
+pub use tap_cleanup::{
+    BrewCleanupPreview, is_core_official_tap, is_valid_brew_tap_name, parse_brew_cleanup_dry_run,
+    preview_brew_cleanup, tap_github_url, untap_brew_repo,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,49 +379,12 @@ pub fn uninstall_brew_package(name: &str, is_cask: bool) -> Result<String, Strin
 
 /// 判断是否为 Homebrew 官方核心 Tap（禁止在界面中误移出）。
 pub fn is_protected_core_tap(tap: &str) -> bool {
-    matches!(
-        tap.trim().to_ascii_lowercase().as_str(),
-        "homebrew/core"
-            | "homebrew/cask"
-            | "homebrew/services"
-            | "homebrew/bundle"
-            | "homebrew/command-not-found"
-    )
+    is_core_official_tap(tap)
 }
 
-/// 严格校验 Tap 仓库名格式（必须为 `owner/repo` 双段合法包名）。
+/// 严格校验 Tap 仓库名格式（必须为 `owner/repo` 双段合法名称）。
 pub fn is_valid_tap_name(tap: &str) -> bool {
-    let mut parts = tap.split('/');
-    let (Some(owner), Some(repo), None) = (parts.next(), parts.next(), parts.next()) else {
-        return false;
-    };
-    !owner.is_empty()
-        && !repo.is_empty()
-        && is_valid_brew_package_name(owner)
-        && is_valid_brew_package_name(repo)
-}
-
-/// 安全移出指定 Homebrew 第三方 Tap（`brew untap -- <tap>`，不加 `--force` 避免连带误删仍在使用的已装软件）。
-pub fn untap_brew_repo(tap: &str) -> Result<String, String> {
-    if !is_valid_tap_name(tap) {
-        return Err(match crate::i18n::current_locale() {
-            crate::i18n::Locale::ZhHans => format!("非法的 Homebrew Tap 名称：{}", tap),
-            crate::i18n::Locale::En => format!("Invalid Homebrew tap name: {}", tap),
-        });
-    }
-    if is_protected_core_tap(tap) {
-        return Err(match crate::i18n::current_locale() {
-            crate::i18n::Locale::ZhHans => format!("{} 为 Homebrew 核心仓库，已保护禁止移出", tap),
-            crate::i18n::Locale::En => {
-                format!("{} is a core Homebrew tap and cannot be untapped", tap)
-            }
-        });
-    }
-    let ok = match crate::i18n::current_locale() {
-        crate::i18n::Locale::ZhHans => format!("已移出 Homebrew Tap {}", tap),
-        crate::i18n::Locale::En => format!("Untapped Homebrew repo {}", tap),
-    };
-    run_brew_mutation("Brew", &["untap", "--", tap], &ok)
+    is_valid_brew_tap_name(tap)
 }
 
 fn sorted_valid_entries<F>(items: &[String], accept: F) -> Vec<String>

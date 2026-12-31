@@ -131,8 +131,8 @@ pub fn btn_clean_orphans(loc: Locale, count: usize) -> String {
 
 pub fn btn_clean_cache(loc: Locale, cache_str: &str) -> String {
     match loc {
-        Locale::ZhHans => format!("清理缓存 ({})", cache_str),
-        Locale::En => format!("Clean Cache ({})", cache_str),
+        Locale::ZhHans => format!("预览清理 ({})", cache_str),
+        Locale::En => format!("Preview Cleanup ({})", cache_str),
     }
 }
 

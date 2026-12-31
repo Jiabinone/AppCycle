@@ -275,9 +275,6 @@ pub(crate) enum PendingRoadmapConfirm {
         name: String,
         is_cask: bool,
     },
-    BrewUntap {
-        tap: String,
-    },
     ResetAllTcc {
         app_name: String,
         bundle_id: String,

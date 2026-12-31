@@ -532,9 +532,6 @@ impl AppCycleView {
                                             } => {
                                                 this.trigger_brew_uninstall(name, is_cask, cx);
                                             }
-                                            PendingRoadmapConfirm::BrewUntap { tap } => {
-                                                this.trigger_brew_untap(tap, cx);
-                                            }
                                             PendingRoadmapConfirm::ResetAllTcc {
                                                 bundle_id,
                                                 ..

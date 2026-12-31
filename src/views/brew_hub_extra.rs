@@ -1,7 +1,7 @@
 use appcycle_core::HistoryKind;
 use appcycle_core::brew_manage::{
     BrewInventory, export_brewfile_to_downloads, format_brewfile_from_inventory,
-    inspect_brew_reverse_deps, is_protected_core_tap, untap_brew_repo,
+    inspect_brew_reverse_deps,
 };
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
@@ -14,129 +14,10 @@ use gpui::{
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
-use crate::ui::{badge, card};
-use crate::views::roadmap_state::{BrewHubFilter, PendingRoadmapConfirm};
+use crate::ui::card;
+use crate::views::roadmap_state::BrewHubFilter;
 
 impl AppCycleView {
-    pub(crate) fn trigger_brew_untap(&mut self, tap: String, cx: &mut Context<Self>) {
-        if self.roadmap.brew_hub.busy_msg.is_some() {
-            return;
-        }
-        self.roadmap.brew_hub.busy_msg = Some(i18n::busy_untap(current_locale(), &tap));
-        self.roadmap.console_open = true;
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { untap_brew_repo(&tap) })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                let loc = current_locale();
-                view.roadmap.brew_hub.busy_msg = None;
-                match res {
-                    Ok(msg) => {
-                        view.push_history(
-                            HistoryKind::Config,
-                            msg.clone(),
-                            i18n::tab_brew_console(loc).into(),
-                            None,
-                        );
-                        view.set_toast(msg, cx);
-                        view.refresh_brew_hub(cx);
-                    }
-                    Err(e) => view.set_toast(i18n::toast_untap_failed(loc, &e), cx),
-                }
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn render_brew_taps_rows(
-        &self,
-        taps: &[&String],
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let p = self.p();
-        let loc = current_locale();
-        taps.iter()
-            .enumerate()
-            .map(|(i, tap)| {
-                let tap_str = (*tap).clone();
-                let protected = is_protected_core_tap(&tap_str);
-                div()
-                    .id(("brew-tap", i))
-                    .flex_shrink_0()
-                    .px(px(12.0))
-                    .py(px(8.0))
-                    .rounded(px(8.0))
-                    .bg(p.surface)
-                    .border_1()
-                    .border_color(p.border)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(if protected {
-                                badge(
-                                    pick_for(loc, "官方核心 Tap", "Core Tap"),
-                                    p.surface_elevated,
-                                    p.text_muted,
-                                )
-                            } else {
-                                badge(
-                                    pick_for(loc, "第三方 Tap", "3rd-Party Tap"),
-                                    p.warning_soft,
-                                    p.warning,
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(p.text)
-                                    .child(tap_str.clone()),
-                            ),
-                    )
-                    .child(if protected {
-                        badge(
-                            pick_for(loc, "受保护", "Protected"),
-                            p.surface_elevated,
-                            p.text_subtle,
-                        )
-                        .into_any_element()
-                    } else {
-                        div()
-                            .id(("brew-tap-rm", i))
-                            .cursor_pointer()
-                            .px(px(8.0))
-                            .py(px(3.0))
-                            .rounded(px(6.0))
-                            .bg(p.danger_soft)
-                            .text_size(px(11.0))
-                            .text_color(p.danger)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.roadmap.brew_hub.busy_msg.is_some() {
-                                    this.set_toast(i18n::toast_task_busy(current_locale()), cx);
-                                    return;
-                                }
-                                this.roadmap.pending_confirm =
-                                    Some(PendingRoadmapConfirm::BrewUntap {
-                                        tap: tap_str.clone(),
-                                    });
-                                cx.notify();
-                            }))
-                            .child(pick_for(loc, "移出", "Untap"))
-                            .into_any_element()
-                    })
-                    .into_any_element()
-            })
-            .collect()
-    }
-
     pub(crate) fn render_brew_hub_empty_state(
         &self,
         kw: &str,

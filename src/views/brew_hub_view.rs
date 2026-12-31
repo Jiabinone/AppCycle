@@ -19,6 +19,8 @@ mod doctor_ui;
 mod pin_info;
 #[path = "brew_hub_view/service_logs.rs"]
 mod service_logs;
+#[path = "brew_hub_view/tap_cleanup.rs"]
+mod tap_cleanup;
 
 impl AppCycleView {
     pub(crate) fn render_discover_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -577,7 +579,7 @@ impl AppCycleView {
                         .into_any_element()
                 })
                 .collect::<Vec<_>>(),
-            BrewHubFilter::Taps => self.render_brew_taps_rows(&filtered_taps, cx),
+            BrewHubFilter::Taps => self.render_brew_taps_rows_managed(&filtered_taps, cx),
         };
 
         let filter_counts = [
@@ -598,6 +600,8 @@ impl AppCycleView {
         let export_actions = self.render_brewfile_export_actions(inv, cx);
         let doctor_btn = self.render_brew_doctor_button(cx);
         let doctor_card = self.render_brew_doctor_card(cx);
+        let cleanup_preview_btn = self.render_brew_cleanup_preview_button(&cache_str, cx);
+        let cleanup_preview_card = self.render_brew_cleanup_preview_card(cx);
         let search_box = self.render_brew_hub_search_box(cx);
         let filter_pill = |id: &'static str, f: BrewHubFilter, label: String| {
             let active = hub.filter == f;
@@ -711,23 +715,7 @@ impl AppCycleView {
                                     }))
                                     .child(i18n::btn_clean_orphans(loc, ar_count)),
                             )
-                            .child(
-                                div()
-                                    .id("btn-brew-cleanup")
-                                    .cursor_pointer()
-                                    .px(px(10.0))
-                                    .py(px(6.0))
-                                    .rounded(px(8.0))
-                                    .bg(p.surface_elevated)
-                                    .border_1()
-                                    .border_color(p.border_strong)
-                                    .text_size(px(11.0))
-                                    .text_color(p.text)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.trigger_brew_cleanup(cx);
-                                    }))
-                                    .child(i18n::btn_clean_cache(loc, &cache_str)),
-                            )
+                            .child(cleanup_preview_btn)
                             .child(
                                 div()
                                     .id("btn-brew-refresh")
@@ -775,6 +763,7 @@ impl AppCycleView {
                     .child(search_box),
             )
             .children(doctor_card)
+            .children(cleanup_preview_card)
             .children(self.render_brew_info_inspector_card(cx))
             .child(
                 div()

@@ -583,21 +583,6 @@ pub fn confirm_modal_copy(
             };
             (title, desc, pick_for(loc, "确认卸载", "Uninstall"), true)
         }
-        PendingRoadmapConfirm::BrewUntap { tap } => {
-            let title = match loc {
-                Locale::ZhHans => format!("确认移出 Homebrew Tap 源 {tap}？"),
-                Locale::En => format!("Untap Homebrew repository {tap}?"),
-            };
-            let desc = match loc {
-                Locale::ZhHans => format!(
-                    "将执行 `brew untap -- {tap}` 移出该第三方仓库（不加 `--force`，若仍有活跃已装软件依赖该 Tap，Homebrew 会自动阻止移出）。"
-                ),
-                Locale::En => format!(
-                    "Will run `brew untap -- {tap}` without `--force`. Homebrew will block removal if installed packages still depend on it."
-                ),
-            };
-            (title, desc, pick_for(loc, "确认移出 Tap", "Untap"), true)
-        }
         PendingRoadmapConfirm::ResetAllTcc {
             app_name,
             bundle_id,
