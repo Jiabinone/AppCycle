@@ -30,7 +30,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      按名称或 Bundle ID 精确查询回滚快照，--latest 每款应用只显示最新一份
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
-  appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
+  appcycle defaults [--query <target>] [--json]
+                                     查看常用默认应用，或查询扩展名、UTI、协议的默认应用与候选（如 .rs、public.json、ssh://）
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
   appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
                                      查看统一内存压力、应用家族内存排行、孤儿进程或休眠拦截断言
@@ -85,7 +86,8 @@ Usage:
                                      Match rollback snapshots by exact name or bundle ID. --latest shows the newest snapshot per app.
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
-  appcycle defaults [--json]         Show default handlers for common file types and URL schemes
+  appcycle defaults [--query <target>] [--json]
+                                     List default apps or query handlers for an extension, UTI or scheme (e.g. .rs, public.json, ssh://)
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
   appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
                                      Inspect memory pressure, app families, orphans, or sleep blockers

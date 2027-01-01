@@ -3,7 +3,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use appcycle_core::adopt::find_adoptable_casks;
-use appcycle_core::default_apps::scan_default_app_slots;
 use appcycle_core::homebrew::export_apps_json;
 use appcycle_core::icon::run_isolated_icon_extract_worker;
 use appcycle_core::migration::build_migration_preview;
@@ -21,6 +20,8 @@ mod cli_apps;
 mod cli_brew;
 #[path = "cli_clean.rs"]
 mod cli_clean;
+#[path = "cli_defaults.rs"]
+mod cli_defaults;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
 #[path = "cli_extensions.rs"]
@@ -426,26 +427,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
             Some(ExitCode::SUCCESS)
         }
-        "defaults" => {
-            if let Err(e) = validate_json_only(rest, first) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let settings = AppSettings::load();
-            let snap = scan_local_full(&settings);
-            let slots = scan_default_app_slots(&snap.apps);
-            if as_json {
-                return Some(print_json(serialize_pretty_json(&slots)));
-            }
-            for s in slots {
-                cli_some_println!(
-                    "  - {:<24} -> {}",
-                    s.label,
-                    sanitize_terminal_text(&s.current_app_name)
-                );
-            }
-            Some(ExitCode::SUCCESS)
-        }
+        "defaults" => Some(cli_defaults::run_cli_defaults(rest, as_json)),
         "ps" => Some(crate::cli_runtime::run_cli_ps(rest, as_json)),
         "apps" => Some(cli_apps::run_apps_cli(rest)),
         "ports" => Some(crate::cli_runtime::run_cli_ports(rest, as_json)),
@@ -536,7 +518,7 @@ mod tests {
         assert!(validate_json_only(&[], "scan").is_ok());
         assert!(validate_json_only(&vec_s(&["--json"]), "scan").is_ok());
         assert!(validate_json_only(&vec_s(&["/tmp", "--json"]), "scan").is_err());
-        assert!(validate_json_only(&vec_s(&["--json", "Demo"]), "defaults").is_err());
+        assert!(validate_json_only(&vec_s(&["--json", "Demo"]), "adopt").is_err());
     }
 
     #[test]
@@ -596,6 +578,7 @@ mod tests {
             assert!(en.contains(cmd), "en help missing {}", cmd);
         }
         for flag in [
+            "defaults [--query <target>]",
             "--latest",
             "extensions [--orphans] [--search <query>]",
             "--reclaimed",
