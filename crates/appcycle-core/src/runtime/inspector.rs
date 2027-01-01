@@ -218,6 +218,63 @@ pub fn inspect_process_detail(
         })
 }
 
+fn sensitive_key(name: &str) -> bool {
+    let key = name.trim_matches(['"', '\'', '-']);
+    let tail = key.rsplit(['-', '.']).next().unwrap_or_default();
+    matches!(
+        tail,
+        "password"
+            | "passwd"
+            | "passphrase"
+            | "secret"
+            | "token"
+            | "authorization"
+            | "cookie"
+            | "apikey"
+            | "clientsecret"
+            | "accesstoken"
+            | "refreshtoken"
+    ) || key == "api-key"
+        || key.ends_with("-api-key")
+        || key.ends_with("-access-key-id")
+        || key.ends_with("-secret-access-key")
+}
+
+/// ps 展示的命令行不保留可靠的参数边界，命中敏感字段时整行省略，避免泄露多词值。
+fn contains_sensitive_arguments(command: &str) -> bool {
+    let normalized = command.to_ascii_lowercase().replace('_', "-");
+    let mut user_option = false;
+    normalized.split_whitespace().any(|word| {
+        let token = word.trim_matches(['"', '\'']);
+        let user_value = user_option
+            || token.starts_with("-u")
+            || token.starts_with("--user=")
+            || token.starts_with("--proxy-user=");
+        if user_value && token.contains(':') {
+            return true;
+        }
+        user_option = matches!(token, "-u" | "--user" | "--proxy-user");
+        if let Some((_, url)) = word.split_once("://")
+            && url
+                .split(['/', '?', '#'])
+                .next()
+                .is_some_and(|host| host.contains('@'))
+        {
+            return true;
+        }
+        if token.starts_with('-') && sensitive_key(token) {
+            return true;
+        }
+        let token = token.strip_prefix("-h").unwrap_or(token);
+        // 支持环境变量赋值、嵌套标头和 URL 查询参数。
+        token.split(['?', '&', ';', ',', '{']).any(|field| {
+            field
+                .rsplit_once(['=', ':'])
+                .is_some_and(|(names, _)| names.split(['=', ':']).any(sensitive_key))
+        })
+    })
+}
+
 /// 生成中英双语进程检视详情 Markdown（用于一键复制排障信息）。
 pub fn format_process_inspect_markdown(detail: &ProcessInspectDetail, loc: Locale) -> String {
     let exe_disp = if detail.exe_path.trim().is_empty() {
@@ -232,7 +289,7 @@ pub fn format_process_inspect_markdown(detail: &ProcessInspectDetail, loc: Local
     };
     let user_disp = sanitize_terminal_text(detail.user.trim());
     let elapsed_disp = sanitize_terminal_text(detail.elapsed.trim());
-    let cmd_disp = sanitize_terminal_text(detail.command_line.trim()).replace("```", "` ` `");
+    let command = sanitize_terminal_text(detail.command_line.trim());
 
     let mut out = String::with_capacity(512);
     let _ = writeln!(
@@ -261,12 +318,20 @@ pub fn format_process_inspect_markdown(detail: &ProcessInspectDetail, loc: Local
         pick_for(loc, "工作目录 (CWD)", "Working Dir (CWD)"),
         cwd_disp
     );
-    let _ = writeln!(
-        out,
-        "- {}:\n```sh\n{}\n```",
-        pick_for(loc, "完整命令行", "Command Line"),
-        cmd_disp
-    );
+    if contains_sensitive_arguments(&command) {
+        out.push_str(pick_for(
+            loc,
+            "- 命令行已隐藏，可能包含敏感参数。\n",
+            "- Command line omitted because it may contain sensitive arguments.\n",
+        ));
+    } else {
+        let _ = writeln!(
+            out,
+            "- {}:\n```sh\n{}\n```",
+            pick_for(loc, "完整命令行", "Command Line"),
+            command.replace("```", "` ` `")
+        );
+    }
     out
 }
 
@@ -562,6 +627,54 @@ mod tests {
         assert!(en.contains("~/workspace/appcycle"));
         assert!(en.contains("node --max-old-space-size=4096 server.js --port 3000"));
         assert!(en.contains("Working Dir") || en.contains("Command"));
+    }
+
+    #[test]
+    fn shared_report_omits_sensitive_commands_without_changing_local_details() {
+        for command in [
+            "serve --TOKEN=example-value",
+            "serve --password 'example-value with spaces'",
+            "serve --api_key example-value",
+            "env SERVICE_CLIENT_SECRET=example-value serve",
+            "curl -H 'Authorization: Bearer example-value'",
+            "curl -HAuthorization:Basic example-value",
+            "curl -u demo:example-value",
+            "curl --user=demo:example-value",
+            "curl --proxy-user=demo:example-value",
+            "curl --header=X-API-Key:example-value",
+            "curl --cookie session=example-value",
+            "sync https://user:example-value@example.invalid/path",
+            "sync https://example.invalid/?q=one&access_token=example-value",
+            "serve --pass\x1b[31mword=example-value",
+        ] {
+            let detail = ProcessInspectDetail {
+                pid: 321,
+                ppid: 123,
+                user: "alice".into(),
+                elapsed: "01:00".into(),
+                exe_path: "/opt/demo".into(),
+                cwd: "~/workspace".into(),
+                command_line: command.into(),
+            };
+            for loc in [Locale::En, Locale::ZhHans] {
+                let md = format_process_inspect_markdown(&detail, loc);
+                assert!(md.contains("321") && md.contains("~/workspace"));
+                assert!(!md.contains("example-value"));
+                assert!(!md.contains("with spaces"));
+                assert!(!md.contains("```sh"));
+                assert!(md.contains(pick_for(loc, "已隐藏", "omitted")));
+            }
+            assert_eq!(detail.command_line, command);
+        }
+    }
+
+    #[test]
+    fn ordinary_debug_options_and_url_paths_remain_shareable() {
+        let command = "node --tokenizer=model --token-count 16 https://example.invalid/@dev";
+        let line = format!("123 alice 01:00 {command}");
+        let detail = parse_ps_inspect_line(321, &line, "/opt/node".into(), String::new())
+            .expect("process details");
+        assert!(format_process_inspect_markdown(&detail, Locale::En).contains(command));
     }
 
     #[test]
