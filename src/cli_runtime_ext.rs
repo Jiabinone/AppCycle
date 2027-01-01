@@ -245,6 +245,23 @@ fn format_batch_release_json(items: &[BatchReleaseOutcomeItem]) -> Result<String
     Ok(format!("[\n{}\n]", blocks.join(",\n")))
 }
 
+fn scoped_ports(
+    mut ports: Vec<ListeningPortItem>,
+    opts: PortsCliOptions,
+) -> Vec<ListeningPortItem> {
+    let filter = opts.exposure_filter;
+    ports.retain(|pt| {
+        opts.target_port.is_none_or(|port| pt.port == port)
+            && filter.matches(classify_port_exposure(&pt.bind_addr))
+    });
+    // 列表保留每个套接字。释放以进程为单位，必须先按绑定地址筛选再去重。
+    if opts.kill || opts.force {
+        let mut seen = std::collections::HashSet::new();
+        ports.retain(|pt| seen.insert((pt.pid, pt.start_tvsec)));
+    }
+    ports
+}
+
 fn run_single_port_kill(
     matched: Vec<ListeningPortItem>,
     opts: PortsCliOptions,
@@ -254,10 +271,12 @@ fn run_single_port_kill(
         if opts.as_json {
             return print_json(serialize_pretty_json(&Vec::<PortKillOutcome>::new()));
         }
-        cli_println!(
-            "{}",
+        let message = if opts.exposure_filter == PortExposureFilter::All {
             i18n_cli::ports_no_listener(opts.target_port.unwrap_or(0), loc)
-        );
+        } else {
+            format_ports_text(&[], opts.target_port, opts.exposure_filter, loc)
+        };
+        cli_println!("{}", message);
         return ExitCode::SUCCESS;
     }
     let mut outcomes = Vec::with_capacity(matched.len());
@@ -426,19 +445,10 @@ pub(crate) fn run_cli_ports_ext(rest: &[String], as_json: bool) -> ExitCode {
     if opts.release_dev {
         return run_batch_release_ports(&snap.ports, opts, loc);
     }
-    let port_matched: Vec<ListeningPortItem> = snap
-        .ports
-        .into_iter()
-        .filter(|p| opts.target_port.map(|tp| p.port == tp).unwrap_or(true))
-        .collect();
+    let filtered = scoped_ports(snap.ports, opts);
     if opts.kill || opts.force {
-        return run_single_port_kill(port_matched, opts, loc);
+        return run_single_port_kill(filtered, opts, loc);
     }
-    let refs: Vec<&ListeningPortItem> = port_matched.iter().collect();
-    let filtered: Vec<ListeningPortItem> = filter_ports_by_exposure(&refs, opts.exposure_filter)
-        .into_iter()
-        .cloned()
-        .collect();
     if opts.as_json {
         return print_json(serialize_pretty_json(&filtered));
     }
@@ -602,6 +612,46 @@ mod tests {
             footprint_bytes: 4096,
             is_protected,
         }
+    }
+
+    #[test]
+    fn single_port_release_uses_preview_scope_and_selects_each_process_once() {
+        let ports = vec![
+            mk_port(3000, "127.0.0.1", 101, false),
+            mk_port(3000, "::1", 101, false),
+            mk_port(3000, "0.0.0.0", 202, false),
+            mk_port(3000, "192.168.1.10", 303, false),
+            mk_port(8080, "::", 404, false),
+        ];
+        let pids = |args: &[&str]| {
+            let opts = parse_ports_options(&s(args), false, Locale::En).expect("valid args");
+            scoped_ports(ports.clone(), opts)
+                .into_iter()
+                .map(|item| item.pid)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pids(&["3000", "--loopback"]), [101, 101]);
+        assert_eq!(pids(&["3000", "--loopback", "--force"]), [101]);
+        assert_eq!(pids(&["3000", "--exposed", "--kill"]), [202, 303]);
+        assert_eq!(pids(&[":3000", "--kill"]), [101, 202, 303]);
+        assert!(pids(&["8080", "--loopback", "--kill"]).is_empty());
+    }
+
+    #[test]
+    fn single_port_filters_bindings_before_grouping_by_process_identity() {
+        let opts = parse_ports_options(&s(&["80", "--exposed", "--kill"]), false, Locale::En)
+            .expect("valid release");
+        let mut reused = mk_port(80, "::", 202, false);
+        reused.start_tvsec = 200;
+        let ports = vec![
+            mk_port(80, "::1", 202, false),
+            mk_port(80, "0.0.0.0", 202, false),
+            reused,
+        ];
+        let selected = scoped_ports(ports, opts);
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].bind_addr, "0.0.0.0");
+        assert_eq!(selected[1].start_tvsec, 200);
     }
 
     #[test]
