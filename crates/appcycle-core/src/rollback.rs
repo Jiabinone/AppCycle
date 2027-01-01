@@ -1,6 +1,5 @@
 use crate::app_replace::{PreviousApp, install_staged};
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +12,7 @@ use crate::fs_utils::{
     dir_size_bounded, home_dir, now_timestamp_label, write_file_atomic_nofollow,
 };
 
+mod binding;
 #[path = "rollback/vault.rs"]
 mod vault;
 pub use vault::{
@@ -24,17 +24,14 @@ const MAX_SNAPSHOTS_PER_APP: usize = 3;
 const MAX_META_JSON_BYTES: u64 = 256 * 1024;
 static SNAP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-#[cfg(target_os = "macos")]
-const O_NOFOLLOW_FLAG: i32 = 0x0100;
-#[cfg(not(target_os = "macos"))]
-const O_NOFOLLOW_FLAG: i32 = 0x20000;
-
 fn read_text_nofollow_bounded(path: &Path, max_bytes: u64) -> Option<String> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NOFOLLOW_FLAG)
-        .open(path)
-        .ok()?;
+    use rustix::fs::{Mode, OFlags, open};
+
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOFOLLOW;
+    let file = std::fs::File::from(open(path, flags, Mode::empty()).ok()?);
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > max_bytes {
         return None;
@@ -66,7 +63,7 @@ fn has_app_ancestor(parent: &Path) -> bool {
     })
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RollbackSnapshot {
     pub id: String,
     pub app_name: String,
@@ -219,15 +216,9 @@ pub(crate) fn is_valid_app_target(path: &Path) -> bool {
 
 /// 统一校验快照 `.app` 与其快照目录均非软链且严格位于 `rollbacks_root_dir()` 之内。
 fn canonical_snapshot_paths_in_root(
+    root: &Path,
     snapshot_app_path: &Path,
 ) -> Result<(PathBuf, PathBuf), String> {
-    let root = rollbacks_root_dir().ok_or_else(|| {
-        crate::i18n::pick(
-            "无法定位快照根目录",
-            "Unable to locate snapshot root directory",
-        )
-        .to_string()
-    })?;
     let canon_root = root.canonicalize().map_err(|e| {
         crate::i18n_err::err_cn_colon(
             "校验快照根目录失败",
@@ -276,9 +267,8 @@ fn canonical_snapshot_paths_in_root(
             e,
         )
     })?;
-    if !canon_dir.starts_with(&canon_root)
-        || canon_dir == canon_root
-        || !canon_app.starts_with(&canon_dir)
+    if canon_dir.parent().and_then(Path::parent) != Some(canon_root.as_path())
+        || canon_app.parent() != Some(canon_dir.as_path())
     {
         return Err(crate::i18n::pick(
             "快照路径越界，已拒绝操作",
@@ -359,9 +349,18 @@ pub fn create_apfs_snapshot(
     })?;
     let safe_bid = sanitize_segment(bundle_id);
     let bundle_dir = root.join(&safe_bid);
+    std::fs::create_dir_all(&root).map_err(|e| {
+        crate::i18n_err::err_cn_colon("创建快照目录失败", "Failed to create snapshot directory", e)
+    })?;
+    if !binding::real_directory(&root) {
+        return Err(crate::i18n::pick("快照根目录无效", "Invalid snapshot root").into());
+    }
     std::fs::create_dir_all(&bundle_dir).map_err(|e| {
         crate::i18n_err::err_cn_colon("创建快照目录失败", "Failed to create snapshot directory", e)
     })?;
+    if !binding::real_directory(&bundle_dir) {
+        return Err(crate::i18n::pick("快照目录无效", "Invalid snapshot directory").into());
+    }
 
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -456,6 +455,8 @@ pub fn create_apfs_snapshot(
             )
         })?;
         write_file_atomic_nofollow(&snap_dir.join("meta.json"), meta_json.as_bytes(), 0o600)?;
+        // 新记录可按相同规则读回后，才允许轮换旧快照。
+        binding::checked_paths(&snap)?;
 
         Ok(snap)
     })()
@@ -463,7 +464,7 @@ pub fn create_apfs_snapshot(
         let _ = std::fs::remove_dir_all(&snap_dir);
     })?;
 
-    prune_old_snapshots(&bundle_dir, &snap.id);
+    prune_old_snapshots(&bundle_dir, &snap);
     append_console_log(
         crate::i18n::pick("回滚快照", "Rollback Snapshot"),
         &crate::i18n_ops::rollback_created_log(app_name, version),
@@ -472,42 +473,30 @@ pub fn create_apfs_snapshot(
     Ok(snap)
 }
 
-fn prune_old_snapshots(bundle_dir: &Path, current: &str) {
+fn prune_old_snapshots(bundle_dir: &Path, current: &RollbackSnapshot) {
     // 多份快照可能有相同的秒级时间戳，明确保留本次刚写入的快照。
     for old in read_snapshots_in_bundle_dir(bundle_dir)
         .into_iter()
-        .filter(|snap| snap.id != current)
+        .filter(|snap| snap.id != current.id && snap.bundle_id == current.bundle_id)
         .skip(MAX_SNAPSHOTS_PER_APP - 1)
     {
-        if let Ok((canon_dir, _)) =
-            canonical_snapshot_paths_in_root(Path::new(&old.snapshot_app_path))
-        {
-            let _ = std::fs::remove_dir_all(&canon_dir);
-        }
+        let _ = delete_rollback_snapshot(&old);
     }
 }
 
 fn read_snapshots_in_bundle_dir(bundle_dir: &Path) -> Vec<RollbackSnapshot> {
+    let Some(root) = rollbacks_root_dir() else {
+        return Vec::new();
+    };
+    if !binding::real_directory(&root) || !binding::real_directory(bundle_dir) {
+        return Vec::new();
+    }
     let Ok(entries) = std::fs::read_dir(bundle_dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for entry in entries.flatten() {
-        let dir = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&dir) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            continue;
-        }
-        let meta_path = dir.join("meta.json");
-        let Some(raw) = read_text_nofollow_bounded(&meta_path, MAX_META_JSON_BYTES) else {
-            continue;
-        };
-        let Ok(snap) = serde_json::from_str::<RollbackSnapshot>(&raw) else {
-            continue;
-        };
-        if canonical_snapshot_paths_in_root(Path::new(&snap.snapshot_app_path)).is_ok() {
+        if let Ok((snap, _, _)) = binding::load_record(&root, &entry.path()) {
             out.push(snap);
         }
     }
@@ -521,19 +510,25 @@ pub fn list_rollbacks_for_bundle(bundle_id: &str) -> Vec<RollbackSnapshot> {
     };
     let dir = root.join(sanitize_segment(bundle_id));
     read_snapshots_in_bundle_dir(&dir)
+        .into_iter()
+        .filter(|snap| snap.bundle_id.eq_ignore_ascii_case(bundle_id))
+        .collect()
 }
 
 pub fn list_all_rollbacks() -> Vec<RollbackSnapshot> {
     let Some(root) = rollbacks_root_dir() else {
         return Vec::new();
     };
+    if !binding::real_directory(&root) {
+        return Vec::new();
+    }
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
     let mut all = Vec::new();
     for entry in entries.flatten() {
         let p = entry.path();
-        if std::fs::symlink_metadata(&p).is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir()) {
+        if binding::real_directory(&p) {
             all.extend(read_snapshots_in_bundle_dir(&p));
         }
     }
@@ -542,7 +537,7 @@ pub fn list_all_rollbacks() -> Vec<RollbackSnapshot> {
 }
 
 pub fn delete_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<(), String> {
-    let (canon_dir, _) = canonical_snapshot_paths_in_root(Path::new(&snapshot.snapshot_app_path))?;
+    let (canon_dir, _) = binding::checked_paths(snapshot)?;
     std::fs::remove_dir_all(&canon_dir)
         .map_err(|e| crate::i18n_err::err_colon("删除快照失败", "Failed to delete snapshot", e))
 }
@@ -550,8 +545,7 @@ pub fn delete_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<(), Strin
 /// 使用同级暂存包原子替换将应用回滚到指定 APFS 快照；
 /// 先复制到独立 staging 目录再对 staging 执行 Bundle ID 与严格签名校验，消除 TOCTOU 窗口。
 pub fn restore_rollback_snapshot(snapshot: &RollbackSnapshot) -> Result<String, String> {
-    let (_, canon_snap_app) =
-        canonical_snapshot_paths_in_root(Path::new(&snapshot.snapshot_app_path))?;
+    let (_, canon_snap_app) = binding::checked_paths(snapshot)?;
     let target_app = PathBuf::from(&snapshot.original_path);
 
     if !is_valid_app_target(&target_app) {
@@ -706,7 +700,9 @@ mod tests {
             .expect("create temp dir");
         let fake_app = tmp.join("Fake.app");
         std::fs::create_dir_all(&fake_app).expect("mkdir");
-        assert!(canonical_snapshot_paths_in_root(&fake_app).is_err());
+        let root = tmp.join("rollbacks");
+        std::fs::create_dir(&root).expect("create root");
+        assert!(canonical_snapshot_paths_in_root(&root, &fake_app).is_err());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
