@@ -161,27 +161,30 @@ fn parse_assertion_line(trimmed: &str) -> Option<SleepBlockerItem> {
     }
 
     let after_open = &rest[paren_open + 1..];
-    let bracket_open = after_open.find('[')?;
-    let before_bracket = after_open[..bracket_open].trim_end();
-    let process_name = before_bracket
-        .strip_suffix(':')?
-        .trim_end()
-        .strip_suffix(')')?
-        .trim();
-    if process_name.is_empty() {
-        return None;
-    }
-
-    let after_bracket_open = &after_open[bracket_open + 1..];
-    let bracket_close = after_bracket_open.find(']')?;
-    let after_id = after_bracket_open[bracket_close + 1..].trim_start();
-
-    let mut parts = after_id.split_whitespace();
-    let duration_label = parts.next()?;
-    let duration_secs = parse_duration_hms(duration_label)?;
-    let assertion_type = parts.next()?;
-
+    // 名称和原因都可能有方括号，只认紧跟在名称右括号与冒号之后的断言编号。
+    let (process_name, after_id, duration_label, duration_secs) =
+        after_open.match_indices('[').find_map(|(pos, _)| {
+            let name = after_open[..pos]
+                .trim_end()
+                .strip_suffix(':')?
+                .trim_end()
+                .strip_suffix(')')?
+                .trim();
+            let (id, tail) = after_open[pos + 1..].split_once(']')?;
+            let digits = id.strip_prefix("0x").or_else(|| id.strip_prefix("0X"));
+            let valid = match digits {
+                Some(hex) => !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+                None => !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
+            };
+            if name.is_empty() || name.contains(" named: \"") || !valid {
+                return None;
+            }
+            let duration = tail.split_whitespace().next()?;
+            let secs = parse_duration_hms(duration)?;
+            Some((name, tail.trim_start(), duration, secs))
+        })?;
     let after_dur = after_id[duration_label.len()..].trim_start();
+    let assertion_type = after_dur.split_whitespace().next()?;
     let after_type = after_dur.strip_prefix(assertion_type)?.trim_start();
     let reason = if let Some(after_named) = after_type.strip_prefix("named:") {
         let val = after_named.trim();
@@ -378,7 +381,7 @@ pub fn scan_sleep_blockers() -> Result<SleepBlockersSnapshot, String> {
     }
 }
 
-/// 按类别筛选与关键词过滤休眠断言条目（匹配进程名、断言类型、原因、PID 与 Details）。
+/// 按类别和关键词过滤休眠断言，PID 可匹配持有进程或发起进程。
 pub fn filter_sleep_blockers<'a>(
     items: &'a [SleepBlockerItem],
     filter: SleepBlockerFilter,
@@ -398,6 +401,9 @@ pub fn filter_sleep_blockers<'a>(
                 || item.assertion_type.to_lowercase().contains(&q)
                 || item.reason.to_lowercase().contains(&q)
                 || item.pid.to_string().contains(&q)
+                || item
+                    .created_for_pid
+                    .is_some_and(|pid| pid.to_string().contains(&q))
                 || item
                     .details
                     .as_deref()
@@ -601,6 +607,46 @@ Listed by owning process:
         assert_eq!(snap.items[0].category, SleepBlockerCategory::DiskOrNetwork);
         assert_eq!(snap.items[1].process_name, "Custom Tool");
         assert_eq!(snap.items[1].category, SleepBlockerCategory::Other);
+    }
+
+    #[test]
+    fn bracketed_names_and_reasons_keep_their_own_assertion_metadata() {
+        let raw = r#"Listed by owning process:
+   pid 812(文件同步 [Beta] (Worker)): [0x0001] 02:01:03 PreventSystemSleep named: "Save [3] (phase): [0x005] 00:00:10 Backup"
+      Details: archive [A]
+      Created for PID: 731.
+   pid 902(Broken [Beta]): [0x0002] 00:68:10 PreventSystemSleep named: "invalid (x): [0x2] 00:01:01 PreventSystemSleep"
+      Details: unrelated
+      Created for PID: 999.
+   pid 913(Notifier (Mac): [123] (QA): [Stable]) :   [0x00af] 00:01:00 PreventUserIdleDisplaySleep named: "Show [ready]"
+   pid 915(Broken): [] 00:01:00 PreventDiskIdle
+   pid 916(Broken): [0x1 00:01:00 PreventDiskIdle
+Kernel Assertions: none
+"#;
+        let snap = parse_pmset_assertions(raw);
+        assert_eq!(snap.items.len(), 2);
+        assert!(snap.system_sleep_blocked && snap.display_sleep_blocked);
+        let matches = filter_sleep_blockers(&snap.items, SleepBlockerFilter::All, "[beta]");
+        assert_eq!(matches.len(), 1);
+        let worker = matches[0];
+        assert_eq!(worker.process_name, "文件同步 [Beta] (Worker)");
+        assert_eq!(worker.pid, 812);
+        assert_eq!(worker.created_for_pid, Some(731));
+        let origin = filter_sleep_blockers(&snap.items, SleepBlockerFilter::All, "731");
+        assert_eq!(origin, matches);
+        assert_eq!(worker.details.as_deref(), Some("archive [A]"));
+        assert_eq!(worker.duration_secs, 7263);
+        assert_eq!(worker.reason, "Save [3] (phase): [0x005] 00:00:10 Backup");
+        assert_eq!(snap.items[1].process_name, "Notifier (Mac): [123] (QA): [Stable]");
+        assert_eq!(snap.items[1].reason, "Show [ready]");
+        assert!(snap.items[1].details.is_none());
+        assert_eq!(snap.items[1].created_for_pid, None);
+        for loc in [Locale::En, Locale::ZhHans] {
+            let md = format_sleep_blockers_markdown(&snap, loc);
+            assert!(md.contains("文件同步 [Beta] (Worker)"));
+            assert!(md.contains("Notifier (Mac): [123] (QA): [Stable]"));
+            assert!(!md.contains("unrelated"));
+        }
     }
 
     #[test]
