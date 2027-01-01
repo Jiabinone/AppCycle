@@ -25,7 +25,8 @@
     {"id":"defaults-plan-integrity-01","title":"导入默认应用方案前检查条目完整性","commit":"3b84b363","review":"static-8-point-review"},
     {"id":"cli-extensions-query-01","title":"终端按宿主和状态筛选系统扩展","commit":"dfd0d9cb","review":"static-8-point-review"},
     {"id":"home-path-boundary-01","title":"主目录缩写和展开遵守路径边界","commit":"da9c453f","review":"static-8-point-review"},
-    {"id":"brew-update-identity-01","title":"分离同名 Cask 和 Formula 的更新状态","commit":"7dc94a71","review":"static-8-point-review"}
+    {"id":"brew-update-identity-01","title":"分离同名 Cask 和 Formula 的更新状态","commit":"7dc94a71","review":"static-8-point-review"},
+    {"id":"migration-roundtrip-01","title":"导出换机档案前核对总大小和默认应用方案","commit":"156bba7d","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -37,7 +38,8 @@
     {"id":"slim-confirm-identity-01","nav":"--nav apps","reason":"static_only_mode"},
     {"id":"defaults-plan-integrity-01","nav":"--nav settings","reason":"static_only_mode"},
     {"id":"home-path-boundary-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"brew-update-identity-01","nav":"--nav updates","reason":"static_only_mode"}
+    {"id":"brew-update-identity-01","nav":"--nav updates","reason":"static_only_mode"},
+    {"id":"migration-roundtrip-01","nav":"--nav settings","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -48,7 +50,8 @@
     {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"defaults-plan-integrity-01","task":"导入默认应用方案失败时排除旧预览误用，核对同时打开多个导入请求的归属。","priority":"中"},
-    {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"}
+    {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"},
+    {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -59,7 +62,7 @@
     {"round":6,"items":["cli-extensions-query-01","home-path-boundary-01","brew-update-identity-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": []
+  "pending_round_items": ["migration-roundtrip-01"]
 }
 LEDGER_STATE_END -->
 
@@ -67,7 +70,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 6 | 18 | 无 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 6 | 19 | migration-roundtrip-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -93,6 +96,7 @@ LEDGER_STATE_END -->
 | 16 | [`cli-extensions-query-01`](specs/cli-extensions-query.md) | 终端按宿主和状态筛选系统扩展 | `dfd0d9cb` |
 | 17 | [`home-path-boundary-01`](specs/home-path-boundary.md) | 主目录缩写和展开遵守路径边界 | `da9c453f` |
 | 18 | [`brew-update-identity-01`](specs/brew-update-identity.md) | 分离同名 Cask 和 Formula 的更新状态 | `7dc94a71` |
+| 19 | [`migration-roundtrip-01`](specs/migration-roundtrip.md) | 导出换机档案前核对总大小和默认应用方案 | `156bba7d` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -107,6 +111,7 @@ LEDGER_STATE_END -->
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 | defaults-plan-integrity-01 | 导入默认应用方案失败时排除旧预览误用，核对同时打开多个导入请求的归属。 | 中 |
 | brew-update-identity-01 | 复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。 | 中 |
+| migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
 
 ## 已剥离黑名单
 
@@ -126,6 +131,7 @@ LEDGER_STATE_END -->
 | defaults-plan-integrity-01 | `--nav settings` | static_only_mode |
 | home-path-boundary-01 | `--nav cleanup` | static_only_mode |
 | brew-update-identity-01 | `--nav updates` | static_only_mode |
+| migration-roundtrip-01 | `--nav settings` | static_only_mode |
 
 ## 轮次验收日志
 
