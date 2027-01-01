@@ -158,22 +158,30 @@ pub(super) fn format_finding_summary_line(
 }
 
 fn trend_range_subtitle(slice: &[DoctorHistoryEntry], loc: Locale) -> String {
-    let min_s = slice.iter().map(|e| e.score).min().unwrap_or(0);
-    let max_s = slice.iter().map(|e| e.score).max().unwrap_or(0);
-    let latest_ts = slice
-        .last()
-        .map(|e| sanitize_terminal_text(&e.timestamp_label))
-        .unwrap_or_default();
-    match loc {
-        Locale::ZhHans => format!(
-            "最近 {} 次 · 最高 {max_s} · 最低 {min_s} · 最近 {latest_ts}",
-            slice.len()
-        ),
-        Locale::En => format!(
-            "Last {} runs · High {max_s} · Low {min_s} · Latest {latest_ts}",
-            slice.len()
-        ),
+    let n = slice.len();
+    let mut parts = vec![match loc {
+        Locale::ZhHans => format!("最近 {n} 次"),
+        Locale::En if n == 1 => "Last checkup".into(),
+        Locale::En => format!("Last {n} runs"),
+    }];
+    let scores: Vec<_> = slice
+        .iter()
+        .filter(|entry| !entry.has_partial_results())
+        .map(|entry| entry.score)
+        .collect();
+    if scores.len() != n {
+        parts.push(pick_for(loc, "* 部分结果", "* Partial results").into());
     }
+    if let (Some(high), Some(low)) = (scores.iter().max(), scores.iter().min()) {
+        parts.push(match loc {
+            Locale::ZhHans => format!("最高 {high} · 最低 {low}"),
+            Locale::En => format!("High {high} · Low {low}"),
+        });
+    }
+    if let Some(latest) = slice.last() {
+        parts.push(sanitize_terminal_text(&latest.timestamp_label));
+    }
+    parts.join(" · ")
 }
 
 fn grade_bar_color(grade: DoctorGrade, p: Palette) -> Rgba {
@@ -199,6 +207,16 @@ fn render_trend_bars(slice: &[DoctorHistoryEntry], p: Palette) -> AnyElement {
         .children(slice.iter().enumerate().map(|(i, entry)| {
             let bar_h = ((f32::from(entry.score) / 100.0) * 20.0).max(4.0);
             let score_color = if i == last_idx { p.text } else { p.text_subtle };
+            let (score, color) = if entry.has_partial_results() {
+                let tone = if entry.grade == DoctorGrade::Attention {
+                    p.danger
+                } else {
+                    p.warning
+                };
+                (format!("{}*", entry.score), tone)
+            } else {
+                (entry.score.to_string(), grade_bar_color(entry.grade, p))
+            };
             div()
                 .flex_1()
                 .min_w(px(8.0))
@@ -209,13 +227,13 @@ fn render_trend_bars(slice: &[DoctorHistoryEntry], p: Palette) -> AnyElement {
                 .items_center()
                 .justify_end()
                 .gap(px(2.0))
-                .child(txt(9.0, score_color, format!("{}", entry.score)))
+                .child(txt(9.0, score_color, score))
                 .child(
                     div()
                         .w_full()
                         .h(px(bar_h))
                         .rounded(px(3.0))
-                        .bg(grade_bar_color(entry.grade, p)),
+                        .bg(color),
                 )
         }))
         .into_any_element()
@@ -242,17 +260,24 @@ fn render_diff_line(dot_color: Rgba, text: String, p: Palette) -> AnyElement {
 }
 
 fn render_diff_box(diff: &DoctorHistoryDiff, loc: Locale, p: Palette) -> AnyElement {
-    let (delta_text, delta_tone) = format_score_delta_badge(diff.score_delta, loc);
-    let (d_bg, d_fg) = delta_tone.colors(p);
-    let mut badges = hstack(6.0)
-        .flex_wrap()
-        .child(badge(delta_text, d_bg, d_fg).whitespace_nowrap())
-        .child(txt(
-            11.0,
-            p.text_muted,
-            format!("{} → {}", diff.previous_score, diff.current_score),
-        ));
-    if let Some((disk_text, disk_tone)) = format_disk_delta_badge(diff.disk_delta_bytes, loc) {
+    let mut badges = hstack(6.0).flex_wrap();
+    if diff.partial {
+        let label = pick_for(loc, "仅比较共同完成项", "Shared checks only");
+        badges = badges.child(badge(label, p.warning_soft, p.warning).whitespace_nowrap());
+    } else {
+        let (delta_text, delta_tone) = format_score_delta_badge(diff.score_delta, loc);
+        let (d_bg, d_fg) = delta_tone.colors(p);
+        badges = badges
+            .child(badge(delta_text, d_bg, d_fg).whitespace_nowrap())
+            .child(txt(
+                11.0,
+                p.text_muted,
+                format!("{} → {}", diff.previous_score, diff.current_score),
+            ));
+    }
+    if let Some(delta) = diff.disk_delta_bytes
+        && let Some((disk_text, disk_tone)) = format_disk_delta_badge(delta, loc)
+    {
         let (k_bg, k_fg) = disk_tone.colors(p);
         badges = badges.child(badge(disk_text, k_bg, k_fg).whitespace_nowrap());
     }
@@ -274,11 +299,15 @@ fn render_diff_box(diff: &DoctorHistoryDiff, loc: Locale, p: Palette) -> AnyElem
         .child(badges);
 
     if diff.resolved.is_empty() && diff.added.is_empty() {
-        let same = pick_for(
-            loc,
-            "诊断项与上次一致，无新增或已解决项",
-            "Findings unchanged since previous checkup",
-        );
+        let same = if diff.partial {
+            pick_for(loc, "可比项目无变化", "No changes in comparable checks")
+        } else {
+            pick_for(
+                loc,
+                "诊断项与上次一致，无新增或已解决项",
+                "Findings unchanged since previous checkup",
+            )
+        };
         diff_box = diff_box.child(txt(11.0, p.text_muted, same).truncate());
     } else {
         if let Some(line) = format_finding_summary_line(true, &diff.resolved, loc) {
@@ -451,11 +480,21 @@ mod tests {
                 warning_count: 0,
                 info_count: 0,
                 disk_available_bytes: 0,
+                disk_total_bytes: Some(500 * 1024 * 1024 * 1024),
                 finding_ids: vec![],
                 finding_titles: Default::default(),
             })
             .collect();
         let slice = recent_history_slice(&entries, 14);
+        assert!(!trend_range_subtitle(slice, Locale::En).contains("Partial"));
+        let mut partial = slice.to_vec();
+        partial[0].disk_total_bytes = Some(0);
+        partial[0].score = 100;
+        let label = trend_range_subtitle(&partial, Locale::En);
+        assert!(label.contains("Partial") && label.contains("High 80"));
+        assert!(!label.contains("High 100"));
+        let unknown = trend_range_subtitle(&partial[..1], Locale::ZhHans);
+        assert!(unknown.contains("部分结果") && !unknown.contains("最高"));
         assert_eq!(
             (
                 slice.len(),

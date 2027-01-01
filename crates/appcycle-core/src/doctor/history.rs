@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use super::{DoctorGrade, DoctorReport, DoctorSeverity};
+use super::{DoctorGrade, DoctorReport, DoctorSeverity, SNAPSHOTS_UNAVAILABLE};
 use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
 use crate::i18n::{current_locale, pick_for};
 use crate::i18n_core;
@@ -25,6 +25,8 @@ pub struct DoctorHistoryEntry {
     pub warning_count: usize,
     pub info_count: usize,
     pub disk_available_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_total_bytes: Option<u64>,
     pub finding_ids: Vec<String>,
     pub finding_titles: BTreeMap<String, String>,
 }
@@ -40,13 +42,31 @@ pub struct DoctorHistoryDiff {
     pub previous_score: u8,
     pub current_score: u8,
     pub score_delta: i16,
-    pub disk_delta_bytes: i64,
+    pub disk_delta_bytes: Option<i64>,
+    pub partial: bool,
     pub resolved: Vec<DoctorFindingSummary>,
     pub added: Vec<DoctorFindingSummary>,
     pub persisting_count: usize,
 }
 
 impl DoctorHistoryEntry {
+    fn measured_space(&self) -> Option<u64> {
+        let free = self.disk_available_bytes;
+        match self.disk_total_bytes {
+            Some(total) => (total > 0 && free <= total).then_some(free),
+            // 旧记录只存可用空间，零既可能是满盘也可能是读取失败。
+            None => (free > 0).then_some(free),
+        }
+    }
+
+    fn measured_snapshots(&self) -> bool {
+        !self.finding_ids.iter().any(|id| id == SNAPSHOTS_UNAVAILABLE)
+    }
+
+    pub fn has_partial_results(&self) -> bool {
+        self.measured_space().is_none() || !self.measured_snapshots()
+    }
+
     /// 将单次体检报告压缩为可持久化的轻量历史条目。
     pub fn from_report(report: &DoctorReport) -> Self {
         let timestamp_unix = SystemTime::now()
@@ -82,6 +102,7 @@ impl DoctorHistoryEntry {
             warning_count,
             info_count,
             disk_available_bytes: report.metrics.volume_available_bytes,
+            disk_total_bytes: Some(report.metrics.volume_total_bytes),
             finding_ids,
             finding_titles,
         }
@@ -222,47 +243,49 @@ fn signed_u64_delta(current: u64, previous: u64) -> i64 {
     }
 }
 
-fn compute_diff(
-    previous: &DoctorHistoryEntry,
-    current_score: u8,
-    current_disk_bytes: u64,
-    current_items: &[(String, String)],
-) -> DoctorHistoryDiff {
+fn compute_diff(previous: &DoctorHistoryEntry, current: &DoctorHistoryEntry) -> DoctorHistoryDiff {
+    let disk_delta_bytes = previous
+        .measured_space()
+        .zip(current.measured_space())
+        .map(|(old, new)| signed_u64_delta(new, old));
+    let snapshots = previous.measured_snapshots() && current.measured_snapshots();
+    let comparable = |id: &str| match id {
+        "disk_low_free" | "disk_tight_free" => disk_delta_bytes.is_some(),
+        "apfs_snapshots_many" | "apfs_snapshots_moderate" => snapshots,
+        SNAPSHOTS_UNAVAILABLE => false,
+        _ => true,
+    };
     let prev_set: HashSet<&str> = previous.finding_ids.iter().map(String::as_str).collect();
-    let cur_set: HashSet<&str> = current_items.iter().map(|(id, _)| id.as_str()).collect();
+    let cur_set: HashSet<&str> = current.finding_ids.iter().map(String::as_str).collect();
     let (mut seen_prev, mut resolved, mut persisting_count) = (HashSet::new(), Vec::new(), 0);
     for id in &previous.finding_ids {
-        if !seen_prev.insert(id.as_str()) {
+        if !comparable(id) || !seen_prev.insert(id.as_str()) {
             continue;
         }
         if cur_set.contains(id.as_str()) {
             persisting_count += 1;
         } else {
-            let title = previous
-                .finding_titles
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| id.clone());
             resolved.push(DoctorFindingSummary {
                 id: id.clone(),
-                title,
+                title: previous.finding_titles.get(id).unwrap_or(id).clone(),
             });
         }
     }
     let (mut seen_cur, mut added) = (HashSet::new(), Vec::new());
-    for (id, title) in current_items {
-        if seen_cur.insert(id.as_str()) && !prev_set.contains(id.as_str()) {
+    for id in &current.finding_ids {
+        if comparable(id) && seen_cur.insert(id.as_str()) && !prev_set.contains(id.as_str()) {
             added.push(DoctorFindingSummary {
                 id: id.clone(),
-                title: title.clone(),
+                title: current.finding_titles.get(id).unwrap_or(id).clone(),
             });
         }
     }
     DoctorHistoryDiff {
         previous_score: previous.score,
-        current_score,
-        score_delta: i16::from(current_score) - i16::from(previous.score),
-        disk_delta_bytes: signed_u64_delta(current_disk_bytes, previous.disk_available_bytes),
+        current_score: current.score,
+        score_delta: i16::from(current.score) - i16::from(previous.score),
+        disk_delta_bytes,
+        partial: disk_delta_bytes.is_none() || !snapshots,
         resolved,
         added,
         persisting_count,
@@ -273,44 +296,14 @@ pub fn diff_doctor_with_previous(
     previous: &DoctorHistoryEntry,
     current: &DoctorReport,
 ) -> DoctorHistoryDiff {
-    let items: Vec<(String, String)> = current
-        .findings
-        .iter()
-        .map(|f| (f.id.clone(), f.title.clone()))
-        .collect();
-    compute_diff(
-        previous,
-        current.score,
-        current.metrics.volume_available_bytes,
-        &items,
-    )
+    compute_diff(previous, &DoctorHistoryEntry::from_report(current))
 }
 
 pub fn latest_diff_from_history(entries: &[DoctorHistoryEntry]) -> Option<DoctorHistoryDiff> {
-    if entries.len() < 2 {
+    let [.., previous, current] = entries else {
         return None;
-    }
-    let (previous, current) = (&entries[entries.len() - 2], &entries[entries.len() - 1]);
-    let items: Vec<(String, String)> = current
-        .finding_ids
-        .iter()
-        .map(|id| {
-            (
-                id.clone(),
-                current
-                    .finding_titles
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| id.clone()),
-            )
-        })
-        .collect();
-    Some(compute_diff(
-        previous,
-        current.score,
-        current.disk_available_bytes,
-        &items,
-    ))
+    };
+    Some(compute_diff(previous, current))
 }
 
 #[cfg(test)]
@@ -472,6 +465,76 @@ mod tests {
     }
 
     #[test]
+    fn legacy_zero_is_ambiguous_but_a_known_full_volume_is_comparable() {
+        let full = report(75, 0, "full", vec![]);
+        let previous = DoctorHistoryEntry::from_report(&full);
+        assert_eq!(previous.disk_total_bytes, Some(500 * GIB));
+        assert!(!previous.has_partial_results());
+        let normal = report(100, 40, "free", vec![]);
+        let gain = diff_doctor_with_previous(&previous, &normal);
+        assert_eq!(gain.disk_delta_bytes, Some((40 * GIB) as i64));
+        assert!(!gain.partial);
+        let mut old = serde_json::to_value(&previous).expect("json");
+        let object = old.as_object_mut().expect("object");
+        assert!(object.remove("disk_total_bytes").is_some());
+        let legacy: DoctorHistoryEntry = serde_json::from_value(old).expect("legacy");
+        assert!(legacy.has_partial_results());
+        let unknown = diff_doctor_with_previous(&legacy, &normal);
+        assert_eq!(unknown.disk_delta_bytes, None);
+        assert!(unknown.partial);
+        let mut positive = legacy;
+        positive.disk_available_bytes = 35 * GIB;
+        let gain = diff_doctor_with_previous(&positive, &normal);
+        assert_eq!(gain.disk_delta_bytes, Some((5 * GIB) as i64));
+    }
+
+    #[test]
+    fn missing_storage_checks_neither_fix_nor_reintroduce_findings() {
+        let before = report(
+            55,
+            5,
+            "before",
+            vec![
+                finding("disk_low_free", DoctorSeverity::Critical, "Low disk"),
+                finding("apfs_snapshots_many", DoctorSeverity::Warning, "Snapshots"),
+                finding("duplicate_apps", DoctorSeverity::Warning, "Duplicates"),
+                finding("fda_missing", DoctorSeverity::Info, "No FDA"),
+            ],
+        );
+        let mut partial = report(
+            90,
+            0,
+            "partial",
+            vec![
+                finding(SNAPSHOTS_UNAVAILABLE, DoctorSeverity::Info, "Unavailable"),
+                finding("orphans_running", DoctorSeverity::Warning, "Orphans"),
+                finding("fda_missing", DoctorSeverity::Info, "No FDA"),
+            ],
+        );
+        partial.metrics.volume_total_bytes = 0;
+        let old = DoctorHistoryEntry::from_report(&before);
+        let incomplete = DoctorHistoryEntry::from_report(&partial);
+        let diff = diff_doctor_with_previous(&old, &partial);
+        assert_eq!(diff.disk_delta_bytes, None);
+        assert!(diff.partial);
+        assert_eq!(diff.persisting_count, 1);
+        assert_eq!((diff.added.len(), diff.resolved.len()), (1, 1));
+        assert_eq!(diff.added[0].id, "orphans_running");
+        assert_eq!(diff.resolved[0].id, "duplicate_apps");
+        let entries = [old, incomplete.clone()];
+        assert_eq!(latest_diff_from_history(&entries), Some(diff));
+        let reverse = diff_doctor_with_previous(&incomplete, &before);
+        assert!(reverse.partial && reverse.disk_delta_bytes.is_none());
+        assert_eq!((reverse.added.len(), reverse.resolved.len()), (1, 1));
+        assert_eq!(reverse.added[0].id, "duplicate_apps");
+        assert_eq!(reverse.resolved[0].id, "orphans_running");
+        partial.metrics.volume_total_bytes = 500 * GIB;
+        let disk_known = diff_doctor_with_previous(&entries[0], &partial);
+        assert_eq!(disk_known.disk_delta_bytes, Some(-((5 * GIB) as i64)));
+        assert!(disk_known.partial);
+    }
+
+    #[test]
     fn diff_computes_positive_and_negative_deltas_resolved_added_and_persisting() {
         let prev = DoctorHistoryEntry::from_report(&report(
             62,
@@ -505,7 +568,7 @@ mod tests {
             (diff.previous_score, diff.current_score, diff.score_delta),
             (62, 87, 25)
         );
-        assert_eq!(diff.disk_delta_bytes, (5 * GIB) as i64);
+        assert_eq!(diff.disk_delta_bytes, Some((5 * GIB) as i64));
         assert_eq!(diff.persisting_count, 1);
         assert_eq!(
             diff.resolved
@@ -524,7 +587,7 @@ mod tests {
             &report(50, 38, "t3", vec![]),
         );
         assert_eq!(worse.score_delta, -37);
-        assert_eq!(worse.disk_delta_bytes, -((7 * GIB) as i64));
+        assert_eq!(worse.disk_delta_bytes, Some(-((7 * GIB) as i64)));
     }
 
     #[test]
