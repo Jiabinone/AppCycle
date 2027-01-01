@@ -129,12 +129,8 @@ impl LargeRemovalPlan {
         if st.loading || st.removing || paths.is_empty() {
             return None;
         }
-        let files = report
-            .items
-            .iter()
-            .filter(|i| paths.contains(&i.abs_path))
-            .map(|i| (i.abs_path.clone(), i.size_bytes))
-            .collect();
+        let selected = report.items.iter().filter(|i| paths.contains(&i.abs_path));
+        let files = st.identities.accounted_sizes(selected);
         Some(Self {
             files,
             identities: st.identities.clone(),
@@ -301,6 +297,7 @@ impl AppCycleView {
     ) -> Stateful<Div> {
         let toggle_path = item.abs_path.clone();
         let reveal_path = item.abs_path.clone();
+        let linked = self.roadmap.large_files.identities.is_hard_link(&toggle_path);
         let (badge_bg, badge_fg) = kind_colors(item.kind, p);
         let (age_bg, age_fg) = if item.age_days >= 180 {
             (p.warning_soft, p.warning)
@@ -322,7 +319,10 @@ impl AppCycleView {
                     .truncate()
                     .child(item.name),
             )
-            .children(dup_info.map(|info| render_duplicate_row_badge(info, loc, p)));
+            .children(dup_info.map(|info| render_duplicate_row_badge(info, loc, p)))
+            .children(linked.then(|| {
+                badge(pick_for(loc, "硬链接", "Hard link"), p.track, p.text_muted)
+            }));
 
         let info_col = div()
             .flex_1()
@@ -430,13 +430,12 @@ impl AppCycleView {
 
         let visible = visible_large_file_items(st);
 
-        let (selected_count, selected_bytes) = visible.iter().fold((0usize, 0u64), |acc, i| {
-            if st.selected_paths.contains(&i.abs_path) {
-                (acc.0 + 1, acc.1.saturating_add(i.size_bytes))
-            } else {
-                acc
-            }
-        });
+        let selected = visible
+            .iter()
+            .filter(|i| st.selected_paths.contains(&i.abs_path));
+        let sizes = st.identities.accounted_sizes(selected);
+        let selected_count = sizes.len();
+        let selected_bytes = sizes.values().copied().fold(0u64, u64::saturating_add);
 
         let visible_paths: Vec<String> = visible.iter().map(|i| i.abs_path.clone()).collect();
         let all_visible_selected = !visible_paths.is_empty()

@@ -8,6 +8,7 @@ pub fn confirm_remove(
 ) -> (String, String, &'static str, bool) {
     let title = match loc {
         Locale::ZhHans => format!("确认移除 {count} 个大文件（{size_label}）？"),
+        Locale::En if count == 1 => format!("Remove 1 large file ({size_label})?"),
         Locale::En => format!("Remove {count} large files ({size_label})?"),
     };
     let desc = if use_trash {
@@ -20,8 +21,8 @@ pub fn confirm_remove(
     } else {
         pick_for(
             loc,
-            "当前已关闭废纸篓保护，选中文件将被永久删除且无法恢复。",
-            "Trash protection is disabled; selected files will be permanently deleted.",
+            "选中文件将跳过废纸篓，永久删除后无法恢复。",
+            "These files will skip the Trash and be permanently deleted.",
         )
         .into()
     };
@@ -71,20 +72,20 @@ pub fn header_hint(loc: Locale, truncated: bool, custom_root: Option<&str>) -> &
     if truncated {
         pick_for(
             loc,
-            "按真实物理占用统计（已自动修正稀疏文件体积），当前展示体积最大的前 200 项。",
-            "Sized by true physical disk usage (sparse files accounted for); showing top 200 items.",
+            "最多显示 200 项，硬链接只计一次占用。",
+            "Up to 200 results. Hard links count once toward disk usage.",
         )
     } else if custom_root.is_some() {
         pick_for(
             loc,
-            "按真实物理占用统计（已自动修正稀疏文件体积），当前仅扫描所选自定义目录。",
-            "Sized by true physical disk usage (sparse files accounted for) in the selected folder.",
+            "仅扫描所选目录，硬链接只计一次占用。",
+            "Selected folder only. Hard links count once toward disk usage.",
         )
     } else {
         pick_for(
             loc,
-            "按真实物理占用统计（已自动修正稀疏文件体积），扫描下载、桌面、文稿与媒体目录。",
-            "Sized by true physical disk usage (sparse files accounted for) across personal folders.",
+            "扫描下载、桌面、文稿与媒体目录，硬链接只计一次占用。",
+            "Personal folders. Hard links count once toward disk usage.",
         )
     }
 }
@@ -319,5 +320,24 @@ pub fn history_detail(loc: Locale, use_trash: bool, size_label: &str) -> String 
     match loc {
         Locale::ZhHans => format!("{mode}，释放 {size_label}"),
         Locale::En => format!("{mode}, reclaimed {size_label}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removal_uses_the_correct_count_and_destination() {
+        let (one, _, action, danger) = confirm_remove(Locale::En, 1, "52 MB", true);
+        assert_eq!(one, "Remove 1 large file (52 MB)?");
+        assert_eq!(action, "Move to Trash");
+        assert!(!danger);
+        let (two, _, action, danger) = confirm_remove(Locale::En, 2, "51 MB", false);
+        assert_eq!(two, "Remove 2 large files (51 MB)?");
+        assert_eq!(action, "Delete Permanently");
+        assert!(danger);
+        assert!(header_hint(Locale::En, false, None).contains("Hard links"));
+        assert!(header_hint(Locale::ZhHans, true, None).contains("硬链接"));
     }
 }
