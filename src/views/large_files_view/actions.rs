@@ -2,7 +2,7 @@ use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::large_files::LargeFileItem;
 use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::report::{
-    export_large_files_markdown_to_downloads, format_large_files_markdown,
+    export_large_files_markdown_to_downloads, format_visible_markdown,
 };
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::project_purge::pick_directory_path;
@@ -118,7 +118,8 @@ impl AppCycleView {
             return;
         };
         let visible = visible_large_file_items(&self.roadmap.large_files);
-        let md = format_large_files_markdown(report, &visible, loc);
+        let ids = &self.roadmap.large_files.identities;
+        let md = format_visible_markdown(report, &visible, ids, loc);
         match copy_to_clipboard(&md) {
             Ok(()) => self.set_toast(i18n::toast_copied_md(loc), cx),
             Err(e) => self.set_toast(i18n::toast_copy_md_failed(loc, &e), cx),
@@ -132,12 +133,13 @@ impl AppCycleView {
             return;
         };
         let visible = visible_large_file_items(&self.roadmap.large_files);
+        let identities = self.roadmap.large_files.identities.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(
-                    async move { export_large_files_markdown_to_downloads(&report, &visible, loc) },
-                )
+                .spawn(async move {
+                    export_large_files_markdown_to_downloads(&report, &visible, &identities, loc)
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let cur_loc = current_locale();

@@ -1,16 +1,55 @@
 use std::path::{Path, PathBuf};
 
 use crate::fs_utils::{
-    compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
-    write_file_atomic_nofollow,
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, write_unique_export,
 };
 use crate::i18n::{Locale, pick_for};
-use crate::large_files::{LargeFileItem, LargeFilesReport};
+use crate::large_files::{LargeFileIdentities, LargeFileItem, LargeFilesReport};
+
+const TABLE_LIMIT: usize = 100;
 
 /// 生成大文件雷达双语 Markdown 清单（包含扫描范围、最小阈值、当前命中文件数与总占用，以及 Top 100 表格）。
 pub fn format_large_files_markdown(
     report: &LargeFilesReport,
     visible_items: &[LargeFileItem],
+    loc: Locale,
+) -> String {
+    // CLI 在扫描阶段已按文件身份去重。没有现场身份的任意子集只能逐项计量。
+    let complete = !visible_items.is_empty()
+        && visible_items.len() == report.items.len()
+        && visible_items
+            .iter()
+            .zip(&report.items)
+            .all(|(a, b)| a.abs_path == b.abs_path && a.size_bytes == b.size_bytes);
+    let total = if complete {
+        report.total_bytes
+    } else {
+        path_bytes(visible_items)
+    };
+    render_markdown(report, visible_items, total, loc)
+}
+
+pub fn format_visible_markdown(
+    report: &LargeFilesReport,
+    visible_items: &[LargeFileItem],
+    identities: &LargeFileIdentities,
+    loc: Locale,
+) -> String {
+    let total = identities.visible_bytes(visible_items);
+    render_markdown(report, visible_items, total, loc)
+}
+
+fn path_bytes(items: &[LargeFileItem]) -> u64 {
+    items
+        .iter()
+        .map(|i| i.size_bytes)
+        .fold(0u64, u64::saturating_add)
+}
+
+fn render_markdown(
+    report: &LargeFilesReport,
+    visible_items: &[LargeFileItem],
+    visible_total_bytes: u64,
     loc: Locale,
 ) -> String {
     let mut out = String::new();
@@ -35,10 +74,6 @@ pub fn format_large_files_markdown(
     } else {
         crate::format_size(report.min_bytes)
     };
-    let visible_total_bytes: u64 = visible_items
-        .iter()
-        .map(|i| i.size_bytes)
-        .fold(0u64, u64::saturating_add);
     let visible_total_display = crate::format_size(visible_total_bytes);
 
     match loc {
@@ -56,6 +91,20 @@ pub fn format_large_files_markdown(
         }
     }
 
+    if visible_total_bytes < path_bytes(visible_items) {
+        out.push_str(pick_for(
+            loc,
+            "硬链接只计一次占用，每条路径仍显示完整文件大小。\n\n",
+            "Hard links count once toward the total. Each path shows the full file size.\n\n",
+        ));
+    }
+    if visible_items.len() > TABLE_LIMIT {
+        out.push_str(pick_for(
+            loc,
+            "合计涵盖所有命中项，下表仅列出前 100 项。\n\n",
+            "Totals cover all matches. The table shows the first 100.\n\n",
+        ));
+    }
     if visible_items.is_empty() {
         out.push_str(pick_for(
             loc,
@@ -70,7 +119,7 @@ pub fn format_large_files_markdown(
         "| # | 文件名 | 分类 | 最后修改年限 | 物理大小 | 路径 |\n| --- | --- | --- | --- | --- | --- |\n",
         "| # | File | Category | Age | Physical Size | Path |\n| --- | --- | --- | --- | --- | --- |\n",
     ));
-    for (idx, item) in visible_items.iter().take(100).enumerate() {
+    for (idx, item) in visible_items.iter().take(TABLE_LIMIT).enumerate() {
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} | `{}` |\n",
             idx + 1,
@@ -91,45 +140,23 @@ fn export_large_files_markdown_to_dir_at(
     loc: Locale,
     stamp: &str,
 ) -> Result<PathBuf, String> {
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-    } else {
-        std::fs::create_dir_all(dir).map_err(|e| {
-            format!(
-                "{}: {e}",
-                pick_for(loc, "创建导出目录失败", "Failed to create export directory")
-            )
-        })?;
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
-            format!(
-                "{}: {e}",
-                pick_for(
-                    loc,
-                    "校验导出目录失败",
-                    "Failed to inspect export directory"
-                )
-            )
-        })?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-    }
     let content = format_large_files_markdown(report, visible_items, loc);
-    let path = unique_export_path(dir, &format!("AppCycle-LargeFiles-{stamp}"), "md");
-    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
-    Ok(path)
+    write_markdown(&content, dir, loc, stamp)
+}
+
+fn write_markdown(content: &str, dir: &Path, loc: Locale, stamp: &str) -> Result<PathBuf, String> {
+    if std::fs::symlink_metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            crate::i18n_core::fmt1(
+                loc,
+                "创建导出目录失败：",
+                "Failed to create export directory: ",
+                e,
+            )
+        })?;
+    }
+    let stem = format!("AppCycle-LargeFiles-{stamp}");
+    write_unique_export(dir, &stem, "md", content.as_bytes())
 }
 
 /// 将大文件雷达 Markdown 清单原子导出至指定目录（`0o600` 权限，拒绝符号链接）。
@@ -147,12 +174,14 @@ pub fn export_large_files_markdown_to_dir(
 pub fn export_large_files_markdown_to_downloads(
     report: &LargeFilesReport,
     visible_items: &[LargeFileItem],
+    identities: &LargeFileIdentities,
     loc: Locale,
 ) -> Result<PathBuf, String> {
     let downloads = home_dir()
         .map(|h| h.join("Downloads"))
         .ok_or_else(|| crate::i18n_core::err_no_home_dir(loc))?;
-    export_large_files_markdown_to_dir(report, visible_items, &downloads, loc)
+    let content = format_visible_markdown(report, visible_items, identities, loc);
+    write_markdown(&content, &downloads, loc, &compact_local_timestamp_now())
 }
 
 #[cfg(test)]
@@ -172,6 +201,57 @@ mod tests {
             age_label: "6 个月前".into(),
             selected: false,
         }
+    }
+
+    #[test]
+    fn hard_links_keep_each_path_but_count_only_once_in_an_export() {
+        use crate::large_files::folders::aggregate_large_file_folders;
+        use crate::large_files::scan_large_files_for_removal;
+        use std::fs;
+
+        let root = crate::update_verify::create_secure_temp_dir("large-report").expect("dir");
+        let sub = root.join("other");
+        fs::create_dir(&sub).expect("subfolder");
+        let path = root.join("one.zip");
+        let alias = sub.join("alias.zip");
+        fs::write(&path, vec![1; 256 * 1024]).expect("file");
+        fs::hard_link(&path, &alias).expect("alias");
+        fs::write(root.join("different.zip"), vec![2; 256 * 1024]).expect("independent");
+        let (report, ids) = scan_large_files_for_removal(Some(&root), 0, 10).expect("scan");
+        let bytes = report.items[0].size_bytes;
+        assert_eq!(report.items.len(), 3);
+        assert_eq!(report.total_bytes, bytes * 2);
+        assert!(report.items.iter().all(|file| file.size_bytes == bytes));
+        let folders = ids.folder_allocations(&report.items);
+        let totals = aggregate_large_file_folders(&folders, 5);
+        assert_eq!(totals.len(), 2);
+        assert_eq!(totals.iter().map(|s| s.file_count).sum::<usize>(), 3);
+        assert_eq!(totals.iter().map(|s| s.total_bytes).sum::<u64>(), bytes * 2);
+        assert!(report.items.iter().all(|file| file.size_bytes == bytes));
+
+        // 导出使用原始扫描身份，哪怕磁盘上的别名在此期间被替换。
+        fs::remove_file(&alias).expect("unlink test alias");
+        fs::write(&alias, b"replacement").expect("replace");
+        let cli = format_large_files_markdown(&report, &report.items, Locale::En);
+        let ui = format_visible_markdown(&report, &report.items, &ids, Locale::En);
+        assert_eq!(ui, cli);
+        assert!(cli.contains("Hard links count once"));
+        assert!(cli.contains(&format!("Total physical size: {}", crate::format_size(bytes * 2))));
+        assert!(cli.contains("alias.zip") && cli.contains("one.zip"));
+        let linked: Vec<_> = report
+            .items
+            .iter()
+            .filter(|item| ids.is_hard_link(&item.abs_path))
+            .cloned()
+            .collect();
+        assert_eq!(linked.len(), 2);
+        for slice in [linked.as_slice(), &linked[..1], &linked[1..]] {
+            let md = format_visible_markdown(&report, slice, &ids, Locale::ZhHans);
+            assert!(md.contains(&format!("命中文件总占用：{}", crate::format_size(bytes))));
+        }
+        let empty = format_visible_markdown(&report, &[], &ids, Locale::En);
+        assert!(empty.contains("Total physical size: 0 B"));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -210,6 +290,7 @@ mod tests {
         assert!(zh.contains("| # | 文件名 | 分类 | 最后修改年限 | 物理大小 | 路径 |"));
         assert!(zh.contains("| 1 | qwen\\|7b.gguf | 模型权重 |"));
         assert!(zh.contains("当前命中文件数：105"));
+        assert!(zh.contains("下表仅列出前 100 项"));
         assert!(zh.contains("| 100 |"));
         assert!(!zh.contains("| 101 |"));
 
@@ -217,8 +298,25 @@ mod tests {
         assert!(en.contains("| # | File | Category | Age | Physical Size | Path |"));
         assert!(en.contains("| 1 | qwen\\|7b.gguf | AI Model |"));
         assert!(en.contains("Matching files: 105"));
+        assert!(en.contains("The table shows the first 100"));
         assert!(en.contains("| 100 |"));
         assert!(!en.contains("| 101 |"));
+    }
+
+    #[test]
+    fn simultaneous_exports_keep_both_private_reports() {
+        let dir = crate::update_verify::create_secure_temp_dir("large-pair").expect("dir");
+        let save = |s: &str| write_markdown(s, &dir, Locale::En, "20270101-120000");
+        let (first, second) = std::thread::scope(|scope| {
+            let job = scope.spawn(|| save("first"));
+            let second = save("second").expect("second");
+            (job.join().expect("join").expect("first"), second)
+        });
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(first).expect("first"), "first");
+        assert_eq!(std::fs::read_to_string(second).expect("second"), "second");
+        assert_eq!(std::fs::read_dir(&dir).expect("folder").count(), 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

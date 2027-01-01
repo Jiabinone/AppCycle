@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +44,32 @@ impl LargeFileIdentities {
         self.0.get(path).is_some_and(|id| id.links > 1)
     }
 
+    fn count_once(&self, item: &LargeFileItem, seen: &mut HashSet<(u64, u64)>) -> u64 {
+        self.0
+            .get(&item.abs_path)
+            .map_or(item.size_bytes, |id| id.account(seen, item.size_bytes))
+    }
+
+    pub fn visible_bytes(&self, items: &[LargeFileItem]) -> u64 {
+        let mut seen = HashSet::new();
+        items.iter().fold(0u64, |total, item| {
+            total.saturating_add(self.count_once(item, &mut seen))
+        })
+    }
+
+    /// 仅用于跨目录聚合。保留每条路径的计数，第二次出现时才复制并调整分摊大小。
+    pub fn folder_allocations<'a>(&self, items: &'a [LargeFileItem]) -> Cow<'a, [LargeFileItem]> {
+        let mut rows = Cow::Borrowed(items);
+        let mut seen = HashSet::new();
+        for (index, item) in items.iter().enumerate() {
+            let bytes = self.count_once(item, &mut seen);
+            if bytes != item.size_bytes {
+                rows.to_mut()[index].size_bytes = bytes;
+            }
+        }
+        rows
+    }
+
     /// 在当前选区内去重。单选任一别名时仍显示文件大小，保留其他路径供确认。
     pub fn accounted_sizes<'a>(
         &self,
@@ -51,12 +78,7 @@ impl LargeFileIdentities {
         let mut seen = HashSet::new();
         items
             .into_iter()
-            .map(|item| {
-                let size = self.0.get(&item.abs_path).map_or(item.size_bytes, |id| {
-                    id.account(&mut seen, item.size_bytes)
-                });
-                (item.abs_path.clone(), size)
-            })
+            .map(|item| (item.abs_path.clone(), self.count_once(item, &mut seen)))
             .collect()
     }
 

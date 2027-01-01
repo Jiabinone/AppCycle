@@ -423,12 +423,12 @@ impl AppCycleView {
             .as_ref()
             .map(|r| r.items.as_slice())
             .unwrap_or(&[]);
-        let total_bytes = st.report.as_ref().map(|r| r.total_bytes).unwrap_or(0);
         let truncated = st.report.as_ref().map(|r| r.truncated).unwrap_or(false);
         let has_report = st.report.is_some() && !st.loading;
         let custom_root = st.custom_root.clone();
 
         let visible = visible_large_file_items(st);
+        let total_bytes = st.identities.visible_bytes(&visible);
 
         let selected = visible
             .iter()
@@ -607,7 +607,7 @@ impl AppCycleView {
         let row = |gap: f32| div().flex().flex_wrap().items_center().gap(px(gap));
         let title = i18n::header_title(
             loc,
-            all_items.len(),
+            visible.len(),
             &format_size(total_bytes),
             st.loading,
             custom_root.as_deref(),
@@ -673,8 +673,11 @@ impl AppCycleView {
             );
 
         let dup_lookup = build_duplicate_lookup(dup_groups);
+        let folder_items = st.identities.folder_allocations(all_items);
         let hotspots_bar = (!st.loading)
-            .then(|| render_folder_hotspots_bar(all_items, active_folder.as_deref(), loc, p, cx))
+            .then(|| {
+                render_folder_hotspots_bar(&folder_items, active_folder.as_deref(), loc, p, cx)
+            })
             .flatten();
         let actionable = visible_duplicate_groups(dup_groups, &visible);
         let dup_banner = (!st.loading && !st.removing && !actionable.is_empty())
