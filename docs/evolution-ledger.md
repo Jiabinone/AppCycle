@@ -40,7 +40,8 @@
     {"id":"cli-process-search-01","title":"终端按名称、PID 和路径查询进程","commit":"936623fd","review":"static-8-point-review"},
     {"id":"purge-scan-scope-01","title":"项目清理只展示当前目录和闲置阈值的扫描结果","commit":"3f805cf3","review":"static-8-point-review"},
     {"id":"sleep-blocker-names-01","title":"保留带括号的休眠阻止进程","commit":"00eccebf","review":"static-8-point-review"},
-    {"id":"large-duplicates-scope-01","title":"重复文件勾选和释放量遵守当前筛选","commit":"4cbfb8e8","review":"static-8-point-review"}
+    {"id":"large-duplicates-scope-01","title":"重复文件勾选和释放量遵守当前筛选","commit":"4cbfb8e8","review":"static-8-point-review"},
+    {"id":"cli-audit-risk-01","title":"终端审计支持按风险级别设置退出状态","commit":"e595f98c","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -82,7 +83,7 @@
     {"round":11,"items":["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": []
+  "pending_round_items": ["cli-audit-risk-01"]
 }
 LEDGER_STATE_END -->
 
@@ -90,7 +91,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 11 | 33 | 无 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 11 | 34 | cli-audit-risk-01 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -131,6 +132,7 @@ LEDGER_STATE_END -->
 | 31 | [`purge-scan-scope-01`](specs/purge-scan-scope.md) | 项目清理只展示当前目录和闲置阈值的扫描结果 | `3f805cf3` |
 | 32 | [`sleep-blocker-names-01`](specs/sleep-blocker-names.md) | 保留带括号的休眠阻止进程 | `00eccebf` |
 | 33 | [`large-duplicates-scope-01`](specs/large-duplicates-scope.md) | 重复文件勾选和释放量遵守当前筛选 | `4cbfb8e8` |
+| 34 | [`cli-audit-risk-01`](specs/cli-audit-risk.md) | 终端审计支持按风险级别设置退出状态 | `e595f98c` |
 
 ## CLOSING_CLEANUP_QUEUE
 
