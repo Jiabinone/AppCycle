@@ -20,7 +20,8 @@
     {"id":"apfs-clock-guard-01","title":"时钟回拨时保留可用的 APFS 快照","commit":"e7a4172e","review":"static-8-point-review"},
     {"id":"trend-store-preserve-01","title":"空间趋势写入前保护异常基线文件","commit":"a92f13af","review":"static-8-point-review"},
     {"id":"cli-space-top-01","title":"空间透视支持终端大文件排行和报告","commit":"abbab957","review":"static-8-point-review"},
-    {"id":"slim-confirm-identity-01","title":"瘦身确认绑定当前预估和应用身份","commit":"2183a66d","review":"static-8-point-review","is_cleanup":true}
+    {"id":"slim-confirm-identity-01","title":"瘦身确认绑定当前预估和应用身份","commit":"2183a66d","review":"static-8-point-review","is_cleanup":true},
+    {"id":"process-report-privacy-01","title":"复制进程详情时隐藏含敏感参数的命令","commit":"a692e651","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -47,7 +48,7 @@
     {"round":4,"items":["apfs-clock-guard-01","trend-store-preserve-01","cli-space-top-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": ["slim-confirm-identity-01"]
+  "pending_round_items": ["slim-confirm-identity-01","process-report-privacy-01"]
 }
 LEDGER_STATE_END -->
 
@@ -55,7 +56,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 4 | 13 | slim-confirm-identity-01 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 4 | 14 | slim-confirm-identity-01、process-report-privacy-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -76,6 +77,7 @@ LEDGER_STATE_END -->
 | 11 | [`trend-store-preserve-01`](specs/trend-store-preserve.md) | 空间趋势写入前保护异常基线文件 | `a92f13af` |
 | 12 | [`cli-space-top-01`](specs/cli-space-top.md) | 空间透视支持终端大文件排行和报告 | `abbab957` |
 | 13 | [`slim-confirm-identity-01`](specs/slim-confirm-identity.md) | 瘦身确认绑定当前预估和应用身份 | `2183a66d` |
+| 14 | [`process-report-privacy-01`](specs/process-report-privacy.md) | 复制进程详情时隐藏含敏感参数的命令 | `a692e651` |
 
 ## CLOSING_CLEANUP_QUEUE
 
