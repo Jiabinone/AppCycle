@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::apfs_snapshots::ApfsSnapshotsReport;
 use crate::fs_utils::{
-    compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
-    write_file_atomic_nofollow,
+    compact_local_timestamp_now, escape_markdown_cell, home_dir, write_unique_export,
 };
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::format_size;
@@ -179,9 +178,8 @@ fn export_apfs_snapshots_json_to_dir_at(
     let loc = current_locale();
     ensure_export_dir(dir, loc)?;
     let json = serialize_pretty_json(report)?;
-    let path = unique_export_path(dir, &format!("AppCycle-APFS-Snapshots-{stamp}"), "json");
-    write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-APFS-Snapshots-{stamp}");
+    write_unique_export(dir, &stem, "json", json.as_bytes())
 }
 
 fn export_apfs_snapshots_json_to_dir(
@@ -292,6 +290,35 @@ mod tests {
         let md = format_apfs_snapshots_markdown(&report, Locale::En);
         assert!(md.contains("APFS\\|Local Line"));
         assert!(md.contains("| — |"));
+    }
+
+    #[test]
+    fn simultaneous_snapshot_exports_keep_both_reports_and_existing_files() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = crate::update_verify::create_secure_temp_dir("snapshots-export").expect("dir");
+        let stamp = "20270101-010203";
+        let existing = dir.join(format!("AppCycle-APFS-Snapshots-{stamp}.json"));
+        fs::write(&existing, "existing").expect("existing");
+        let full = sample_report(vec![sample_snapshot()]);
+        let empty = sample_report(Vec::new());
+        let (first, second) = std::thread::scope(|scope| {
+            let task = scope.spawn(|| export_apfs_snapshots_json_to_dir_at(&full, &dir, stamp));
+            let other = export_apfs_snapshots_json_to_dir_at(&empty, &dir, stamp).expect("empty");
+            (task.join().expect("thread").expect("full"), other)
+        });
+        assert_ne!(first, second);
+        assert_eq!(fs::read_to_string(existing).expect("old"), "existing");
+        for (path, count) in [(first, 1), (second, 0)] {
+            let data = fs::read(&path).expect("read");
+            let report: ApfsSnapshotsReport = serde_json::from_slice(&data).expect("valid");
+            assert_eq!(report.snapshots.len(), count);
+            let mode = fs::metadata(path).expect("file").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(fs::read_dir(&dir).expect("files").count(), 3);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::fs_utils::{
-    VolumeSpace, compact_local_timestamp_now, escape_markdown_cell, home_dir, unique_export_path,
-    write_file_atomic_nofollow,
+    VolumeSpace, compact_local_timestamp_now, escape_markdown_cell, home_dir, write_unique_export,
 };
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::i18n_core;
@@ -281,9 +280,8 @@ fn export_storage_diff_json_to_dir_at(
             e,
         )
     })?;
-    let path = unique_export_path(dir, &format!("AppCycle-StorageTrend-{stamp}"), "json");
-    write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-StorageTrend-{stamp}");
+    write_unique_export(dir, &stem, "json", json.as_bytes())
 }
 
 /// 将 `StorageDiffReport` 以 `0o600` 权限原子写入指定目录（拒绝符号链接）。
@@ -556,6 +554,21 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&second).unwrap()).unwrap();
         assert_eq!(parsed_first.baseline_id, "1700000000");
         assert_eq!(parsed_second.baseline_id, "1700000999");
+
+        // 悬空链接也占用文件名，不能在它指向的位置创建报告。
+        let link = dir.join("AppCycle-StorageTrend-20261231-210000-3.json");
+        let missing = dir.join("absent");
+        std::os::unix::fs::symlink(&missing, &link).expect("dangling");
+        let fourth = export_storage_diff_json_to_dir_at(&diff, &dir, "20261231-210000")
+            .expect("skip link");
+        assert_eq!(
+            fourth,
+            dir.join("AppCycle-StorageTrend-20261231-210000-4.json")
+        );
+        assert!(link.is_symlink() && !missing.exists());
+        let bytes = std::fs::read(fourth).expect("report");
+        let parsed: StorageDiffReport = serde_json::from_slice(&bytes).expect("valid");
+        assert_eq!(parsed, diff);
 
         // 符号链接目录应被拒绝
         let sym_dir = path.parent().unwrap().join("sym_exports");

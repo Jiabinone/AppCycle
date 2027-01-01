@@ -18,7 +18,7 @@ pub use breakdown::{
 
 use crate::fs_utils::{
     allocated_file_bytes, compact_local_timestamp_now, dir_size_bounded, escape_markdown_cell,
-    expand_home, home_dir, shorten_home, unique_export_path, write_file_atomic_nofollow,
+    expand_home, home_dir, shorten_home, write_unique_export,
 };
 use crate::i18n::{Locale, pick_for};
 use crate::trash::{is_protected_path, move_to_trash, remove_permanently};
@@ -436,9 +436,8 @@ fn export_space_snapshot_markdown_to_dir_at(
         }
     }
     let content = format_space_snapshot_markdown(snapshot, loc);
-    let path = unique_export_path(dir, &format!("AppCycle-SpaceLens-{stamp}"), "md");
-    write_file_atomic_nofollow(&path, content.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-SpaceLens-{stamp}");
+    write_unique_export(dir, &stem, "md", content.as_bytes())
 }
 
 /// 将空间透视 Markdown 清单原子导出至指定目录（`0o600` 权限，拒绝符号链接）。
@@ -654,6 +653,21 @@ mod tests {
                 .contains("~/Documents")
         );
 
+        let export = |loc| {
+            export_space_snapshot_markdown_to_dir_at(&snap, &export_dir, loc, "20270101-020304")
+        };
+        let (zh, en) = std::thread::scope(|scope| {
+            let other = scope.spawn(|| export(Locale::ZhHans));
+            let en = export(Locale::En).expect("English");
+            (other.join().expect("thread").expect("Chinese"), en)
+        });
+        assert_ne!(zh, en);
+        for (path, loc) in [(zh, Locale::ZhHans), (en, Locale::En)] {
+            assert_eq!(
+                std::fs::read_to_string(path).expect("read"),
+                format_space_snapshot_markdown(&snap, loc)
+            );
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }
