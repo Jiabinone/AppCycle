@@ -272,6 +272,51 @@ pub fn detect_duplicate_large_files(items: &[LargeFileItem]) -> Vec<DuplicateFil
     groups
 }
 
+/// 筛选只收窄冗余路径。保留项可能在其他目录，不能因切换视图重新选定。
+pub fn visible_duplicate_groups(
+    groups: &[DuplicateFileGroup],
+    visible: &[LargeFileItem],
+) -> Vec<DuplicateFileGroup> {
+    if groups.is_empty() || visible.is_empty() {
+        return Vec::new();
+    }
+    let mut sizes: HashMap<_, _> = visible
+        .iter()
+        .map(|item| (item.abs_path.as_str(), item.size_bytes))
+        .collect();
+    for group in groups {
+        sizes.remove(group.keep_path.as_str());
+    }
+    let mut scoped = Vec::new();
+    for group in groups {
+        if group.keep_path.is_empty() {
+            continue;
+        }
+        let mut redundant_paths = Vec::new();
+        let mut reclaimable_bytes = 0u64;
+        for path in &group.redundant_paths {
+            if let Some(size) = sizes.remove(path.as_str()) {
+                redundant_paths.push(path.clone());
+                reclaimable_bytes = reclaimable_bytes.saturating_add(size);
+            }
+        }
+        if redundant_paths.is_empty() {
+            continue;
+        }
+        let mut paths = vec![group.keep_path.clone()];
+        paths.extend_from_slice(&redundant_paths);
+        scoped.push(DuplicateFileGroup {
+            group_id: group.group_id,
+            size_bytes: group.size_bytes,
+            keep_path: group.keep_path.clone(),
+            paths,
+            redundant_paths,
+            reclaimable_bytes,
+        });
+    }
+    scoped
+}
+
 /// 统计所有重复组可释放的冗余空间总字节数。
 pub fn total_duplicate_reclaimable_bytes(groups: &[DuplicateFileGroup]) -> u64 {
     groups
@@ -290,6 +335,15 @@ pub fn all_redundant_paths(groups: &[DuplicateFileGroup]) -> Vec<String> {
 
 /// 生成双语 Markdown 格式的大文件精确重复副本清单，自动转义特殊字符并标明保留/冗余项。
 pub fn format_duplicate_large_files_markdown(report: &LargeFilesReport, loc: Locale) -> String {
+    format_duplicate_groups_markdown(&report.items, &report.duplicate_groups, loc)
+}
+
+/// 使用完整条目表解析保留位置，报告只列入指定组的冗余路径。
+pub fn format_duplicate_groups_markdown(
+    items: &[LargeFileItem],
+    groups: &[DuplicateFileGroup],
+    loc: Locale,
+) -> String {
     let mut out = String::new();
     out.push_str(pick_for(
         loc,
@@ -297,7 +351,6 @@ pub fn format_duplicate_large_files_markdown(report: &LargeFilesReport, loc: Loc
         "# AppCycle Duplicate Large Files Report\n\n",
     ));
 
-    let groups = &report.duplicate_groups;
     let total_redundant: usize = groups.iter().map(|g| g.redundant_paths.len()).sum();
     let total_reclaimable = crate::format_size(total_duplicate_reclaimable_bytes(groups));
 
@@ -325,11 +378,8 @@ pub fn format_duplicate_large_files_markdown(report: &LargeFilesReport, loc: Loc
         return out;
     }
 
-    let item_by_abs: HashMap<&str, &LargeFileItem> = report
-        .items
-        .iter()
-        .map(|i| (i.abs_path.as_str(), i))
-        .collect();
+    let item_by_abs: HashMap<&str, &LargeFileItem> =
+        items.iter().map(|i| (i.abs_path.as_str(), i)).collect();
     let display_path = |abs: &str| -> String {
         item_by_abs
             .get(abs)
@@ -569,6 +619,43 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn visible_duplicates_preserve_group_identity_and_hidden_keep_reference() {
+        let keep = make_item_from_path(1, Path::new("/current/new.dmg"), 100);
+        let old = make_item_from_path(2, Path::new("/cache/old.dmg"), 70);
+        let hidden = make_item_from_path(3, Path::new("/other/copy.dmg"), 90);
+        let group = DuplicateFileGroup {
+            group_id: 7,
+            size_bytes: 100,
+            paths: vec![
+                keep.abs_path.clone(),
+                old.abs_path.clone(),
+                hidden.abs_path.clone(),
+            ],
+            keep_path: keep.abs_path.clone(),
+            redundant_paths: vec![old.abs_path.clone(), hidden.abs_path.clone()],
+            reclaimable_bytes: 160,
+        };
+        let groups = [group];
+        assert!(visible_duplicate_groups(&groups, &[]).is_empty());
+        assert!(visible_duplicate_groups(&groups, std::slice::from_ref(&keep)).is_empty());
+        let scoped = visible_duplicate_groups(&groups, std::slice::from_ref(&old));
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].group_id, 7);
+        assert_eq!(scoped[0].keep_path, keep.abs_path);
+        assert_eq!(scoped[0].paths, [keep.abs_path.clone(), old.abs_path.clone()]);
+        assert_eq!(scoped[0].redundant_paths, [old.abs_path.clone()]);
+        assert_eq!(scoped[0].reclaimable_bytes, 70);
+        let all = [keep, old, hidden];
+        assert_eq!(visible_duplicate_groups(&groups, &all), groups);
+        for loc in [Locale::ZhHans, Locale::En] {
+            let md = format_duplicate_groups_markdown(&all, &scoped, loc);
+            assert!(md.contains("#7") && md.contains("/current/new.dmg"));
+            assert!(md.contains("/cache/old.dmg") && !md.contains("/other/copy.dmg"));
+            assert!(md.contains("70 B"));
+        }
     }
 
     #[test]

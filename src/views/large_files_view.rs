@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use appcycle_core::fs_utils::expand_home;
+use appcycle_core::large_files::duplicates::visible_duplicate_groups;
 use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::{
     LargeFileItem, LargeFileKind, default_large_file_roots, remove_large_files, scan_large_files,
@@ -404,7 +405,7 @@ impl AppCycleView {
             .map(|r| r.duplicate_groups.as_slice())
             .unwrap_or(&[]);
         let dup_paths = duplicate_path_set(dup_groups);
-        let dup_total = count_duplicate_items(all_items, &dup_paths);
+        let dup_total = count_duplicate_items(&visible, &dup_paths);
 
         let stale_total = all_items
             .iter()
@@ -703,8 +704,9 @@ impl AppCycleView {
         let hotspots_bar = (!st.loading)
             .then(|| render_folder_hotspots_bar(all_items, active_folder.as_deref(), loc, p, cx))
             .flatten();
-        let dup_banner = (!st.loading && !dup_groups.is_empty())
-            .then(|| render_duplicate_summary_banner(dup_groups, loc, p, cx));
+        let actionable = visible_duplicate_groups(dup_groups, &visible);
+        let dup_banner = (!st.loading && !st.removing && !actionable.is_empty())
+            .then(|| render_duplicate_summary_banner(&actionable, loc, p, cx));
 
         let list_body = if st.loading || visible.is_empty() {
             let msg = if st.loading {

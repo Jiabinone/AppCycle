@@ -157,6 +157,7 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::large_files_view::duplicates::apply_select_redundant_duplicates;
     use crate::views::large_files_view::hotspots::{set_folder_filter, toggle_duplicates_only};
     use appcycle_core::large_files::duplicates::DuplicateFileGroup;
     use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
@@ -343,6 +344,23 @@ mod tests {
             vec![dl_dup_stale.abs_path.clone()]
         );
 
+        // 可见的只有保留项，不能借此把目录外的副本加入清单。
+        st.selected_paths.clear();
+        assert_eq!(apply_select_redundant_duplicates(&mut st), None);
+        assert!(st.selected_paths.is_empty());
+        set_folder_filter(Some("/Users/demo/Movies".into()));
+        st.selected_paths.insert(dl_dup_stale.abs_path.clone());
+        st.selected_paths.insert(dl_unique_stale.abs_path.clone());
+        for _ in 0..2 {
+            assert_eq!(apply_select_redundant_duplicates(&mut st), Some((1, 1, 800)));
+            assert_eq!(st.selected_paths.len(), 2);
+            assert!(!st.selected_paths.contains(&dl_dup_stale.abs_path));
+            assert!(st.selected_paths.contains(&dl_unique_stale.abs_path));
+            assert_eq!(
+                visible_large_file_paths_for_remove(&st),
+                [mv_dup_stale.abs_path.clone()]
+            );
+        }
         reset_hotspot_filters();
     }
 }

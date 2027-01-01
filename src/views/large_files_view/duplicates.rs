@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use appcycle_core::format_size;
 use appcycle_core::i18n::pick_for;
 use appcycle_core::large_files::duplicates::{
-    DuplicateFileGroup, format_duplicate_large_files_markdown, total_duplicate_reclaimable_bytes,
+    DuplicateFileGroup, format_duplicate_groups_markdown, total_duplicate_reclaimable_bytes,
+    visible_duplicate_groups,
 };
 use appcycle_core::process::copy_to_clipboard;
 use gpui::{
@@ -11,6 +12,7 @@ use gpui::{
     Styled, div, px,
 };
 
+use super::actions::visible_large_file_items;
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale};
 use crate::theme::Palette;
@@ -50,29 +52,35 @@ pub(super) fn build_duplicate_lookup(
     map
 }
 
-/// 将所有重复组中的冗余副本加入 `selected_paths`，并自动取消勾选每个组的 `keep_path` 防止误删全部副本。
-/// 返回 `Some((组数, 冗余文件数, 预计可释放字节数))`；若无重复组则返回 `None`。
+fn actionable_duplicates(st: &LargeFilesUiState) -> Vec<DuplicateFileGroup> {
+    let Some(report) = &st.report else {
+        return Vec::new();
+    };
+    if st.loading || st.removing {
+        return Vec::new();
+    }
+    visible_duplicate_groups(&report.duplicate_groups, &visible_large_file_items(st))
+}
+
+/// 只勾选可见副本，同时取消对应组的保留项，其他手动选择不受影响。
 pub(super) fn apply_select_redundant_duplicates(
     st: &mut LargeFilesUiState,
 ) -> Option<(usize, usize, u64)> {
-    let groups = st.report.as_ref()?.duplicate_groups.as_slice();
+    let groups = actionable_duplicates(st);
     if groups.is_empty() {
         return None;
     }
 
-    for group in groups {
-        st.selected_paths.remove(&group.keep_path);
-    }
-
     let mut redundant_count = 0usize;
-    for group in groups {
+    for group in &groups {
+        st.selected_paths.remove(&group.keep_path);
         for path in &group.redundant_paths {
             st.selected_paths.insert(path.clone());
             redundant_count += 1;
         }
     }
 
-    let reclaimable = total_duplicate_reclaimable_bytes(groups);
+    let reclaimable = total_duplicate_reclaimable_bytes(&groups);
     Some((groups.len(), redundant_count, reclaimable))
 }
 
@@ -115,8 +123,8 @@ pub(super) fn render_duplicate_summary_banner(
     };
     let subtitle_text = pick_for(
         loc,
-        "每组按修改时间自动保留最新一份；一键勾选冗余副本后，可核对并点击「移除已选」安全移入废纸篓。",
-        "Newest copy in each group is marked to keep; select redundant copies to review and move to Trash.",
+        "仅选可见副本，每组保留最新",
+        "Select visible copies only. Keep the newest file in each group.",
     );
 
     let select_redundant_btn = div()
@@ -132,11 +140,7 @@ pub(super) fn render_duplicate_summary_banner(
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.warning)
         .on_click(cx.listener(|this, _, _, cx| this.select_redundant_duplicates_action(cx)))
-        .child(pick_for(
-            loc,
-            "一键勾选冗余副本（保留最新）",
-            "Select Redundant (Keep Newest)",
-        ));
+        .child(pick_for(loc, "勾选冗余", "Select Redundant"));
 
     let copy_dup_btn = div()
         .id("btn-lf-copy-duplicates")
@@ -150,7 +154,7 @@ pub(super) fn render_duplicate_summary_banner(
         .text_size(px(12.0))
         .text_color(p.text)
         .on_click(cx.listener(|this, _, _, cx| this.copy_duplicate_large_files_markdown_action(cx)))
-        .child(pick_for(loc, "复制重复清单", "Copy Duplicates"));
+        .child(pick_for(loc, "复制分组", "Copy Duplicates"));
 
     card(p)
         .px(px(14.0))
@@ -215,10 +219,10 @@ impl AppCycleView {
         let size_str = format_size(bytes);
         let msg = match loc {
             Locale::ZhHans => format!(
-                "已勾选 {groups} 组共 {redundant} 个冗余副本（预计可释放 {size_str}），每组最新文件已自动保留，请核对后点击「移除已选」。"
+                "已勾选 {groups} 组共 {redundant} 个可见副本，预计可释放 {size_str}"
             ),
             Locale::En => format!(
-                "Selected {redundant} redundant copies across {groups} groups ({size_str} reclaimable); newest copy kept in each group. Review and remove."
+                "Selected {redundant} visible copies in {groups} groups ({size_str} reclaimable)"
             ),
         };
         self.set_toast(msg, cx);
@@ -234,7 +238,11 @@ impl AppCycleView {
             );
             return;
         };
-        let md = format_duplicate_large_files_markdown(report, loc);
+        let groups = actionable_duplicates(&self.roadmap.large_files);
+        if groups.is_empty() {
+            return;
+        }
+        let md = format_duplicate_groups_markdown(&report.items, &groups, loc);
         match copy_to_clipboard(&md) {
             Ok(()) => self.set_toast(
                 pick_for(
@@ -258,10 +266,11 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use appcycle_core::large_files::LargeFilesReport;
+    use appcycle_core::large_files::{LargeFileItem, LargeFileKind, LargeFilesReport};
 
     #[test]
     fn select_redundant_duplicates_selects_redundant_and_unselects_keep_paths() {
+        crate::views::large_files_view::hotspots::reset_hotspot_filters();
         let keep1 = "/Users/demo/Downloads/model-v2.gguf".to_string();
         let dup1_a = "/Users/demo/Desktop/model-v2.gguf".to_string();
         let dup1_b = "/Users/demo/Documents/model-v2.gguf".to_string();
@@ -288,8 +297,25 @@ mod tests {
             },
         ];
 
+        let mut items = Vec::new();
+        for group in &groups {
+            for path in &group.paths {
+                items.push(LargeFileItem {
+                    id: items.len(),
+                    name: path.clone(),
+                    path: path.clone(),
+                    abs_path: path.clone(),
+                    kind: LargeFileKind::Other,
+                    size_bytes: group.size_bytes,
+                    age_days: 1,
+                    age_label: String::new(),
+                    selected: false,
+                });
+            }
+        }
         let mut st = LargeFilesUiState {
             report: Some(LargeFilesReport {
+                items,
                 duplicate_groups: groups.clone(),
                 ..Default::default()
             }),
@@ -299,6 +325,10 @@ mod tests {
         st.selected_paths.insert(keep1.clone());
         st.selected_paths.insert(unrelated.clone());
 
+        st.removing = true;
+        assert_eq!(apply_select_redundant_duplicates(&mut st), None);
+        assert!(st.selected_paths.contains(&keep1));
+        st.removing = false;
         let summary = apply_select_redundant_duplicates(&mut st).expect("has duplicate groups");
         assert_eq!(summary, (2, 3, 2_500_000));
 
