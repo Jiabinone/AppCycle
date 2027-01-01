@@ -408,22 +408,28 @@ impl AppCycleView {
                         .gap(px(8.0))
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .text_size(px(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(pick_for(
                                     loc,
-                                    "全栈换机档案差异摘要",
-                                    "Full-Stack Bundle Diff Summary",
+                                    "换机档案对比",
+                                    "Bundle Summary",
                                 )),
                         )
-                        .child(div().text_size(px(10.0)).text_color(p.text_subtle).child(
-                            if pre.bundle.generated_at.trim().is_empty() {
-                                source_path
-                            } else {
-                                format!("{} · {}", source_path, pre.bundle.generated_at)
-                            },
-                        )),
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .truncate()
+                                .text_size(px(10.0))
+                                .text_color(p.text_muted)
+                                .child(if pre.bundle.generated_at.trim().is_empty() {
+                                    source_path
+                                } else {
+                                    format!("{} · {}", source_path, pre.bundle.generated_at)
+                                }),
+                        ),
                 )
                 .child(
                     div()
@@ -434,13 +440,13 @@ impl AppCycleView {
                         .child(badge(
                             match loc {
                                 Locale::ZhHans => format!(
-                                    "默认应用：待变更 {} · 已匹配 {} · 缺失 {}",
+                                    "默认应用 · 待变更 {} · 已匹配 {} · 缺失 {}",
                                     dp.will_change_count,
                                     dp.already_matched_count,
                                     dp.uninstalled_count
                                 ),
                                 Locale::En => format!(
-                                    "Defaults: {} change · {} matched · {} missing",
+                                    "Defaults · {} pending · {} matched · {} missing",
                                     dp.will_change_count,
                                     dp.already_matched_count,
                                     dp.uninstalled_count

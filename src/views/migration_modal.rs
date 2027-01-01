@@ -348,12 +348,14 @@ impl AppCycleView {
                             .gap(px(8.0))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
                                     .text_size(px(12.0))
                                     .text_color(p.text_muted)
                                     .child(pick_for(
                                         loc,
-                                        "此全栈档案不含 Brewfile 条目；请使用上方按钮还原默认应用、合并自定义源或复制换机手册。",
-                                        "This bundle has no Brewfile entries; use the actions above to restore defaults, merge sources, or copy the runbook.",
+                                        "此档案不含 Brewfile 条目",
+                                        "No Brewfile entries in this bundle.",
                                     )),
                             )
                             .child(
