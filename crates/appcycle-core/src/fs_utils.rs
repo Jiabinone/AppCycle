@@ -320,9 +320,8 @@ pub fn root_volume_space() -> Option<VolumeSpace> {
     parse_df_volume_space(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// 原子且拒软链的文件写入：先在同目录以 `O_CREAT|O_EXCL|O_NOFOLLOW` 创建临时文件写入并落盘，
-/// 再次确认目标非符号链接后原子 `rename` 替换，防止用户级 plist 写入跟随软链覆写任意文件。
-pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+/// 在目标所在目录独占创建并同步临时文件，由调用方负责发布或移除。
+fn write_synced_temp(path: &Path, bytes: &[u8], mode: u32) -> Result<PathBuf, String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -333,16 +332,6 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
     #[cfg(not(target_os = "macos"))]
     const O_NOFOLLOW_FLAG: i32 = 0x20000;
 
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
-    {
-        return Err(match crate::i18n::current_locale() {
-            crate::i18n::Locale::ZhHans => format!("拒绝写入符号链接文件：{}", path.display()),
-            crate::i18n::Locale::En => {
-                format!("Refusing to write to symbolic link: {}", path.display())
-            }
-        });
-    }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -403,6 +392,22 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
         ));
     }
     drop(file);
+    Ok(tmp_path)
+}
+
+/// 原子替换已有文件，写入临时文件前后均拒绝目标符号链接。
+pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(match crate::i18n::current_locale() {
+            crate::i18n::Locale::ZhHans => format!("拒绝写入符号链接文件：{}", path.display()),
+            crate::i18n::Locale::En => {
+                format!("Refusing to write to symbolic link: {}", path.display())
+            }
+        });
+    }
+    let tmp_path = write_synced_temp(path, bytes, mode)?;
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && meta.file_type().is_symlink()
     {
@@ -427,6 +432,55 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
             e
         )
     })
+}
+
+/// 原子发布私有报告。硬链接只创建新目录项，重名时不会替换其他导出或符号链接。
+pub(crate) fn write_unique_export(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    if stem.is_empty() || ext.is_empty() || stem.contains('/') || ext.contains('/') {
+        return Err(crate::i18n::pick("导出文件名无效", "Invalid export filename").into());
+    }
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
+        return Err(crate::i18n::pick(
+            "导出目录无效或为符号链接",
+            "Export directory is invalid or a symbolic link",
+        )
+        .into());
+    }
+    let tmp = write_synced_temp(&dir.join(stem), bytes, 0o600)?;
+    let result = link_export(&tmp, dir, stem, ext);
+    let _ = std::fs::remove_file(tmp);
+    result
+}
+
+fn link_export(tmp: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
+    for suffix in 1..=1000 {
+        let path = if suffix == 1 {
+            dir.join(format!("{stem}.{ext}"))
+        } else {
+            dir.join(format!("{stem}-{suffix}.{ext}"))
+        };
+        match std::fs::hard_link(tmp, &path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(crate::i18n_err::err_colon(
+                    "创建导出文件失败",
+                    "Failed to create export file",
+                    e,
+                ));
+            }
+        }
+    }
+    Err(crate::i18n::pick(
+        "同名导出文件过多，请稍后重试",
+        "Too many exports with this name. Try again later.",
+    )
+    .into())
 }
 
 /// 转义 Markdown 表格单元格文本：将换行折叠为单空格、转义 `|` 并裁剪首尾空白。
@@ -526,6 +580,37 @@ mod tests {
             format_compact_local_timestamp(1_700_000_000, 8 * 3600),
             "20231115-061320"
         );
+    }
+
+    #[test]
+    fn concurrent_exports_preserve_existing_files_and_links() {
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = crate::update_verify::create_secure_temp_dir("appcycle-export").expect("dir");
+        let original = dir.join("report.json");
+        let link = dir.join("report-2.json");
+        fs::write(&original, "original").expect("seed");
+        symlink(&original, &link).expect("link");
+
+        let (first, second) = std::thread::scope(|scope| {
+            let worker = scope.spawn(|| write_unique_export(&dir, "report", "json", b"one"));
+            let other = write_unique_export(&dir, "report", "json", b"two").expect("second");
+            (worker.join().expect("join").expect("first"), other)
+        });
+        let mut paths = [first.clone(), second.clone()];
+        paths.sort();
+        assert_eq!(paths, [dir.join("report-3.json"), dir.join("report-4.json")]);
+        for path in [&first, &second] {
+            let mode = fs::metadata(path).expect("metadata").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(fs::read(first).expect("first data"), b"one");
+        assert_eq!(fs::read(second).expect("second data"), b"two");
+        assert_eq!(fs::read(&original).expect("unchanged"), b"original");
+        assert_eq!(fs::read_link(link).expect("still a link"), original);
+        assert_eq!(fs::read_dir(&dir).expect("entries").count(), 4);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

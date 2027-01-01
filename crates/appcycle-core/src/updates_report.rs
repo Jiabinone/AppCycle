@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "updates_report/notes.rs"]
 pub mod notes;
@@ -9,11 +8,12 @@ pub mod plan;
 
 use serde::Serialize;
 
-use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, home_dir, now_timestamp_label, write_unique_export,
+};
 use crate::homebrew::is_valid_brew_package_name;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::{UpdateItem, UpdateSource};
-use crate::release_date::local_utc_offset_secs;
 use crate::toolchain::{
     is_valid_cargo_crate, is_valid_go_pkg_path, is_valid_npm_pkg, is_valid_pypi_pkg,
     is_valid_rustup_channel,
@@ -24,35 +24,6 @@ struct UpdatesExportPayload<'a> {
     generated_at: String,
     total_count: usize,
     items: &'a [UpdateItem],
-}
-
-fn compact_local_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = secs.saturating_add(local_utc_offset_secs());
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = y + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
 }
 
 fn escape_md_cell(raw: &str) -> String {
@@ -158,16 +129,7 @@ pub fn format_updates_markdown(items: &[UpdateItem], loc: Locale) -> String {
 /// 将待更新清单结构化原子写入指定目录（Unix `0o600`，拒绝符号链接）。
 pub fn export_updates_json_to_dir(items: &[UpdateItem], dir: &Path) -> Result<PathBuf, String> {
     let loc = current_locale();
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-    } else {
+    if std::fs::symlink_metadata(dir).is_err() {
         std::fs::create_dir_all(dir).map_err(|e| {
             format!(
                 "{}: {}",
@@ -189,12 +151,8 @@ pub fn export_updates_json_to_dir(items: &[UpdateItem], dir: &Path) -> Result<Pa
             e
         )
     })?;
-    let path = dir.join(format!(
-        "AppCycle-Updates-{}.json",
-        compact_local_timestamp()
-    ));
-    write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-Updates-{}", compact_local_timestamp_now());
+    write_unique_export(dir, &stem, "json", json.as_bytes())
 }
 
 /// 将待更新清单结构化导出至 `~/Downloads/AppCycle-Updates-<YYYYMMDD-HHMMSS>.json`（Unix `0o600`）。
@@ -412,6 +370,7 @@ pub fn format_toolchain_upgrade_script(items: &[UpdateItem]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn sample_item(
         id: usize,
@@ -543,6 +502,13 @@ mod tests {
                 .is_some_and(|s| !s.is_empty())
         );
         assert_eq!(parsed["items"][0]["package_name"], "cargo:ripgrep");
+
+        let next = export_updates_json_to_dir(&[], &dir).expect("export empty list");
+        assert_ne!(path, next);
+        assert_eq!(std::fs::read_to_string(path).expect("original"), raw);
+        let second = std::fs::read(next).expect("read second");
+        let empty: serde_json::Value = serde_json::from_slice(&second).expect("valid json");
+        assert_eq!(empty["total_count"], 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
