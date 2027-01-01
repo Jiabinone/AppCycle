@@ -1,4 +1,4 @@
-# AppCycle 纯静态持续进化账本
+# AppCycle 持续进化账本
 
 <!-- LEDGER_STATE_START
 {
@@ -37,30 +37,19 @@
     {"id":"cli-defaults-query-01","title":"终端查询指定类型的默认应用和候选项","commit":"25b5f30b","review":"static-8-point-review"}
   ],
   "blacklist": [],
-  "ui_qa_deferred": [
-    {"id":"scan-bundle-arch-01","nav":"--nav apps","reason":"static_only_mode"},
-    {"id":"purge-source-activity-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"rollback-inventory-guard-01","nav":"--nav history","reason":"static_only_mode"},
-    {"id":"linked-file-savings-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"apfs-clock-guard-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"slim-confirm-identity-01","nav":"--nav apps","reason":"static_only_mode"},
-    {"id":"defaults-plan-integrity-01","nav":"--nav settings","reason":"static_only_mode"},
-    {"id":"home-path-boundary-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"brew-update-identity-01","nav":"--nav updates","reason":"static_only_mode"},
-    {"id":"migration-roundtrip-01","nav":"--nav settings","reason":"static_only_mode"},
-    {"id":"startup-unicode-title-01","nav":"--nav startup","reason":"static_only_mode"},
-    {"id":"discover-cask-dedupe-01","nav":"--nav discover","reason":"static_only_mode"},
-    {"id":"rollback-metadata-binding-01","nav":"--nav history","reason":"static_only_mode"},
-    {"id":"rollback-confirm-targets-01","nav":"--nav history","reason":"static_only_mode"}
+  "ui_qa_batch_size": 10,
+  "ui_qa_batches": [
+    {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]}
   ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
-    {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"},
+    {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"defaults-plan-integrity-01","task":"导入默认应用方案失败时排除旧预览误用，核对同时打开多个导入请求的归属。","priority":"中"},
+    {"id":"defaults-plan-integrity-01","task":"默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。","priority":"中"},
     {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"},
     {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"}
   ],
@@ -86,7 +75,7 @@ LEDGER_STATE_END -->
 | --- | --- | ---: | ---: | --- | ---: |
 | `auto-evolve/20270101` | `dev@0558b960` | 9 | 27 | 无 | 2 |
 
-仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
+单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
 ## 已交付的功能
 
@@ -128,9 +117,9 @@ LEDGER_STATE_END -->
 | doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
 | updates-export-preserve-01 | 将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。 | 高 |
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
-| apfs-clock-guard-01 | 快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。 | 中 |
+| apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| defaults-plan-integrity-01 | 导入默认应用方案失败时排除旧预览误用，核对同时打开多个导入请求的归属。 | 中 |
+| defaults-plan-integrity-01 | 默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。 | 中 |
 | brew-update-identity-01 | 复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。 | 中 |
 | migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
 
@@ -143,20 +132,31 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| scan-bundle-arch-01 | `--nav apps` | static_only_mode |
-| purge-source-activity-01 | `--nav cleanup` | static_only_mode |
-| rollback-inventory-guard-01 | `--nav history` | static_only_mode |
-| linked-file-savings-01 | `--nav cleanup` | static_only_mode |
-| apfs-clock-guard-01 | `--nav cleanup` | static_only_mode |
-| slim-confirm-identity-01 | `--nav apps` | static_only_mode |
-| defaults-plan-integrity-01 | `--nav settings` | static_only_mode |
-| home-path-boundary-01 | `--nav cleanup` | static_only_mode |
-| brew-update-identity-01 | `--nav updates` | static_only_mode |
-| migration-roundtrip-01 | `--nav settings` | static_only_mode |
-| startup-unicode-title-01 | `--nav startup` | static_only_mode |
-| discover-cask-dedupe-01 | `--nav discover` | static_only_mode |
-| rollback-metadata-binding-01 | `--nav history` | static_only_mode |
-| rollback-confirm-targets-01 | `--nav history` | static_only_mode |
+
+## 实机 UI 验收记录
+
+### 第 1 批 · 2027-01-01 · 14 项通过
+
+在 macOS 后台窗口检查 7 个页面，覆盖简中深色和英文浅色。正常调试包用于启动与页面复验。需要后台点选的场景在临时副本内投递 GPUI 事件，使用隔离主目录、样本程序头与文件，指定导入导出路径，向 APFS 解析器提供固定日期。未更改真实应用、系统关联或快照。截图按 ui-qa 标准在本地审阅，未外发评分。
+
+修复同名包标识 `16543991`、启动离线策略 `dd62e4ee`、未来时间提示 `f08cd7ce`。首次发现页访问生成了公开目录缓存，修复后空缓存复验只显示内置来源。最终从仓库重新编译两模块，确认调试程序与包中没有验收副本标记。临时副本已清理。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `scan-bundle-arch-01` | `apps` | 快速扫描读取临时程序头，列表分别显示 Universal、Intel、ARM64 和未知。Intel 筛选只留下 1 项。 |
+| `purge-source-activity-01` | `cleanup` | 两项目根目录和产物日期相同。14 天筛选仅列出旧项目，全部模式下近期编辑项显示今天且未选。 |
+| `rollback-inventory-guard-01` | `history` | 应用清单为空时显示 2 份、220 MB，提示先扫描，批量清理禁用。 |
+| `linked-file-savings-01` | `cleanup` | 三份 51 MB 同内容文件中，一份有目录外硬链接。仅选中一个独立冗余副本，预计释放 51 MB。 |
+| `apfs-clock-guard-01` | `cleanup` | 1 份未来、4 份历史样本。保留最近 3 份时实际保留 4 份，24 小时策略保留 2 份。修正未来时间的双语提示。 |
+| `slim-confirm-identity-01` | `apps` | 无可瘦身文件时确认置灰，取消后弹窗关闭。未改写程序或签名。 |
+| `defaults-plan-integrity-01` | `settings` | 声明 2 条但实际 1 条的方案被拒绝，界面显示期望数量和实际数量。未改系统关联。 |
+| `home-path-boundary-01` | `cleanup` | 项目清理中显示 ~/Projects，保险箱中同前缀的相邻目录保留完整路径。 |
+| `brew-update-identity-01` | `updates` | 同名同版本的两行标明 Homebrew Cask 和 Homebrew Formula。仅勾选 Formula，计数为 1。 |
+| `migration-roundtrip-01` | `settings` | 拒绝含重复默认关联的档案。正常档案导出后读回预览，161 项清单、16 项关联匹配。未执行迁移。 |
+| `startup-unicode-title-01` | `startup` | 首屏保留带点大写 İ、汉字和日文服务名，原始标签与展示名对应。 |
+| `discover-cask-dedupe-01` | `discover` | 从自定义源勾选后官方卡片同步，队列计 1 项。从官方卡片取消后两个勾选都清空。 |
+| `rollback-metadata-binding-01` | `history` | 两份有效记录和一份跨目录引用只显示两份，有效版本和占用总量一致。 |
+| `rollback-confirm-targets-01` | `history` | 确认 1 份 110 MB 的清理计划后，改动临时样本版本号。旧确认触发刷新，两份样本仍在。 |
 
 ## 轮次验收日志
 
