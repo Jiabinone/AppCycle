@@ -39,8 +39,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle trend [--record] [--json] 对比历史磁盘空间增长趋势或记录当前基线
   appcycle audit [--duplicates-only] [--include-system] [--json]
                                      审计全机应用签名、公证、隐私权限与重复安装副本
-  appcycle doctor [--json] [--markdown] [--strict]
-                                     执行全机健康体检（评分、诊断清单与修复建议；--strict 遇严重项返回非零）
+  appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]
+                                     全机体检，--strict 遇严重项返回非零，--fail-on-warning 遇警告或严重项返回非零
   appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
                                      安全清理应用缓存、孤儿残留、安装包、Xcode 与 AI 模型缓存
   appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]
@@ -88,8 +88,8 @@ Usage:
   appcycle trend [--record] [--json] Compare storage growth against baseline or record a baseline
   appcycle audit [--duplicates-only] [--include-system] [--json]
                                      Audit app signatures, notarization, entitlements, and duplicate installs
-  appcycle doctor [--json] [--markdown] [--strict]
-                                     Run full system health check (score, findings, fixes; --strict exits non-zero on critical)
+  appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]
+                                     Run system checks. --strict fails on critical findings, --fail-on-warning on warnings or worse
   appcycle clean [--kind ...] [--all] [--limit N] [--apply] [--yes] [--json | --markdown]
                                      Safely clean app caches, orphans, installers, Xcode, and AI model caches
   appcycle slim [--min-mb N] [--app <name_or_bundle_id>] [--limit N] [--apply --yes] [--json | --markdown]

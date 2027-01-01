@@ -1,4 +1,4 @@
-//! 无头 CLI 全机健康体检子命令：`appcycle doctor [--json] [--markdown] [--strict]`。
+//! 无头 CLI 全机健康体检子命令：`appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]`。
 
 use std::process::ExitCode;
 
@@ -17,13 +17,15 @@ pub(crate) struct DoctorCliOptions {
     pub as_json: bool,
     pub as_markdown: bool,
     pub strict: bool,
+    pub fail_on_warning: bool,
 }
 
 pub(crate) fn parse_doctor_options(
     rest: &[String],
     loc: Locale,
 ) -> Result<DoctorCliOptions, String> {
-    validate_flags(rest, &["--json", "--markdown", "--strict"], &[])?;
+    let flags = ["--json", "--markdown", "--strict", "--fail-on-warning"];
+    validate_flags(rest, &flags, &[])?;
     for arg in rest {
         if !arg.starts_with('-') {
             return Err(i18n_cli::err_doctor_unexpected_arg(
@@ -41,23 +43,23 @@ pub(crate) fn parse_doctor_options(
         as_json,
         as_markdown,
         strict: has_flag(rest, "--strict"),
+        fail_on_warning: has_flag(rest, "--fail-on-warning"),
     })
 }
 
-pub(crate) fn doctor_exit_code(report: &DoctorReport, strict: bool) -> ExitCode {
-    if strict
-        && report
-            .findings
-            .iter()
-            .any(|f| f.severity == DoctorSeverity::Critical)
-    {
+fn doctor_exit_code(report: &DoctorReport, opts: DoctorCliOptions) -> ExitCode {
+    if report.findings.iter().any(|f| match f.severity {
+        DoctorSeverity::Critical => opts.strict || opts.fail_on_warning,
+        DoctorSeverity::Warning => opts.fail_on_warning,
+        DoctorSeverity::Info => false,
+    }) {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     }
 }
 
-/// `appcycle doctor [--json] [--markdown] [--strict]`
+/// `appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]`
 pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
     let loc = current_locale();
     let opts = match parse_doctor_options(rest, loc) {
@@ -76,12 +78,12 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         if code != ExitCode::SUCCESS {
             return code;
         }
-        return doctor_exit_code(&report, opts.strict);
+        return doctor_exit_code(&report, opts);
     }
 
     if opts.as_markdown {
         cli_println!("{}", render_doctor_markdown(&report, loc));
-        return doctor_exit_code(&report, opts.strict);
+        return doctor_exit_code(&report, opts);
     }
 
     cli_println!(
@@ -158,7 +160,7 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         }
     }
 
-    doctor_exit_code(&report, opts.strict)
+    doctor_exit_code(&report, opts)
 }
 
 #[cfg(test)]
@@ -179,6 +181,7 @@ mod tests {
                 as_json: false,
                 as_markdown: false,
                 strict: false,
+                fail_on_warning: false,
             })
         );
         assert_eq!(
@@ -187,6 +190,7 @@ mod tests {
                 as_json: true,
                 as_markdown: false,
                 strict: true,
+                fail_on_warning: false,
             })
         );
         assert_eq!(
@@ -195,6 +199,7 @@ mod tests {
                 as_json: false,
                 as_markdown: true,
                 strict: false,
+                fail_on_warning: false,
             })
         );
 
@@ -206,6 +211,12 @@ mod tests {
 
     #[test]
     fn doctor_strict_exit_code_fails_only_when_critical_present() {
+        let normal = parse_doctor_options(&[], Locale::En).expect("default");
+        let strict = parse_doctor_options(&vec_s(&["--strict"]), Locale::En).expect("strict");
+        let warnings =
+            parse_doctor_options(&vec_s(&["--fail-on-warning"]), Locale::ZhHans).expect("warnings");
+        let both = parse_doctor_options(&vec_s(&["--strict", "--fail-on-warning"]), Locale::En)
+            .expect("both");
         let mut warning_only = DoctorInput {
             volume_available_bytes: 200 * 1024 * 1024 * 1024,
             volume_total_bytes: 500 * 1024 * 1024 * 1024,
@@ -215,12 +226,20 @@ mod tests {
             ..DoctorInput::default()
         };
         let warn_report = evaluate_doctor_report(&warning_only, Locale::En);
-        assert_eq!(doctor_exit_code(&warn_report, false), ExitCode::SUCCESS);
-        assert_eq!(doctor_exit_code(&warn_report, true), ExitCode::SUCCESS);
+        assert_eq!(doctor_exit_code(&warn_report, normal), ExitCode::SUCCESS);
+        assert_eq!(doctor_exit_code(&warn_report, strict), ExitCode::SUCCESS);
+
+        assert_eq!(doctor_exit_code(&warn_report, warnings), ExitCode::FAILURE);
+        assert_eq!(doctor_exit_code(&warn_report, both), ExitCode::FAILURE);
+
+        warning_only.apfs_snapshot_count = 4;
+        let info = evaluate_doctor_report(&warning_only, Locale::En);
+        assert_eq!(doctor_exit_code(&info, warnings), ExitCode::SUCCESS);
 
         warning_only.memory_pressure = MemoryPressure::Critical;
         let crit_report = evaluate_doctor_report(&warning_only, Locale::En);
-        assert_eq!(doctor_exit_code(&crit_report, false), ExitCode::SUCCESS);
-        assert_eq!(doctor_exit_code(&crit_report, true), ExitCode::FAILURE);
+        assert_eq!(doctor_exit_code(&crit_report, normal), ExitCode::SUCCESS);
+        assert_eq!(doctor_exit_code(&crit_report, warnings), ExitCode::FAILURE);
+        assert_eq!(doctor_exit_code(&crit_report, strict), ExitCode::FAILURE);
     }
 }
