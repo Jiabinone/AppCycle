@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::runtime::ports_exposure::{
-    PortExposure, PortExposureFilter, classify_port_exposure, filter_ports_by_exposure,
-    select_batch_release_targets, summarize_port_exposures,
+    BatchPortTarget, PortExposure, PortExposureFilter, classify_port_exposure,
+    filter_ports_by_exposure, plan_batch_release, summarize_port_exposures,
 };
 use appcycle_core::runtime::sleep_blockers::{
     SleepBlockersSnapshot, filter_sleep_blockers, format_sleep_blockers_markdown,
@@ -327,6 +327,48 @@ fn run_single_port_kill(
     }
 }
 
+fn batch_release_outcomes(
+    scoped: &[&ListeningPortItem],
+    loc: Locale,
+    mut release: impl FnMut(&BatchPortTarget) -> (bool, String),
+) -> Vec<BatchReleaseOutcomeItem> {
+    let plan = plan_batch_release(scoped);
+    let mut outcomes = Vec::with_capacity(plan.targets.len() + plan.skipped.len());
+    for target in plan.skipped {
+        outcomes.push(BatchReleaseOutcomeItem {
+            pid: target.pid,
+            process_name: target.process_name,
+            ports: target.ports,
+            released: false,
+            message: pick_for(
+                loc,
+                "已跳过，进程身份缺失或不一致",
+                "Skipped due to missing or conflicting process identity",
+            )
+            .to_string(),
+        });
+    }
+    for target in plan.targets {
+        let (released, message) = release(&target);
+        outcomes.push(BatchReleaseOutcomeItem {
+            pid: target.pid,
+            process_name: target.process_name,
+            ports: target.ports,
+            released,
+            message,
+        });
+    }
+    outcomes
+}
+
+fn batch_exit_code(outcomes: &[BatchReleaseOutcomeItem], output: ExitCode) -> ExitCode {
+    if outcomes.iter().any(|item| !item.released) {
+        ExitCode::FAILURE
+    } else {
+        output
+    }
+}
+
 fn run_batch_release_ports(
     ports: &[ListeningPortItem],
     opts: PortsCliOptions,
@@ -334,11 +376,20 @@ fn run_batch_release_ports(
 ) -> ExitCode {
     let refs: Vec<&ListeningPortItem> = ports.iter().collect();
     let scoped = filter_ports_by_exposure(&refs, opts.exposure_filter);
-    let targets = select_batch_release_targets(&scoped);
-    if targets.is_empty() {
-        if opts.as_json {
-            return print_json(Ok("[]".to_string()));
-        }
+    let outcomes = batch_release_outcomes(&scoped, loc, |target| {
+        terminate_and_confirm(
+            target.pid,
+            target.start_tvsec,
+            &target.exe_path,
+            &target.process_name,
+            opts.force,
+            loc,
+        )
+    });
+    if opts.as_json {
+        return batch_exit_code(&outcomes, print_json(format_batch_release_json(&outcomes)));
+    }
+    if outcomes.is_empty() {
         cli_println!(
             "{}",
             pick_for(
@@ -350,45 +401,6 @@ fn run_batch_release_ports(
         return ExitCode::SUCCESS;
     }
 
-    let mut outcomes = Vec::with_capacity(targets.len());
-    let mut any_err = false;
-    for target in targets {
-        if target.pid <= 1 || target.start_tvsec == 0 || target.exe_path.trim().is_empty() {
-            outcomes.push(BatchReleaseOutcomeItem {
-                pid: target.pid,
-                process_name: target.process_name,
-                ports: target.ports,
-                released: false,
-                message: pick_for(
-                    loc,
-                    "已跳过：缺少有效进程启动标识",
-                    "Skipped: missing valid process identity",
-                )
-                .to_string(),
-            });
-            continue;
-        }
-        let (released, message) = terminate_and_confirm(
-            target.pid,
-            target.start_tvsec,
-            &target.exe_path,
-            &target.process_name,
-            opts.force,
-            loc,
-        );
-        any_err |= !released;
-        outcomes.push(BatchReleaseOutcomeItem {
-            pid: target.pid,
-            process_name: target.process_name,
-            ports: target.ports,
-            released,
-            message,
-        });
-    }
-    if opts.as_json {
-        let code = print_json(format_batch_release_json(&outcomes));
-        return if any_err { ExitCode::FAILURE } else { code };
-    }
     for o in &outcomes {
         let ports_str = o
             .ports
@@ -423,11 +435,7 @@ fn run_batch_release_ports(
             );
         }
     }
-    if any_err {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    batch_exit_code(&outcomes, ExitCode::SUCCESS)
 }
 
 pub(crate) fn run_cli_ports_ext(rest: &[String], as_json: bool) -> ExitCode {
@@ -586,211 +594,5 @@ pub(crate) fn run_cli_ps_sleep_blockers(opts: &PsCliOptions, loc: Locale) -> Exi
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use appcycle_core::proc_ffi::PortProtocol;
-    use appcycle_core::runtime::sleep_blockers::{SleepBlockerCategory, SleepBlockerItem};
-
-    fn s(args: &[&str]) -> Vec<String> {
-        args.iter().map(|a| (*a).to_string()).collect()
-    }
-
-    fn mk_port(port: u16, bind_addr: &str, pid: u32, is_protected: bool) -> ListeningPortItem {
-        ListeningPortItem {
-            port,
-            protocol: PortProtocol::Tcp,
-            bind_addr: bind_addr.to_string(),
-            pid,
-            start_tvsec: 100,
-            process_name: format!("dev-{pid}"),
-            exe_path: format!("/usr/local/bin/dev-{pid}"),
-            icon_png_path: None,
-            icon_text: "D".to_string(),
-            icon_color: 0,
-            project_cwd: Some("/tmp/proj".to_string()),
-            host_family_name: None,
-            host_app_id: None,
-            footprint_bytes: 4096,
-            is_protected,
-        }
-    }
-
-    #[test]
-    fn single_port_release_uses_preview_scope_and_selects_each_process_once() {
-        let ports = vec![
-            mk_port(3000, "127.0.0.1", 101, false),
-            mk_port(3000, "::1", 101, false),
-            mk_port(3000, "0.0.0.0", 202, false),
-            mk_port(3000, "192.168.1.10", 303, false),
-            mk_port(8080, "::", 404, false),
-        ];
-        let pids = |args: &[&str]| {
-            let opts = parse_ports_options(&s(args), false, Locale::En).expect("valid args");
-            scoped_ports(ports.clone(), opts)
-                .into_iter()
-                .map(|item| item.pid)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(pids(&["3000", "--loopback"]), [101, 101]);
-        assert_eq!(pids(&["3000", "--loopback", "--force"]), [101]);
-        assert_eq!(pids(&["3000", "--exposed", "--kill"]), [202, 303]);
-        assert_eq!(pids(&[":3000", "--kill"]), [101, 202, 303]);
-        assert!(pids(&["8080", "--loopback", "--kill"]).is_empty());
-    }
-
-    #[test]
-    fn single_port_filters_bindings_before_grouping_by_process_identity() {
-        let opts = parse_ports_options(&s(&["80", "--exposed", "--kill"]), false, Locale::En)
-            .expect("valid release");
-        let mut reused = mk_port(80, "::", 202, false);
-        reused.start_tvsec = 200;
-        let ports = vec![
-            mk_port(80, "::1", 202, false),
-            mk_port(80, "0.0.0.0", 202, false),
-            reused,
-        ];
-        let selected = scoped_ports(ports, opts);
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[0].bind_addr, "0.0.0.0");
-        assert_eq!(selected[1].start_tvsec, 200);
-    }
-
-    #[test]
-    fn parse_ports_options_covers_exposure_markdown_and_release_dev() {
-        let exposed = parse_ports_options(&s(&["--exposed", "--markdown"]), false, Locale::En)
-            .expect("exposed+markdown");
-        assert_eq!(exposed.exposure_filter, PortExposureFilter::LanExposedOnly);
-        assert!(exposed.as_markdown);
-
-        let loopback = parse_ports_options(
-            &s(&[":3000", "--loopback", "--json"]),
-            false,
-            Locale::ZhHans,
-        )
-        .expect("loopback+port");
-        assert_eq!(loopback.target_port, Some(3000));
-        assert_eq!(loopback.exposure_filter, PortExposureFilter::LoopbackOnly);
-        assert!(loopback.as_json);
-
-        let batch = parse_ports_options(
-            &s(&["--release-dev", "--yes", "--force", "--exposed"]),
-            false,
-            Locale::En,
-        )
-        .expect("release-dev");
-        assert!(batch.release_dev && batch.yes && batch.force);
-        assert_eq!(batch.exposure_filter, PortExposureFilter::LanExposedOnly);
-    }
-
-    #[test]
-    fn parse_ports_options_rejects_conflicts_and_unsafe_release_dev() {
-        assert_eq!(
-            parse_ports_options(&s(&["--exposed", "--loopback"]), false, Locale::En).unwrap_err(),
-            i18n_cli::err_ports_exposure_conflict(Locale::En)
-        );
-        assert_eq!(
-            parse_ports_options(&s(&["--json", "--markdown"]), false, Locale::ZhHans).unwrap_err(),
-            i18n_cli::err_doctor_conflicting_formats(Locale::ZhHans)
-        );
-        assert_eq!(
-            parse_ports_options(&s(&["--markdown"]), true, Locale::En).unwrap_err(),
-            i18n_cli::err_doctor_conflicting_formats(Locale::En)
-        );
-        assert_eq!(
-            parse_ports_options(&s(&["--release-dev"]), false, Locale::En).unwrap_err(),
-            i18n_cli::err_ports_release_dev_needs_yes(Locale::En)
-        );
-        assert_eq!(
-            parse_ports_options(&s(&["--release-dev", "--yes", "3000"]), false, Locale::En)
-                .unwrap_err(),
-            i18n_cli::err_ports_release_dev_conflict(Locale::En)
-        );
-        assert_eq!(
-            parse_ports_options(
-                &s(&["--release-dev", "--yes", "--kill"]),
-                false,
-                Locale::ZhHans
-            )
-            .unwrap_err(),
-            i18n_cli::err_ports_release_dev_conflict(Locale::ZhHans)
-        );
-        assert_eq!(
-            parse_ports_options(&s(&["--kill"]), false, Locale::En).unwrap_err(),
-            i18n_cli::err_ports_kill_needs_port(Locale::En)
-        );
-        assert_eq!(
-            run_cli_ports_ext(&s(&["--release-dev"]), false),
-            ExitCode::FAILURE
-        );
-    }
-
-    #[test]
-    fn format_ports_text_and_markdown_render_exposure_tags_and_summaries() {
-        let ports = vec![
-            mk_port(3000, "127.0.0.1", 101, false),
-            mk_port(5173, "0.0.0.0", 202, false),
-            mk_port(8080, "192.168.1.10", 303, true),
-        ];
-        let zh = format_ports_text(&ports, None, PortExposureFilter::All, Locale::ZhHans);
-        assert!(zh.contains("Loopback") && zh.contains("LAN 0.0.0.0") && zh.contains("LAN Bind"));
-        assert!(
-            zh.contains("总数 3") && zh.contains("局域网暴露 2") && zh.contains("可安全释放进程 2")
-        );
-
-        let en = format_ports_text(&ports, None, PortExposureFilter::All, Locale::En);
-        assert!(
-            en.contains("3 total")
-                && en.contains("2 LAN-exposed")
-                && en.contains("2 releasable processes")
-        );
-        assert!(
-            format_ports_text(&[], None, PortExposureFilter::LanExposedOnly, Locale::En)
-                .contains("exposure filter")
-        );
-        assert!(format_ports_markdown(&ports, Locale::En).contains("| :5173 |"));
-    }
-
-    #[test]
-    fn format_sleep_blockers_text_and_batch_json_work_in_both_locales() {
-        let snap = SleepBlockersSnapshot {
-            system_sleep_blocked: true,
-            display_sleep_blocked: false,
-            prevent_system_sleep_count: 1,
-            prevent_user_idle_system_sleep_count: 1,
-            prevent_user_idle_display_sleep_count: 0,
-            items: vec![SleepBlockerItem {
-                pid: 8888,
-                process_name: "caffeinate".to_string(),
-                assertion_type: "PreventUserIdleSystemSleep".to_string(),
-                category: SleepBlockerCategory::SystemSleep,
-                reason: "stay awake".to_string(),
-                duration_secs: 60,
-                duration_label: "00:01:00".to_string(),
-                details: Some("for PID 777".to_string()),
-                created_for_pid: Some(777),
-                protected: false,
-            }],
-        };
-        let zh = format_sleep_blockers_text(&snap, 2, true, Locale::ZhHans);
-        assert!(
-            zh.contains("8888")
-                && zh.contains("caffeinate")
-                && zh.contains("代持 PID 777")
-                && zh.contains("可治理")
-                && zh.contains("显示 1/2 条")
-        );
-        let en = format_sleep_blockers_text(&SleepBlockersSnapshot::default(), 2, true, Locale::En);
-        assert!(en.contains("system-protected"));
-        assert!(format_sleep_blockers_markdown(&snap, Locale::En).contains("| 8888 |"));
-
-        let json = format_batch_release_json(&[BatchReleaseOutcomeItem {
-            pid: 101,
-            process_name: "node".to_string(),
-            ports: vec![3000, 3001],
-            released: true,
-            message: "ok".to_string(),
-        }])
-        .expect("batch json");
-        assert!(json.contains("\"pid\": 101") && json.contains("[3000, 3001]"));
-    }
-}
+#[path = "cli_runtime_ext/tests.rs"]
+mod tests;

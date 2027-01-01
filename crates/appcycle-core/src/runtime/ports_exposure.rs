@@ -1,6 +1,6 @@
 //! 本地监听端口安全暴露面审计、筛选、批量释放目标提取与终端排障命令生成。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,22 @@ pub struct BatchPortTarget {
     pub exe_path: String,
     pub process_name: String,
     pub ports: Vec<u16>,
+}
+
+impl BatchPortTarget {
+    pub fn has_valid_identity(&self) -> bool {
+        self.pid > 1
+            && i32::try_from(self.pid).is_ok()
+            && self.start_tvsec > 0
+            && std::path::Path::new(&self.exe_path).is_absolute()
+            && !self.process_name.trim().is_empty()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct BatchReleasePlan {
+    pub targets: Vec<BatchPortTarget>,
+    pub skipped: Vec<BatchPortTarget>,
 }
 
 /// 根据监听绑定地址判断暴露面等级（大小写、空白、IPv6 方括号及 `%zone` 容错）。
@@ -118,7 +134,6 @@ pub fn summarize_port_exposures(ports: &[ListeningPortItem]) -> PortExposureSumm
         total: ports.len(),
         ..PortExposureSummary::default()
     };
-    let mut releasable_procs: HashSet<(u32, u64)> = HashSet::new();
 
     for pt in ports {
         match classify_port_exposure(&pt.bind_addr) {
@@ -126,11 +141,8 @@ pub fn summarize_port_exposures(ports: &[ListeningPortItem]) -> PortExposureSumm
             PortExposure::LanExposed => summary.lan_exposed_count += 1,
             PortExposure::InterfaceBound => summary.interface_bound_count += 1,
         }
-        if !pt.is_protected && pt.pid > 0 {
-            releasable_procs.insert((pt.pid, pt.start_tvsec));
-        }
     }
-    summary.releasable_process_count = releasable_procs.len();
+    summary.releasable_process_count = group_release_targets(ports.iter()).targets.len();
     summary
 }
 
@@ -146,37 +158,52 @@ pub fn filter_ports_by_exposure<'a>(
         .collect()
 }
 
-/// 提取可安全批量释放的目标进程清单：
-/// 严格排除受保护进程与 `pid == 0`，并按 `(pid, start_tvsec)` 去重合并同一进程占用的端口（升序去重）。
-pub fn select_batch_release_targets(ports: &[&ListeningPortItem]) -> Vec<BatchPortTarget> {
-    let mut targets: Vec<BatchPortTarget> = Vec::new();
-    let mut index_by_proc: HashMap<(u32, u64), usize> = HashMap::new();
-
-    for &pt in ports {
-        if pt.is_protected || pt.pid == 0 {
+/// 同一身份只要有一条受保护记录就整体排除。路径或名称冲突时不猜测哪个进程可信。
+fn group_release_targets<'a>(
+    ports: impl Iterator<Item = &'a ListeningPortItem>,
+) -> BatchReleasePlan {
+    let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for pt in ports {
+        groups.entry((pt.pid, pt.start_tvsec)).or_default().push(pt);
+    }
+    let mut plan = BatchReleasePlan::default();
+    for ((pid, start_tvsec), group) in groups {
+        let Some(&first) = group.first() else {
+            continue;
+        };
+        if group.iter().any(|pt| pt.is_protected) {
             continue;
         }
-        let key = (pt.pid, pt.start_tvsec);
-        if let Some(&idx) = index_by_proc.get(&key) {
-            targets[idx].ports.push(pt.port);
+        let mut ports: Vec<_> = group.iter().map(|pt| pt.port).collect();
+        ports.sort_unstable();
+        ports.dedup();
+        let target = BatchPortTarget {
+            pid,
+            start_tvsec,
+            exe_path: first.exe_path.clone(),
+            process_name: first.process_name.clone(),
+            ports,
+        };
+        if target.has_valid_identity()
+            && group.iter().all(|pt| {
+                pt.exe_path == first.exe_path && pt.process_name == first.process_name
+            })
+        {
+            plan.targets.push(target);
         } else {
-            let idx = targets.len();
-            index_by_proc.insert(key, idx);
-            targets.push(BatchPortTarget {
-                pid: pt.pid,
-                start_tvsec: pt.start_tvsec,
-                exe_path: pt.exe_path.clone(),
-                process_name: pt.process_name.clone(),
-                ports: vec![pt.port],
-            });
+            plan.skipped.push(target);
         }
     }
+    plan
+}
 
-    for t in &mut targets {
-        t.ports.sort_unstable();
-        t.ports.dedup();
-    }
-    targets
+/// 调用方先筛选监听范围，计划按进程身份与端口升序排列，采样顺序变化不影响确认。
+pub fn plan_batch_release(ports: &[&ListeningPortItem]) -> BatchReleasePlan {
+    group_release_targets(ports.iter().copied())
+}
+
+pub fn select_batch_release_targets(ports: &[&ListeningPortItem]) -> Vec<BatchPortTarget> {
+    plan_batch_release(ports).targets
 }
 
 /// 生成可在终端直接执行的精确 `lsof` 排障命令。
@@ -316,6 +343,46 @@ mod tests {
         assert_eq!(targets[1].pid, 200);
         assert_eq!(targets[1].start_tvsec, 99);
         assert_eq!(targets[1].ports, vec![4000]);
+    }
+
+    #[test]
+    fn batch_plan_excludes_incomplete_conflicting_and_protected_identities() {
+        let mk = |pid| mk_port(3000, PortProtocol::Tcp, "::1", pid, 50, false);
+        let mut empty = mk(2);
+        empty.exe_path.clear();
+        let mut conflict = mk(3);
+        conflict.exe_path = "/opt/other".into();
+        let mut protected = mk(4);
+        protected.is_protected = true;
+        let mut unknown = mk(5);
+        unknown.start_tvsec = 0;
+        let items = [
+            mk(0), mk(1), empty, mk(3), conflict, mk(4), protected, unknown, mk(6),
+        ];
+        let refs: Vec<_> = items.iter().collect();
+        let plan = plan_batch_release(&refs);
+        assert_eq!(plan.targets.len(), 1);
+        assert_eq!(plan.targets[0].pid, 6);
+        assert_eq!(plan.skipped.len(), 5);
+        assert_eq!(summarize_port_exposures(&items).releasable_process_count, 1);
+        assert_eq!(select_batch_release_targets(&refs), plan.targets);
+    }
+
+    #[test]
+    fn batch_target_comparison_ignores_order_but_tracks_identity_and_ports() {
+        let a = mk_port(3000, PortProtocol::Tcp, "::", 55, 10, false);
+        let b = mk_port(4000, PortProtocol::Tcp, "::", 22, 20, false);
+        let plan = select_batch_release_targets(&[&a, &b]);
+        assert_eq!(plan, select_batch_release_targets(&[&b, &a]));
+        let mut changed = a.clone();
+        changed.port += 1;
+        assert_ne!(plan, select_batch_release_targets(&[&changed, &b]));
+        changed = a.clone();
+        changed.start_tvsec += 1;
+        assert_ne!(plan, select_batch_release_targets(&[&changed, &b]));
+        changed = a;
+        changed.exe_path = "/opt/other".into();
+        assert_ne!(plan, select_batch_release_targets(&[&changed, &b]));
     }
 
     #[test]

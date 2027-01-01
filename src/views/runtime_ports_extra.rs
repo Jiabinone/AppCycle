@@ -10,7 +10,8 @@ use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::runtime::ports_exposure::{
     BatchPortTarget, PortExposure, PortExposureFilter, PortExposureSummary, classify_port_exposure,
-    filter_ports_by_exposure, format_port_lsof_command, summarize_port_exposures,
+    filter_ports_by_exposure, format_port_lsof_command, select_batch_release_targets,
+    summarize_port_exposures,
 };
 use appcycle_core::runtime::{
     ListeningPortItem, export_ports_json, format_ports_markdown, port_browser_url,
@@ -31,10 +32,11 @@ const BATCH_ARM_TIMEOUT: Duration = Duration::from_secs(5);
 
 static EXPOSURE_FILTER_STATE: AtomicU8 = AtomicU8::new(0);
 static BATCH_RELEASE_RUNNING: AtomicBool = AtomicBool::new(false);
-static BATCH_RELEASE_ARMED: LazyLock<Mutex<Option<(String, Instant)>>> =
-    LazyLock::new(|| Mutex::new(None));
+type BatchArmKey = (PortExposureFilter, Vec<BatchPortTarget>);
+type BatchArm = Option<(BatchArmKey, Instant)>;
+static BATCH_RELEASE_ARMED: LazyLock<Mutex<BatchArm>> = LazyLock::new(|| Mutex::new(None));
 
-fn lock_batch_arm() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
+fn lock_batch_arm() -> std::sync::MutexGuard<'static, BatchArm> {
     BATCH_RELEASE_ARMED
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -58,32 +60,33 @@ fn set_exposure_filter(filter: PortExposureFilter) {
     *lock_batch_arm() = None;
 }
 
-fn batch_arm_key(filter: PortExposureFilter, target_count: usize) -> String {
-    format!("{filter:?}:{target_count}")
-}
-
-fn is_arm_active_at(slot: &Option<(String, Instant)>, key: &str, now: Instant) -> bool {
+fn is_arm_active_at(slot: &BatchArm, key: &BatchArmKey, now: Instant) -> bool {
     slot.as_ref().is_some_and(|(armed_key, armed_at)| {
         armed_key == key && now.saturating_duration_since(*armed_at) < BATCH_ARM_TIMEOUT
     })
 }
 
-fn is_currently_armed(key: &str) -> bool {
-    is_arm_active_at(&lock_batch_arm(), key, Instant::now())
+fn is_currently_armed(key: &BatchArmKey) -> bool {
+    let mut guard = lock_batch_arm();
+    let active = is_arm_active_at(&guard, key, Instant::now());
+    if !active {
+        *guard = None;
+    }
+    active
 }
 
-fn arm_or_consume_batch_release(key: &str, now: Instant) -> bool {
+fn arm_or_consume_batch_release(key: &BatchArmKey, now: Instant) -> bool {
     let mut guard = lock_batch_arm();
     if is_arm_active_at(&guard, key, now) {
         *guard = None;
         true
     } else {
-        *guard = Some((key.to_string(), now));
+        *guard = Some((key.clone(), now));
         false
     }
 }
 
-fn clear_expired_batch_arm(key: &str, now: Instant) {
+fn clear_expired_batch_arm(key: &BatchArmKey, now: Instant) {
     let mut guard = lock_batch_arm();
     if let Some((armed_key, armed_at)) = guard.as_ref()
         && armed_key == key
@@ -118,7 +121,7 @@ fn is_skip_error(err: &str) -> bool {
 fn run_batch_release_targets(targets: Vec<BatchPortTarget>) -> BatchReleaseOutcome {
     let mut out = BatchReleaseOutcome::default();
     for target in targets {
-        if target.pid <= 1 || target.start_tvsec == 0 || target.exe_path.trim().is_empty() {
+        if !target.has_valid_identity() {
             out.skipped += 1;
             continue;
         }
@@ -413,10 +416,9 @@ impl AppCycleView {
         let p = self.p();
         let count = targets.len();
         let running = BATCH_RELEASE_RUNNING.load(Ordering::Acquire);
-        let key = batch_arm_key(current_exposure_filter(), count);
-        let armed = !running && count > 0 && is_currently_armed(&key);
+        let key = (current_exposure_filter(), targets.to_vec());
         let enabled = !running && count > 0;
-        let targets_owned = targets.to_vec();
+        let armed = is_currently_armed(&key) && enabled;
 
         let label = if running {
             pick_for(loc, "释放中…", "Releasing…").to_string()
@@ -465,8 +467,15 @@ impl AppCycleView {
                         }
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if arm_or_consume_batch_release(&key, Instant::now()) {
-                            this.execute_batch_release_ports(targets_owned.clone(), cx);
+                        let list = this.filtered_listening_port_refs();
+                        let current = select_batch_release_targets(&list);
+                        if key.0 != current_exposure_filter() || key.1 != current {
+                            *lock_batch_arm() = None;
+                            cx.notify();
+                            return;
+                        }
+                        if arm_or_consume_batch_release(&key, Instant::now()) && armed {
+                            this.execute_batch_release_ports(current, cx);
                         } else {
                             let expire_key = key.clone();
                             cx.notify();
@@ -667,8 +676,15 @@ mod tests {
     #[test]
     fn batch_release_arm_expires_after_five_seconds_and_resets_on_filter_change() {
         let t0 = Instant::now();
-        let key = batch_arm_key(PortExposureFilter::LanExposedOnly, 3);
-        let mut slot: Option<(String, Instant)> = None;
+        let target = BatchPortTarget {
+            pid: 77,
+            start_tvsec: 10,
+            exe_path: "/opt/bin/test".into(),
+            process_name: "test".into(),
+            ports: vec![8080],
+        };
+        let key = (PortExposureFilter::LanExposedOnly, vec![target]);
+        let mut slot: BatchArm = None;
 
         assert!(!is_arm_active_at(&slot, &key, t0));
         slot = Some((key.clone(), t0));
@@ -676,11 +692,14 @@ mod tests {
         assert!(!is_arm_active_at(&slot, &key, t0 + Duration::from_secs(5)));
         assert!(!is_arm_active_at(
             &slot,
-            &batch_arm_key(PortExposureFilter::All, 3),
+            &(PortExposureFilter::All, key.1.clone()),
             t0 + Duration::from_secs(1)
         ));
 
         set_exposure_filter(PortExposureFilter::All);
+        let mut changed = key.clone();
+        changed.1[0].start_tvsec += 1;
+        assert!(!is_arm_active_at(&slot, &changed, t0));
         assert!(!arm_or_consume_batch_release(&key, t0));
         assert!(arm_or_consume_batch_release(
             &key,
