@@ -17,7 +17,8 @@
     {"id":"rollback-inventory-guard-01","title":"应用清单不可用时保护回滚快照","commit":"1d4fbcee","review":"static-8-point-review"},
     {"id":"linked-file-savings-01","title":"排除仍被硬链接引用的重复清理候选","commit":"d8017682","review":"static-8-point-review"},
     {"id":"cli-value-boundary-01","title":"阻止缺失参数值误触发执行选项","commit":"ee0d1024","review":"static-8-point-review"},
-    {"id":"apfs-clock-guard-01","title":"时钟回拨时保留可用的 APFS 快照","commit":"e7a4172e","review":"static-8-point-review"}
+    {"id":"apfs-clock-guard-01","title":"时钟回拨时保留可用的 APFS 快照","commit":"e7a4172e","review":"static-8-point-review"},
+    {"id":"trend-store-preserve-01","title":"空间趋势写入前保护异常基线文件","commit":"a92f13af","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -34,7 +35,8 @@
     {"id":"scan-bundle-arch-01","task":"瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。","priority":"高"},
     {"id":"rollback-inventory-guard-01","task":"回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。","priority":"高"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
-    {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"}
+    {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"},
+    {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -42,7 +44,7 @@
     {"round":3,"items":["rollback-inventory-guard-01","linked-file-savings-01","cli-value-boundary-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["apfs-clock-guard-01"]
+  "pending_round_items": ["apfs-clock-guard-01","trend-store-preserve-01"]
 }
 LEDGER_STATE_END -->
 
@@ -50,7 +52,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 3 | 10 | apfs-clock-guard-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 3 | 11 | apfs-clock-guard-01、trend-store-preserve-01 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -68,6 +70,7 @@ LEDGER_STATE_END -->
 | 8 | [`linked-file-savings-01`](specs/linked-file-savings.md) | 排除仍被硬链接引用的重复清理候选 | `d8017682` |
 | 9 | [`cli-value-boundary-01`](specs/cli-value-boundary.md) | 阻止缺失参数值误触发执行选项 | `ee0d1024` |
 | 10 | [`apfs-clock-guard-01`](specs/apfs-clock-guard.md) | 时钟回拨时保留可用的 APFS 快照 | `e7a4172e` |
+| 11 | [`trend-store-preserve-01`](specs/trend-store-preserve.md) | 空间趋势写入前保护异常基线文件 | `a92f13af` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -80,6 +83,7 @@ LEDGER_STATE_END -->
 | rollback-inventory-guard-01 | 回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。 | 高 |
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
 | apfs-clock-guard-01 | 快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。 | 中 |
+| trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 
 ## 已剥离黑名单
 
