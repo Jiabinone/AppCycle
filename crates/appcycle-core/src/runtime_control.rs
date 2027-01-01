@@ -323,6 +323,7 @@ pub fn quit_family_graceful(family: &AppFamilyUsage) -> Result<(), String> {
                 }
             });
         }
+        crate::proc_protect::verify_executable(lead.pid, &lead.exe_path, &live_exe)?;
         let norm_live_exe = normalize_cryptex_app_path(&live_exe);
         let expected_prefix = format!("{}/", clean_app_path.trim_end_matches('/'));
         if norm_live_exe.is_empty() || !norm_live_exe.starts_with(&expected_prefix) {

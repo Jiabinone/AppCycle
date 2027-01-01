@@ -443,7 +443,10 @@ mod macos_impl {
         }
         let len = (ret as usize).min(buf.len());
         let end = buf[..len].iter().position(|&b| b == 0).unwrap_or(len);
-        String::from_utf8_lossy(&buf[..end]).trim().to_string()
+        // 不截掉合法的路径尾部空格，也不用替换字符合并不同的文件名。
+        std::str::from_utf8(&buf[..end])
+            .unwrap_or_default()
+            .to_owned()
     }
 
     fn decode_bsd_start_stamp(bsd: &[u8]) -> u64 {
@@ -690,6 +693,14 @@ mod macos_impl {
         }
         if is_critical_protected_process(pid, &live_exe, &live_name) {
             return Err(crate::i18n_err::proc_protected(&live_name, pid));
+        }
+        // 冻结恢复日志只持有 PID 与微秒级启动标识，前面已复核两者和所属用户。
+        let journal_recovery = sig == SIG_CONT
+            && expected_start_tvsec.is_some()
+            && exe_path.is_empty()
+            && proc_name.is_empty();
+        if !journal_recovery {
+            crate::proc_protect::verify_executable(pid, exe_path, &live_exe)?;
         }
 
         let rc = unsafe { kill(pid_i32, sig) };

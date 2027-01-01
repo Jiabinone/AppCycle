@@ -37,15 +37,38 @@ pub const PROTECTED_CORE_NAMES: &[&str] = &[
 
 /// 将 macOS Cryptex 挂载的系统应用路径（如 Safari.app）归一化为标准 `/Applications/*.app` 路径。
 pub fn normalize_cryptex_app_path(bundle_path: &str) -> String {
+    normalized_path(bundle_path, Path::exists).to_owned()
+}
+
+fn normalized_path(bundle_path: &str, exists: impl FnOnce(&Path) -> bool) -> &str {
     let trimmed = bundle_path.trim_end_matches('/');
     const CRYPTEX_PREFIX: &str = "/System/Volumes/Preboot/Cryptexes/App/System";
     if let Some(rest) = trimmed.strip_prefix(CRYPTEX_PREFIX)
         && rest.starts_with("/Applications/")
-        && Path::new(rest).exists()
+        && exists(Path::new(rest))
     {
-        return rest.to_string();
+        return rest;
     }
-    trimmed.to_string()
+    trimmed
+}
+
+/// 同一进程可以在不改变启动时间的情况下替换程序，不能只核对 PID 和时间。
+pub(crate) fn verify_executable(pid: u32, expected: &str, live: &str) -> Result<(), String> {
+    for path in [expected, live] {
+        if !Path::new(path).is_absolute() || path.ends_with('/') || path.contains('\0') {
+            return Err(crate::i18n_err::proc_identity_unverified(pid));
+        }
+    }
+    if expected == live
+        || normalized_path(expected, Path::exists) == normalized_path(live, Path::exists)
+    {
+        return Ok(());
+    }
+    Err(crate::i18n::pick(
+        "目标程序路径已变化，已中止操作。请刷新后重试。",
+        "The executable changed. Operation aborted. Refresh and try again.",
+    )
+    .into())
 }
 
 /// 判断目标进程是否属于输入法引擎（允许退出重启，但禁止 `SIGSTOP` 冻结，以免阻塞全局 `IMKServer` 键盘输入 IPC）。
@@ -181,4 +204,38 @@ pub(crate) fn startup_program_matches_exe(prog: &str, exe_path: &str) -> bool {
         || exe_path
             .strip_prefix(p)
             .is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn executable_check_requires_the_full_original_path() {
+        let original = "/Applications/Demo.app/Contents/MacOS/Demo";
+        assert!(verify_executable(42, original, original).is_ok());
+        for other in [
+            "",
+            "Demo",
+            "/tmp/Demo",
+            "/Applications/Demo.app/Contents/MacOS/Helper",
+            "/Applications/Demo.app/Contents/MacOS/demo",
+            "/Applications/Demo.app/Contents/MacOS/Demo ",
+        ] {
+            assert!(verify_executable(42, original, other).is_err());
+            assert!(verify_executable(42, other, original).is_err());
+        }
+        assert!(verify_executable(42, "", "").is_err());
+        assert!(verify_executable(42, "demo", "demo").is_err());
+    }
+
+    #[test]
+    fn cryptex_aliases_require_a_present_application_at_the_standard_path() {
+        let mounted = "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Demo.app/bin";
+        let standard = "/Applications/Demo.app/bin";
+        assert_eq!(normalized_path(mounted, |_| true), standard);
+        assert_eq!(normalized_path(mounted, |_| false), mounted);
+        let unrelated = "/System/Volumes/Preboot/Cryptexes/App/System/usr/bin/demo";
+        assert_eq!(normalized_path(unrelated, |_| true), unrelated);
+    }
 }
