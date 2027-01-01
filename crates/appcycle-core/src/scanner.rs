@@ -75,14 +75,12 @@ pub(crate) fn parse_macho_arch(bytes: &[u8]) -> Arch {
             let stride = if magic == FAT_MAGIC_64 { 32 } else { 20 };
             let count = read_be(4).unwrap_or(0) as usize;
             // 排除 Java .class（同样以 0xCAFEBABE 开头但 4..8 为版本号而非 1..=16 的切片数）
-            if count == 0 || count > 16 {
+            if count == 0 || count > 16 || bytes.len() < 8 + count * stride {
                 return Arch::Unknown;
             }
             for i in 0..count {
                 if let Some(cpu) = read_be(8 + i * stride) {
                     record(cpu);
-                } else {
-                    break;
                 }
             }
         }
@@ -97,13 +95,37 @@ pub(crate) fn parse_macho_arch(bytes: &[u8]) -> Arch {
     }
 }
 
-fn detect_arch(executable: &Path) -> Arch {
-    if !executable.is_file() {
+/// 逐层固定目录句柄，避免包内的中间目录链接将主程序探测引到包外。
+fn open_main_executable(bundle: &Path, name: &str) -> Option<std::fs::File> {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
+
+    if !crate::icon::is_safe_bundle_relative_name(name) {
+        return None;
+    }
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let dirs = flags | OFlags::DIRECTORY;
+    let root = open(bundle, dirs, Mode::empty()).ok()?;
+    let contents = openat(&root, "Contents", dirs, Mode::empty()).ok()?;
+    let bin = openat(&contents, "MacOS", dirs, Mode::empty()).ok()?;
+    let info = statat(&bin, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    if !FileType::from_raw_mode(info.st_mode).is_file() {
+        return None;
+    }
+    let fd = openat(&bin, name, flags, Mode::empty()).ok()?;
+    Some(std::fs::File::from(fd))
+}
+
+fn bundle_arch(bundle: &Path, executable: Option<&str>) -> Arch {
+    executable
+        .and_then(|name| open_main_executable(bundle, name))
+        .map(detect_arch)
+        .unwrap_or(Arch::Unknown)
+}
+
+fn detect_arch(file: std::fs::File) -> Arch {
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
         return Arch::Unknown;
     }
-    let Ok(file) = std::fs::File::open(executable) else {
-        return Arch::Unknown;
-    };
     // 最多读取 520 字节即可覆盖 16 个 fat_arch_64 头（8 + 16 * 32 = 520）
     let mut buf = Vec::with_capacity(520);
     if file.take(520).read_to_end(&mut buf).is_err() {
@@ -220,7 +242,7 @@ fn collect_app_bundles(root: &Path, max_depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// 极速首屏扫描（~100-300ms）：仅读取 Info.plist、运行状态与已缓存图标，不做目录体积遍历与残留扫描。
+/// 首屏扫描只探测主程序头，不做目录体积遍历与残留扫描。
 pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
     let mut roots = vec![(PathBuf::from("/Applications"), 2)];
     if include_system {
@@ -305,7 +327,7 @@ pub fn scan_installed_apps_fast(include_system: bool) -> Vec<AppEntry> {
             new_version: None,
             sparkle_feed,
             source,
-            arch: Arch::Arm64,
+            arch: bundle_arch(&bundle, plist_str(dict, "CFBundleExecutable")),
             signed_by: crate::i18n::pick("正在校验详情…", "Verifying details…").into(),
             path: path_str,
             binary_size_bytes: 0,
@@ -408,14 +430,7 @@ where
                             .or_else(|| plist_str(dict, "CFBundleIconName"));
                         let sparkle_feed = plist_str(dict, "SUFeedURL").map(str::to_string);
                         let web_app_url = extract_web_app_url(dict, &bundle_id);
-                        let exec_name = plist_str(dict, "CFBundleExecutable").unwrap_or("");
-                        let exec_path = if crate::icon::is_safe_bundle_relative_name(exec_name) {
-                            bundle.join("Contents/MacOS").join(exec_name)
-                        } else {
-                            bundle.join("Contents/MacOS")
-                        };
-
-                        let arch = detect_arch(&exec_path);
+                        let arch = bundle_arch(bundle, plist_str(dict, "CFBundleExecutable"));
                         let source = detect_source(bundle, &bundle_id, &brew_casks);
                         let protected = is_protected_path(bundle) || source == AppSource::System;
                         let is_running = running.contains(&path_str);
@@ -501,6 +516,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bundle_arch_reads_only_the_named_executable_inside_the_bundle() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let root = crate::update_verify::create_secure_temp_dir("appcycle-arch").expect("dir");
+        let bundle = root.join("Demo.app");
+        let bin = bundle.join("Contents/MacOS");
+        fs::create_dir_all(&bin).expect("bundle");
+        let path = bin.join("Demo");
+        let probe = |name: &str| bundle_arch(&bundle, Some(name));
+        assert_eq!(bundle_arch(&bundle, None), Arch::Unknown);
+        assert_eq!(probe("Demo"), Arch::Unknown);
+        assert_eq!(probe("."), Arch::Unknown);
+
+        let intel = [0xcf_u8, 0xfa, 0xed, 0xfe, 7, 0, 0, 1];
+        fs::write(&path, intel).expect("intel");
+        assert_eq!(probe("Demo"), Arch::Intel);
+        fs::write(&path, [0xcf, 0xfa, 0xed, 0xfe, 12, 0, 0, 1]).expect("arm64");
+        assert_eq!(probe("Demo"), Arch::Arm64);
+
+        let mut fat = [0u8; 48];
+        fat[..8].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]);
+        fat[8..12].copy_from_slice(&[1, 0, 0, 7]);
+        fat[28..32].copy_from_slice(&[1, 0, 0, 12]);
+        fs::write(&path, fat).expect("universal");
+        assert_eq!(probe("Demo"), Arch::Universal);
+        fs::write(&path, &fat[..32]).expect("truncated");
+        assert_eq!(probe("Demo"), Arch::Unknown);
+
+        let outside = root.join("External");
+        fs::write(&outside, intel).expect("external");
+        assert_eq!(probe("../../../External"), Arch::Unknown);
+        symlink(&outside, bin.join("Link")).expect("linked executable");
+        assert_eq!(probe("Link"), Arch::Unknown);
+        fs::rename(&bin, root.join("Saved")).expect("move directory");
+        symlink(&root, &bin).expect("linked parent");
+        assert_eq!(probe("External"), Arch::Unknown);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn parse_macho_arch_identifies_arm64_x86_universal_and_rejects_non_macho() {
         // 小端 64-bit ARM64 Mach-O
         let mut arm64 = Vec::new();
@@ -533,6 +589,7 @@ mod tests {
         fat64.extend_from_slice(&0x0100_0007u32.to_be_bytes());
         fat64.extend_from_slice(&[0u8; 28]);
         assert_eq!(parse_macho_arch(&fat64), Arch::Universal);
+        assert_eq!(parse_macho_arch(&fat64[..40]), Arch::Unknown);
 
         // Java .class (0xCAFEBABE + major version 52) 不应误判
         let mut java_class = Vec::new();
@@ -542,6 +599,9 @@ mod tests {
 
         // 本机系统可执行文件实测（/bin/ls 在 Apple Silicon macOS 上应识别为非 Unknown）
         #[cfg(target_os = "macos")]
-        assert_ne!(detect_arch(Path::new("/bin/ls")), Arch::Unknown);
+        assert_ne!(
+            detect_arch(std::fs::File::open("/bin/ls").expect("system binary")),
+            Arch::Unknown
+        );
     }
 }
