@@ -61,7 +61,8 @@
     {"id":"duplicate-file-identity-01","title":"重复文件比对跳过扫描后被替换的文件","commit":"f70830f9","review":"static-8-point-review"},
     {"id":"doctor-storage-unknown-01","title":"健康体检区分未读取磁盘和真实满盘","commit":"2bfe1c83","review":"static-8-point-review"},
     {"id":"adopt-progress-order-01","title":"应用接管进度抵御乱序下载提示","commit":"52e3f78c","review":"static-8-point-review"},
-    {"id":"large-remove-confirm-01","title":"大文件移除确认锁定可见文件与移除方式","commit":"6ef31adc","review":"static-8-point-review"}
+    {"id":"large-remove-confirm-01","title":"大文件移除确认锁定可见文件与移除方式","commit":"6ef31adc","review":"static-8-point-review"},
+    {"id":"runtime-executable-recheck-01","title":"进程操作前复核原始可执行路径","commit":"f41281ba","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -75,15 +76,16 @@
     {"id":"duplicate-file-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"doctor-storage-unknown-01","nav":"--nav settings","reason":"awaiting_batch"},
     {"id":"adopt-progress-order-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"large-remove-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"large-remove-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"runtime-executable-recheck-01","nav":"--nav runtime","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"ports-batch-identity-01","task":"进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。","priority":"高"},
     {"id":"default-import-session-01","task":"设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。","priority":"中"},
     {"id":"doctor-storage-unknown-01","task":"体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。","priority":"中"},
-    {"id":"large-remove-confirm-01","task":"大文件执行前补核磁盘身份，防止同一路径在确认期间被等长文件替换，保留核心根目录和图库限制。","priority":"高"}
+    {"id":"large-remove-confirm-01","task":"大文件执行前补核磁盘身份，防止同一路径在确认期间被等长文件替换，保留核心根目录和图库限制。","priority":"高"},
+    {"id":"runtime-executable-recheck-01","task":"冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -106,7 +108,7 @@
     {"round":18,"items":["doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 4,
-  "pending_round_items": []
+  "pending_round_items": ["runtime-executable-recheck-01"]
 }
 LEDGER_STATE_END -->
 
@@ -114,7 +116,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 18 | 54 | 无 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 18 | 55 | runtime-executable-recheck-01 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -176,6 +178,7 @@ LEDGER_STATE_END -->
 | 52 | [`doctor-storage-unknown-01`](specs/doctor-storage-unknown.md) | 健康体检区分未读取磁盘和真实满盘 | `2bfe1c83` |
 | 53 | [`adopt-progress-order-01`](specs/adopt-progress-order.md) | 应用接管进度抵御乱序下载提示 | `52e3f78c` |
 | 54 | [`large-remove-confirm-01`](specs/large-remove-confirm.md) | 大文件移除确认锁定可见文件与移除方式 | `6ef31adc` |
+| 55 | [`runtime-executable-recheck-01`](specs/runtime-executable-recheck.md) | 进程操作前复核原始可执行路径 | `f41281ba` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -183,10 +186,10 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| ports-batch-identity-01 | 进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。 | 高 |
 | default-import-session-01 | 设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。 | 中 |
 | doctor-storage-unknown-01 | 体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。 | 中 |
 | large-remove-confirm-01 | 大文件执行前补核磁盘身份，防止同一路径在确认期间被等长文件替换，保留核心根目录和图库限制。 | 高 |
+| runtime-executable-recheck-01 | 冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。 | 中 |
 
 ## 已剥离黑名单
 
@@ -202,6 +205,7 @@ LEDGER_STATE_END -->
 | doctor-storage-unknown-01 | `--nav settings` | awaiting_batch |
 | adopt-progress-order-01 | `--nav apps` | awaiting_batch |
 | large-remove-confirm-01 | `--nav cleanup` | awaiting_batch |
+| runtime-executable-recheck-01 | `--nav runtime` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
