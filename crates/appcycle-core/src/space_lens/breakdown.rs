@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::fs_utils::{allocated_file_bytes, expand_home, shorten_home};
+use crate::fs_utils::{allocated_file_bytes, escape_markdown_cell, expand_home, shorten_home};
 use crate::i18n::{Locale, pick_for};
+use crate::plist_safe::sanitize_terminal_text;
 
 use super::{SpaceEntry, is_space_protected_path};
 
@@ -180,7 +181,7 @@ fn inspect_dir_entries(
     depth: usize,
     visited: &mut usize,
     stack: &mut Vec<(PathBuf, usize)>,
-    heap: &mut BinaryHeap<Reverse<(u64, PathBuf)>>,
+    heap: &mut BinaryHeap<(Reverse<u64>, PathBuf)>,
     limit: usize,
 ) -> bool {
     for entry in read_dir.flatten() {
@@ -204,13 +205,14 @@ fn inspect_dir_entries(
             if sz == 0 {
                 continue;
             }
+            // 堆顶为最应淘汰的一项：体积最小，同体积时路径字典序最大。
+            let candidate = (Reverse(sz), path);
             if heap.len() < limit {
-                heap.push(Reverse((sz, path)));
-            } else if let Some(Reverse((min_sz, _))) = heap.peek()
-                && sz > *min_sz
+                heap.push(candidate);
+            } else if let Some(mut worst) = heap.peek_mut()
+                && candidate < *worst
             {
-                heap.pop();
-                heap.push(Reverse((sz, path)));
+                *worst = candidate;
             }
         }
     }
@@ -219,14 +221,13 @@ fn inspect_dir_entries(
 
 /// 在当前目录树下做严格有界的深层 Top N 单文件扫描（跳过符号链接，按物理分配大小降序）。
 pub fn scan_dir_top_files(root_spec: &str, limit: usize) -> Result<Vec<SpaceTopFile>, String> {
-    let trimmed = root_spec.trim();
-    if trimmed.is_empty() {
+    if root_spec.trim().is_empty() {
         return Err(match crate::i18n::current_locale() {
             Locale::ZhHans => "目录路径为空".to_string(),
             Locale::En => "Directory path is empty".to_string(),
         });
     }
-    let root = expand_home(trimmed);
+    let root = expand_home(root_spec);
     if !root.is_dir() {
         return Err(match crate::i18n::current_locale() {
             Locale::ZhHans => format!("目录不存在或无法访问：{}", root_spec),
@@ -242,7 +243,7 @@ pub fn scan_dir_top_files(root_spec: &str, limit: usize) -> Result<Vec<SpaceTopF
         return Ok(Vec::new());
     }
 
-    let mut heap: BinaryHeap<Reverse<(u64, PathBuf)>> = BinaryHeap::with_capacity(limit + 1);
+    let mut heap = BinaryHeap::new();
     let mut stack: Vec<(PathBuf, usize)> = Vec::new();
     let mut visited: usize = 0;
 
@@ -260,12 +261,10 @@ pub fn scan_dir_top_files(root_spec: &str, limit: usize) -> Result<Vec<SpaceTopF
         }
     }
 
-    let mut winners: Vec<(u64, PathBuf)> = heap.into_iter().map(|Reverse(item)| item).collect();
-    winners.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-
-    let files = winners
+    let files = heap
+        .into_sorted_vec()
         .into_iter()
-        .map(|(size_bytes, path)| {
+        .map(|(Reverse(size_bytes), path)| {
             let name = path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -290,6 +289,46 @@ pub fn scan_dir_top_files(root_spec: &str, limit: usize) -> Result<Vec<SpaceTopF
         .collect();
 
     Ok(files)
+}
+
+/// 将已按物理占用排序的文件列表导出为双语 Markdown，保留路径和保护状态。
+pub fn format_top_files_markdown(root: &str, files: &[SpaceTopFile], loc: Locale) -> String {
+    use std::fmt::Write as _;
+
+    let cell = |raw: &str| escape_markdown_cell(&sanitize_terminal_text(raw));
+    let title = pick_for(loc, "空间透视 · 大文件排行", "Space Lens · Largest Files");
+    let directory = pick_for(loc, "目录", "Directory");
+    let mut out = format!("# {title}\n\n- {directory}: {}\n\n", cell(root));
+    if files.is_empty() {
+        out.push_str(pick_for(
+            loc,
+            "未找到非空文件。\n",
+            "No files with allocated space.\n",
+        ));
+        return out;
+    }
+    out.push_str(pick_for(
+        loc,
+        "| # | 相对路径 | 类别 | 物理大小 | 受保护 |\n",
+        "| # | Relative Path | Category | Physical Size | Protected |\n",
+    ));
+    out.push_str("| ---: | --- | --- | ---: | --- |\n");
+    for (index, file) in files.iter().enumerate() {
+        let protected = if file.protected {
+            pick_for(loc, "是", "Yes")
+        } else {
+            pick_for(loc, "否", "No")
+        };
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {protected} |",
+            index + 1,
+            cell(&file.rel_path),
+            file.category.label_for(loc),
+            crate::format_size(file.size_bytes)
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -428,6 +467,41 @@ mod tests {
         let empty = analyze_space_breakdown(&[]);
         assert_eq!(empty.total_bytes, 0);
         assert!(empty.buckets.is_empty());
+    }
+
+    #[test]
+    fn top_files_break_size_ties_by_path_before_truncating() {
+        let dir = crate::update_verify::create_secure_temp_dir("space-tie").expect("dir");
+        let payload = vec![b'x'; 16 * 1024];
+        for name in ["z.log", "c.log", "a.log", "b.log"] {
+            std::fs::write(dir.join(name), &payload).expect("write");
+        }
+        let files = scan_dir_top_files(&dir.to_string_lossy(), 2).expect("scan");
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].rel_path, "a.log");
+        assert_eq!(files[1].rel_path, "b.log");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn top_files_report_escapes_paths_and_handles_empty_results() {
+        let files = [SpaceTopFile {
+            name: "a|b.log".into(),
+            rel_path: "logs/a|b.log".into(),
+            path: "~/logs/a|b.log".into(),
+            size_bytes: 2048,
+            protected: true,
+            category: SpaceCategory::CodeAndDoc,
+        }];
+        let zh = format_top_files_markdown("~", &files, Locale::ZhHans);
+        assert!(zh.contains("相对路径") && zh.contains("受保护"));
+        let en = format_top_files_markdown("~", &files, Locale::En);
+        assert!(en.contains("Relative Path") && en.contains("Protected"));
+        for report in [zh, en] {
+            assert!(report.contains("logs/a\\|b.log"));
+            assert!(report.contains("2 KB"));
+        }
+        assert!(format_top_files_markdown("~", &[], Locale::En).contains("No files"));
     }
 
     #[test]

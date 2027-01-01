@@ -10,7 +10,6 @@ use appcycle_core::icon::run_isolated_icon_extract_worker;
 use appcycle_core::migration::build_migration_preview;
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::rollback::list_all_rollbacks;
-use appcycle_core::space_lens::scan_space_directory;
 use appcycle_core::{
     AppSettings, deduped_total_bytes, format_size, scan_local_full, serialize_pretty_json,
 };
@@ -31,6 +30,8 @@ mod cli_history;
 mod cli_purge;
 #[path = "cli_slim.rs"]
 mod cli_slim;
+#[path = "cli_space.rs"]
+mod cli_space;
 #[path = "cli_startup.rs"]
 mod cli_startup;
 #[path = "cli_toolchain.rs"]
@@ -396,50 +397,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
             Some(ExitCode::SUCCESS)
         }
-        "space" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let pos: Vec<&str> = rest
-                .iter()
-                .filter(|a| !a.starts_with('-'))
-                .map(String::as_str)
-                .collect();
-            if pos.len() > 1 {
-                eprintln!("{}", i18n_cli::err_space_too_many_args(current_locale()));
-                return Some(ExitCode::FAILURE);
-            }
-            let target = pos.first().copied().unwrap_or("~");
-            match scan_space_directory(target) {
-                Ok(snap) => {
-                    if as_json {
-                        return Some(print_json(serialize_pretty_json(&snap)));
-                    }
-                    cli_some_println!(
-                        "{}",
-                        i18n_cli::space_header(
-                            &sanitize_terminal_text(&snap.root_path),
-                            &format_size(snap.total_bytes),
-                            current_locale()
-                        )
-                    );
-                    for e in snap.entries.iter().take(20) {
-                        cli_some_println!(
-                            "  - {:>9} ({:>4.1}%)  {}",
-                            format_size(e.size_bytes),
-                            e.ratio * 100.0,
-                            sanitize_terminal_text(&e.name)
-                        );
-                    }
-                    Some(ExitCode::SUCCESS)
-                }
-                Err(e) => {
-                    eprintln!("{}", sanitize_terminal_text(&e));
-                    Some(ExitCode::FAILURE)
-                }
-            }
-        }
+        "space" => Some(cli_space::run_cli_space(rest)),
         "rollbacks" => {
             if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
@@ -614,6 +572,7 @@ mod tests {
         }
         for flag in [
             "--reclaimed",
+            "--top-files N",
             "--source <all|homebrew|appstore|sparkle|toolchain>",
             "--include-ignored",
             "--skip-running",

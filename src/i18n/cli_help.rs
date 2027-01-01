@@ -23,7 +23,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
                                      Homebrew 全景盘点、环境诊断、服务清单、包详情、清理预演与 Brewfile 导出
   appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
-  appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
+  appcycle space [PATH] [--top-files N] [--json | --markdown]
+                                     查看目录占用（默认 ~），或列出目录树中物理占用最大的 N 个文件（1–100）
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
@@ -75,7 +76,8 @@ Usage:
   appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
                                      Homebrew inventory, doctor diagnostics, services, package info, cleanup/dry-run, and Brewfile
   appcycle extensions [--json]       List system extensions, app plugins, and browser extensions
-  appcycle space [PATH] [--json]     Analyze physical disk usage for a directory (default: ~)
+  appcycle space [PATH] [--top-files N] [--json | --markdown]
+                                     Show directory usage (default ~) or the N largest files by allocated size in its tree (1–100)
   appcycle rollbacks [--json]        List all APFS pre-update snapshots
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
