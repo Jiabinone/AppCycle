@@ -233,7 +233,7 @@ fn render_trend_bars(slice: &[DoctorHistoryEntry], p: Palette) -> AnyElement {
     let last_idx = slice.len().saturating_sub(1);
     hstack(6.0)
         .items_end()
-        .h(px(42.0))
+        .h(px(50.0))
         .px(px(8.0))
         .py(px(5.0))
         .rounded(px(8.0))
@@ -267,6 +267,7 @@ fn render_trend_bars(slice: &[DoctorHistoryEntry], p: Palette) -> AnyElement {
                 .child(
                     div()
                         .w_full()
+                        .flex_shrink_0()
                         .h(px(bar_h))
                         .rounded(px(3.0))
                         .bg(color),
@@ -336,11 +337,15 @@ fn render_diff_box(diff: &DoctorHistoryDiff, loc: Locale, p: Palette) -> AnyElem
 
     if diff.resolved.is_empty() && diff.added.is_empty() {
         let same = if diff.partial {
-            pick_for(loc, "可比项目无变化", "No changes in comparable checks")
+            pick_for(
+                loc,
+                "两次均已检查的诊断项未变",
+                "No new or resolved findings in shared checks",
+            )
         } else {
             pick_for(
                 loc,
-                "诊断项与上次一致，无新增或已解决项",
+                "诊断项与上次一致",
                 "Findings unchanged since previous checkup",
             )
         };
