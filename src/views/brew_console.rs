@@ -13,6 +13,27 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{brew as i18n, current_locale, pick_for};
 
+fn toast_has_failure(lower: &str) -> bool {
+    let zh = lower.match_indices("失败").any(|(i, _)| {
+        let phrase = &lower[i..];
+        !phrase.starts_with("失败 0 项") && !phrase.starts_with("失败 0 个")
+    });
+    // 只忽略单独的零计数，不能让「10 failed」或另一处失败也失去警示。
+    let en = lower.match_indices("failed").any(|(i, _)| {
+        let Some(prefix) = lower[..i].strip_suffix("0 ") else {
+            return true;
+        };
+        prefix.ends_with(|c: char| c.is_ascii_alphanumeric())
+    });
+    zh || en
+        || [
+            "错误", "拒绝", "无法", "已中止", "error", "denied", "rejected", "blocked",
+            "aborted", "cannot ", "unable ", "could not ",
+        ]
+        .iter()
+        .any(|word| lower.contains(*word))
+}
+
 impl AppCycleView {
     pub(crate) fn trigger_toolchain_upgrade(
         &mut self,
@@ -299,21 +320,7 @@ impl AppCycleView {
     ) -> impl IntoElement {
         let p = self.p();
         let lower = msg.to_ascii_lowercase();
-        let has_real_failure =
-            (msg.contains("失败") && !msg.contains("失败 0 项") && !msg.contains("失败 0 个"))
-                || (lower.contains("failed") && !lower.contains("0 failed"));
-        let tone = if has_real_failure
-            || msg.contains("错误")
-            || msg.contains("拒绝")
-            || msg.contains("无法")
-            || lower.contains("error")
-            || lower.contains("denied")
-            || lower.contains("rejected")
-            || lower.contains("blocked")
-            || lower.contains("aborted")
-            || lower.contains("cannot ")
-            || lower.contains("unable ")
-        {
+        let tone = if toast_has_failure(&lower) {
             p.danger
         } else if msg.contains("警告")
             || msg.contains("请先")
@@ -370,5 +377,34 @@ impl AppCycleView {
                     .child(div().flex_1().min_w(px(0.0)).overflow_hidden().child(msg))
                     .child(div().flex_shrink_0().text_color(p.text_subtle).child("×")),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aborted_operations_and_nonzero_failures_are_errors_in_both_languages() {
+        for text in [
+            "目标程序路径已变化，已中止操作。请刷新后重试。",
+            "The executable changed. Operation aborted. Refresh and try again.",
+            "Could not copy report",
+            "已处理 10 项，失败 10 项",
+            "10 failed",
+            "0 failed, 20 failed",
+            "Failed to write",
+        ] {
+            assert!(toast_has_failure(&text.to_ascii_lowercase()), "{text}");
+        }
+        for text in [
+            "0 failed",
+            "4 updated (0 failed)",
+            "失败 0 项",
+            "失败 0 个",
+            "已完成",
+        ] {
+            assert!(!toast_has_failure(text), "{text}");
+        }
     }
 }
