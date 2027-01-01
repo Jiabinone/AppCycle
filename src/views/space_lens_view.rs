@@ -27,9 +27,7 @@ fn batch_confirm_prompt(loc: Locale, use_trash: bool, count: usize, bytes: u64) 
     let size = format_size(bytes);
     let noun = if count == 1 { "item" } else { "items" };
     match (loc, use_trash) {
-        (Locale::ZhHans, true) => {
-            format!("确认将选中的 {count} 项（预计释放 {size}）移入废纸篓？")
-        }
+        (Locale::ZhHans, true) => format!("将选中的 {count} 项（共 {size}）移入废纸篓？"),
         (Locale::ZhHans, false) => {
             format!("确认永久删除选中的 {count} 项（预计释放 {size}）？此操作不可撤销。")
         }
@@ -50,11 +48,11 @@ fn batch_done_toast(
     let size = format_size(reclaimed);
     if failed.is_empty() {
         return match (loc, use_trash) {
-            (Locale::ZhHans, true) => format!("已批量移入废纸篓 {deleted} 项（释放 {size}）"),
+            (Locale::ZhHans, true) => format!("已将 {deleted} 项移入废纸篓（共 {size}）"),
             (Locale::ZhHans, false) => format!("已批量永久删除 {deleted} 项（释放 {size}）"),
             (Locale::En, true) => {
                 let noun = if deleted == 1 { "item" } else { "items" };
-                format!("Moved {deleted} {noun} to Trash ({size} reclaimed)")
+                format!("Moved {deleted} {noun} to Trash ({size} total)")
             }
             (Locale::En, false) => {
                 let noun = if deleted == 1 { "item" } else { "items" };
@@ -72,10 +70,10 @@ fn batch_done_toast(
     }
     match loc {
         Locale::ZhHans => {
-            format!("已清理 {deleted} 项（释放 {size}），{fail_count} 项失败：{first_err}")
+            format!("已清理 {deleted} 项（共 {size}），{fail_count} 项失败：{first_err}")
         }
         Locale::En => {
-            format!("Cleaned {deleted} items ({size} reclaimed), {fail_count} failed: {first_err}")
+            format!("Cleaned {deleted} items ({size} total), {fail_count} failed: {first_err}")
         }
     }
 }

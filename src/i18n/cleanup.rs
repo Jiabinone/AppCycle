@@ -457,18 +457,18 @@ pub fn purge_history_title(loc: Locale, cleaned: usize) -> String {
 
 pub fn purge_history_detail(loc: Locale, use_trash: bool, size: &str) -> String {
     match (loc, use_trash) {
-        (Locale::ZhHans, true) => format!("移入废纸篓，共释放 {size}"),
+        (Locale::ZhHans, true) => format!("已移入废纸篓，共 {size}"),
         (Locale::ZhHans, false) => format!("永久删除，共释放 {size}"),
-        (Locale::En, true) => format!("Moved to Trash, reclaimed {size}"),
+        (Locale::En, true) => format!("Moved to Trash ({size} total)"),
         (Locale::En, false) => format!("Permanently deleted, reclaimed {size}"),
     }
 }
 
 pub fn purge_toast_cleaned(loc: Locale, cleaned: usize, size: &str) -> String {
     match loc {
-        Locale::ZhHans => format!("已清理 {cleaned} 个构建目录，释放 {size}"),
+        Locale::ZhHans => format!("已清理 {cleaned} 个构建目录，共 {size}"),
         Locale::En => format!(
-            "Cleaned {cleaned} build {}, reclaimed {size}",
+            "Cleaned {cleaned} build {} ({size} total)",
             plural_en(cleaned, "directory", "directories")
         ),
     }
@@ -483,10 +483,10 @@ pub fn purge_toast_partial(
 ) -> String {
     match loc {
         Locale::ZhHans => {
-            format!("已清理 {cleaned} 项（释放 {size}），{err_count} 项失败：{first_err}")
+            format!("已清理 {cleaned} 项（共 {size}），{err_count} 项失败：{first_err}")
         }
         Locale::En => {
-            format!("Cleaned {cleaned} ({size} reclaimed), {err_count} failed: {first_err}")
+            format!("Cleaned {cleaned} ({size} total), {err_count} failed: {first_err}")
         }
     }
 }
@@ -588,9 +588,9 @@ pub fn space_history_title(loc: Locale) -> &'static str {
 
 pub fn space_toast_deleted(loc: Locale, use_trash: bool, path: &str, size: &str) -> String {
     match (loc, use_trash) {
-        (Locale::ZhHans, true) => format!("已移入废纸篓 {path}（释放 {size}）"),
+        (Locale::ZhHans, true) => format!("已将 {path} 移入废纸篓（{size}）"),
         (Locale::ZhHans, false) => format!("已永久删除 {path}（释放 {size}）"),
-        (Locale::En, true) => format!("Moved {path} to Trash ({size} reclaimed)"),
+        (Locale::En, true) => format!("Moved {path} to Trash ({size})"),
         (Locale::En, false) => format!("Permanently deleted {path} ({size} reclaimed)"),
     }
 }
@@ -660,12 +660,12 @@ pub fn confirm_purge_clean(
         ),
     };
     let desc = match (loc, use_trash) {
-        (Locale::ZhHans, true) => format!("预计释放 {size}。清理后可从废纸篓还原或随时重新构建。"),
+        (Locale::ZhHans, true) => format!("所选目录共 {size}。清空废纸篓前可随时还原。"),
         (Locale::ZhHans, false) => {
             format!("预计释放 {size}。当前处于永久删除模式，目录树将被直接不可逆移除！")
         }
         (Locale::En, true) => format!(
-            "Estimated space to reclaim: {size}. You can restore from Trash or rebuild anytime."
+            "Selected folders total {size}. You can restore them until you empty the Trash."
         ),
         (Locale::En, false) => format!(
             "Estimated space to reclaim: {size}. Permanent deletion is enabled — folders will be irreversibly removed!"

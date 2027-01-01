@@ -445,6 +445,8 @@ impl AppCycleView {
         let loc = current_locale();
         let p = self.p();
         let use_trash = self.settings.use_trash;
+        let action = if use_trash { p.accent } else { p.danger };
+        let tint = if use_trash { p.accent_soft } else { p.danger_soft };
         let request = SpaceBatchRequest::new(snap, &selected_snapshot, filter, use_trash);
         let selected_count = request.plan.targets.len();
         let selected_bytes = request.plan.total_bytes;
@@ -584,12 +586,12 @@ impl AppCycleView {
                                         .px(px(10.0))
                                         .py(px(4.0))
                                         .rounded(px(7.0))
-                                        .bg(p.danger_soft)
+                                        .bg(tint)
                                         .border_1()
-                                        .border_color(p.danger)
+                                        .border_color(action)
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.danger)
+                                        .text_color(if use_trash { p.accent_text } else { p.text })
                                         .on_click(cx.listener(move |_, _, _, cx| {
                                             with_state(|st| {
                                                 if !st.selected_paths.is_empty() && !st.deleting {
@@ -612,9 +614,9 @@ impl AppCycleView {
                         .px(px(10.0))
                         .py(px(8.0))
                         .rounded(px(8.0))
-                        .bg(p.danger_soft)
+                        .bg(tint)
                         .border_1()
-                        .border_color(p.danger)
+                        .border_color(action)
                         .flex()
                         .flex_wrap()
                         .items_center()
@@ -624,7 +626,7 @@ impl AppCycleView {
                             div()
                                 .text_size(px(11.0))
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.danger)
+                                .text_color(p.text)
                                 .child(batch_confirm_prompt(
                                     loc,
                                     use_trash,
@@ -662,7 +664,7 @@ impl AppCycleView {
                                         .px(px(10.0))
                                         .py(px(4.0))
                                         .rounded(px(6.0))
-                                        .bg(p.danger)
+                                        .bg(action)
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(0xffffff))
@@ -672,7 +674,7 @@ impl AppCycleView {
                                                 cx,
                                             );
                                         }))
-                                        .child(pick_for(loc, "确认删除", "Confirm Delete")),
+                                        .child(i18n::btn_confirm_clean(loc, use_trash)),
                                 ),
                         )
                 }))
@@ -694,6 +696,24 @@ mod tests {
             ratio: 0.5,
             protected,
             color: 0x2563eb,
+        }
+    }
+
+    #[test]
+    fn trash_confirmation_names_the_destination_without_claiming_free_space() {
+        for (loc, trash, permanent) in [
+            (Locale::ZhHans, "废纸篓", "永久"),
+            (Locale::En, "Trash", "Permanently"),
+        ] {
+            let prompt = batch_confirm_prompt(loc, true, 2, 4096);
+            assert!(prompt.contains(trash) && prompt.contains(&format_size(4096)));
+            assert!(i18n::btn_confirm_clean(loc, true).contains(trash));
+            assert!(i18n::btn_confirm_clean(loc, false).contains(permanent));
+            let done = batch_done_toast(loc, true, 2, 4096, &[]);
+            let (_, desc, _, _) = i18n::confirm_purge_clean(loc, 2, "4 KB", true);
+            for text in [prompt, desc, done] {
+                assert!(!text.contains("释放") && !text.contains("reclaim"));
+            }
         }
     }
 
