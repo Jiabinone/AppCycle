@@ -45,7 +45,8 @@
     {"id":"space-latest-root-01","title":"空间透视只显示最后请求的目录","commit":"bd3e0042","review":"static-8-point-review"},
     {"id":"snapshot-cache-safe-01","title":"保护桌面启动快照的读写","commit":"38cca1ea","review":"static-8-point-review"},
     {"id":"startup-label-recheck-01","title":"启动项操作之前核对原始服务标签","commit":"a95d305c","review":"static-8-point-review","is_cleanup":true},
-    {"id":"bulk-app-identity-01","title":"批量卸载绑定应用路径和标识","commit":"12e1d616","review":"static-8-point-review"}
+    {"id":"bulk-app-identity-01","title":"批量卸载绑定应用路径和标识","commit":"12e1d616","review":"static-8-point-review"},
+    {"id":"history-write-preserve-01","title":"历史读取异常时保留原记录文件","commit":"d293a80f","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -61,7 +62,8 @@
     {"id":"space-latest-root-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"snapshot-cache-safe-01","nav":"--nav apps","reason":"awaiting_batch"},
     {"id":"startup-label-recheck-01","nav":"--nav startup","reason":"awaiting_batch"},
-    {"id":"bulk-app-identity-01","nav":"--nav apps","reason":"awaiting_batch"}
+    {"id":"bulk-app-identity-01","nav":"--nav apps","reason":"awaiting_batch"},
+    {"id":"history-write-preserve-01","nav":"--nav history","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -94,7 +96,7 @@
     {"round":12,"items":["cli-audit-risk-01","space-latest-root-01","snapshot-cache-safe-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 3,
-  "pending_round_items": ["startup-label-recheck-01","bulk-app-identity-01"]
+  "pending_round_items": ["startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"]
 }
 LEDGER_STATE_END -->
 
@@ -102,7 +104,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 12 | 38 | startup-label-recheck-01、bulk-app-identity-01 | 3 |
+| `auto-evolve/20270101` | `dev@0558b960` | 12 | 39 | startup-label-recheck-01、bulk-app-identity-01、history-write-preserve-01 | 3 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -148,6 +150,7 @@ LEDGER_STATE_END -->
 | 36 | [`snapshot-cache-safe-01`](specs/snapshot-cache-safe.md) | 保护桌面启动快照的读写 | `38cca1ea` |
 | 37 | [`startup-label-recheck-01`](specs/startup-label-recheck.md) | 启动项操作之前核对原始服务标签 | `a95d305c` |
 | 38 | [`bulk-app-identity-01`](specs/bulk-app-identity.md) | 批量卸载绑定应用路径和标识 | `12e1d616` |
+| 39 | [`history-write-preserve-01`](specs/history-write-preserve.md) | 历史读取异常时保留原记录文件 | `d293a80f` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -186,6 +189,7 @@ LEDGER_STATE_END -->
 | snapshot-cache-safe-01 | `--nav apps` | awaiting_batch |
 | startup-label-recheck-01 | `--nav startup` | awaiting_batch |
 | bulk-app-identity-01 | `--nav apps` | awaiting_batch |
+| history-write-preserve-01 | `--nav history` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
