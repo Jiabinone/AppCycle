@@ -14,7 +14,7 @@ use crate::models::{AppEntry, CleanupItem, format_size};
 use super::{
     AppStorageDelta, AppStoragePoint, StorageBaseline, StorageDiffReport, build_storage_baseline,
     diff_storage_snapshots, format_elapsed_for, format_epoch_label, format_signed_bytes,
-    load_baselines_from, require_store_path, save_baselines_to,
+    require_store_path,
 };
 
 const MAX_MD_ROWS: usize = 20;
@@ -84,14 +84,7 @@ pub fn delete_baseline_from(path: &Path, id: &str) -> Result<bool, String> {
     if id.is_empty() {
         return Ok(false);
     }
-    let mut existing = load_baselines_from(path);
-    let before = existing.len();
-    existing.retain(|b| b.id != id);
-    if existing.len() == before {
-        return Ok(false);
-    }
-    save_baselines_to(path, &existing)?;
-    Ok(true)
+    super::store::delete_at(path, id, None).map(|(deleted, _)| deleted)
 }
 
 /// 从默认基线存储路径移除指定 `id` 的单条基线。
@@ -304,6 +297,7 @@ pub fn export_storage_diff_json_to_downloads(diff: &StorageDiffReport) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage_trend::{load_baselines_from, save_baselines_to};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     const MB: u64 = 1024 * 1024;

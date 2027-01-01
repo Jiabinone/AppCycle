@@ -1,9 +1,9 @@
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::storage_trend::{
-    StorageBaseline, StorageDiffReport, TimelineBarPoint, build_timeline_points, clear_baselines,
-    delete_baseline_by_id, export_storage_diff_json_to_downloads, format_elapsed_for,
-    format_signed_bytes, format_storage_diff_markdown, load_baselines,
+    StorageBaseline, StorageDiffReport, TimelineBarPoint, build_timeline_points,
+    clear_matching_baselines, delete_matching_baseline, export_storage_diff_json_to_downloads,
+    format_elapsed_for, format_signed_bytes, format_storage_diff_markdown, load_baselines_checked,
     next_baseline_id_after_delete, record_manual_baseline,
 };
 use appcycle_core::{HistoryKind, format_size};
@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{Locale, current_locale, storage_trend as i18n};
+use crate::i18n::{Locale, current_locale, pick_for, storage_trend as i18n};
 use crate::theme::Palette;
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
@@ -183,7 +183,7 @@ fn render_baseline_pill(
     p: Palette,
     cx: &mut Context<AppCycleView>,
 ) -> Stateful<Div> {
-    let (bid, del_id) = (b.id.clone(), b.id.clone());
+    let bid = b.id.clone();
     let (bg, border, fg) = if active {
         (p.accent_soft, p.accent, p.accent_text)
     } else {
@@ -192,6 +192,7 @@ fn render_baseline_pill(
     let label_row = hstack(5.0)
         .child(b.timestamp_label.clone())
         .when(active, |d| {
+            let target = b.clone();
             let x = div()
                 .id(("trend-delete-baseline", idx))
                 .cursor_pointer()
@@ -203,7 +204,7 @@ fn render_baseline_pill(
                     .hover(|s| s.bg(p.danger_soft).text_color(p.danger))
                     .on_click(cx.listener(move |v, _, _, cx| {
                         cx.stop_propagation();
-                        v.trigger_delete_storage_baseline(del_id.clone(), cx);
+                        v.trigger_delete_storage_baseline(&target, cx);
                     }))
                     .child("×"),
             )
@@ -317,7 +318,7 @@ impl AppCycleView {
     pub(crate) fn trigger_load_storage_trend(&mut self, cx: &mut Context<Self>) {
         self.spawn_trend_task(
             false,
-            || Ok(load_baselines()),
+            load_baselines_checked,
             |view, list, _, _| {
                 let st = &mut view.roadmap.storage_trend;
                 st.loaded_once = true;
@@ -332,7 +333,10 @@ impl AppCycleView {
         let (apps, cleanup) = (self.apps.clone(), self.cleanup_items.clone());
         self.spawn_trend_task(
             true,
-            move || Ok((record_manual_baseline(&apps, &cleanup)?, load_baselines())),
+            move || {
+                let recorded = record_manual_baseline(&apps, &cleanup)?;
+                Ok((recorded, load_baselines_checked()?))
+            },
             |view, (recorded, list), loc, cx| {
                 view.roadmap.storage_trend.loaded_once = true;
                 view.roadmap.storage_trend.baselines = list;
@@ -353,22 +357,28 @@ impl AppCycleView {
         );
     }
 
-    pub(crate) fn trigger_delete_storage_baseline(&mut self, id: String, cx: &mut Context<Self>) {
+    fn trigger_delete_storage_baseline(
+        &mut self,
+        target: &StorageBaseline,
+        cx: &mut Context<Self>,
+    ) {
         let st = &self.roadmap.storage_trend;
-        let deleted_idx = st.baselines.iter().position(|b| b.id == id);
-        let label = deleted_idx
-            .and_then(|i| st.baselines.get(i))
-            .map(|b| b.timestamp_label.clone())
-            .unwrap_or_else(|| id.clone());
+        let Some(index) = st.baselines.iter().position(|b| b == target) else {
+            self.set_toast(i18n::toast_baseline_not_found(current_locale()), cx);
+            return;
+        };
+        let label = target.timestamp_label.clone();
+        let id = target.id.clone();
+        let displayed = st.baselines.clone();
         self.spawn_trend_task(
             false,
-            move || Ok((delete_baseline_by_id(&id)?, load_baselines())),
+            move || delete_matching_baseline(&id, &displayed),
             move |view, (deleted, list), loc, cx| {
                 let st = &mut view.roadmap.storage_trend;
                 st.baselines = list;
                 if deleted {
                     st.selected_baseline_id =
-                        next_baseline_id_after_delete(deleted_idx, &st.baselines);
+                        next_baseline_id_after_delete(Some(index), &st.baselines);
                     view.set_toast(i18n::toast_deleted_baseline(loc, &label), cx);
                 } else {
                     sync_selection(&st.baselines, &mut st.selected_baseline_id);
@@ -380,9 +390,10 @@ impl AppCycleView {
     }
 
     pub(crate) fn execute_clear_storage_baselines(&mut self, cx: &mut Context<Self>) {
+        let displayed = self.roadmap.storage_trend.baselines.clone();
         self.spawn_trend_task(
             false,
-            clear_baselines,
+            move || clear_matching_baselines(&displayed),
             |view, (), loc, cx| {
                 view.roadmap.storage_trend.baselines.clear();
                 view.roadmap.storage_trend.selected_baseline_id = None;
@@ -483,7 +494,9 @@ impl AppCycleView {
             .child(txt(i18n::card_subtitle(loc), 12.0, p.text_muted));
 
         let sec = |id, lbl| btn(id, lbl, false, p);
-        let mut actions = hstack(6.0).flex_shrink_0();
+        let refresh = sec("trend-refresh", pick_for(loc, "刷新", "Refresh"))
+            .on_click(cx.listener(|v, _, _, cx| v.trigger_load_storage_trend(cx)));
+        let mut actions = hstack(6.0).flex_shrink_0().child(refresh);
         if sel_id.is_some() {
             actions = actions
                 .child(
@@ -532,6 +545,7 @@ impl AppCycleView {
         padded_card(p, 10.0)
             .child(
                 hstack(12.0)
+                    .flex_wrap()
                     .justify_between()
                     .child(title_col)
                     .child(actions),

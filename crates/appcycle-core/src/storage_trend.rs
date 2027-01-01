@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::fs_utils::{VolumeSpace, home_dir, root_volume_space, write_file_atomic_nofollow};
+use crate::fs_utils::{VolumeSpace, home_dir, root_volume_space};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::{AppEntry, CleanupItem, deduped_total_bytes, format_size};
 
@@ -16,6 +16,11 @@ pub use report::*;
 
 pub mod forecast;
 pub use forecast::*;
+mod store;
+use store::read_baselines;
+pub use store::{
+    clear_matching_baselines, delete_matching_baseline, record_baseline_at, save_baselines_to,
+};
 
 pub const MAX_STORAGE_BASELINES: usize = 30;
 pub const DEFAULT_AUTO_RECORD_INTERVAL_SECS: u64 = 6 * 3600;
@@ -337,45 +342,8 @@ pub fn format_elapsed(elapsed_secs: u64) -> String {
 }
 
 pub fn trend_store_path() -> Option<PathBuf> {
-    Some(home_dir()?.join("Library/Application Support/com.appcycle.desktop/storage_trend.json"))
-}
-
-fn store_limit_error() -> String {
-    crate::i18n::pick(
-        "空间趋势文件超过 16 MiB 上限",
-        "Storage trend file exceeds the 16 MiB limit",
-    )
-    .into()
-}
-
-/// 只有目录或文件尚不存在时才能从空列表起步，避免自动记录覆盖异常数据。
-fn read_baselines(path: &Path) -> Result<Vec<StorageBaseline>, String> {
-    use std::io::ErrorKind;
-
-    let bytes = match crate::fs_utils::bounded::read(path, MAX_STORE_BYTES) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Ok(Vec::new()),
-        Err(e) => {
-            return Err(match e.kind() {
-                ErrorKind::InvalidData => store_limit_error(),
-                ErrorKind::InvalidInput => crate::i18n::pick(
-                    "空间趋势必须是普通文件，且不能含有链接",
-                    "Storage trend data must be a regular file without links",
-                )
-                .into(),
-                _ => crate::i18n_err::err_colon("读取基线失败", "Failed to read baselines", e),
-            });
-        }
-    };
-    let mut baselines: Vec<StorageBaseline> = serde_json::from_slice(&bytes).map_err(|err| {
-        let (line, column) = (err.line(), err.column());
-        match current_locale() {
-            Locale::ZhHans => format!("空间趋势格式无效（第 {line} 行，第 {column} 列）"),
-            Locale::En => format!("Invalid storage trend data at line {line}, column {column}"),
-        }
-    })?;
-    sort_newest_first(&mut baselines);
-    Ok(baselines)
+    let home = home_dir().filter(|path| path.is_absolute())?;
+    Some(home.join("Library/Application Support/com.appcycle.desktop/storage_trend.json"))
 }
 
 pub fn load_baselines_from(path: &Path) -> Vec<StorageBaseline> {
@@ -385,51 +353,6 @@ pub fn load_baselines_from(path: &Path) -> Vec<StorageBaseline> {
 /// 自动化查询需要区分首次使用与读取失败。
 pub fn load_baselines_checked() -> Result<Vec<StorageBaseline>, String> {
     read_baselines(&require_store_path()?)
-}
-
-pub fn save_baselines_to(path: &Path, baselines: &[StorageBaseline]) -> Result<(), String> {
-    let loc = current_locale();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        let pfx = pick_for(
-            loc,
-            "创建存储趋势目录失败：",
-            "Failed to create storage trend dir: ",
-        );
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}{}", pfx, e))?;
-    }
-    let mut sorted = baselines.to_vec();
-    sort_newest_first(&mut sorted);
-    sorted.truncate(MAX_STORAGE_BASELINES);
-    let pfx = pick_for(
-        loc,
-        "序列化存储基线失败：",
-        "Failed to serialize baselines: ",
-    );
-    let json = serde_json::to_string_pretty(&sorted).map_err(|e| format!("{}{}", pfx, e))?;
-    if json.len() as u64 > MAX_STORE_BYTES {
-        return Err(store_limit_error());
-    }
-    write_file_atomic_nofollow(path, json.as_bytes(), 0o600)
-}
-
-pub fn record_baseline_at(
-    path: &Path,
-    baseline: StorageBaseline,
-    min_interval_secs: u64,
-) -> Result<bool, String> {
-    let mut existing = read_baselines(path)?;
-    if min_interval_secs > 0
-        && let Some(latest) = existing.first()
-        && baseline.epoch_secs < latest.epoch_secs.saturating_add(min_interval_secs)
-    {
-        return Ok(false);
-    }
-    existing.retain(|b| b.id != baseline.id);
-    existing.push(baseline);
-    save_baselines_to(path, &existing)?;
-    Ok(true)
 }
 
 pub(crate) fn require_store_path() -> Result<PathBuf, String> {
