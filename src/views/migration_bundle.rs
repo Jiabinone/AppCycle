@@ -1,5 +1,3 @@
-use std::sync::{Mutex, OnceLock};
-
 use appcycle_core::HistoryKind;
 use appcycle_core::default_apps::plan_import::apply_default_apps_import_plan;
 use appcycle_core::default_apps::{plan_default_apps_import, scan_default_app_slots};
@@ -9,7 +7,7 @@ use appcycle_core::migration::bundle::{
     export_mac_migration_bundle_to_path, format_bundle_runbook_markdown,
     load_mac_migration_bundle_from_path, merge_bundle_custom_sources,
 };
-use appcycle_core::migration::{is_third_party_tap_entry, pick_export_path, pick_import_file_path};
+use appcycle_core::migration::{pick_export_path, pick_import_file_path};
 use appcycle_core::process::copy_to_clipboard;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -20,27 +18,6 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::badge;
-
-#[derive(Clone, Debug, Default)]
-struct BundleUiState {
-    preview: Option<BundleImportPreview>,
-    source_path: Option<String>,
-    exporting: bool,
-    importing: bool,
-    restoring_defaults: bool,
-    merging_sources: bool,
-}
-
-static BUNDLE_UI_STATE: OnceLock<Mutex<BundleUiState>> = OnceLock::new();
-
-fn with_bundle_state<R>(f: impl FnOnce(&mut BundleUiState) -> R) -> R {
-    let cell = BUNDLE_UI_STATE.get_or_init(|| Mutex::new(BundleUiState::default()));
-    let mut guard = match cell.lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    f(&mut guard)
-}
 
 fn bundle_action_btn(
     id: &'static str,
@@ -73,32 +50,12 @@ fn bundle_action_btn(
 }
 
 impl AppCycleView {
-    pub(crate) fn clear_bundle_import_state(&self) {
-        with_bundle_state(|s| {
-            s.preview = None;
-            s.source_path = None;
-            s.restoring_defaults = false;
-            s.merging_sources = false;
-        });
-    }
-
-    pub(crate) fn has_bundle_import_preview(&self) -> bool {
-        with_bundle_state(|s| s.preview.is_some())
-    }
-
     pub(crate) fn export_full_bundle_action(&mut self, cx: &mut Context<Self>) {
         let loc = current_locale();
-        let started = with_bundle_state(|s| {
-            if s.exporting {
-                false
-            } else {
-                s.exporting = true;
-                true
-            }
-        });
-        if !started {
+        if self.roadmap.migration.import.exporting {
             return;
         }
+        self.roadmap.migration.import.exporting = true;
         let apps = self.apps.clone();
         let default_name = format!("AppCycle-Mac-Bundle-{}.json", compact_local_timestamp_now());
         let prompt = pick_for(
@@ -121,7 +78,7 @@ impl AppCycleView {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                with_bundle_state(|s| s.exporting = false);
+                view.roadmap.migration.import.exporting = false;
                 let cur_loc = current_locale();
                 match res {
                     Ok(Some(disp)) => {
@@ -162,28 +119,10 @@ impl AppCycleView {
 
     pub(crate) fn import_full_bundle_action(&mut self, cx: &mut Context<Self>) {
         let loc = current_locale();
-        if self.roadmap.migration.installing {
-            self.set_toast(
-                pick_for(
-                    loc,
-                    "批量安装进行中，请等待完成或先点击「停止后续」",
-                    "Batch install in progress. Wait or click Stop Queue first",
-                ),
-                cx,
-            );
+        let Some(id) = self.roadmap.migration.begin_import() else {
             return;
-        }
-        let started = with_bundle_state(|s| {
-            if s.importing {
-                false
-            } else {
-                s.importing = true;
-                true
-            }
-        });
-        if !started {
-            return;
-        }
+        };
+        cx.notify();
         let local_apps = self.apps.clone();
         let prompt = pick_for(
             loc,
@@ -206,39 +145,22 @@ impl AppCycleView {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                with_bundle_state(|s| s.importing = false);
+                if !view.roadmap.migration.finish_import(id) {
+                    return;
+                }
+                cx.notify();
                 let cur_loc = current_locale();
                 match res {
-                    Ok(Some((disp, preview))) => {
-                        if view.roadmap.migration.installing {
-                            return;
-                        }
-                        let entries = preview.brewfile_entries.clone();
-                        let auto_sel: Vec<usize> = entries
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, e)| {
-                                !e.installed
-                                    && e.is_auto_installable()
-                                    && !is_third_party_tap_entry(e)
-                            })
-                            .map(|(i, _)| i)
-                            .collect();
+                    Ok(Some((disp, mut preview))) => {
+                        let entries = std::mem::take(&mut preview.brewfile_entries);
                         let brew_total = entries.len();
                         let will_chg = preview.default_apps_plan.will_change_count;
                         let new_src = preview.new_custom_source_count;
                         let tc_cnt = preview.toolchain_ecosystem_count;
 
-                        view.roadmap.migration.imported_path = Some(disp.clone());
-                        view.roadmap.migration.imported_entries = entries;
-                        view.roadmap.migration.selected_indices = auto_sel.into_iter().collect();
-
-                        with_bundle_state(|s| {
-                            s.preview = Some(preview);
-                            s.source_path = Some(disp);
-                            s.restoring_defaults = false;
-                            s.merging_sources = false;
-                        });
+                        let st = &mut view.roadmap.migration;
+                        st.set_imported_entries(disp, entries, false);
+                        st.import.bundle = Some(preview);
                         view.set_toast(
                             match cur_loc {
                                 Locale::ZhHans => format!(
@@ -267,34 +189,21 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn restore_bundle_default_apps_action(&mut self, cx: &mut Context<Self>) {
-        let loc = current_locale();
-        let maybe_task = with_bundle_state(|s| {
-            if s.restoring_defaults {
-                return None;
-            }
-            let pre = s.preview.as_ref()?;
-            if pre.default_apps_plan.will_change_count == 0 {
-                return None;
-            }
-            s.restoring_defaults = true;
-            Some((
-                pre.default_apps_plan.clone(),
-                pre.bundle.default_apps.clone(),
-                s.source_path.clone().unwrap_or_default(),
-            ))
-        });
-        let Some((plan, export_data, src_path)) = maybe_task else {
-            self.set_toast(
-                pick_for(
-                    loc,
-                    "当前没有待还原的默认应用变更",
-                    "No pending default app changes to restore",
-                ),
-                cx,
-            );
+    fn restore_bundle_default_apps_action(&mut self, id: u64, cx: &mut Context<Self>) {
+        let st = &mut self.roadmap.migration;
+        if !st.accepts_import(id) {
+            return;
+        }
+        let Some(pre) = st.import.bundle.as_ref() else {
             return;
         };
+        if pre.default_apps_plan.will_change_count == 0 {
+            return;
+        }
+        let plan = pre.default_apps_plan.clone();
+        let export_data = pre.bundle.default_apps.clone();
+        let src_path = st.imported_path.clone().unwrap_or_default();
+        st.import.restoring_defaults = true;
         let apps = self.apps.clone();
         cx.notify();
 
@@ -302,21 +211,40 @@ impl AppCycleView {
             let (applied, refreshed_plan) = cx
                 .background_executor()
                 .spawn(async move {
+                    let current = scan_default_app_slots(&apps);
+                    let checked = plan_default_apps_import(&current, &export_data);
+                    if checked != plan {
+                        return (None, checked);
+                    }
                     let res = apply_default_apps_import_plan(&plan);
                     let slots = scan_default_app_slots(&apps);
                     let next_plan = plan_default_apps_import(&slots, &export_data);
-                    (res, next_plan)
+                    (Some(res), next_plan)
                 })
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                with_bundle_state(|s| {
-                    s.restoring_defaults = false;
-                    if let Some(ref mut pre) = s.preview {
-                        pre.default_apps_plan = refreshed_plan;
-                    }
-                });
+                let st = &mut view.roadmap.migration;
+                st.import.restoring_defaults = false;
+                if st.accepts_import(id)
+                    && let Some(pre) = st.import.bundle.as_mut()
+                {
+                    pre.default_apps_plan = refreshed_plan;
+                }
+                cx.notify();
                 let cur_loc = current_locale();
+                let Some(applied) = applied else {
+                    view.set_toast(
+                        pick_for(
+                            cur_loc,
+                            "默认应用已变化，请重新核对",
+                            "Default apps changed. Review the plan again.",
+                        ),
+                        cx,
+                    );
+                    view.refresh_default_apps(cx);
+                    return;
+                };
                 let detail = match cur_loc {
                     Locale::ZhHans => format!(
                         "更新 {} 项，跳过 {} 项，失败 {} 项（{}）",
@@ -351,30 +279,19 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn merge_bundle_sources_action(&mut self, cx: &mut Context<Self>) {
-        let loc = current_locale();
-        let maybe_sources = with_bundle_state(|s| {
-            if s.merging_sources {
-                return None;
-            }
-            let pre = s.preview.as_ref()?;
-            if pre.new_custom_source_count == 0 {
-                return None;
-            }
-            s.merging_sources = true;
-            Some(pre.bundle.custom_sources.clone())
-        });
-        let Some(sources) = maybe_sources else {
-            self.set_toast(
-                pick_for(
-                    loc,
-                    "当前档案没有需要合并的新增自定义源",
-                    "No new custom sources to merge from this bundle",
-                ),
-                cx,
-            );
+    fn merge_bundle_sources_action(&mut self, id: u64, cx: &mut Context<Self>) {
+        let st = &mut self.roadmap.migration;
+        if !st.accepts_import(id) {
+            return;
+        }
+        let Some(pre) = st.import.bundle.as_ref() else {
             return;
         };
+        if pre.new_custom_source_count == 0 {
+            return;
+        }
+        let sources = pre.bundle.custom_sources.clone();
+        st.import.merging_sources = true;
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -384,18 +301,20 @@ impl AppCycleView {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                with_bundle_state(|s| s.merging_sources = false);
+                let st = &mut view.roadmap.migration;
+                st.import.merging_sources = false;
+                cx.notify();
                 let cur_loc = current_locale();
                 match res {
                     Ok(added) => {
-                        with_bundle_state(|s| {
-                            if let Some(ref mut pre) = s.preview {
-                                pre.new_custom_source_count = 0;
-                            }
-                        });
+                        if st.accepts_import(id)
+                            && let Some(pre) = st.import.bundle.as_mut()
+                        {
+                            pre.new_custom_source_count = 0;
+                        }
                         view.refresh_discover_if_custom(cx);
                         let msg = match cur_loc {
-                            Locale::ZhHans => format!("已幂等合并 {} 条新增自定义软件源", added),
+                            Locale::ZhHans => format!("已合并 {} 条新增自定义软件源", added),
                             Locale::En => format!("Merged {} new custom software sources", added),
                         };
                         view.push_history(
@@ -424,13 +343,16 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn copy_bundle_runbook_action(&mut self, cx: &mut Context<Self>) {
+    fn copy_bundle_runbook_action(&mut self, id: u64, cx: &mut Context<Self>) {
         let loc = current_locale();
-        let maybe_bundle = with_bundle_state(|s| s.preview.as_ref().map(|p| p.bundle.clone()));
-        let Some(bundle) = maybe_bundle else {
+        let st = &self.roadmap.migration;
+        if !st.accepts_import(id) {
+            return;
+        }
+        let Some(pre) = st.import.bundle.as_ref() else {
             return;
         };
-        let md = format_bundle_runbook_markdown(&bundle, loc);
+        let md = format_bundle_runbook_markdown(&pre.bundle, loc);
         match copy_to_clipboard(&md) {
             Ok(()) => self.set_toast(
                 pick_for(
@@ -448,20 +370,16 @@ impl AppCycleView {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (preview, source_path, restoring, merging) = with_bundle_state(|s| {
-            (
-                s.preview.clone(),
-                s.source_path.clone().unwrap_or_default(),
-                s.restoring_defaults,
-                s.merging_sources,
-            )
-        });
-        let pre = preview?;
+        let st = &self.roadmap.migration;
+        let pre = st.import.bundle.as_ref()?;
+        let source_path = st.imported_path.clone()?;
+        let id = st.import.id;
+        let ready = st.accepts_import(id);
         let loc = current_locale();
         let p = self.p();
         let dp = &pre.default_apps_plan;
-        let can_restore = dp.will_change_count > 0 && !restoring;
-        let can_merge = pre.new_custom_source_count > 0 && !merging;
+        let can_restore = dp.will_change_count > 0 && ready;
+        let can_merge = pre.new_custom_source_count > 0 && ready;
 
         Some(
             div()
@@ -574,41 +492,41 @@ impl AppCycleView {
                         .child(
                             bundle_action_btn(
                                 "btn-mig-bundle-restore-defaults",
-                                pick_for(loc, "一键还原默认应用", "Restore Defaults"),
+                                pick_for(loc, "还原关联", "Restore Defaults"),
                                 can_restore,
                                 true,
                                 p,
                             )
                             .when(can_restore, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| {
-                                    this.restore_bundle_default_apps_action(cx);
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.restore_bundle_default_apps_action(id, cx);
                                 }))
                             }),
                         )
                         .child(
                             bundle_action_btn(
                                 "btn-mig-bundle-merge-sources",
-                                pick_for(loc, "合并自定义源", "Merge Sources"),
+                                pick_for(loc, "合并来源", "Merge Sources"),
                                 can_merge,
                                 false,
                                 p,
                             )
                             .when(can_merge, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| {
-                                    this.merge_bundle_sources_action(cx);
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.merge_bundle_sources_action(id, cx);
                                 }))
                             }),
                         )
                         .child(
                             bundle_action_btn(
                                 "btn-mig-bundle-copy-runbook",
-                                pick_for(loc, "复制换机手册", "Copy Runbook"),
-                                true,
+                                pick_for(loc, "复制手册", "Copy Runbook"),
+                                ready,
                                 false,
                                 p,
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.copy_bundle_runbook_action(cx);
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.copy_bundle_runbook_action(id, cx);
                             })),
                         ),
                 )

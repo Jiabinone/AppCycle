@@ -5,6 +5,7 @@ use appcycle_core::HistoryKind;
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::homebrew::export_apps_json;
+use appcycle_core::migration::bundle::BundleImportPreview;
 use appcycle_core::migration::{
     BrewfileEntry, build_migration_preview, export_migration_diff_markdown_to_downloads,
     format_migration_diff_markdown, install_brewfile_entry, pick_export_path,
@@ -14,10 +15,101 @@ use gpui::Context;
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, brew as i18n, current_locale, pick_for};
+use crate::views::roadmap_state::MigrationUiState;
 
 pub(crate) use appcycle_core::migration::is_third_party_tap_entry;
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct MigrationImport {
+    pub(super) id: u64,
+    pub(super) bundle: Option<BundleImportPreview>,
+    pub(super) reading: bool,
+    pub(super) exporting: bool,
+    pub(super) restoring_defaults: bool,
+    pub(super) merging_sources: bool,
+    window_id: u64,
+}
+
+impl MigrationUiState {
+    pub(super) fn import_busy(&self) -> bool {
+        self.installing
+            || self.import.reading
+            || self.import.restoring_defaults
+            || self.import.merging_sources
+    }
+
+    // 关闭或换文件时只撤销预览。已经发出的写入任务保留忙碌状态直到回调结束。
+    fn clear_import(&mut self) {
+        self.import.id = self.import.id.wrapping_add(1);
+        self.import.reading = false;
+        self.import.bundle = None;
+        self.imported_path = None;
+        self.imported_entries.clear();
+        self.selected_indices.clear();
+    }
+
+    pub(super) fn begin_import(&mut self) -> Option<u64> {
+        if !self.open || self.import_busy() {
+            return None;
+        }
+        self.clear_import();
+        self.import.reading = true;
+        Some(self.import.id)
+    }
+
+    pub(super) fn finish_import(&mut self, id: u64) -> bool {
+        if self.import.id != id || !self.import.reading {
+            return false;
+        }
+        self.import.reading = false;
+        self.open && !self.import_busy()
+    }
+
+    pub(super) fn accepts_import(&self, id: u64) -> bool {
+        self.open && self.import.id == id && self.imported_path.is_some() && !self.import_busy()
+    }
+
+    pub(super) fn set_imported_entries(
+        &mut self,
+        path: String,
+        entries: Vec<BrewfileEntry>,
+        inferred: bool,
+    ) {
+        self.imported_path = Some(path);
+        self.imported_entries = entries;
+        // 应用 JSON 的 Cask 名称仅由名称推断，留给用户手动确认。
+        if inferred {
+            self.selected_indices.clear();
+        } else {
+            self.select_missing();
+        }
+    }
+
+    pub(super) fn select_missing(&mut self) {
+        self.selected_indices = self
+            .imported_entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                !e.installed && e.is_auto_installable() && !is_third_party_tap_entry(e)
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+    }
+}
+
 impl AppCycleView {
+    pub(crate) fn clear_bundle_import_state(&mut self) {
+        self.roadmap.migration.clear_import();
+    }
+
+    pub(super) fn dismiss_migration_import(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.roadmap.migration.accepts_import(id) {
+            self.clear_bundle_import_state();
+            cx.notify();
+        }
+    }
+
     pub(crate) fn close_migration_modal(&mut self, cx: &mut Context<Self>) {
         if !self.roadmap.migration.installing {
             self.roadmap.migration.open = false;
@@ -27,8 +119,15 @@ impl AppCycleView {
     }
 
     pub(crate) fn open_migration_modal(&mut self, cx: &mut Context<Self>) {
-        self.roadmap.migration.open = true;
-        self.roadmap.migration.loading_preview = true;
+        let st = &mut self.roadmap.migration;
+        if st.open {
+            return;
+        }
+        st.open = true;
+        st.preview = None;
+        st.loading_preview = true;
+        st.import.window_id = st.import.window_id.wrapping_add(1);
+        let window_id = st.import.window_id;
         let apps = self.apps.clone();
         cx.notify();
 
@@ -38,8 +137,12 @@ impl AppCycleView {
                 .spawn(async move { build_migration_preview(&apps) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                view.roadmap.migration.preview = Some(preview);
-                view.roadmap.migration.loading_preview = false;
+                let st = &mut view.roadmap.migration;
+                if !st.open || st.import.window_id != window_id {
+                    return;
+                }
+                st.preview = Some(preview);
+                st.loading_preview = false;
                 cx.notify();
             });
         })
@@ -138,17 +241,10 @@ impl AppCycleView {
 
     pub(crate) fn import_brewfile_action(&mut self, cx: &mut Context<Self>) {
         let loc = current_locale();
-        if self.roadmap.migration.installing {
-            self.set_toast(
-                pick_for(
-                    loc,
-                    "批量安装进行中，请等待完成或先点击「停止后续」",
-                    "Batch install in progress. Wait for completion or click Stop Queue",
-                ),
-                cx,
-            );
+        let Some(id) = self.roadmap.migration.begin_import() else {
             return;
-        }
+        };
+        cx.notify();
         let local_apps = self.apps.clone();
         let prompt = pick_for(
             loc,
@@ -171,35 +267,13 @@ impl AppCycleView {
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                if !view.roadmap.migration.finish_import(id) {
+                    return;
+                }
+                cx.notify();
                 let loc = current_locale();
                 match res {
                     Ok(Some((path, is_json, entries))) => {
-                        if view.roadmap.migration.installing {
-                            view.set_toast(
-                                pick_for(
-                                    loc,
-                                    "批量安装进行中，已忽略新导入文件",
-                                    "Batch install in progress; ignored newly imported file",
-                                ),
-                                cx,
-                            );
-                            return;
-                        }
-                        // JSON 导入中的 Cask 名称按应用名推断，出于安全考虑默认不自动勾选，交由用户核实后勾选
-                        let auto_sel: Vec<usize> = if is_json {
-                            Vec::new()
-                        } else {
-                            entries
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, e)| {
-                                    !e.installed
-                                        && e.is_auto_installable()
-                                        && !is_third_party_tap_entry(e)
-                                })
-                                .map(|(idx, _)| idx)
-                                .collect()
-                        };
                         let total_cnt = entries.len();
                         let missing_cnt = entries.iter().filter(|e| !e.installed).count();
                         let installable_missing = entries
@@ -210,11 +284,9 @@ impl AppCycleView {
                             .iter()
                             .filter(|e| !e.installed && is_third_party_tap_entry(e))
                             .count();
-                        let sel_cnt = auto_sel.len();
-                        view.roadmap.migration.imported_path = Some(path);
-                        view.roadmap.migration.imported_entries = entries;
-                        view.roadmap.migration.selected_indices = auto_sel.into_iter().collect();
-                        view.clear_bundle_import_state();
+                        let st = &mut view.roadmap.migration;
+                        st.set_imported_entries(path, entries, is_json);
+                        let sel_cnt = st.selected_indices.len();
                         let toast = i18n::toast_mig_loaded(
                             loc,
                             is_json,
@@ -321,8 +393,8 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn start_migration_install(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.migration.installing {
+    pub(super) fn start_migration_install(&mut self, id: u64, cx: &mut Context<Self>) {
+        if !self.roadmap.migration.accepts_import(id) {
             return;
         }
         let mut queue: Vec<(usize, BrewfileEntry)> = self
@@ -331,7 +403,11 @@ impl AppCycleView {
             .imported_entries
             .iter()
             .enumerate()
-            .filter(|(idx, _)| self.roadmap.migration.selected_indices.contains(idx))
+            .filter(|(idx, e)| {
+                !e.installed
+                    && e.is_auto_installable()
+                    && self.roadmap.migration.selected_indices.contains(idx)
+            })
             .map(|(idx, e)| (idx, e.clone()))
             .collect();
         let loc = current_locale();
@@ -430,5 +506,85 @@ impl AppCycleView {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::default_apps::DefaultAppsExport;
+    use appcycle_core::migration::bundle::{
+        BUNDLE_SCHEMA_VERSION, MacMigrationBundle, analyze_bundle_import_with_context,
+    };
+    use appcycle_core::migration::parse_brewfile;
+
+    fn opened() -> MigrationUiState {
+        MigrationUiState {
+            open: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn new_read_drops_the_previous_bundle_and_its_install_selection() {
+        let mut st = opened();
+        let bundle = MacMigrationBundle {
+            schema_version: BUNDLE_SCHEMA_VERSION,
+            generated_at: String::new(),
+            brewfile_text: String::new(),
+            default_apps: DefaultAppsExport {
+                exported_at: String::new(),
+                slot_count: 0,
+                slots: Vec::new(),
+            },
+            custom_sources: Vec::new(),
+            toolchains: Vec::new(),
+        };
+        let first = st.begin_import().expect("first");
+        assert!(st.finish_import(first));
+        st.import.bundle = Some(analyze_bundle_import_with_context(&bundle, &[], &[], &[]));
+        let entries = parse_brewfile("brew \"demo\"\ntap \"third/party\"\ncask \"third/party/gui\"");
+        st.set_imported_entries("before.json".into(), entries.clone(), false);
+        assert!(st.accepts_import(first));
+        assert_eq!(st.selected_indices, std::collections::HashSet::from([0]));
+        let second = st.begin_import().expect("second");
+        assert!(!st.accepts_import(first));
+        assert!(st.import.bundle.is_none() && st.imported_path.is_none());
+        assert!(st.imported_entries.is_empty() && st.selected_indices.is_empty());
+        assert!(st.begin_import().is_none());
+        assert!(st.finish_import(second));
+        assert!(!st.accepts_import(second));
+        assert!(!st.finish_import(second));
+        let third = st.begin_import().expect("after cancel");
+        assert!(st.finish_import(third));
+        st.set_imported_entries("apps.json".into(), entries, true);
+        assert!(st.selected_indices.is_empty());
+        assert!(st.accepts_import(third));
+        assert!(!st.accepts_import(first));
+    }
+
+    #[test]
+    fn closed_and_reopened_windows_ignore_late_results_and_block_overlapping_writes() {
+        let mut st = opened();
+        let old = st.begin_import().expect("first");
+        st.open = false;
+        st.clear_import();
+        assert!(st.begin_import().is_none());
+        st.open = true;
+        let current = st.begin_import().expect("second");
+        assert!(!st.finish_import(old));
+        assert!(st.import.reading);
+        assert!(st.finish_import(current));
+        st.imported_path = Some("current.json".into());
+        st.installing = true;
+        assert!(st.begin_import().is_none());
+        st.installing = false;
+        st.import.restoring_defaults = true;
+        assert!(st.begin_import().is_none());
+        st.import.restoring_defaults = false;
+        st.import.merging_sources = true;
+        assert!(st.begin_import().is_none());
+        assert!(!st.accepts_import(current));
+        assert_eq!(st.imported_path.as_deref(), Some("current.json"));
     }
 }

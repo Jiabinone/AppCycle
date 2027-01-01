@@ -51,7 +51,11 @@ impl AppCycleView {
         if !st.open {
             return div().into_any_element();
         }
-        let preview_summary = if let Some(ref pre) = st.preview {
+        let id = st.import.id;
+        let busy = st.import_busy();
+        let preview_summary = if st.import.reading {
+            pick_for(loc, "正在读取换机文件…", "Reading migration file…").into()
+        } else if let Some(ref pre) = st.preview {
             i18n::mig_preview_summary(
                 loc,
                 pre.tap_count,
@@ -87,8 +91,9 @@ impl AppCycleView {
         let selected_count = st.selected_indices.len();
         let missing_count = diff_summary.missing_total;
         let has_third_party = imported.iter().any(is_third_party_tap_entry);
-        let has_bundle_preview = self.has_bundle_import_preview();
+        let has_bundle_preview = st.import.bundle.is_some();
         let installing = st.installing;
+        let can_install = selected_count > 0 && st.accepts_import(id);
 
         div()
             .id("migration-backdrop")
@@ -211,7 +216,8 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .id("btn-mig-import")
-                                    .cursor_pointer()
+                                    .when(!busy, |d| d.cursor_pointer())
+                                    .when(busy, |d| d.opacity(0.6))
                                     .px(px(12.0))
                                     .py(px(7.0))
                                     .rounded(px(8.0))
@@ -221,8 +227,10 @@ impl AppCycleView {
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.success)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.import_brewfile_action(cx);
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.roadmap.migration.import.id == id {
+                                            this.import_brewfile_action(cx);
+                                        }
                                     }))
                                     .child(pick_for(
                                         loc,
@@ -255,7 +263,8 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .id("btn-mig-import-bundle")
-                                    .cursor_pointer()
+                                    .when(!busy, |d| d.cursor_pointer())
+                                    .when(busy, |d| d.opacity(0.6))
                                     .px(px(12.0))
                                     .py(px(7.0))
                                     .rounded(px(8.0))
@@ -265,8 +274,10 @@ impl AppCycleView {
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.accent)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.import_full_bundle_action(cx);
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.roadmap.migration.import.id == id {
+                                            this.import_full_bundle_action(cx);
+                                        }
                                     }))
                                     .child(pick_for(
                                         loc,
@@ -353,10 +364,8 @@ impl AppCycleView {
                                     false,
                                     p,
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.clear_bundle_import_state();
-                                    this.roadmap.migration.imported_path = None;
-                                    cx.notify();
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.dismiss_migration_import(id, cx);
                                 })),
                             )
                             .into_any_element()
@@ -499,22 +508,12 @@ impl AppCycleView {
                                                     false,
                                                     p,
                                                 )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    let set = this
-                                                        .roadmap
-                                                        .migration
-                                                        .imported_entries
-                                                        .iter()
-                                                        .enumerate()
-                                                        .filter(|(_, e)| {
-                                                            !e.installed
-                                                                && e.is_auto_installable()
-                                                                && !is_third_party_tap_entry(e)
-                                                        })
-                                                        .map(|(i, _)| i)
-                                                        .collect();
-                                                    this.roadmap.migration.selected_indices = set;
-                                                    cx.notify();
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let st = &mut this.roadmap.migration;
+                                                    if st.accepts_import(id) {
+                                                        st.select_missing();
+                                                        cx.notify();
+                                                    }
                                                 })),
                                             )
                                             .child(
@@ -525,9 +524,12 @@ impl AppCycleView {
                                                     true,
                                                     p,
                                                 )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.roadmap.migration.selected_indices.clear();
-                                                    cx.notify();
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let st = &mut this.roadmap.migration;
+                                                    if st.accepts_import(id) {
+                                                        st.selected_indices.clear();
+                                                        cx.notify();
+                                                    }
                                                 })),
                                             )
                                             .child(
@@ -538,8 +540,10 @@ impl AppCycleView {
                                                     false,
                                                     p,
                                                 )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.copy_migration_diff_markdown_action(cx);
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.roadmap.migration.accepts_import(id) {
+                                                        this.copy_migration_diff_markdown_action(cx);
+                                                    }
                                                 })),
                                             )
                                             .child(
@@ -550,8 +554,10 @@ impl AppCycleView {
                                                     false,
                                                     p,
                                                 )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.export_migration_diff_markdown_action(cx);
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.roadmap.migration.accepts_import(id) {
+                                                        this.export_migration_diff_markdown_action(cx);
+                                                    }
                                                 })),
                                             )
                                             .child(
@@ -562,20 +568,8 @@ impl AppCycleView {
                                                     true,
                                                     p,
                                                 )
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    if !this.roadmap.migration.installing {
-                                                        this.roadmap
-                                                            .migration
-                                                            .imported_entries
-                                                            .clear();
-                                                        this.roadmap
-                                                            .migration
-                                                            .selected_indices
-                                                            .clear();
-                                                        this.roadmap.migration.imported_path = None;
-                                                        this.clear_bundle_import_state();
-                                                        cx.notify();
-                                                    }
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.dismiss_migration_import(id, cx);
                                                 })),
                                             ),
                                     ),
@@ -679,11 +673,11 @@ impl AppCycleView {
                                     .gap(px(4.0))
                                     .children(imported.into_iter().enumerate().map(|(idx, e)| {
                                         let checked = st.selected_indices.contains(&idx);
-                                        let auto_ok = e.is_auto_installable();
+                                        let auto_ok = !e.installed && e.is_auto_installable();
                                         div()
                                             .id(("mig-row", idx))
                                             .flex_shrink_0()
-                                            .when(auto_ok, |d| d.cursor_pointer())
+                                            .when(auto_ok && !busy, |d| d.cursor_pointer())
                                             .px(px(8.0))
                                             .py(px(6.0))
                                             .rounded(px(7.0))
@@ -691,15 +685,13 @@ impl AppCycleView {
                                             .flex()
                                             .items_center()
                                             .justify_between()
-                                            .when(auto_ok, |d| {
+                                            .when(auto_ok && !busy, |d| {
                                                 d.on_click(cx.listener(move |this, _, _, cx| {
-                                                    if this.roadmap.migration.installing {
+                                                    let st = &mut this.roadmap.migration;
+                                                    if !st.accepts_import(id) {
                                                         return;
                                                     }
-                                                    let set = &mut this
-                                                        .roadmap
-                                                        .migration
-                                                        .selected_indices;
+                                                    let set = &mut st.selected_indices;
                                                     if !set.remove(&idx) {
                                                         set.insert(idx);
                                                     }
@@ -753,25 +745,27 @@ impl AppCycleView {
                                 div().flex().justify_end().child(
                                     div()
                                         .id("btn-mig-run-install")
-                                        .cursor_pointer()
+                                        .when(can_install, |d| d.cursor_pointer())
                                         .px(px(14.0))
                                         .py(px(7.0))
                                         .rounded(px(8.0))
-                                        .bg(if selected_count == 0 || installing {
+                                        .bg(if !can_install {
                                             p.track
                                         } else {
                                             p.accent
                                         })
                                         .text_size(px(12.0))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(if selected_count == 0 || installing {
+                                        .text_color(if !can_install {
                                             p.text_subtle
                                         } else {
                                             rgb(0xffffff)
                                         })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.start_migration_install(cx);
-                                        }))
+                                        .when(can_install, |d| {
+                                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                                this.start_migration_install(id, cx);
+                                            }))
+                                        })
                                         .child(i18n::btn_mig_run_install(
                                             loc,
                                             installing,

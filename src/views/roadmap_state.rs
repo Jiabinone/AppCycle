@@ -97,6 +97,7 @@ pub(crate) struct DiscoverQueueState {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MigrationUiState {
     pub(crate) open: bool,
+    pub(super) import: super::migration_actions::MigrationImport,
     pub(crate) loading_preview: bool,
     pub(crate) preview: Option<MigrationPreview>,
     pub(crate) imported_path: Option<String>,
