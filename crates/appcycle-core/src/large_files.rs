@@ -8,6 +8,7 @@ use walkdir::{DirEntry, WalkDir};
 use crate::fs_utils::{allocated_file_bytes, home_dir, shorten_home};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::space_lens::is_space_protected_path;
+use crate::trash::is_protected_system_location;
 
 pub mod duplicates;
 pub mod filter;
@@ -173,11 +174,32 @@ pub fn default_large_file_roots() -> Vec<PathBuf> {
         .iter()
         .map(|name| home.join(name))
         .filter(|path| {
-            std::fs::symlink_metadata(path)
-                .map(|m| m.is_dir() && !m.file_type().is_symlink())
-                .unwrap_or(false)
+            path.canonicalize()
+                .is_ok_and(|real| personal_scan_root(path, &real, &home))
         })
         .collect()
+}
+
+/// 仅允许默认的个人文件夹作为扫描起点。不得将这一判断用于移除目标。
+fn personal_scan_root(dir: &Path, canon: &Path, home: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if !home.is_absolute()
+        || dir.parent() != Some(home)
+        || !DEFAULT_ROOT_NAMES.contains(&name)
+        || dir.components().any(|c| c == std::path::Component::ParentDir)
+        || is_protected_system_location(home)
+        || is_protected_system_location(dir)
+        || is_protected_system_location(canon)
+        || is_opaque_bundle_or_descendant(canon)
+        || !std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir())
+        || !std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+    {
+        return false;
+    }
+    home.canonicalize()
+        .is_ok_and(|real| !is_protected_system_location(&real) && canon == real.join(name))
 }
 
 fn should_skip_dir_name(name: &str) -> bool {
@@ -278,6 +300,8 @@ fn scan_with_identities(
             truncated = true;
             break;
         }
+        let normalized: PathBuf = root.components().collect();
+        let root = normalized.as_path();
         let Ok(root_meta) = std::fs::symlink_metadata(root) else {
             continue;
         };
@@ -294,6 +318,7 @@ fn scan_with_identities(
 
         let walker = WalkDir::new(root)
             .follow_links(false)
+            .follow_root_links(false)
             .max_depth(MAX_SCAN_DEPTH)
             .into_iter()
             .filter_entry(should_enter_entry);
@@ -410,6 +435,9 @@ pub fn scan_large_files_in_custom_dir(
 }
 
 fn validate_custom_dir(dir: &Path) -> Result<(), String> {
+    // 末尾斜杠或 /. 会令系统在读取元数据前先解析目录链接。
+    let normalized: PathBuf = dir.components().collect();
+    let dir = normalized.as_path();
     let loc = current_locale();
     let display = shorten_home(dir);
     let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
@@ -438,9 +466,9 @@ fn validate_custom_dir(dir: &Path) -> Result<(), String> {
             pick_for(loc, "无法解析目录路径", "Cannot resolve directory path")
         )
     })?;
-    if is_space_protected_path(dir)
-        || is_space_protected_path(&canon)
-        || is_opaque_bundle_or_descendant(&canon)
+    let protected = is_space_protected_path(dir) || is_space_protected_path(&canon);
+    if is_opaque_bundle_or_descendant(&canon)
+        || (protected && !home_dir().is_some_and(|home| personal_scan_root(dir, &canon, &home)))
     {
         return Err(err(
             "受保护的系统或敏感隐私目录，拒绝扫描",
@@ -674,6 +702,53 @@ mod tests {
         assert!(sqlite.exists());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn personal_scan_roots_are_real_direct_children_of_the_given_home() {
+        let base = make_temp_dir("personal-scan");
+        let home = base.join("home");
+        let outside = base.join("elsewhere/Documents");
+        fs::create_dir_all(&outside).expect("outside");
+        for name in DEFAULT_ROOT_NAMES {
+            let child = home.join(name);
+            fs::create_dir_all(&child).expect("personal folder");
+            let canon = child.canonicalize().expect("canonical");
+            assert!(personal_scan_root(&child, &canon, &home));
+            assert!(!personal_scan_root(&child, &outside, &home));
+        }
+        for not_root in [
+            home.clone(),
+            outside.clone(),
+            home.join("Library"),
+            home.join(".ssh"),
+            home.join("Downloads/../Documents"),
+            home.join("Projects/Documents"),
+        ] {
+            fs::create_dir_all(&not_root).expect("fixture");
+            let canon = not_root.canonicalize().expect("canonical");
+            assert!(!personal_scan_root(&not_root, &canon, &home));
+        }
+        let linked_home = base.join("linked");
+        symlink(&home, &linked_home).expect("home link");
+        let docs = linked_home.join("Documents");
+        let canon = docs.canonicalize().expect("target");
+        assert!(!personal_scan_root(&docs, &canon, &linked_home));
+        let desktop = home.join("Desktop");
+        fs::remove_dir(&desktop).expect("empty");
+        symlink(&outside, &desktop).expect("redirect");
+        let target = desktop.canonicalize().expect("target");
+        assert!(!personal_scan_root(&desktop, &target, &home));
+        assert!(validate_custom_dir(&desktop.join(".")).is_err());
+        write_sized_file(&outside.join("external.bin"), 8192);
+        let redirected = scan_large_files_in_roots(&[desktop.join(".")], 1, 10);
+        assert!(redirected.items.is_empty());
+        let nest = base.join("Photos.photoslibrary");
+        let nested = nest.join("Documents");
+        fs::create_dir_all(&nested).expect("library");
+        let real = nested.canonicalize().expect("nested");
+        assert!(!personal_scan_root(&nested, &real, &nest));
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]

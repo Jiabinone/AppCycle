@@ -70,13 +70,19 @@ fn resolve_canonical_best_effort(path: &Path) -> PathBuf {
     resolved
 }
 
-fn is_protected_normalized(path: &Path) -> bool {
-    let raw = path.to_string_lossy().to_lowercase();
-    let trimmed = if raw.len() > 1 {
-        raw.trim_end_matches('/')
-    } else {
-        raw.as_str()
-    };
+fn protection_key(path: &Path) -> String {
+    let mut raw = path.to_string_lossy().to_lowercase();
+    if raw.len() > 1 {
+        raw.truncate(raw.trim_end_matches('/').len());
+    }
+    raw
+}
+
+pub(crate) fn is_protected_system_location(path: &Path) -> bool {
+    is_system_key(&protection_key(path))
+}
+
+fn is_system_key(trimmed: &str) -> bool {
     const PROTECTED_EXACT_DIRS: &[&str] = &[
         "/",
         "/applications",
@@ -88,22 +94,6 @@ fn is_protected_normalized(path: &Path) -> bool {
     ];
     if PROTECTED_EXACT_DIRS.contains(&trimmed) {
         return true;
-    }
-    if let Some(home) = crate::fs_utils::home_dir() {
-        let home_canon = resolve_canonical_best_effort(&home);
-        let h_low = home_canon
-            .to_string_lossy()
-            .to_lowercase()
-            .trim_end_matches('/')
-            .to_string();
-        if trimmed == h_low
-            || trimmed == format!("{}/library", h_low)
-            || trimmed == format!("{}/desktop", h_low)
-            || trimmed == format!("{}/documents", h_low)
-            || trimmed == format!("{}/downloads", h_low)
-        {
-            return true;
-        }
     }
     const PROTECTED_TREES: &[&str] = &[
         "/system",
@@ -124,6 +114,24 @@ fn is_protected_normalized(path: &Path) -> bool {
                 .strip_prefix(p)
                 .is_some_and(|rest| rest.starts_with('/'))
     })
+}
+
+fn is_protected_normalized(path: &Path) -> bool {
+    let trimmed = protection_key(path);
+    if is_system_key(&trimmed) {
+        return true;
+    }
+    let Some(home) = crate::fs_utils::home_dir() else {
+        return false;
+    };
+    let home_canon = resolve_canonical_best_effort(&home);
+    let raw = home_canon.to_string_lossy().to_lowercase();
+    let h_low = raw.trim_end_matches('/');
+    trimmed == h_low
+        || trimmed == format!("{h_low}/library")
+        || trimmed == format!("{h_low}/desktop")
+        || trimmed == format!("{h_low}/documents")
+        || trimmed == format!("{h_low}/downloads")
 }
 
 /// 强保护白名单：严禁移入废纸篓、卸载或瘦身系统级关键路径，
@@ -623,6 +631,17 @@ pub fn reveal_in_finder(path_str: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_tree_protection_is_independent_of_personal_folders() {
+        for path in ["/", "/USERS/", "/System/Documents", "/private/VAR/db/Desktop"] {
+            assert!(is_protected_system_location(Path::new(path)));
+            assert!(is_protected_normalized(Path::new(path)));
+        }
+        for path in ["/Systematic/Documents", "/Users/demo/Downloads"] {
+            assert!(!is_protected_system_location(Path::new(path)));
+        }
+    }
 
     #[test]
     fn remove_permanently_deletes_readonly_go_mod_tree_without_chmod_symlink_target() {
