@@ -40,10 +40,31 @@ pub struct CleanupPlan {
     pub safe_only: bool,
     pub matched_count: usize,
     pub matched_bytes: u64,
+    /// 按容量排序并限量后的目标体积，与实际提交给执行器的列表一致。
+    pub target_bytes: u64,
     pub skipped_running_count: usize,
     pub skipped_unsafe_count: usize,
     pub skipped_policy_count: usize,
     pub targets: Vec<CleanupItem>,
+}
+
+impl CleanupPlan {
+    /// 文本与 Markdown 共用本次执行范围，避免将所有匹配项都算成预计释放量。
+    pub fn preview_scope(&self, loc: Locale) -> String {
+        let matched = self.matched_count;
+        let planned = self.targets.len();
+        let size = format_size(self.target_bytes);
+        match (loc, planned < matched) {
+            (Locale::ZhHans, true) => {
+                format!("命中 {matched} 项，本次 {planned} 项，预计释放 {size}")
+            }
+            (Locale::ZhHans, false) => format!("本次 {planned} 项，预计释放 {size}"),
+            (Locale::En, true) => {
+                format!("{matched} matched, {planned} planned, {size} reclaimable")
+            }
+            (Locale::En, false) => format!("{planned} planned, {size} reclaimable"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -127,11 +148,15 @@ pub fn build_cleanup_plan(
     });
     let matched_count = matched.len();
     matched.truncate(opts.limit);
+    let target_bytes = matched
+        .iter()
+        .fold(0u64, |sum, item| sum.saturating_add(item.size_bytes));
 
     CleanupPlan {
         safe_only: opts.safe_only,
         matched_count,
         matched_bytes,
+        target_bytes,
         skipped_running_count,
         skipped_unsafe_count,
         skipped_policy_count,
@@ -212,23 +237,11 @@ pub fn format_cleanup_plan_markdown(plan: &CleanupPlan, locale: Locale) -> Strin
             "`--all` extended mode (running apps and protected paths still blocked)",
         )
     };
-    let total_size = format_size(plan.matched_bytes);
+    let scope = plan.preview_scope(locale);
     match locale {
         Locale::ZhHans => {
             out.push_str(&format!("- 清理模式：{mode_label}\n"));
-            if plan.targets.len() < plan.matched_count {
-                out.push_str(&format!(
-                    "- 命中目标：{} 项（展示前 {} 项，预计释放 {}）\n",
-                    plan.matched_count,
-                    plan.targets.len(),
-                    total_size
-                ));
-            } else {
-                out.push_str(&format!(
-                    "- 命中目标：{} 项（预计释放 {}）\n",
-                    plan.matched_count, total_size
-                ));
-            }
+            out.push_str(&format!("- {scope}\n"));
             out.push_str(&format!(
                 "- 安全跳过：运行中应用 {} 项 · 受保护路径 {} 项 · 安全策略跳过 {} 项\n\n",
                 plan.skipped_running_count, plan.skipped_unsafe_count, plan.skipped_policy_count
@@ -236,19 +249,7 @@ pub fn format_cleanup_plan_markdown(plan: &CleanupPlan, locale: Locale) -> Strin
         }
         Locale::En => {
             out.push_str(&format!("- Mode: {mode_label}\n"));
-            if plan.targets.len() < plan.matched_count {
-                out.push_str(&format!(
-                    "- Matched targets: {} (showing top {}, {} reclaimable)\n",
-                    plan.matched_count,
-                    plan.targets.len(),
-                    total_size
-                ));
-            } else {
-                out.push_str(&format!(
-                    "- Matched targets: {} ({} reclaimable)\n",
-                    plan.matched_count, total_size
-                ));
-            }
+            out.push_str(&format!("- {scope}\n"));
             out.push_str(&format!(
                 "- Skipped safely: {} running · {} unsafe · {} policy\n\n",
                 plan.skipped_running_count, plan.skipped_unsafe_count, plan.skipped_policy_count
@@ -382,6 +383,7 @@ mod tests {
         assert!(plan.safe_only);
         assert_eq!(plan.matched_count, 2);
         assert_eq!(plan.matched_bytes, 350);
+        assert_eq!(plan.target_bytes, 350);
         assert_eq!(plan.skipped_running_count, 1);
         assert_eq!(plan.skipped_unsafe_count, 1);
         assert_eq!(plan.skipped_policy_count, 2);
@@ -440,6 +442,16 @@ mod tests {
         assert!(!plan.safe_only);
         assert_eq!(plan.matched_count, 2);
         assert_eq!(plan.matched_bytes, 800);
+        assert_eq!(plan.target_bytes, 600);
+        let json = serde_json::to_value(&plan).expect("serialize plan");
+        assert_eq!(json["matched_bytes"], 800);
+        assert_eq!(json["target_bytes"], 600);
+        let zh = format_cleanup_plan_markdown(&plan, Locale::ZhHans);
+        assert!(zh.contains("命中 2 项") && zh.contains("本次 1 项"));
+        assert!(zh.contains("预计释放 600 B") && !zh.contains("800 B"));
+        let en = format_cleanup_plan_markdown(&plan, Locale::En);
+        assert!(en.contains("2 matched") && en.contains("1 planned"));
+        assert!(en.contains("600 B") && !en.contains("800 B"));
         assert_eq!(plan.skipped_running_count, 1);
         assert_eq!(plan.skipped_unsafe_count, 1);
         assert_eq!(plan.skipped_policy_count, 0);
@@ -448,11 +460,26 @@ mod tests {
     }
 
     #[test]
+    fn target_size_is_zero_for_empty_plans_and_saturates_for_large_items() {
+        let opts = CleanupPlanOptions::default();
+        assert_eq!(build_cleanup_plan(&[], &[], &opts).target_bytes, 0);
+        let items = [
+            item(1, "A", "~/Library/Caches/a", CleanupKind::Cache, u64::MAX),
+            item(2, "B", "~/Library/Caches/b", CleanupKind::Cache, 500),
+        ];
+        let plan = build_cleanup_plan(&items, &[], &opts);
+        assert_eq!(plan.targets.len(), 2);
+        assert_eq!(plan.target_bytes, u64::MAX);
+        assert_eq!(plan.matched_bytes, u64::MAX);
+    }
+
+    #[test]
     fn execute_cleanup_plan_blocks_unsafe_paths_and_removes_safe_temp_cache() {
         let unsafe_plan = CleanupPlan {
             safe_only: false,
             matched_count: 1,
             matched_bytes: 10,
+            target_bytes: 10,
             skipped_running_count: 0,
             skipped_unsafe_count: 0,
             skipped_policy_count: 0,
@@ -477,6 +504,7 @@ mod tests {
                         safe_only: true,
                         matched_count: 1,
                         matched_bytes: 5,
+                        target_bytes: 5,
                         skipped_running_count: 0,
                         skipped_unsafe_count: 0,
                         skipped_policy_count: 0,
@@ -499,6 +527,7 @@ mod tests {
             safe_only: true,
             matched_count: 0,
             matched_bytes: 0,
+            target_bytes: 0,
             skipped_running_count: 1,
             skipped_unsafe_count: 0,
             skipped_policy_count: 2,
@@ -514,6 +543,7 @@ mod tests {
             safe_only: false,
             matched_count: 1,
             matched_bytes: 2048,
+            target_bytes: 2048,
             skipped_running_count: 0,
             skipped_unsafe_count: 0,
             skipped_policy_count: 0,

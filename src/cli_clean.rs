@@ -199,30 +199,16 @@ fn format_preview_header(plan: &CleanupPlan, loc: Locale) -> String {
     } else {
         pick_for(loc, "--all 扩展预览模式", "--all extended dry-run mode")
     };
-    let size = format_size(plan.matched_bytes);
+    let scope = plan.preview_scope(loc);
+    let running = plan.skipped_running_count;
+    let unsafe_paths = plan.skipped_unsafe_count;
+    let policy = plan.skipped_policy_count;
     match loc {
         Locale::ZhHans => format!(
-            "清理预览（{}）：命中 {} 项，预计可释放 {}（运行中跳过 {} · 非法路径拦截 {} · 策略跳过 {}；加 --apply 执行清理）",
-            mode,
-            plan.matched_count,
-            size,
-            plan.skipped_running_count,
-            plan.skipped_unsafe_count,
-            plan.skipped_policy_count
+            "{mode} · {scope}\n跳过运行中 {running} 项 · 拦截非法路径 {unsafe_paths} 项 · 策略跳过 {policy} 项"
         ),
         Locale::En => format!(
-            "Cleanup preview ({}): {} {} matched, {} reclaimable ({} running skipped · {} unsafe blocked · {} policy skipped; pass --apply to execute)",
-            mode,
-            plan.matched_count,
-            if plan.matched_count == 1 {
-                "item"
-            } else {
-                "items"
-            },
-            size,
-            plan.skipped_running_count,
-            plan.skipped_unsafe_count,
-            plan.skipped_policy_count
+            "{mode} · {scope}\nSkipped {running} running, {unsafe_paths} unsafe and {policy} by policy"
         ),
     }
 }
@@ -396,23 +382,14 @@ pub(crate) fn run_cli_clean(rest: &[String], as_json: bool) -> ExitCode {
             sanitize_terminal_text(&item.path),
         );
     }
-    if plan.targets.len() < plan.matched_count {
-        cli_println!(
-            "{}",
-            match loc {
-                Locale::ZhHans => format!(
-                    "  … 已展示前 {} 项（共 {} 项，使用 --limit N 调整显示数量）",
-                    plan.targets.len(),
-                    plan.matched_count
-                ),
-                Locale::En => format!(
-                    "  ... showing top {} of {} matched items (use --limit N to adjust)",
-                    plan.targets.len(),
-                    plan.matched_count
-                ),
-            }
-        );
-    }
+    cli_println!(
+        "{}",
+        pick_for(
+            loc,
+            "使用 --limit N 调整本次目标数，核对后加 --apply 执行清理。",
+            "Use --limit N to change the target count. Review the list before adding --apply."
+        )
+    );
     ExitCode::SUCCESS
 }
 
@@ -422,6 +399,33 @@ mod tests {
 
     fn vec_s(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn preview_uses_limited_targets_in_both_languages() {
+        let plan = CleanupPlan {
+            safe_only: true,
+            matched_count: 2,
+            matched_bytes: 800,
+            target_bytes: 600,
+            skipped_running_count: 0,
+            skipped_unsafe_count: 0,
+            skipped_policy_count: 0,
+            targets: vec![appcycle_core::CleanupItem {
+                id: 1,
+                name: "Cache".into(),
+                path: "~/Library/Caches/demo".into(),
+                kind: CleanupKind::Cache,
+                size_bytes: 600,
+                age_label: String::new(),
+                selected: false,
+            }],
+        };
+        for loc in [Locale::ZhHans, Locale::En] {
+            let header = format_preview_header(&plan, loc);
+            assert!(header.contains("600 B") && !header.contains("800 B"));
+            assert!(header.contains(pick_for(loc, "本次 1 项", "1 planned")));
+        }
     }
 
     #[test]
