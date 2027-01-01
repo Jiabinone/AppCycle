@@ -70,7 +70,8 @@
     {"id":"frozen-journal-read-01","title":"冻结恢复只读取可信的本地记录","commit":"4143dc0a","review":"static-8-point-review"},
     {"id":"custom-source-identity-01","title":"自定义源变更后拒绝按旧列表写入","commit":"e5563fdd","review":"static-8-point-review","is_cleanup":true},
     {"id":"apfs-retention-confirm-01","title":"快照保留策略确认锁定原清单","commit":"34152063","review":"static-8-point-review"},
-    {"id":"large-hardlink-report-01","title":"大文件目录和导出按选区核算硬链接","commit":"a43c5825","review":"static-8-point-review"}
+    {"id":"large-hardlink-report-01","title":"大文件目录和导出按选区核算硬链接","commit":"a43c5825","review":"static-8-point-review"},
+    {"id":"github-darwin-asset-01","title":"发现页正确识别 Darwin 和本机架构安装包","commit":"86ca6617","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -83,7 +84,8 @@
   "ui_qa_deferred": [
     {"id":"custom-source-identity-01","nav":"--nav discover","reason":"awaiting_batch"},
     {"id":"apfs-retention-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"large-hardlink-report-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"large-hardlink-report-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"github-darwin-asset-01","nav":"--nav discover","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试，统一桌面、CLI 和 Markdown 的未读容量与真实零空间显示。","priority":"中"},
@@ -116,7 +118,7 @@
     {"round":21,"items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 5,
-  "pending_round_items": []
+  "pending_round_items": ["github-darwin-asset-01"]
 }
 LEDGER_STATE_END -->
 
@@ -124,7 +126,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 21 | 63 | 无 | 5 |
+| `auto-evolve/20270101` | `dev@0558b960` | 21 | 64 | github-darwin-asset-01 | 5 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -195,6 +197,7 @@ LEDGER_STATE_END -->
 | 61 | [`custom-source-identity-01`](specs/custom-source-identity.md) | 自定义源变更后拒绝按旧列表写入 | `e5563fdd` |
 | 62 | [`apfs-retention-confirm-01`](specs/apfs-retention-confirm.md) | 快照保留策略确认锁定原清单 | `34152063` |
 | 63 | [`large-hardlink-report-01`](specs/large-hardlink-report.md) | 大文件目录和导出按选区核算硬链接 | `a43c5825` |
+| 64 | [`github-darwin-asset-01`](specs/github-darwin-asset.md) | 发现页正确识别 Darwin 和本机架构安装包 | `86ca6617` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -218,6 +221,7 @@ LEDGER_STATE_END -->
 | custom-source-identity-01 | `--nav discover` | awaiting_batch |
 | apfs-retention-confirm-01 | `--nav cleanup` | awaiting_batch |
 | large-hardlink-report-01 | `--nav cleanup` | awaiting_batch |
+| github-darwin-asset-01 | `--nav discover` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
