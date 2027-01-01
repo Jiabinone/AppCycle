@@ -17,7 +17,7 @@ use super::filter_pill_shell;
 use crate::app_view::AppCycleView;
 use crate::theme::Palette;
 use crate::ui::{badge, card, progress_bar};
-use crate::views::roadmap_state::CleanupSubTab;
+use crate::views::roadmap_state::{CleanupSubTab, LargeFilesUiState};
 
 const MAX_HOTSPOT_FOLDERS: usize = 5;
 
@@ -131,10 +131,30 @@ pub(super) fn render_duplicates_only_pill(
         .child(label)
 }
 
+fn folder_meta(count: usize, pct: u32, loc: Locale) -> String {
+    match loc {
+        Locale::ZhHans => format!("{count} 项 · {pct}%"),
+        Locale::En if count == 1 => format!("1 file · {pct}%"),
+        Locale::En => format!("{count} files · {pct}%"),
+    }
+}
+
+fn shared_label(bytes: u64, loc: Locale) -> Option<String> {
+    if bytes == 0 {
+        return None;
+    }
+    let size = format_size(bytes);
+    Some(match loc {
+        Locale::ZhHans => format!("{size} 已计入其他目录"),
+        Locale::En => format!("{size} counted in other folders"),
+    })
+}
+
 fn render_hotspot_card(
     idx: usize,
     spot: LargeFileFolderHotspot,
     selected: bool,
+    shared: u64,
     loc: Locale,
     p: Palette,
     cx: &mut Context<AppCycleView>,
@@ -142,10 +162,7 @@ fn render_hotspot_card(
     let click_folder = spot.folder_path.clone();
     let space_folder = spot.folder_path.clone();
     let pct = (spot.share_ratio * 100.0).round() as u32;
-    let meta_label = match loc {
-        Locale::ZhHans => format!("{} 项 · {pct}%", spot.file_count),
-        Locale::En => format!("{} files · {pct}%", spot.file_count),
-    };
+    let meta_label = folder_meta(spot.file_count, pct, loc);
 
     let space_btn = div()
         .id(("lf-hotspot-space", idx))
@@ -236,16 +253,24 @@ fn render_hotspot_card(
             p,
             3.5,
         ))
+        .children(shared_label(shared, loc).map(|note| {
+            div()
+                .text_size(px(10.5))
+                .text_color(p.text_muted)
+                .child(note)
+        }))
 }
 
 pub(super) fn render_folder_hotspots_bar(
-    items: &[LargeFileItem],
+    state: &LargeFilesUiState,
     selected_folder: Option<&str>,
     loc: Locale,
     p: Palette,
     cx: &mut Context<AppCycleView>,
 ) -> Option<Div> {
-    let hotspots = aggregate_large_file_folders(items, MAX_HOTSPOT_FOLDERS);
+    let items = &state.report.as_ref()?.items;
+    let allocation = state.identities.folder_allocations(items);
+    let hotspots = aggregate_large_file_folders(&allocation, MAX_HOTSPOT_FOLDERS);
     if hotspots.len() < 2 {
         return None;
     }
@@ -273,7 +298,8 @@ pub(super) fn render_folder_hotspots_bar(
     let mut cards = Vec::with_capacity(hotspots.len());
     for (idx, spot) in hotspots.into_iter().enumerate() {
         let is_selected = selected_folder == Some(spot.folder_path.as_str());
-        cards.push(render_hotspot_card(idx, spot, is_selected, loc, p, cx));
+        let shared = state.identities.counted_elsewhere(items, &spot);
+        cards.push(render_hotspot_card(idx, spot, is_selected, shared, loc, p, cx));
     }
 
     Some(
@@ -304,8 +330,8 @@ pub(super) fn render_folder_hotspots_bar(
                             .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
                                 pick_for(
                                     loc,
-                                    "点击目录筛选大文件，或直达空间透视深层清理",
-                                    "Click a folder to filter, or jump straight to Space Lens",
+                                    "点击目录筛选",
+                                    "Select a folder to filter",
                                 ),
                             )),
                     )
@@ -344,6 +370,16 @@ mod tests {
             redundant_paths: vec![redundant.to_string()],
             reclaimable_bytes: 500,
         }
+    }
+
+    #[test]
+    fn shared_bytes_and_singular_folder_labels_are_explicit() {
+        assert_eq!(folder_meta(1, 25, Locale::En), "1 file · 25%");
+        assert_eq!(folder_meta(2, 40, Locale::En), "2 files · 40%");
+        assert_eq!(folder_meta(1, 25, Locale::ZhHans), "1 项 · 25%");
+        assert!(shared_label(0, Locale::En).is_none());
+        let shared = shared_label(52 * 1024 * 1024, Locale::En).expect("shared");
+        assert_eq!(shared, "52.0 MB counted in other folders");
     }
 
     #[test]

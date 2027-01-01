@@ -227,6 +227,11 @@ mod tests {
         assert_eq!(totals.len(), 2);
         assert_eq!(totals.iter().map(|s| s.file_count).sum::<usize>(), 3);
         assert_eq!(totals.iter().map(|s| s.total_bytes).sum::<u64>(), bytes * 2);
+        let shared: u64 = totals
+            .iter()
+            .map(|spot| ids.counted_elsewhere(&report.items, spot))
+            .sum();
+        assert_eq!(shared, bytes);
         assert!(report.items.iter().all(|file| file.size_bytes == bytes));
 
         // 导出使用原始扫描身份，哪怕磁盘上的别名在此期间被替换。

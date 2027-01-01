@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::duplicates::FileIdentity;
+use super::folders::{LargeFileFolderHotspot, item_matches_folder};
 use super::{
     LargeFileItem, LargeFileRemoveReport, LargeFilesReport, default_large_file_roots,
     is_inside_opaque_bundle, scan_with_identities, validate_custom_dir,
@@ -55,6 +56,22 @@ impl LargeFileIdentities {
         items.iter().fold(0u64, |total, item| {
             total.saturating_add(self.count_once(item, &mut seen))
         })
+    }
+
+    /// 只计算跨目录共享的差额，同目录出现多个名字时不重复提示。
+    pub fn counted_elsewhere(
+        &self,
+        items: &[LargeFileItem],
+        folder: &LargeFileFolderHotspot,
+    ) -> u64 {
+        let mut seen = HashSet::new();
+        let local = items
+            .iter()
+            .filter(|item| item_matches_folder(item, &folder.folder_path))
+            .fold(0u64, |sum, item| {
+                sum.saturating_add(self.count_once(item, &mut seen))
+            });
+        local.saturating_sub(folder.total_bytes)
     }
 
     /// 仅用于跨目录聚合。保留每条路径的计数，第二次出现时才复制并调整分摊大小。

@@ -673,11 +673,8 @@ impl AppCycleView {
             );
 
         let dup_lookup = build_duplicate_lookup(dup_groups);
-        let folder_items = st.identities.folder_allocations(all_items);
         let hotspots_bar = (!st.loading)
-            .then(|| {
-                render_folder_hotspots_bar(&folder_items, active_folder.as_deref(), loc, p, cx)
-            })
+            .then(|| render_folder_hotspots_bar(st, active_folder.as_deref(), loc, p, cx))
             .flatten();
         let actionable = visible_duplicate_groups(dup_groups, &visible);
         let dup_banner = (!st.loading && !st.removing && !actionable.is_empty())
