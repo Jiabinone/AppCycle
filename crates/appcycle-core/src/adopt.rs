@@ -11,7 +11,7 @@ use crate::brew_api::{
     extract_cask_bundle_ids_ranked, is_valid_cask_token, load_or_fetch_cached_json_array,
     normalize_cask_version,
 };
-use crate::homebrew::{find_brew, parse_brew_percent};
+use crate::homebrew::find_brew;
 use crate::models::{AppEntry, AppSource};
 use crate::process::quit_app;
 use crate::scanner::read_app_version;
@@ -20,6 +20,7 @@ use crate::trash::is_protected_path;
 
 #[path = "adopt/plan.rs"]
 pub mod plan;
+mod progress;
 
 const CASK_API_URL: &str = "https://formulae.brew.sh/api/cask.json";
 
@@ -432,35 +433,11 @@ where
                         if let Ok(mut l) = last.lock() {
                             *l = line.clone();
                         }
-                        if let Ok(mut st) = state.lock() {
-                            if let Some(pct) = parse_brew_percent(&line) {
-                                st.0 = (0.20 + 0.55 * pct).clamp(st.0, 0.78);
-                                st.1 = format!(
-                                    "{} {}%",
-                                    crate::i18n::pick("下载中", "Downloading"),
-                                    (pct * 100.0).round() as u32
-                                );
-                            } else if line.contains("Downloading") || line.contains("Fetching") {
-                                st.0 = st.0.max(0.20);
-                                st.1 = line.chars().take(48).collect();
-                            } else if line.contains("Installing Cask")
-                                || line.contains("Moving App")
-                                || line.contains("Adopting")
-                            {
-                                st.0 = st.0.max(0.82);
-                                st.1 = crate::i18n::pick(
-                                    "正在接管并写入 Caskroom…",
-                                    "Adopting and registering in Caskroom…",
-                                )
-                                .into();
-                            } else if line.contains("was successfully installed") {
-                                st.0 = 0.98;
-                                st.1 = crate::i18n::pick(
-                                    "Homebrew 接管完成",
-                                    "Homebrew adoption complete",
-                                )
-                                .into();
-                            }
+                        let loc = crate::i18n::current_locale();
+                        if let Ok(mut st) = state.lock()
+                            && let Some(next) = progress::next(st.0, &line, loc)
+                        {
+                            *st = next;
                         }
                     } else {
                         cur.push(ch);
