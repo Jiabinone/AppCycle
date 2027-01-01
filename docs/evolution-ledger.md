@@ -64,7 +64,8 @@
     {"id":"large-remove-confirm-01","title":"大文件移除确认锁定可见文件与移除方式","commit":"6ef31adc","review":"static-8-point-review"},
     {"id":"runtime-executable-recheck-01","title":"进程操作前复核原始可执行路径","commit":"f41281ba","review":"static-8-point-review"},
     {"id":"large-remove-identity-01","title":"大文件移除前核对扫描时的磁盘身份","commit":"c9e383ad","review":"static-8-point-review"},
-    {"id":"settings-file-purpose-01","title":"导入导出配置时显示正确文件用途","commit":"27fe612c","review":"static-8-point-review"}
+    {"id":"settings-file-purpose-01","title":"导入导出配置时显示正确文件用途","commit":"27fe612c","review":"static-8-point-review"},
+    {"id":"doctor-apfs-unavailable-01","title":"体检明确标出快照列表未读取","commit":"1555ad40","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -81,12 +82,12 @@
     {"id":"large-remove-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"runtime-executable-recheck-01","nav":"--nav runtime","reason":"awaiting_batch"},
     {"id":"large-remove-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"settings-file-purpose-01","nav":"--nav settings","reason":"awaiting_batch"}
+    {"id":"settings-file-purpose-01","nav":"--nav settings","reason":"awaiting_batch"},
+    {"id":"doctor-apfs-unavailable-01","nav":"--nav settings","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"doctor-storage-unknown-01","task":"体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。","priority":"中"},
     {"id":"runtime-executable-recheck-01","task":"冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。","priority":"中"},
     {"id":"settings-file-purpose-01","task":"自定义源保存仍使用固定临时文件，导出直接写目标。统一为私有原子写入，拒绝符号链接并保留既有配置。","priority":"高"}
   ],
@@ -112,7 +113,7 @@
     {"round":19,"items":["runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 4,
-  "pending_round_items": []
+  "pending_round_items": ["doctor-apfs-unavailable-01"]
 }
 LEDGER_STATE_END -->
 
@@ -120,7 +121,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 19 | 57 | 无 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 19 | 58 | doctor-apfs-unavailable-01 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -185,6 +186,7 @@ LEDGER_STATE_END -->
 | 55 | [`runtime-executable-recheck-01`](specs/runtime-executable-recheck.md) | 进程操作前复核原始可执行路径 | `f41281ba` |
 | 56 | [`large-remove-identity-01`](specs/large-remove-identity.md) | 大文件移除前核对扫描时的磁盘身份 | `c9e383ad` |
 | 57 | [`settings-file-purpose-01`](specs/settings-file-purpose.md) | 导入导出配置时显示正确文件用途 | `27fe612c` |
+| 58 | [`doctor-apfs-unavailable-01`](specs/doctor-apfs-unavailable.md) | 体检明确标出快照列表未读取 | `1555ad40` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -192,7 +194,6 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| doctor-storage-unknown-01 | 体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。 | 中 |
 | runtime-executable-recheck-01 | 冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。 | 中 |
 | settings-file-purpose-01 | 自定义源保存仍使用固定临时文件，导出直接写目标。统一为私有原子写入，拒绝符号链接并保留既有配置。 | 高 |
 
@@ -213,6 +214,7 @@ LEDGER_STATE_END -->
 | runtime-executable-recheck-01 | `--nav runtime` | awaiting_batch |
 | large-remove-identity-01 | `--nav cleanup` | awaiting_batch |
 | settings-file-purpose-01 | `--nav settings` | awaiting_batch |
+| doctor-apfs-unavailable-01 | `--nav settings` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
