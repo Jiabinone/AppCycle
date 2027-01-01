@@ -16,8 +16,8 @@ mod binding;
 #[path = "rollback/vault.rs"]
 mod vault;
 pub use vault::{
-    RollbackPruneReport, RollbackVaultSummary, is_orphan_rollback, prune_rollback_snapshots,
-    select_prunable_rollbacks, summarize_rollback_vault,
+    RollbackPruneReport, RollbackVaultSummary, format_rollbacks_markdown, is_orphan_rollback,
+    prune_rollback_snapshots, query_rollbacks, select_prunable_rollbacks, summarize_rollback_vault,
 };
 
 const MAX_SNAPSHOTS_PER_APP: usize = 3;

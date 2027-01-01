@@ -26,7 +26,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      查询扩展与插件，--orphans 仅看未匹配宿主的项目。支持 system: 和 removable: 前缀
   appcycle space [PATH] [--top-files N] [--json | --markdown]
                                      查看目录占用（默认 ~），或列出目录树中物理占用最大的 N 个文件（1–100）
-  appcycle rollbacks [--json]        列出所有 APFS 更新前快照
+  appcycle rollbacks [--app <name-or-bundle-id>] [--latest] [--json | --markdown]
+                                     按名称或 Bundle ID 精确查询回滚快照，--latest 每款应用只显示最新一份
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
   appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
@@ -80,7 +81,8 @@ Usage:
                                      Search extensions and plugins. --orphans shows items without a matched host. Use system: or removable: to narrow results.
   appcycle space [PATH] [--top-files N] [--json | --markdown]
                                      Show directory usage (default ~) or the N largest files by allocated size in its tree (1–100)
-  appcycle rollbacks [--json]        List all APFS pre-update snapshots
+  appcycle rollbacks [--app <name-or-bundle-id>] [--latest] [--json | --markdown]
+                                     Match rollback snapshots by exact name or bundle ID. --latest shows the newest snapshot per app.
   appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
                                      Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
   appcycle defaults [--json]         Show default handlers for common file types and URL schemes

@@ -3,6 +3,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use crate::fs_utils::escape_markdown_cell;
+use crate::i18n::{Locale, pick_for};
+use crate::plist_safe::sanitize_terminal_text;
+
 use super::{RollbackSnapshot, delete_rollback_snapshot};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -24,6 +28,67 @@ pub struct RollbackPruneReport {
 
 fn normalized_bundle_id(bundle_id: &str) -> String {
     bundle_id.trim().to_ascii_lowercase()
+}
+
+/// 先匹配应用，随后按标识选择最新版本。无标识的旧记录无法分组，逐条保留。
+pub fn query_rollbacks(
+    mut snapshots: Vec<RollbackSnapshot>,
+    app: Option<&str>,
+    latest: bool,
+) -> Vec<RollbackSnapshot> {
+    if let Some(raw) = app {
+        let query = raw.trim().to_lowercase();
+        snapshots.retain(|snap| {
+            !query.is_empty()
+                && (snap.bundle_id.trim().eq_ignore_ascii_case(&query)
+                    || snap.app_name.trim().to_lowercase() == query)
+        });
+    }
+    if latest {
+        snapshots.sort_by(|a, b| {
+            b.created_ts
+                .cmp(&a.created_ts)
+                .then_with(|| b.id.cmp(&a.id))
+        });
+        let mut seen = HashSet::new();
+        snapshots.retain(|snap| {
+            let id = normalized_bundle_id(&snap.bundle_id);
+            id.is_empty() || seen.insert(id)
+        });
+    }
+    snapshots
+}
+
+/// 按选中范围生成只读版本清单，不包含本机备份目录。
+pub fn format_rollbacks_markdown(snapshots: &[RollbackSnapshot], loc: Locale) -> String {
+    use std::fmt::Write as _;
+
+    let title = pick_for(loc, "应用回滚快照", "App Rollback Snapshots");
+    let mut out = format!("# {title}\n\n");
+    if snapshots.is_empty() {
+        let empty = pick_for(loc, "暂无匹配的快照。", "No matching snapshots.");
+        let _ = writeln!(out, "{empty}");
+        return out;
+    }
+    out.push_str(pick_for(
+        loc,
+        "| 应用 | Bundle ID | 版本 | 创建时间 | 大小 |\n",
+        "| App | Bundle ID | Version | Created | Size |\n",
+    ));
+    out.push_str("| --- | --- | --- | --- | ---: |\n");
+    let cell = |value: &str| escape_markdown_cell(&sanitize_terminal_text(value));
+    for snap in snapshots {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} |",
+            cell(&snap.app_name),
+            cell(&snap.bundle_id),
+            cell(&snap.version),
+            cell(&snap.created_label),
+            crate::format_size(snap.size_bytes)
+        );
+    }
+    out
 }
 
 fn build_lower_installed_set(installed_bundle_ids: &HashSet<String>) -> HashSet<String> {
@@ -176,6 +241,37 @@ mod tests {
             size_bytes,
             cdhash: Some("deadbeef01234567".to_string()),
         }
+    }
+
+    #[test]
+    fn rollback_query_filters_before_picking_the_latest_per_bundle() {
+        let snaps = vec![
+            mk_snap("a", "Demo", "org.demo", "1", 1, 100),
+            mk_snap("c", "Demo", "ORG.DEMO", "3", 3, 300),
+            mk_snap("b", "Demo", "org.demo", "2", 3, 200),
+            mk_snap("d", "Demo", "org.other", "1", 2, 400),
+            mk_snap("e", "Renamed", "org.other", "2", 5, 500),
+        ];
+        assert_eq!(query_rollbacks(snaps.clone(), None, false), snaps);
+        let named = query_rollbacks(snaps.clone(), Some(" demo "), true);
+        assert_eq!(named, vec![snaps[1].clone(), snaps[3].clone()]);
+        let exact = query_rollbacks(snaps.clone(), Some("ORG.Other"), true);
+        assert_eq!(exact, vec![snaps[4].clone()]);
+        assert!(query_rollbacks(snaps, Some("dem"), false).is_empty());
+    }
+
+    #[test]
+    fn latest_keeps_unidentified_records_and_report_escapes_metadata() {
+        let snaps = vec![
+            mk_snap("a", "One|\nApp", "", "1", 1, 100),
+            mk_snap("b", "Two", " ", "2", 2, 200),
+        ];
+        let selected = query_rollbacks(snaps, None, true);
+        assert_eq!(selected.len(), 2);
+        let md = format_rollbacks_markdown(&selected, Locale::En);
+        assert!(md.contains("One\\| App"));
+        assert!(md.contains("Two") && md.contains("200 B"));
+        assert!(format_rollbacks_markdown(&[], Locale::ZhHans).contains("暂无"));
     }
 
     #[test]

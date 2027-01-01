@@ -8,12 +8,12 @@ use appcycle_core::homebrew::export_apps_json;
 use appcycle_core::icon::run_isolated_icon_extract_worker;
 use appcycle_core::migration::build_migration_preview;
 use appcycle_core::plist_safe::sanitize_terminal_text;
-use appcycle_core::rollback::list_all_rollbacks;
+use appcycle_core::rollback::{format_rollbacks_markdown, list_all_rollbacks, query_rollbacks};
 use appcycle_core::{
     AppSettings, deduped_total_bytes, format_size, scan_local_full, serialize_pretty_json,
 };
 
-use crate::i18n::{Locale, cli as i18n_cli, current_locale};
+use crate::i18n::{Locale, cli as i18n_cli, current_locale, pick_for};
 
 #[path = "cli_apps.rs"]
 mod cli_apps;
@@ -253,6 +253,20 @@ fn validate_json_only(args: &[String], subcommand: &str) -> Result<(), String> {
     reject_unexpected_positionals(args, &[], subcommand, current_locale())
 }
 
+fn parse_rollback_app(rest: &[String], loc: Locale) -> Result<Option<&str>, String> {
+    let values = ["--app"];
+    validate_flags(rest, &["--json", "--markdown", "--latest"], &values)?;
+    reject_unexpected_positionals(rest, &values, "rollbacks", loc)?;
+    if has_flag(rest, "--json") && has_flag(rest, "--markdown") {
+        return Err(i18n_cli::err_doctor_conflicting_formats(loc).into());
+    }
+    let app = find_single_value_flag(rest, "--app", &values, loc)?.map(str::trim);
+    if app == Some("") {
+        return Err(i18n_cli::err_flag_missing_value("--app", loc));
+    }
+    Ok(app)
+}
+
 /// 若命令行传入了无头 CLI 子命令，则直接执行并返回退出码；否则返回 `None` 启动 GUI。
 pub fn try_run_cli() -> Option<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -376,24 +390,37 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "extensions" => Some(cli_extensions::run_cli_extensions(rest)),
         "space" => Some(cli_space::run_cli_space(rest)),
         "rollbacks" => {
-            if let Err(e) = validate_json_only(rest, first) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let snaps = list_all_rollbacks();
+            let loc = current_locale();
+            let app = match parse_rollback_app(rest, loc) {
+                Ok(app) => app,
+                Err(e) => {
+                    eprintln!("{}", sanitize_terminal_text(&e));
+                    return Some(ExitCode::FAILURE);
+                }
+            };
+            let snaps = query_rollbacks(list_all_rollbacks(), app, has_flag(rest, "--latest"));
             if as_json {
                 return Some(print_json(serialize_pretty_json(&snaps)));
             }
-            if snaps.is_empty() {
-                cli_some_println!("{}", i18n_cli::rollbacks_empty(current_locale()));
+            if has_flag(rest, "--markdown") {
+                let md = format_rollbacks_markdown(&snaps, loc);
+                cli_some_println!("{}", md.trim_end_matches('\n'));
+            } else if snaps.is_empty() {
+                let message = if app.is_some() {
+                    pick_for(loc, "暂无匹配的快照。", "No matching snapshots.")
+                } else {
+                    i18n_cli::rollbacks_empty(loc)
+                };
+                cli_some_println!("{message}");
             } else {
                 for s in snaps {
                     cli_some_println!(
-                        "  - {} v{} ({}, {})",
+                        "  - {} v{} ({}, {})  {}",
                         sanitize_terminal_text(&s.app_name),
                         sanitize_terminal_text(&s.version),
                         sanitize_terminal_text(&s.created_label),
-                        format_size(s.size_bytes)
+                        format_size(s.size_bytes),
+                        sanitize_terminal_text(&s.bundle_id)
                     );
                 }
             }
@@ -509,7 +536,28 @@ mod tests {
         assert!(validate_json_only(&[], "scan").is_ok());
         assert!(validate_json_only(&vec_s(&["--json"]), "scan").is_ok());
         assert!(validate_json_only(&vec_s(&["/tmp", "--json"]), "scan").is_err());
-        assert!(validate_json_only(&vec_s(&["--json", "Demo"]), "rollbacks").is_err());
+        assert!(validate_json_only(&vec_s(&["--json", "Demo"]), "defaults").is_err());
+    }
+
+    #[test]
+    fn rollback_list_accepts_only_read_only_filters() {
+        let args = vec_s(&["--latest", "--app", "My App", "--json"]);
+        assert_eq!(parse_rollback_app(&args, Locale::En), Ok(Some("My App")));
+        let args = vec_s(&["--app=org.demo", "--markdown"]);
+        assert_eq!(
+            parse_rollback_app(&args, Locale::ZhHans),
+            Ok(Some("org.demo"))
+        );
+        for args in [
+            vec_s(&["--app="]),
+            vec_s(&["--app", "--latest"]),
+            vec_s(&["--app=a", "--app", "b"]),
+            vec_s(&["--json", "--markdown"]),
+            vec_s(&["--apply"]),
+            vec_s(&["Demo"]),
+        ] {
+            assert!(parse_rollback_app(&args, Locale::En).is_err());
+        }
     }
 
     #[test]
@@ -548,6 +596,7 @@ mod tests {
             assert!(en.contains(cmd), "en help missing {}", cmd);
         }
         for flag in [
+            "--latest",
             "extensions [--orphans] [--search <query>]",
             "--reclaimed",
             "--top-files N",
