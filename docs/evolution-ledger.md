@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 0,
+  "last_completed_round": 1,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -19,9 +19,11 @@
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"}
   ],
-  "rounds": [],
+  "rounds": [
+    {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"}
+  ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -29,7 +31,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 0 | 3 | ports-release-scope-01、doctor-score-floor-01、updates-export-preserve-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 1 | 3 | 无 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -63,3 +65,4 @@ LEDGER_STATE_END -->
 
 | 轮次 | Ticket | 验收 |
 | ---: | --- | --- |
+| 1 | ports-release-scope-01、doctor-score-floor-01、updates-export-preserve-01 | `static-8-point-review` |
