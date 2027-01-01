@@ -106,7 +106,7 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         "{}",
         i18n_cli::doctor_metrics_line_storage(
             &m.volume_text(loc, true),
-            m.apfs_snapshot_count,
+            &report.snapshot_count_text(loc),
             &format_size(m.cleanable_bytes),
             loc
         )
@@ -263,7 +263,8 @@ mod tests {
             let report = evaluate_doctor_report(&input, loc);
             let storage = |r: &DoctorReport| {
                 let volume = r.metrics.volume_text(loc, true);
-                i18n_cli::doctor_metrics_line_storage(&volume, 0, "0 B", loc)
+                let count = r.snapshot_count_text(loc);
+                i18n_cli::doctor_metrics_line_storage(&volume, &count, "0 B", loc)
             };
             let line = storage(&report);
             assert!(line.contains(unknown) && !line.contains('%'));

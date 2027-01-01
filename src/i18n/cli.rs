@@ -583,7 +583,7 @@ pub fn doctor_header(score: u8, grade: &str, generated_at: &str, loc: Locale) ->
 
 pub fn doctor_metrics_line_storage(
     volume: &str,
-    snapshots: usize,
+    snapshots: &str,
     cleanable: &str,
     loc: Locale,
 ) -> String {
@@ -645,6 +645,16 @@ pub fn doctor_suggested_cmd(cmd: &str, loc: Locale) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_storage_keeps_snapshot_errors_distinct_from_zero() {
+        for (loc, unknown) in [(Locale::ZhHans, "未知"), (Locale::En, "Unavailable")] {
+            let line = doctor_metrics_line_storage("40 GB", unknown, "2 GB", loc);
+            assert!(line.contains(unknown) && line.contains("2 GB"));
+            assert!(!line.contains(" 0 "));
+            assert!(doctor_metrics_line_storage("40 GB", "0", "2 GB", loc).contains(" 0 "));
+        }
+    }
 
     #[test]
     fn help_text_includes_ps_markdown_in_both_locales() {

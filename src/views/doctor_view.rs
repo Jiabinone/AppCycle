@@ -529,7 +529,9 @@ fn summary_presentation(
         );
     };
     let (g_bg, g_fg) = grade_colors(rep.grade, p);
-    let summary = if rep.findings.is_empty() && rep.metrics.volume_total_bytes == 0 {
+    let summary = if rep.snapshot_count().is_none()
+        || (rep.findings.is_empty() && rep.metrics.volume_total_bytes == 0)
+    {
         pick_for(loc, "部分检查已完成", "Partial results").into()
     } else if rep.findings.is_empty() {
         pick_for(loc, "未发现异常项", "No issues detected").into()
@@ -578,18 +580,13 @@ pub(crate) fn build_doctor_metric_tiles(
     } else {
         p.text
     };
-    let snap_cache = match loc {
-        Locale::ZhHans => format!(
-            "{} 快照 · {}",
-            m.apfs_snapshot_count,
-            format_size(m.cleanable_bytes)
-        ),
-        Locale::En => format!(
-            "{} snaps · {}",
-            m.apfs_snapshot_count,
-            format_size(m.cleanable_bytes)
-        ),
+    let snaps = match (rep.snapshot_count(), loc) {
+        (None, _) => pick_for(loc, "快照未知", "Unknown").to_string(),
+        (Some(n), Locale::ZhHans) => format!("{n} 快照"),
+        (Some(1), Locale::En) => "1 snap".into(),
+        (Some(n), Locale::En) => format!("{n} snaps"),
     };
+    let snap_cache = format!("{snaps} · {}", format_size(m.cleanable_bytes));
     let mem_label = memory_pressure_label_for(m.memory_pressure, loc);
     let mem_orphan = match loc {
         Locale::ZhHans => format!("{mem_label} · {} 孤儿", m.orphan_process_count),

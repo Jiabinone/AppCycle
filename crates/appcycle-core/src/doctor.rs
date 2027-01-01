@@ -185,6 +185,22 @@ pub struct DoctorReport {
     pub findings: Vec<DoctorFinding>,
 }
 
+const SNAPSHOTS_UNAVAILABLE: &str = "apfs_snapshots_unavailable";
+
+impl DoctorReport {
+    /// 沿用原有数字字段，新增提示标识区分读取失败和确实为空。
+    pub fn snapshot_count(&self) -> Option<usize> {
+        let missing = self.findings.iter().any(|f| f.id == SNAPSHOTS_UNAVAILABLE);
+        (!missing).then_some(self.metrics.apfs_snapshot_count)
+    }
+
+    pub fn snapshot_count_text(&self, loc: Locale) -> String {
+        self.snapshot_count()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| pick_for(loc, "未知", "Unavailable").into())
+    }
+}
+
 pub fn memory_pressure_label_for(pressure: MemoryPressure, loc: Locale) -> &'static str {
     match pressure {
         MemoryPressure::Normal => pick_for(loc, "正常", "Normal"),
@@ -498,6 +514,32 @@ pub fn evaluate_doctor_report(input: &DoctorInput, loc: Locale) -> DoctorReport 
     }
 }
 
+fn evaluate_collected(
+    mut input: DoctorInput,
+    snapshots: Option<usize>,
+    loc: Locale,
+) -> DoctorReport {
+    input.apfs_snapshot_count = snapshots.unwrap_or_default();
+    let mut report = evaluate_doctor_report(&input, loc);
+    if snapshots.is_none() {
+        report.findings.push(DoctorFinding {
+            id: SNAPSHOTS_UNAVAILABLE.into(),
+            category: DoctorCategory::Storage,
+            severity: DoctorSeverity::Info,
+            deduction: 0,
+            title: pick_for(loc, "未能读取 APFS 快照", "APFS snapshots unavailable").into(),
+            detail: pick_for(
+                loc,
+                "本次评分未计入快照数量，可稍后重新体检。",
+                "The snapshot count was excluded from this score. Try again later.",
+            )
+            .into(),
+            suggested_command: Some("appcycle snapshots".into()),
+        });
+    }
+    report
+}
+
 /// 采集本机真实指标并生成健康体检报告（耗时或权限受限场景自动优雅降级）。
 pub fn run_system_doctor(settings: &AppSettings) -> DoctorReport {
     let snap = scan_local_full(settings);
@@ -509,11 +551,7 @@ pub fn run_system_doctor(settings: &AppSettings) -> DoctorReport {
         }
         None => (0, 0),
     };
-    let apfs_snapshot_count = if apfs.error.is_none() {
-        apfs.snapshots.len()
-    } else {
-        0
-    };
+    let snapshots = (apfs.available && apfs.error.is_none()).then_some(apfs.snapshots.len());
     let cleanable_bytes: u64 = snap.cleanup_items.iter().map(|c| c.size_bytes).sum();
     let duplicate_app_groups = detect_duplicate_apps(&snap.apps).len();
     let broken_startup_count = snap
@@ -526,7 +564,7 @@ pub fn run_system_doctor(settings: &AppSettings) -> DoctorReport {
     let input = DoctorInput {
         volume_available_bytes,
         volume_total_bytes,
-        apfs_snapshot_count,
+        apfs_snapshot_count: 0,
         cleanable_bytes,
         app_count: snap.apps.len(),
         duplicate_app_groups,
@@ -536,7 +574,7 @@ pub fn run_system_doctor(settings: &AppSettings) -> DoctorReport {
         fda_granted: snap.fda_granted,
         generated_at: now_timestamp_label(),
     };
-    evaluate_doctor_report(&input, current_locale())
+    evaluate_collected(input, snapshots, current_locale())
 }
 
 /// 渲染结构化双语 Markdown 体检报告（动态文本逐字段净化，保留换行格式）。
@@ -590,7 +628,7 @@ pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
     row(
         "APFS 本地快照",
         "Local APFS Snapshots",
-        &m.apfs_snapshot_count.to_string(),
+        &report.snapshot_count_text(loc),
     );
     row(
         "可清理缓存与垃圾",
@@ -669,3 +707,43 @@ pub use history::*;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_snapshots_are_informational_and_roundtrip_through_history() {
+        let input = DoctorInput {
+            volume_available_bytes: 200 * GIB,
+            volume_total_bytes: 500 * GIB,
+            apfs_snapshot_count: 9,
+            cleanable_bytes: 2 * GIB,
+            fda_granted: true,
+            generated_at: "2027-01-01".into(),
+            ..Default::default()
+        };
+        for (loc, unknown) in [(Locale::ZhHans, "未知"), (Locale::En, "Unavailable")] {
+            let report = evaluate_collected(input.clone(), None, loc);
+            assert_eq!(report.score, 100);
+            assert_eq!(report.snapshot_count(), None);
+            assert_eq!(report.findings.len(), 1);
+            assert_eq!(report.findings[0].severity, DoctorSeverity::Info);
+            assert_eq!(report.findings[0].deduction, 0);
+            let history = DoctorHistoryEntry::from_report(&report);
+            assert_eq!(history.info_count, 1);
+            assert_eq!(history.finding_ids, [SNAPSHOTS_UNAVAILABLE]);
+            let json = serde_json::to_string(&report).expect("serialize");
+            let decoded: DoctorReport = serde_json::from_str(&json).expect("decode");
+            assert_eq!(decoded.snapshot_count(), None);
+            let md = render_doctor_markdown(&decoded, loc);
+            assert!(md.contains(unknown) && md.contains("2.00 GB"));
+            let empty = evaluate_collected(input.clone(), Some(0), loc);
+            assert!(empty.findings.is_empty());
+            assert_eq!(empty.snapshot_count_text(loc), "0");
+            let many = evaluate_collected(input.clone(), Some(9), loc);
+            assert_eq!(many.snapshot_count(), Some(9));
+            assert_eq!(many.score, 90);
+        }
+    }
+}
