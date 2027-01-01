@@ -10,6 +10,7 @@
 - nav: `--nav cleanup`
 - owned_paths:
   - `crates/appcycle-core/src/large_files.rs`
+  - `crates/appcycle-core/src/trash.rs`（仅提取既有系统目录判断，保护范围不变）
 
 ## 验收边界
 
