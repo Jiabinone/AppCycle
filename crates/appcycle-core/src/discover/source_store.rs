@@ -157,8 +157,8 @@ pub fn ensure_custom_sources_template() -> Result<PathBuf, String> {
 
 fn changed() -> String {
     pick(
-        "自定义源已变化，操作已中止。请重新打开列表",
-        "Custom sources changed. Operation aborted. Reopen the list.",
+        "自定义源已变化，操作已中止。请返回列表或重载",
+        "Custom sources changed. Operation aborted. Go back or reload the list.",
     )
     .into()
 }

@@ -90,6 +90,7 @@ impl AppCycleView {
     pub(crate) fn open_custom_source_modal(&mut self, cx: &mut Context<Self>) {
         self.search_focused = false;
         self.discover_focused = false;
+        self.clear_text_selection();
         health::clear_custom_health_cache();
         let result = CustomSourceSnapshot::load();
         self.custom_source_modal = Some(CustomSourceModalState::loaded(result));
@@ -222,10 +223,7 @@ impl AppCycleView {
             }
             match key {
                 "escape" => {
-                    self.text_selection_anchor = None;
-                    health::clear_custom_health_cache();
-                    modal.form = None;
-                    cx.notify();
+                    self.open_custom_source_modal(cx);
                 }
                 "tab" => {
                     self.text_selection_anchor = None;
@@ -583,6 +581,7 @@ impl AppCycleView {
 
         let import_list = entries.clone();
         let add_list = entries.clone();
+        let reload_list = entries.clone();
         let footer = div()
             .flex()
             .flex_wrap()
@@ -653,7 +652,29 @@ impl AppCycleView {
                             }))
                             .child(pick_for(loc, "导出 JSON", "Export JSON")),
                     )
-                    .child(self.render_source_reveal(cx)),
+                    .child(self.render_source_reveal(cx))
+                    .child(
+                        div()
+                            .id("cs-reload")
+                            .cursor_pointer()
+                            .px(px(11.0))
+                            .py(px(6.0))
+                            .rounded(px(7.0))
+                            .bg(p.surface_elevated)
+                            .border_1()
+                            .border_color(p.border)
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .hover(|s| s.text_color(p.text))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(m) = &this.custom_source_modal
+                                    && m.shows(&reload_list)
+                                {
+                                    this.open_custom_source_modal(cx);
+                                }
+                            }))
+                            .child(pick_for(loc, "重载", "Reload")),
+                    ),
             )
             .child(
                 div()

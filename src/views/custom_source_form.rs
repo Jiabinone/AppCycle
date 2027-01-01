@@ -13,7 +13,6 @@ use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::text_input_ui::TextSurfaceConfig;
-use crate::views::custom_source_modal::health::clear_custom_health_cache;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CustomSourceField {
@@ -273,14 +272,11 @@ impl AppCycleView {
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(m) = this.custom_source_modal.as_mut()
+                                if let Some(m) = this.custom_source_modal.as_ref()
                                     && let Some(form) = &m.form
                                     && Arc::ptr_eq(&form.editor, &back_editor)
                                 {
-                                    clear_custom_health_cache();
-                                    m.form = None;
-                                    this.clear_text_selection();
-                                    cx.notify();
+                                    this.open_custom_source_modal(cx);
                                 }
                             }))
                             .child(pick_for(loc, "返回列表", "Back")),
