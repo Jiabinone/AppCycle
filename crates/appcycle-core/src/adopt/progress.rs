@@ -6,7 +6,7 @@ pub(super) fn next(current: f32, line: &str, loc: Locale) -> Option<(f32, String
     let (ratio, label) = if line.contains("was successfully installed") {
         (
             0.98,
-            pick_for(loc, "Homebrew 接管完成", "Homebrew adoption complete"),
+            pick_for(loc, "正在确认接管结果…", "Finalizing adoption…"),
         )
     } else if line.contains("Installing Cask")
         || line.contains("Moving App")
@@ -40,9 +40,9 @@ mod tests {
 
     #[test]
     fn late_percentages_never_replace_registration_or_completion() {
-        for (loc, finished) in [
-            (Locale::ZhHans, "Homebrew 接管完成"),
-            (Locale::En, "Homebrew adoption complete"),
+        for (loc, checking) in [
+            (Locale::ZhHans, "正在确认接管结果…"),
+            (Locale::En, "Finalizing adoption…"),
         ] {
             let advance = |ratio, line| next(ratio, line, loc).expect("progress");
             let (start, _) = advance(0.12, "Fetching sample");
@@ -57,7 +57,7 @@ mod tests {
                 assert!(next(registered, "99%", loc).is_none());
                 let (done, label) = advance(registered, "sample was successfully installed");
                 assert!(done > registered && done < 1.0);
-                assert_eq!(label, finished);
+                assert_eq!(label, checking);
                 assert!(next(done, line, loc).is_none());
                 assert!(next(done, "Downloading sample", loc).is_none());
             }

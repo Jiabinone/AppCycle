@@ -236,7 +236,8 @@ pub(crate) fn parse_brew_percent(line: &str) -> Option<f32> {
 /// 两条输出流可能乱序到达。进度和说明只一起前进，迟到的原始行仍进控制台。
 fn next_brew_progress(current: f32, line: &str, loc: Locale) -> Option<(f32, String)> {
     let (ratio, label) = if line.contains("successfully upgraded") {
-        (1.0, pick_for(loc, "升级完成", "Upgrade complete"))
+        // 日志早于命令退出，只有调用方核对退出状态和跳过标记后才能报完成。
+        (0.98, pick_for(loc, "正在确认升级结果…", "Finalizing upgrade…"))
     } else if line.contains("Purging") || line.contains("Cleaning") {
         (
             0.95,
@@ -573,7 +574,10 @@ mod tests {
 
     #[test]
     fn download_logs_cannot_overwrite_a_later_upgrade_stage() {
-        for (loc, completed) in [(Locale::En, "Upgrade complete"), (Locale::ZhHans, "升级完成")] {
+        for (loc, checking) in [
+            (Locale::En, "Finalizing upgrade…"),
+            (Locale::ZhHans, "正在确认升级结果…"),
+        ] {
             let mut ratio = 0.08;
             for line in [
                 "Updating Homebrew",
@@ -587,7 +591,7 @@ mod tests {
                 "demo successfully upgraded",
             ] {
                 let (next, label) = next_brew_progress(ratio, line, loc).expect("new stage");
-                assert!(next > ratio && next <= 1.0);
+                assert!(next > ratio && next < 1.0);
                 assert!(!label.is_empty());
                 if line.contains("42.5%") {
                     assert!(label.contains("43%"));
@@ -598,13 +602,14 @@ mod tests {
                         assert!(next_brew_progress(next, late, loc).is_none());
                     }
                 }
-                if next == 1.0 {
-                    assert_eq!(label, completed);
+                if line.contains("successfully upgraded") {
+                    assert_eq!(label, checking);
                 }
                 ratio = next;
             }
-            assert_eq!(ratio, 1.0);
+            assert_eq!(ratio, 0.98);
             assert!(next_brew_progress(ratio, "Purging old files", loc).is_none());
+            assert!(next_brew_progress(1.0, "demo successfully upgraded", loc).is_none());
         }
     }
 
