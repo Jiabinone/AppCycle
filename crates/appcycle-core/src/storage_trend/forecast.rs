@@ -40,6 +40,16 @@ pub struct StorageForecastReport {
     pub top_growing_apps: Vec<AppGrowthVelocity>,
 }
 
+impl StorageForecastReport {
+    pub fn has_rate(&self) -> bool {
+        self.sample_count >= 2 && self.span_secs >= MIN_FORECAST_SPAN_SECS
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.current_available_bytes == 0 && self.estimated_days_to_full == Some(0)
+    }
+}
+
 fn daily_rate_bytes(delta: i128, span_secs: u64) -> i64 {
     if span_secs == 0 {
         return 0;
@@ -52,7 +62,10 @@ fn compute_eta_and_severity(
     daily_free_delta_bytes: i64,
     current_available_bytes: u64,
 ) -> (Option<u32>, StorageBurnSeverity) {
-    if daily_free_delta_bytes < 0 && current_available_bytes > 0 {
+    if current_available_bytes == 0 {
+        return (Some(0), StorageBurnSeverity::Critical);
+    }
+    if daily_free_delta_bytes < 0 {
         let burn_per_day = u128::from(daily_free_delta_bytes.unsigned_abs());
         let days = (u128::from(current_available_bytes) / burn_per_day)
             .min(u128::from(MAX_ETA_DAYS)) as u32;
@@ -74,47 +87,47 @@ pub fn compute_storage_forecast(
     baselines: &[StorageBaseline],
     current_available_bytes: Option<u64>,
 ) -> StorageForecastReport {
-    let mut ordered: Vec<&StorageBaseline> = baselines.iter().collect();
+    // 采集失败以总容量 0 落盘。保留原始时间线，只在预测时排除这些样本。
+    let mut ordered: Vec<_> = baselines
+        .iter()
+        .filter(|b| b.volume_total_bytes > 0)
+        .collect();
     ordered.sort_by(|a, b| {
         a.epoch_secs
             .cmp(&b.epoch_secs)
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    let avail = current_available_bytes
-        .or_else(|| ordered.last().map(|b| b.volume_available_bytes))
-        .unwrap_or(0);
-
-    let (Some(&oldest), Some(&newest)) = (ordered.first(), ordered.last()) else {
-        return StorageForecastReport {
-            sample_count: 0,
-            span_secs: 0,
-            daily_free_delta_bytes: 0,
-            current_available_bytes: avail,
-            estimated_days_to_full: None,
-            severity: StorageBurnSeverity::InsufficientData,
-            top_growing_apps: Vec::new(),
-        };
+    let available =
+        current_available_bytes.or_else(|| ordered.last().map(|b| b.volume_available_bytes));
+    let mut report = StorageForecastReport {
+        sample_count: ordered.len(),
+        span_secs: 0,
+        daily_free_delta_bytes: 0,
+        current_available_bytes: available.unwrap_or(0),
+        estimated_days_to_full: None,
+        severity: StorageBurnSeverity::InsufficientData,
+        top_growing_apps: Vec::new(),
     };
-
+    // 即使没有足够样本估算趋势，明确的零余量也需要立即告警。
+    if available == Some(0) {
+        report.estimated_days_to_full = Some(0);
+        report.severity = StorageBurnSeverity::Critical;
+    }
+    let (Some(&oldest), Some(&newest)) = (ordered.first(), ordered.last()) else {
+        return report;
+    };
     let span_secs = newest.epoch_secs.saturating_sub(oldest.epoch_secs);
-    if ordered.len() < 2 || span_secs < MIN_FORECAST_SPAN_SECS {
-        return StorageForecastReport {
-            sample_count: ordered.len(),
-            span_secs,
-            daily_free_delta_bytes: 0,
-            current_available_bytes: avail,
-            estimated_days_to_full: None,
-            severity: StorageBurnSeverity::InsufficientData,
-            top_growing_apps: Vec::new(),
-        };
+    report.span_secs = span_secs;
+    if !report.has_rate() {
+        return report;
     }
 
     let free_delta =
         i128::from(newest.volume_available_bytes) - i128::from(oldest.volume_available_bytes);
-    let daily_free_delta_bytes = daily_rate_bytes(free_delta, span_secs);
-    let (estimated_days_to_full, severity) =
-        compute_eta_and_severity(daily_free_delta_bytes, avail);
+    report.daily_free_delta_bytes = daily_rate_bytes(free_delta, span_secs);
+    (report.estimated_days_to_full, report.severity) =
+        compute_eta_and_severity(report.daily_free_delta_bytes, report.current_available_bytes);
 
     let diff = diff_storage_snapshots(oldest, newest);
     let mut top_growing_apps: Vec<AppGrowthVelocity> = diff
@@ -137,15 +150,8 @@ pub fn compute_storage_forecast(
     });
     top_growing_apps.truncate(TOP_GROWING_LIMIT);
 
-    StorageForecastReport {
-        sample_count: ordered.len(),
-        span_secs,
-        daily_free_delta_bytes,
-        current_available_bytes: avail,
-        estimated_days_to_full,
-        severity,
-        top_growing_apps,
-    }
+    report.top_growing_apps = top_growing_apps;
+    report
 }
 
 /// 对比任意两条不同历史基线；自动按 `epoch_secs` 规范化为 `(older, newer)` 正向时间轴。
@@ -290,10 +296,58 @@ mod tests {
         assert_eq!(fallback.estimated_days_to_full, Some(198));
         assert_eq!(fallback.severity, StorageBurnSeverity::Healthy);
 
-        // 可用空间为 0 时不计算 ETA
+        // 不足一天仍有空间，与已经耗尽都可能得到整天数 0。
+        let almost = compute_storage_forecast(&list, Some(1));
+        assert_eq!(almost.estimated_days_to_full, Some(0));
+        assert_eq!(almost.severity, StorageBurnSeverity::Critical);
+        assert!(!almost.is_full());
         let zero_avail = compute_storage_forecast(&list, Some(0));
-        assert_eq!(zero_avail.estimated_days_to_full, None);
-        assert_eq!(zero_avail.severity, StorageBurnSeverity::Healthy);
+        assert_eq!(zero_avail.estimated_days_to_full, Some(0));
+        assert_eq!(zero_avail.severity, StorageBurnSeverity::Critical);
+        assert!(zero_avail.is_full());
+    }
+
+    #[test]
+    fn missing_volume_samples_never_supply_the_rate_or_available_bytes() {
+        let missing = |epoch| StorageBaseline {
+            volume_total_bytes: 0,
+            ..mk_base(epoch, 0, vec![pt("org.test", "Test", 90 * GB)])
+        };
+        let no_volume = compute_storage_forecast(&[missing(0), missing(DAY)], None);
+        assert_eq!(no_volume.severity, StorageBurnSeverity::InsufficientData);
+        assert!(!no_volume.is_full() && !no_volume.has_rate());
+        assert_eq!(no_volume.sample_count, 0);
+        let from = mk_base(DAY, 100 * GB, vec![pt("org.test", "Test", GB)]);
+        let to = mk_base(3 * DAY, 96 * GB, vec![pt("org.test", "Test", 3 * GB)]);
+        let single = compute_storage_forecast(&[missing(0), from.clone()], None);
+        assert_eq!(single.sample_count, 1);
+        assert!(!single.has_rate());
+        assert_eq!(single.current_available_bytes, 100 * GB);
+        let samples = [missing(4 * DAY), to, missing(2 * DAY), from, missing(0)];
+        let report = compute_storage_forecast(&samples, None);
+        assert!(report.has_rate());
+        assert_eq!(report.sample_count, 2);
+        assert_eq!(report.span_secs, 2 * DAY);
+        assert_eq!(report.daily_free_delta_bytes, -(2 * GB as i64));
+        assert_eq!(report.current_available_bytes, 96 * GB);
+        assert_eq!(report.estimated_days_to_full, Some(48));
+        assert_eq!(report.top_growing_apps[0].daily_delta_bytes, GB as i64);
+    }
+
+    #[test]
+    fn known_full_volume_takes_priority_over_a_missing_or_flat_rate() {
+        let live = compute_storage_forecast(&[], Some(0));
+        assert!(!live.has_rate() && live.is_full());
+        assert_eq!(live.severity, StorageBurnSeverity::Critical);
+        let full = [mk_base(1, 0, vec![]), mk_base(DAY + 1, 0, vec![])];
+        let single = compute_storage_forecast(&full[..1], None);
+        assert!(single.is_full() && !single.has_rate());
+        let flat = compute_storage_forecast(&full, None);
+        assert!(flat.is_full() && flat.has_rate());
+        assert_eq!(flat.estimated_days_to_full, Some(0));
+        let freed = compute_storage_forecast(&full, Some(GB));
+        assert!(!freed.is_full());
+        assert_eq!(freed.severity, StorageBurnSeverity::Healthy);
     }
 
     #[test]

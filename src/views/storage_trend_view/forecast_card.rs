@@ -4,9 +4,10 @@ use appcycle_core::fs_utils::VolumeSpace;
 use appcycle_core::i18n::{Locale, pick_for};
 use appcycle_core::models::{AppEntry, CleanupItem, format_size};
 use appcycle_core::storage_trend::{
-    StorageBaseline, StorageBurnSeverity, StorageDiffReport, compute_storage_forecast,
-    diff_between_baselines, diff_current_against_baseline, find_matching_app_id,
-    format_burn_rate_for, format_elapsed_for, format_eta_for, format_signed_bytes,
+    StorageBaseline, StorageBurnSeverity, StorageDiffReport, StorageForecastReport,
+    compute_storage_forecast, diff_between_baselines, diff_current_against_baseline,
+    find_matching_app_id, format_burn_rate_for, format_elapsed_for, format_eta_for,
+    format_signed_bytes,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -93,6 +94,40 @@ pub(super) fn severity_colors(severity: StorageBurnSeverity, p: Palette) -> (Rgb
         StorageBurnSeverity::Warning => (p.warning_soft, p.warning),
         StorageBurnSeverity::Healthy => (p.success_soft, p.success),
         StorageBurnSeverity::InsufficientData => (p.track, p.text_muted),
+    }
+}
+
+fn live_available(volume: Option<VolumeSpace>) -> Option<u64> {
+    volume
+        .filter(|v| v.total_bytes > 0)
+        .map(|v| v.available_bytes)
+}
+
+fn sample_hint(count: usize, loc: Locale) -> &'static str {
+    match count {
+        0 => pick_for(
+            loc,
+            "需记录 2 次有效容量，间隔至少 1 小时",
+            "Record two valid disk readings at least an hour apart.",
+        ),
+        1 => pick_for(
+            loc,
+            "距上次有效采样至少 1 小时后再记录一次",
+            "Record another reading at least an hour after the last valid one.",
+        ),
+        _ => pick_for(
+            loc,
+            "有效采样跨度不足 1 小时，稍后再记录",
+            "Readings span less than an hour. Record another later.",
+        ),
+    }
+}
+
+fn forecast_label(report: &StorageForecastReport, live: bool, loc: Locale) -> String {
+    match (report.is_full(), live) {
+        (true, true) => pick_for(loc, "空间已用尽", "Disk full").to_string(),
+        (true, false) => pick_for(loc, "上次采样时已满", "Full at last sample").to_string(),
+        (false, _) => format_eta_for(report.estimated_days_to_full, report.severity, loc),
     }
 }
 
@@ -193,15 +228,15 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let baselines = &self.roadmap.storage_trend.baselines;
-        if baselines.is_empty() {
+        let live = live_available(self.volume_space);
+        if baselines.is_empty() && live != Some(0) {
             return None;
         }
-        let report =
-            compute_storage_forecast(baselines, self.volume_space.map(|v| v.available_bytes));
+        let report = compute_storage_forecast(baselines, live);
         let (badge_bg, badge_fg) = severity_colors(report.severity, p);
-        let eta_label = format_eta_for(report.estimated_days_to_full, report.severity, loc);
+        let eta_label = forecast_label(&report, live.is_some(), loc);
 
-        if report.severity == StorageBurnSeverity::InsufficientData {
+        if !report.has_rate() {
             return Some(
                 elevated_vstack(p, 10.0, 6.0)
                     .px(px(12.0))
@@ -221,11 +256,7 @@ impl AppCycleView {
                                         p.text_muted,
                                     ))
                                     .child(txt(
-                                        pick_for(
-                                            loc,
-                                            "再记录 1 条间隔 ≥ 1 小时的基线即可启用消耗速率预测",
-                                            "Record 1 more baseline at least 1 hour apart to enable burn-rate forecasting",
-                                        ),
+                                        sample_hint(report.sample_count, loc),
                                         11.0,
                                         p.text_subtle,
                                     )),
@@ -247,9 +278,12 @@ impl AppCycleView {
             }
             StorageBurnSeverity::InsufficientData => p.text_muted,
         };
-        let avail_text = match loc {
-            Locale::ZhHans => format!("当前可用 {}", format_size(report.current_available_bytes)),
-            Locale::En => format!("{} free", format_size(report.current_available_bytes)),
+        let available = format_size(report.current_available_bytes);
+        let avail_text = match (loc, live.is_some()) {
+            (Locale::ZhHans, true) => format!("当前可用 {available}"),
+            (Locale::ZhHans, false) => format!("上次采样可用 {available}"),
+            (Locale::En, true) => format!("{available} free"),
+            (Locale::En, false) => format!("{available} free at last sample"),
         };
         let span_text = match loc {
             Locale::ZhHans => format!(
@@ -402,6 +436,49 @@ mod tests {
             capped.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
             vec!["b2"]
         );
+    }
+
+    #[test]
+    fn forecast_labels_separate_full_and_sub_day_estimates() {
+        let unknown = VolumeSpace {
+            total_bytes: 0,
+            available_bytes: 0,
+        };
+        assert_eq!(live_available(Some(unknown)), None);
+        let full = VolumeSpace {
+            total_bytes: 100,
+            available_bytes: 0,
+        };
+        assert_eq!(live_available(Some(full)), Some(0));
+        let report = compute_storage_forecast(&[], Some(0));
+        let mut from = mk_base("from");
+        from.volume_total_bytes = 100;
+        from.volume_available_bytes = 20;
+        let mut to = from.clone();
+        to.id = "to".into();
+        to.epoch_secs += 86_400;
+        to.volume_available_bytes = 10;
+        let almost = compute_storage_forecast(&[from, to], Some(1));
+        for (loc, live, past, soon) in [
+            (
+                Locale::ZhHans,
+                "空间已用尽",
+                "上次采样时已满",
+                "不足 1 天写满",
+            ),
+            (
+                Locale::En,
+                "Disk full",
+                "Full at last sample",
+                "< 1 day to full",
+            ),
+        ] {
+            assert_eq!(forecast_label(&report, true, loc), live);
+            assert_eq!(forecast_label(&report, false, loc), past);
+            assert_eq!(forecast_label(&almost, true, loc), soon);
+            assert_ne!(sample_hint(0, loc), sample_hint(1, loc));
+            assert_ne!(sample_hint(1, loc), sample_hint(2, loc));
+        }
     }
 
     #[test]
