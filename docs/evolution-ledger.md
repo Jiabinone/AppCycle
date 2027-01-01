@@ -80,7 +80,8 @@
     {"id":"discover-history-local-01","title":"发现页支持移除单条最近搜索","commit":"d8fb732b","review":"static-8-point-review"},
     {"id":"settings-file-preserve-01","title":"偏好异常时离线启动并保护原文件","commit":"bd62aa9c","review":"static-8-point-review"},
     {"id":"discover-trending-cache-01","title":"发现页保留离线热搜并限制刷新数据大小","commit":"ec0a0f58","review":"static-8-point-review"},
-    {"id":"history-trend-bounded-01","title":"统一操作历史和空间趋势的受限读取","commit":"f2c004aa","review":"static-8-point-review","is_cleanup":true}
+    {"id":"history-trend-bounded-01","title":"统一操作历史和空间趋势的受限读取","commit":"f2c004aa","review":"static-8-point-review","is_cleanup":true},
+    {"id":"storage-exports-preserve-01","title":"同名空间报告并发导出不覆盖","commit":"690bd6af","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -93,7 +94,8 @@
   ],
   "ui_qa_deferred": [
     {"id":"settings-file-preserve-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"discover-trending-cache-01","nav":"--nav discover","reason":"awaiting_batch"}
+    {"id":"discover-trending-cache-01","nav":"--nav discover","reason":"awaiting_batch"},
+    {"id":"storage-exports-preserve-01","nav":"--nav cleanup","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
@@ -128,7 +130,7 @@
     {"round":24,"items":["discover-history-local-01","settings-file-preserve-01","discover-trending-cache-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 6,
-  "pending_round_items": ["history-trend-bounded-01"]
+  "pending_round_items": ["history-trend-bounded-01","storage-exports-preserve-01"]
 }
 LEDGER_STATE_END -->
 
@@ -136,7 +138,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 24 | 73 | history-trend-bounded-01 | 6 |
+| `auto-evolve/20270101` | `dev@0558b960` | 24 | 74 | history-trend-bounded-01、storage-exports-preserve-01 | 6 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -217,6 +219,7 @@ LEDGER_STATE_END -->
 | 71 | [`settings-file-preserve-01`](specs/settings-file-preserve.md) | 偏好异常时离线启动并保护原文件 | `bd62aa9c` |
 | 72 | [`discover-trending-cache-01`](specs/discover-trending-cache.md) | 发现页保留离线热搜并限制刷新数据大小 | `ec0a0f58` |
 | 73 | [`history-trend-bounded-01`](specs/history-trend-bounded.md) | 统一操作历史和空间趋势的受限读取 | `f2c004aa` |
+| 74 | [`storage-exports-preserve-01`](specs/storage-exports-preserve.md) | 同名空间报告并发导出不覆盖 | `690bd6af` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -238,6 +241,7 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | settings-file-preserve-01 | `--nav settings` | awaiting_batch |
 | discover-trending-cache-01 | `--nav discover` | awaiting_batch |
+| storage-exports-preserve-01 | `--nav cleanup` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
