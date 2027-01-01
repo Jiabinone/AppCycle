@@ -766,7 +766,8 @@ mod tests {
             ],
             ..Default::default()
         };
-        let plan = plan_apfs_retention(&report.snapshots, ApfsRetentionPolicy::KeepLatest(1), 0);
+        let now = 1_798_761_600; // 2027-01-01 00:00:00，晚于两份样本。
+        let plan = plan_apfs_retention(&report.snapshots, ApfsRetentionPolicy::KeepLatest(1), now);
         let summary = format_retention_plan_summary(&plan, Locale::En);
         let md = format_snapshots_markdown_ops(&report, None, Some(&plan), None, Locale::En);
         assert!(

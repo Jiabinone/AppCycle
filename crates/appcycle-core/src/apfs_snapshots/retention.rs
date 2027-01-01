@@ -57,71 +57,42 @@ fn resolved_display_time(snapshot: &ApfsSnapshot) -> String {
     format_snapshot_date(&snapshot.date_token).unwrap_or_else(|| snapshot.date_token.clone())
 }
 
-/// 生成确定性、带「至少保留最新 1 份」安全保底的 APFS 快照裁剪计划。
-///
-/// 仅纳入通过 `is_valid_snapshot_date` 校验的合法快照，并按 `date_token` 降序去重。
+/// 按日期去重并降序规划。未来快照不参与裁剪，实际历史至少保留最新一份。
 pub fn plan_apfs_retention(
     snapshots: &[ApfsSnapshot],
     policy: ApfsRetentionPolicy,
     now_epoch_secs: u64,
 ) -> ApfsRetentionPlan {
-    let mut deduped: BTreeMap<String, String> = BTreeMap::new();
+    let mut deduped = BTreeMap::new();
     for snap in snapshots {
-        if !is_valid_snapshot_date(&snap.date_token) {
-            continue;
+        if let Some(timestamp) = snapshot_token_epoch_secs(&snap.date_token) {
+            deduped
+                .entry(snap.date_token.clone())
+                .or_insert_with(|| (timestamp, resolved_display_time(snap)));
         }
-        let display = resolved_display_time(snap);
-        deduped
-            .entry(snap.date_token.clone())
-            .and_modify(|existing| {
-                if existing.trim().is_empty() && !display.trim().is_empty() {
-                    *existing = display.clone();
-                }
-            })
-            .or_insert(display);
     }
 
-    // `BTreeMap` 按键升序，`.rev()` 后严格按 `date_token` 降序（最新在前）。
-    let ordered: Vec<(String, String)> = deduped.into_iter().rev().collect();
-    let total_count = ordered.len();
-    if total_count == 0 {
-        return ApfsRetentionPlan {
-            policy,
-            total_count: 0,
-            keep_tokens: Vec::new(),
-            delete_tokens: Vec::new(),
-            oldest_delete_display: None,
-            newest_delete_display: None,
-        };
-    }
-
+    let total_count = deduped.len();
     let mut keep_tokens = Vec::new();
-    let mut delete_entries: Vec<(String, String)> = Vec::new();
-
-    match policy {
-        ApfsRetentionPolicy::KeepLatest(limit) => {
-            let safe_keep = limit.max(1).min(total_count);
-            for (idx, (token, display)) in ordered.into_iter().enumerate() {
-                if idx < safe_keep {
-                    keep_tokens.push(token);
-                } else {
-                    delete_entries.push((token, display));
-                }
+    let mut delete_entries = Vec::new();
+    let mut historical_count = 0usize;
+    for (token, (timestamp, display)) in deduped.into_iter().rev() {
+        // 时钟回拨后日期靠前的快照可能仍在未来，不能用它抵扣历史保留名额。
+        let Some(age) = now_epoch_secs.checked_sub(timestamp) else {
+            keep_tokens.push(token);
+            continue;
+        };
+        historical_count += 1;
+        let keep = match policy {
+            ApfsRetentionPolicy::KeepLatest(limit) => historical_count <= limit.max(1),
+            ApfsRetentionPolicy::KeepWithinHours(hours) => {
+                historical_count == 1 || age <= hours.saturating_mul(3600)
             }
-        }
-        ApfsRetentionPolicy::KeepWithinHours(hours) => {
-            let window_secs = hours.saturating_mul(3600);
-            for (idx, (token, display)) in ordered.into_iter().enumerate() {
-                // 强制安全保底：无论年龄阈值如何，最新第 1 份快照始终保留。
-                let within_window = idx == 0
-                    || snapshot_token_epoch_secs(&token)
-                        .is_some_and(|ts| now_epoch_secs.saturating_sub(ts) <= window_secs);
-                if within_window {
-                    keep_tokens.push(token);
-                } else {
-                    delete_entries.push((token, display));
-                }
-            }
+        };
+        if keep {
+            keep_tokens.push(token);
+        } else {
+            delete_entries.push((token, display));
         }
     }
 
@@ -267,6 +238,59 @@ mod tests {
         assert!(plan7.delete_tokens.is_empty());
         assert_eq!(plan7.oldest_delete_display, None);
         assert_eq!(plan7.newest_delete_display, None);
+    }
+
+    #[test]
+    fn future_snapshots_do_not_displace_the_latest_past_backup() {
+        let now = snapshot_token_epoch_secs("2027-01-01-000000").expect("now");
+        let snaps = [
+            make_snap("2026-12-20-000000"),
+            make_snap("2027-01-01-000001"),
+            make_snap("2026-12-25-000000"),
+            make_snap("2027-01-02-000000"),
+        ];
+        for policy in [
+            ApfsRetentionPolicy::KeepLatest(0),
+            ApfsRetentionPolicy::KeepLatest(1),
+            ApfsRetentionPolicy::KeepWithinHours(24),
+        ] {
+            let plan = plan_apfs_retention(&snaps, policy, now);
+            assert_eq!(plan.total_count, 4);
+            assert_eq!(
+                plan.keep_tokens,
+                vec![
+                    "2027-01-02-000000",
+                    "2027-01-01-000001",
+                    "2026-12-25-000000",
+                ]
+            );
+            assert_eq!(plan.delete_tokens, vec!["2026-12-20-000000"]);
+            assert_eq!(
+                plan.oldest_delete_display.as_deref(),
+                Some("2026-12-20 00:00:00")
+            );
+            assert_eq!(plan.newest_delete_display, plan.oldest_delete_display);
+            let future = plan_apfs_retention(&snaps, policy, 0);
+            assert_eq!(future.keep_tokens.len(), 4);
+            assert!(future.delete_tokens.is_empty());
+            assert!(future.oldest_delete_display.is_none());
+        }
+    }
+
+    #[test]
+    fn snapshot_at_current_second_counts_toward_the_quota() {
+        let now = snapshot_token_epoch_secs("2027-01-01-000000").expect("now");
+        let snaps = [
+            make_snap("2027-01-01-000001"),
+            make_snap("2027-01-01-000000"),
+            make_snap("2026-12-31-235959"),
+        ];
+        let plan = plan_apfs_retention(&snaps, ApfsRetentionPolicy::KeepLatest(1), now);
+        assert_eq!(
+            plan.keep_tokens,
+            vec!["2027-01-01-000001", "2027-01-01-000000"]
+        );
+        assert_eq!(plan.delete_tokens, vec!["2026-12-31-235959"]);
     }
 
     #[test]
