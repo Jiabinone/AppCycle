@@ -1,6 +1,7 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Mutex;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -10,12 +11,15 @@ use crate::i18n::pick;
 
 const ANALYTICS_30D_URL: &str = "https://formulae.brew.sh/api/analytics/cask-install/30d.json";
 const ANALYTICS_TTL_SECS: u64 = 6 * 3600;
+const MAX_ANALYTICS_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_TRENDING_ITEMS: usize = 20;
 const MAX_HISTORY_ITEMS: usize = 12;
 const MAX_HISTORY_BYTES: u64 = 16 * 1024;
 
 const FALLBACK_HOT: &[&str] = &["codex", "ghostty", "raycast", "ripgrep", "lazygit", "fzf"];
 
 static HOT_TRENDING_CACHE: Mutex<Option<Vec<String>>> = Mutex::new(None);
+static TRENDING_REFRESH: Mutex<()> = Mutex::new(());
 static HOT_HISTORY_CACHE: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +35,8 @@ struct AnalyticsItem {
 }
 
 fn analytics_cache_path() -> Option<PathBuf> {
-    Some(home_dir()?.join("Library/Caches/com.appcycle.desktop/brew_analytics_30d.json"))
+    let home = home_dir().filter(|dir| dir.is_absolute())?;
+    Some(home.join("Library/Caches/com.appcycle.desktop/brew_analytics_30d.json"))
 }
 
 fn search_history_path() -> Option<PathBuf> {
@@ -39,14 +44,20 @@ fn search_history_path() -> Option<PathBuf> {
 }
 
 pub fn parse_trending_casks_json(raw: &str, limit: usize) -> Vec<String> {
+    if limit == 0 || raw.len() as u64 > MAX_ANALYTICS_BYTES {
+        return Vec::new();
+    }
     let Ok(resp) = serde_json::from_str::<AnalyticsResp>(raw) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for item in resp.items {
-        let token = item.cask.trim().to_lowercase();
-        // 跳过带 tap 斜杠或 @version 后缀的变体，避免重复占榜
-        if token.is_empty() || token.contains('/') || token.contains('@') {
+        let token = item.cask.trim().to_ascii_lowercase();
+        if !crate::brew_api::is_valid_cask_token(&token)
+            || token.contains('@')
+            || token.contains("..")
+            || token == "."
+        {
             continue;
         }
         if !out.contains(&token) {
@@ -190,103 +201,128 @@ pub fn remove_search_keyword(kw: &str) -> Result<bool, String> {
     update_history(kw, HistoryChange::Remove)
 }
 
-/// 同步拉取/读取 Homebrew 近 30 天 Cask 安装榜（应在后台线程调用，压缩后仅 ~242 KB）。
-pub fn fetch_trending_casks(force_refresh: bool) -> Vec<String> {
-    let Some(path) = analytics_cache_path() else {
-        return Vec::new();
-    };
-    let existing = std::fs::read_to_string(&path).ok().filter(|raw| {
-        let t = raw.trim();
-        t.len() > 200 && t.starts_with('{') && t.ends_with('}')
-    });
-    if crate::settings::offline_checks() {
-        return existing
-            .as_deref()
-            .map(|raw| parse_trending_casks_json(raw, 20))
-            .unwrap_or_default();
-    }
-    if !force_refresh
-        && let Some(raw) = &existing
-        && let Ok(meta) = path.metadata()
-        && let Ok(modified) = meta.modified()
-        && SystemTime::now()
-            .duration_since(modified)
-            .unwrap_or(Duration::MAX)
-            < Duration::from_secs(ANALYTICS_TTL_SECS)
-    {
-        let parsed = parse_trending_casks_json(raw, 20);
-        if !parsed.is_empty() {
-            if let Ok(mut g) = HOT_TRENDING_CACHE.lock() {
-                *g = Some(parsed.clone());
-            }
-            return parsed;
-        }
-    }
+fn trending_words(bytes: Option<&[u8]>) -> Vec<String> {
+    bytes
+        .and_then(|data| std::str::from_utf8(data).ok())
+        .map(|raw| parse_trending_casks_json(raw, MAX_TRENDING_ITEMS))
+        .unwrap_or_default()
+}
 
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("json.tmp");
-    let ok = Command::new("/usr/bin/curl")
+fn read_response(input: impl Read, limit: u64) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    input
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut data)
+        .ok()?;
+    (!data.is_empty() && data.len() as u64 <= limit).then_some(data)
+}
+
+fn download_trending() -> Option<Vec<u8>> {
+    let mut child = Command::new("/usr/bin/curl")
         .args([
+            "-q",
             "-fsSL",
             "--proto",
             "=https",
             "--proto-redir",
             "=https",
             "--max-filesize",
-            "16777216",
-            "--compressed",
-            "--max-time",
-            "12",
-            "-o",
         ])
-        .arg(&tmp)
-        .arg(ANALYTICS_30D_URL)
-        .output()
-        .is_ok_and(|o| o.status.success());
+        .arg(MAX_ANALYTICS_BYTES.to_string())
+        .args(["--compressed", "--max-time", "12", "--", ANALYTICS_30D_URL])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // 对解压后的实际内容再限量。读到上限或失败时先关闭管道，再回收进程。
+    let data = child
+        .stdout
+        .take()
+        .and_then(|out| read_response(out, MAX_ANALYTICS_BYTES));
+    if child.wait().ok()?.success() {
+        data
+    } else {
+        None
+    }
+}
 
-    if ok
-        && let Ok(raw) = std::fs::read_to_string(&tmp)
-        && raw.trim().starts_with('{')
-        && raw.trim().ends_with('}')
-    {
-        let parsed = parse_trending_casks_json(&raw, 20);
-        if !parsed.is_empty() {
-            let _ = std::fs::rename(&tmp, &path);
-            if let Ok(mut g) = HOT_TRENDING_CACHE.lock() {
-                *g = Some(parsed.clone());
-            }
-            return parsed;
-        }
+fn recent_analytics(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|stamp| SystemTime::now().duration_since(stamp).ok())
+        .is_some_and(|age| age < Duration::from_secs(ANALYTICS_TTL_SECS))
+}
+
+fn refresh_at(
+    path: &Path,
+    force: bool,
+    offline: impl Fn() -> bool,
+    download: impl FnOnce() -> Option<Vec<u8>>,
+) -> Vec<String> {
+    let Ok(before) = bounded::read(path, MAX_ANALYTICS_BYTES) else {
+        return Vec::new();
+    };
+    let old = trending_words(before.as_deref());
+    if offline() || (!force && !old.is_empty() && recent_analytics(path)) {
+        return old;
     }
-    let _ = std::fs::remove_file(&tmp);
-    let fallback = existing
-        .as_deref()
-        .map(|r| parse_trending_casks_json(r, 20))
-        .unwrap_or_default();
-    if !fallback.is_empty()
-        && let Ok(mut g) = HOT_TRENDING_CACHE.lock()
-    {
-        *g = Some(fallback.clone());
+    let Some(data) = download() else {
+        return old;
+    };
+    let words = trending_words(Some(&data));
+    if words.is_empty() || offline() {
+        return old;
     }
-    fallback
+    if bounded::write_if_unchanged(path, before.as_deref(), &data, MAX_ANALYTICS_BYTES).is_ok() {
+        return words;
+    }
+    // 刷新等待期间其他窗口可能已完成写入，优先显示新的有效榜单。
+    let latest = bounded::read(path, MAX_ANALYTICS_BYTES).ok().flatten();
+    let updated = trending_words(latest.as_deref());
+    if updated.is_empty() { old } else { updated }
+}
+
+fn cached_trending(cache: &mut Option<Vec<String>>, path: Option<&Path>) -> Vec<String> {
+    cache
+        .get_or_insert_with(|| {
+            let data = path.and_then(|p| bounded::read(p, MAX_ANALYTICS_BYTES).ok().flatten());
+            trending_words(data.as_deref())
+        })
+        .clone()
+}
+
+fn current_trending() -> Vec<String> {
+    let mut cache = HOT_TRENDING_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cached_trending(&mut cache, analytics_cache_path().as_deref())
+}
+
+/// 后台搜索与手动刷新共用一次请求，渲染期间不等待网络。
+pub fn fetch_trending_casks(force_refresh: bool) -> Vec<String> {
+    let _refresh = match TRENDING_REFRESH.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::WouldBlock) => return current_trending(),
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+    };
+    let Some(path) = analytics_cache_path() else {
+        return Vec::new();
+    };
+    let words = refresh_at(
+        &path,
+        force_refresh,
+        crate::settings::offline_checks,
+        download_trending,
+    );
+    let mut cache = HOT_TRENDING_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    *cache = Some(words.clone());
+    words
 }
 
 /// 供 UI 渲染瞬间读取（零网络阻塞）：返回 `(关键词, 是否来自本地搜索历史)`。
 pub fn get_hot_keyword_chips(limit: usize) -> Vec<(String, bool)> {
     let history = load_search_history();
-    let trending = HOT_TRENDING_CACHE
-        .lock()
-        .ok()
-        .and_then(|g| g.clone())
-        .unwrap_or_else(|| {
-            analytics_cache_path()
-                .and_then(|p| std::fs::read_to_string(p).ok())
-                .map(|r| parse_trending_casks_json(&r, 20))
-                .unwrap_or_default()
-        });
-    keyword_chips(&history, &trending, limit)
+    keyword_chips(&history, &current_trending(), limit)
 }
 
 fn keyword_chips(history: &[String], trending: &[String], limit: usize) -> Vec<(String, bool)> {
@@ -309,6 +345,105 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const OLD: &[u8] = br#"{"items":[{"cask":"Paper"}]}"#;
+    const NEW: &[u8] = br#"{"items":[{"cask":"Studio"}]}"#;
+
+    #[test]
+    fn trending_limits_tokens_and_decompressed_bytes() {
+        let sample = r#"{"items":[
+            {"cask":"Studio"},{"cask":"studio"},{"cask":"--options"},{"cask":"x\nlog"},
+            {"cask":"tap/tool"},{"cask":"beta@next"},{"cask":".."},{"cask":"paper"}
+        ]}"#;
+        assert!(parse_trending_casks_json(sample, 0).is_empty());
+        assert_eq!(parse_trending_casks_json(sample, 1), ["studio"]);
+        assert_eq!(parse_trending_casks_json(sample, 20), ["studio", "paper"]);
+        assert_eq!(read_response(&b"abc"[..], 3).as_deref(), Some(&b"abc"[..]));
+        assert!(read_response(&b"abcd"[..], 3).is_none());
+        assert!(read_response(&b""[..], 3).is_none());
+    }
+
+    #[test]
+    fn offline_and_fresh_cache_skip_download_and_failures_keep_old_data() {
+        let dir = crate::update_verify::create_secure_temp_dir("hot-old").expect("dir");
+        let path = dir.join("analytics.json");
+        let calls = std::cell::Cell::new(0);
+        let skip = || {
+            calls.set(calls.get() + 1);
+            None
+        };
+        assert!(refresh_at(&path, true, || true, skip).is_empty());
+        assert!(!path.exists());
+        fs::write(&path, OLD).expect("cache");
+        assert_eq!(refresh_at(&path, false, || false, skip), ["paper"]);
+        fs::File::open(&path)
+            .expect("cache")
+            .set_modified(std::time::UNIX_EPOCH)
+            .expect("expire");
+        assert_eq!(refresh_at(&path, true, || true, skip), ["paper"]);
+        assert_eq!(calls.get(), 0);
+        for response in [None, Some(b"{".to_vec()), Some(br#"{"items":[]}"#.to_vec())] {
+            assert_eq!(refresh_at(&path, false, || false, || response), ["paper"]);
+            assert_eq!(fs::read(&path).expect("old"), OLD);
+        }
+        let offline = std::cell::Cell::new(false);
+        let words = refresh_at(
+            &path,
+            true,
+            || offline.get(),
+            || {
+                offline.set(true);
+                Some(NEW.to_vec())
+            },
+        );
+        assert_eq!(words, ["paper"]);
+        assert_eq!(fs::read(&path).expect("old"), OLD);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refreshing_does_not_replace_links_or_a_newer_cache() {
+        let dir = crate::update_verify::create_secure_temp_dir("hot-save").expect("dir");
+        let path = dir.join("analytics.json");
+        let refresh = |p: &Path| refresh_at(p, true, || false, || Some(NEW.to_vec()));
+        assert_eq!(refresh(&path), ["studio"]);
+        let mode = fs::metadata(&path).expect("new").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let link = dir.join("linked.json");
+        symlink(&path, &link).expect("link");
+        assert!(refresh(&link).is_empty());
+        assert!(link.is_symlink());
+        let words = refresh_at(
+            &path,
+            true,
+            || false,
+            || {
+                fs::write(&path, OLD).expect("other window");
+                Some(NEW.to_vec())
+            },
+        );
+        assert_eq!(words, ["paper"]);
+        assert_eq!(fs::read(&path).expect("preserved"), OLD);
+        fs::File::create(&path)
+            .expect("create")
+            .set_len(MAX_ANALYTICS_BYTES + 1)
+            .expect("too large");
+        assert!(refresh(&path).is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_or_invalid_cache_is_read_only_once_during_rendering() {
+        let dir = crate::update_verify::create_secure_temp_dir("hot-empty").expect("dir");
+        let path = dir.join("analytics.json");
+        let mut cache = None;
+        assert!(cached_trending(&mut cache, Some(&path)).is_empty());
+        fs::write(&path, OLD).expect("cache");
+        assert!(cached_trending(&mut cache, Some(&path)).is_empty());
+        cache = Some(refresh_at(&path, false, || true, || None));
+        assert_eq!(cached_trending(&mut cache, Some(&path)), ["paper"]);
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn recent_history_is_private_normalized_and_scoped_to_one_keyword() {
