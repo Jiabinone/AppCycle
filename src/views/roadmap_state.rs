@@ -13,7 +13,7 @@ use appcycle_core::large_files::{LargeFileKind, LargeFilesReport};
 use appcycle_core::migration::{BrewfileEntry, MigrationPreview};
 use appcycle_core::project_purge::{PurgeArtifact, PurgeArtifactKind};
 use appcycle_core::residuals::reset::ResetCategory;
-use appcycle_core::rollback::RollbackSnapshot;
+use appcycle_core::rollback::{RollbackSnapshot, select_prunable_rollbacks};
 use appcycle_core::security_audit::{SecurityAuditFilter, SecurityAuditReport};
 use appcycle_core::security_profile::{AppSecurityProfile, BtmEntry};
 use appcycle_core::slimmer::batch::{BatchSlimSummary, UniversalSlimReport};
@@ -252,6 +252,41 @@ pub(crate) struct ResetModalUiState {
     pub(crate) busy: bool,
 }
 
+/// 弹窗渲染只克隆共享引用。重新打开即使内容相同，也属于另一份确认请求。
+#[derive(Clone, Debug)]
+pub(crate) struct RollbackPruneSelection(Arc<[RollbackSnapshot]>);
+
+impl RollbackPruneSelection {
+    pub(super) fn new(
+        snapshots: &[RollbackSnapshot],
+        installed: &HashSet<String>,
+    ) -> Option<Self> {
+        let targets = select_prunable_rollbacks(snapshots, installed, 1);
+        (!targets.is_empty()).then(|| Self(targets.into()))
+    }
+
+    pub(super) fn targets(&self) -> &[RollbackSnapshot] {
+        &self.0
+    }
+
+    pub(super) fn is_current(&self, pending: Option<&PendingRoadmapConfirm>) -> bool {
+        matches!(
+            pending,
+            Some(PendingRoadmapConfirm::PruneRollbacks(active)) if Arc::ptr_eq(&self.0, &active.0)
+        )
+    }
+
+    pub(super) fn matches(
+        &self,
+        snapshots: &[RollbackSnapshot],
+        installed: &HashSet<String>,
+    ) -> bool {
+        // 核心层按创建时间和快照 ID 确定顺序，逐项比较可识别等数量、等体积的替换。
+        let current = select_prunable_rollbacks(snapshots, installed, 1);
+        self.targets() == current.as_slice()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum PendingRoadmapConfirm {
     PurgeClean {
@@ -276,10 +311,7 @@ pub(crate) enum PendingRoadmapConfirm {
     ClearStorageBaselines {
         count: usize,
     },
-    PruneRollbacks {
-        count: usize,
-        total_bytes: u64,
-    },
+    PruneRollbacks(RollbackPruneSelection),
     RestoreRollbackVault(RollbackSnapshot),
     BrewUninstall {
         name: String,

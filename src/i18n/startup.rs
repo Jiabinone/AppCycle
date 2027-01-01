@@ -522,6 +522,14 @@ pub fn batch_btn_remove(loc: Locale, busy: bool, count: usize) -> String {
     }
 }
 
+pub fn rollback_plan_changed(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "快照清单已变，请重新确认",
+        "Snapshots changed. Review the list again.",
+    )
+}
+
 pub fn confirm_modal_copy(
     loc: Locale,
     confirm: &PendingRoadmapConfirm,
@@ -560,8 +568,8 @@ pub fn confirm_modal_copy(
             .into();
             (title, desc, pick_for(loc, "确认清空", "Clear Baselines"), true)
         }
-        PendingRoadmapConfirm::PruneRollbacks { count, total_bytes } => {
-            crate::views::roadmap_confirm::confirm_prune_rollbacks_copy(loc, *count, *total_bytes)
+        PendingRoadmapConfirm::PruneRollbacks(plan) => {
+            crate::views::roadmap_confirm::confirm_prune_rollbacks_copy(loc, plan)
         }
         PendingRoadmapConfirm::RestoreRollbackVault(snap) => {
             crate::views::roadmap_confirm::confirm_restore_rollback_copy(loc, snap)

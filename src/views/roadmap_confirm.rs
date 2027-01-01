@@ -16,7 +16,7 @@ use gpui::{
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{Locale, current_locale, pick_for, startup as i18n};
-use crate::views::roadmap_state::PendingRoadmapConfirm;
+use crate::views::roadmap_state::{PendingRoadmapConfirm, RollbackPruneSelection};
 
 impl AppCycleView {
     /// 独立状态轮询器（不受 SmartDelete 开关影响）：
@@ -492,6 +492,14 @@ impl AppCycleView {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(0xffffff))
                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                        use PendingRoadmapConfirm::PruneRollbacks;
+
+                                        let pending = this.roadmap.pending_confirm.as_ref();
+                                        if let PruneRollbacks(plan) = &confirm
+                                            && !plan.is_current(pending)
+                                        {
+                                            return;
+                                        }
                                         this.roadmap.pending_confirm = None;
                                         match confirm.clone() {
                                             PendingRoadmapConfirm::PurgeClean { .. } => {
@@ -520,8 +528,8 @@ impl AppCycleView {
                                             } => {
                                                 this.execute_clear_storage_baselines(cx);
                                             }
-                                            PendingRoadmapConfirm::PruneRollbacks { .. } => {
-                                                this.execute_prune_rollback_vault(cx);
+                                            PendingRoadmapConfirm::PruneRollbacks(plan) => {
+                                                this.execute_prune_rollback_vault(plan, cx);
                                             }
                                             PendingRoadmapConfirm::RestoreRollbackVault(snap) => {
                                                 this.execute_restore_rollback_vault(snap, cx);
@@ -582,9 +590,13 @@ impl AppCycleView {
 
 pub(crate) fn confirm_prune_rollbacks_copy(
     loc: Locale,
-    count: usize,
-    total_bytes: u64,
+    plan: &RollbackPruneSelection,
 ) -> (String, String, &'static str, bool) {
+    let count = plan.targets().len();
+    let total_bytes = plan
+        .targets()
+        .iter()
+        .fold(0u64, |sum, snap| sum.saturating_add(snap.size_bytes));
     let size_text = format_size(total_bytes);
     let title = match loc {
         Locale::ZhHans => format!("确认清理 {count} 份冗余回滚快照？"),
@@ -634,4 +646,61 @@ pub(crate) fn confirm_restore_rollback_copy(
         pick_for(loc, "确认恢复", "Restore Version"),
         true,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn snapshot(id: &str, size_bytes: u64) -> RollbackSnapshot {
+        RollbackSnapshot {
+            id: id.into(),
+            app_name: "Demo".into(),
+            bundle_id: "org.demo".into(),
+            version: "1".into(),
+            original_path: "/Applications/Demo.app".into(),
+            snapshot_app_path: format!("/tmp/{id}/Demo.app"),
+            created_ts: 100,
+            created_label: "Today".into(),
+            size_bytes,
+            cdhash: None,
+        }
+    }
+
+    #[test]
+    fn prune_confirmation_cannot_transfer_to_changed_or_reopened_targets() {
+        let installed = HashSet::from(["org.other".to_string()]);
+        let original = snapshot("one", 2048);
+        let items = [original.clone()];
+        let plan = RollbackPruneSelection::new(&items, &installed).expect("plan");
+        assert!(plan.matches(&items, &installed));
+        assert!(!plan.matches(&[], &installed));
+        assert!(!plan.matches(&items, &HashSet::new()));
+        assert!(!plan.matches(&[snapshot("two", 2048)], &installed));
+        assert!(!plan.matches(&[original.clone(), snapshot("two", 1)], &installed));
+        let mut changed = original;
+        changed.version = "2".into();
+        assert!(!plan.matches(&[changed], &installed));
+        let active = PendingRoadmapConfirm::PruneRollbacks(plan.clone());
+        assert!(plan.is_current(Some(&active)));
+        assert!(!plan.is_current(None));
+        let reopened = RollbackPruneSelection::new(&items, &installed).expect("new plan");
+        assert!(!reopened.is_current(Some(&active)));
+    }
+
+    #[test]
+    fn prune_confirmation_reports_the_frozen_targets_in_both_languages() {
+        let installed = HashSet::from(["org.other".to_string()]);
+        let items = [snapshot("a", u64::MAX), snapshot("b", 2048)];
+        let plan = RollbackPruneSelection::new(&items, &installed).expect("plan");
+        let request = PendingRoadmapConfirm::PruneRollbacks(plan);
+        let size = format_size(u64::MAX);
+        for loc in [Locale::ZhHans, Locale::En] {
+            let (title, desc, _, danger) = i18n::confirm_modal_copy(loc, &request, true, false);
+            assert!(title.contains('2') && desc.contains(&size));
+            assert!(desc.contains(pick_for(loc, "不可撤销", "cannot be undone")));
+            assert!(danger);
+        }
+    }
 }

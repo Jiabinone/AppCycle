@@ -9,7 +9,7 @@ use appcycle_core::i18n_refresh::relocalize_timestamp_label;
 use appcycle_core::rollback::{
     RollbackPruneReport, RollbackSnapshot, delete_rollback_snapshot, is_orphan_rollback,
     list_all_rollbacks, prune_rollback_snapshots, restore_rollback_snapshot,
-    select_prunable_rollbacks, summarize_rollback_vault,
+    summarize_rollback_vault,
 };
 use appcycle_core::{AppEntry, HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
@@ -19,10 +19,11 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
+use crate::i18n::startup::rollback_plan_changed;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::theme::Palette;
 use crate::ui::{badge, card};
-use crate::views::roadmap_state::PendingRoadmapConfirm;
+use crate::views::roadmap_state::{PendingRoadmapConfirm, RollbackPruneSelection};
 
 fn txt(s: impl Into<String>, sz: f32, c: Rgba) -> Div {
     div().text_size(px(sz)).text_color(c).child(s.into())
@@ -254,8 +255,27 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn execute_prune_rollback_vault(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.rollback_vault.busy || self.roadmap.rollback_vault.loading {
+    fn request_rollback_prune(&mut self, cx: &mut Context<Self>) {
+        let st = &self.roadmap.rollback_vault;
+        let installed = vault_inventory(&self.apps, self.loading || self.scanning);
+        if !st.busy
+            && !st.loading
+            && self.roadmap.rollback_busy.is_none()
+            && let Some(plan) = RollbackPruneSelection::new(&st.snapshots, &installed)
+        {
+            self.roadmap.pending_confirm = Some(PendingRoadmapConfirm::PruneRollbacks(plan));
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn execute_prune_rollback_vault(
+        &mut self,
+        plan: RollbackPruneSelection,
+        cx: &mut Context<Self>,
+    ) {
+        let st = &self.roadmap.rollback_vault;
+        if st.busy || st.loading || self.roadmap.rollback_busy.is_some() {
+            cx.notify();
             return;
         }
         let loc = current_locale();
@@ -266,17 +286,8 @@ impl AppCycleView {
             self.set_toast(inventory_hint(loc, scanning), cx);
             return;
         }
-        let targets =
-            select_prunable_rollbacks(&self.roadmap.rollback_vault.snapshots, &installed, 1);
-        if targets.is_empty() {
-            self.set_toast(
-                pick_for(
-                    loc,
-                    "当前没有可清理的冗余或孤儿快照",
-                    "No redundant or orphan snapshots to prune",
-                ),
-                cx,
-            );
+        if !plan.matches(&st.snapshots, &installed) {
+            self.set_toast(rollback_plan_changed(loc), cx);
             return;
         }
         self.roadmap.rollback_vault.busy = true;
@@ -285,16 +296,21 @@ impl AppCycleView {
             let (report, fresh, vol) = cx
                 .background_executor()
                 .spawn(async move {
-                    (
-                        prune_rollback_snapshots(&targets),
-                        list_all_rollbacks(),
-                        root_volume_space(),
-                    )
+                    let current = list_all_rollbacks();
+                    if !plan.matches(&current, &installed) {
+                        return (None, current, root_volume_space());
+                    }
+                    let result = prune_rollback_snapshots(plan.targets());
+                    (Some(result), list_all_rollbacks(), root_volume_space())
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
                 view.finish_vault_sync(fresh, vol);
+                let Some(report) = report else {
+                    view.set_toast(rollback_plan_changed(loc), cx);
+                    return;
+                };
                 view.reclaimed_total_bytes = view
                     .reclaimed_total_bytes
                     .saturating_add(report.reclaimed_bytes);
@@ -415,10 +431,9 @@ impl AppCycleView {
         let installed = vault_inventory(&self.apps, scanning);
         let summary = summarize_rollback_vault(&st.snapshots, &installed);
         let ordered = sorted_snapshots_desc(&st.snapshots);
-        let (can_refresh, can_prune) = (
-            !st.loading && !st.busy,
-            !st.loading && !st.busy && summary.prunable_count > 0,
-        );
+        let can_refresh = !st.loading && !st.busy;
+        let can_prune =
+            can_refresh && self.roadmap.rollback_busy.is_none() && summary.prunable_count > 0;
         let app_sub = match loc {
             Locale::ZhHans => format!("涉及 {} 款应用", summary.app_count),
             Locale::En => format!(
@@ -449,7 +464,6 @@ impl AppCycleView {
             pick_for(loc, "刷新", "Refresh")
         };
         let prune_lbl = pick_for(loc, "批量清理", "Prune").to_string();
-        let (p_cnt, p_bytes) = (summary.prunable_count, summary.prunable_bytes);
 
         let stats = hstack(10.0)
             .child(stat_tile(
@@ -479,16 +493,27 @@ impl AppCycleView {
                 p,
             ));
 
-        let bar = card(p).px(px(14.0)).py(px(10.0)).flex().items_center().justify_between().gap(px(12.0))
-            .child(txt(pick_for(loc, "清理策略：每款仍在机应用保留最新 1 份快照，其余旧版与已卸载应用的孤儿快照将一并回收", "Policy: keeps the latest 1 snapshot per installed app and reclaims older & orphan snapshots"), 12.0, p.text_muted).flex_1().min_w(px(0.0)))
-            .child(
-                hstack(8.0).flex_shrink_0()
-                    .child(toolbar_btn("btn-vault-refresh", refresh_lbl.into(), can_refresh, false, p).when(can_refresh, |el| el.on_click(cx.listener(|this, _, _, cx| this.trigger_load_rollback_vault(cx)))))
-                    .child(toolbar_btn("btn-vault-prune", prune_lbl, can_prune, true, p).when(can_prune, |el| el.on_click(cx.listener(move |this, _, _, cx| {
-                        this.roadmap.pending_confirm = Some(PendingRoadmapConfirm::PruneRollbacks { count: p_cnt, total_bytes: p_bytes });
-                        cx.notify();
-                    })))),
-            );
+        let policy = pick_for(
+            loc,
+            "仅保留已装应用的最新快照",
+            "Keep only the newest snapshot per installed app.",
+        );
+        let refresh = toolbar_btn("btn-vault-refresh", refresh_lbl.into(), can_refresh, false, p)
+            .when(can_refresh, |el| {
+                el.on_click(cx.listener(|this, _, _, cx| this.trigger_load_rollback_vault(cx)))
+            });
+        let prune = toolbar_btn("btn-vault-prune", prune_lbl, can_prune, true, p)
+            .when(can_prune, |el| {
+                el.on_click(cx.listener(|this, _, _, cx| this.request_rollback_prune(cx)))
+            });
+        let bar = card(p)
+            .px(px(14.0))
+            .py(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(txt(policy, 12.0, p.text_muted).flex_1().min_w(px(0.0)))
+            .child(hstack(8.0).flex_shrink_0().child(refresh).child(prune));
 
         let busy_banner = st.busy.then(|| {
             div()
@@ -724,9 +749,9 @@ mod tests {
         let snaps = [mk_snap("old", "com.missing", 10)];
         let pending = vault_inventory(&apps, true);
         assert_eq!(summarize_rollback_vault(&snaps, &pending).prunable_count, 0);
-        assert!(select_prunable_rollbacks(&snaps, &pending, 1).is_empty());
+        assert!(RollbackPruneSelection::new(&snaps, &pending).is_none());
         let ready = vault_inventory(&apps, false);
-        assert_eq!(select_prunable_rollbacks(&snaps, &ready, 1).len(), 1);
+        assert!(RollbackPruneSelection::new(&snaps, &ready).is_some());
     }
 
     #[test]
