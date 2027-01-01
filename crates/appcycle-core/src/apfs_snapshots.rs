@@ -127,7 +127,9 @@ pub fn snapshot_age_label_for(date_token: &str, now_epoch_secs: u64, loc: Locale
     let Some(snap_secs) = snapshot_token_epoch_secs(date_token) else {
         return String::new();
     };
-    let diff = now_epoch_secs.saturating_sub(snap_secs);
+    let Some(diff) = now_epoch_secs.checked_sub(snap_secs) else {
+        return pick_for(loc, "晚于本机时间", "Ahead of local time").to_string();
+    };
     if diff < 3600 {
         pick_for(loc, "1 小时内", "< 1h ago").to_string()
     } else if diff < 86_400 {
@@ -664,6 +666,20 @@ com.apple.apfs.2026-04-13-010203.local
         let perm_en = format_command_error(Locale::En, "delete", "Operation not permitted", "");
         assert!(perm_zh.contains("权限"));
         assert!(perm_en.to_ascii_lowercase().contains("permission"));
+    }
+
+    #[test]
+    fn future_snapshot_age_is_distinct_from_the_current_hour() {
+        let token = "2028-01-01-000000";
+        let at = snapshot_token_epoch_secs(token).unwrap();
+        for (loc, future, recent) in [
+            (Locale::ZhHans, "晚于本机时间", "1 小时内"),
+            (Locale::En, "Ahead of local time", "< 1h ago"),
+        ] {
+            assert_eq!(snapshot_age_label_for(token, at - 1, loc), future);
+            assert_eq!(snapshot_age_label_for(token, at, loc), recent);
+            assert!(snapshot_age_label_for("invalid", 0, loc).is_empty());
+        }
     }
 
     #[test]
