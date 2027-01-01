@@ -15,6 +15,8 @@ use crate::proc_ffi::{
 use crate::process::quit_app_by_pid;
 use crate::runtime::AppFamilyUsage;
 
+mod journal;
+
 /// 全局已冻结进程表：`pid -> start_tvsec`（退出解冻时严格核对 `start_tvsec > 0` 防止向复用 PID 误发信号）。
 static FROZEN_REGISTRY: LazyLock<Mutex<HashMap<u32, u64>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -77,29 +79,9 @@ pub fn recover_stale_frozen_processes_on_startup() -> usize {
     let Some(path) = frozen_journal_path() else {
         return 0;
     };
-    let Ok(meta) = std::fs::symlink_metadata(&path) else {
-        return 0;
-    };
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 64 * 1024 {
-        return 0;
-    }
-    let Ok(raw) = std::fs::read_to_string(&path) else {
-        return 0;
-    };
-    let mut recovered = 0usize;
-    for line in raw.lines() {
-        let Some((p_str, s_str)) = line.split_once('\t') else {
-            continue;
-        };
-        if let (Ok(pid), Ok(st)) = (p_str.trim().parse::<u32>(), s_str.trim().parse::<u64>())
-            && st > 0
-            && send_signal_checked(pid, Some(st), SIG_CONT, "", "").is_ok()
-        {
-            recovered += 1;
-        }
-    }
-    let _ = std::fs::remove_file(&path);
-    recovered
+    journal::consume(&path, current_uid(), |pid, start| {
+        send_signal_checked(pid, Some(start), SIG_CONT, "", "").is_ok()
+    })
 }
 
 /// 每次采样刷新时剔除已在外部退出的陈旧 PID，防止 UI 永久悬挂幽灵「恢复全部冻结」按钮。
@@ -226,6 +208,10 @@ pub fn thaw_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
 pub fn thaw_all_frozen_processes() -> usize {
     let entries: Vec<(u32, u64)> = {
         let mut reg = lock_frozen_registry();
+        // 本次没有登记过冻结时，不能在退出时删除启动阶段保留的异常记录。
+        if reg.is_empty() {
+            return 0;
+        }
         let list: Vec<(u32, u64)> = reg.drain().collect();
         persist_frozen_registry(&reg);
         list
