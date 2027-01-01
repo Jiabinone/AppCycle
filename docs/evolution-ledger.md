@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 11,
+  "last_completed_round": 12,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -85,10 +85,11 @@
     {"round":8,"items":["rollback-metadata-binding-01","cli-rollback-list-01","large-files-filter-limit-01"],"review":"static-8-point-review"},
     {"round":9,"items":["rollback-confirm-targets-01","clean-target-bytes-01","cli-defaults-query-01"],"review":"static-8-point-review"},
     {"round":10,"items":["startup-selection-identity-01","forecast-volume-validity-01","cli-process-search-01"],"review":"static-8-point-review"},
-    {"round":11,"items":["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"],"review":"static-8-point-review"}
+    {"round":11,"items":["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"],"review":"static-8-point-review"},
+    {"round":12,"items":["cli-audit-risk-01","space-latest-root-01","snapshot-cache-safe-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": ["cli-audit-risk-01","space-latest-root-01","snapshot-cache-safe-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -96,7 +97,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 11 | 36 | cli-audit-risk-01、space-latest-root-01、snapshot-cache-safe-01 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 12 | 36 | 无 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -216,3 +217,4 @@ LEDGER_STATE_END -->
 | 9 | rollback-confirm-targets-01、clean-target-bytes-01、cli-defaults-query-01 | `static-8-point-review` |
 | 10 | startup-selection-identity-01、forecast-volume-validity-01、cli-process-search-01 | `static-8-point-review` |
 | 11 | purge-scan-scope-01、sleep-blocker-names-01、large-duplicates-scope-01 | `static-8-point-review` |
+| 12 | cli-audit-risk-01、space-latest-root-01、snapshot-cache-safe-01 | `static-8-point-review` |
