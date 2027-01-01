@@ -23,7 +23,8 @@
     {"id":"slim-confirm-identity-01","title":"瘦身确认绑定当前预估和应用身份","commit":"2183a66d","review":"static-8-point-review","is_cleanup":true},
     {"id":"process-report-privacy-01","title":"复制进程详情时隐藏含敏感参数的命令","commit":"a692e651","review":"static-8-point-review"},
     {"id":"defaults-plan-integrity-01","title":"导入默认应用方案前检查条目完整性","commit":"3b84b363","review":"static-8-point-review"},
-    {"id":"cli-extensions-query-01","title":"终端按宿主和状态筛选系统扩展","commit":"dfd0d9cb","review":"static-8-point-review"}
+    {"id":"cli-extensions-query-01","title":"终端按宿主和状态筛选系统扩展","commit":"dfd0d9cb","review":"static-8-point-review"},
+    {"id":"home-path-boundary-01","title":"主目录缩写和展开遵守路径边界","commit":"da9c453f","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -33,7 +34,8 @@
     {"id":"linked-file-savings-01","nav":"--nav cleanup","reason":"static_only_mode"},
     {"id":"apfs-clock-guard-01","nav":"--nav cleanup","reason":"static_only_mode"},
     {"id":"slim-confirm-identity-01","nav":"--nav apps","reason":"static_only_mode"},
-    {"id":"defaults-plan-integrity-01","nav":"--nav settings","reason":"static_only_mode"}
+    {"id":"defaults-plan-integrity-01","nav":"--nav settings","reason":"static_only_mode"},
+    {"id":"home-path-boundary-01","nav":"--nav cleanup","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -53,7 +55,7 @@
     {"round":5,"items":["slim-confirm-identity-01","process-report-privacy-01","defaults-plan-integrity-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": ["cli-extensions-query-01"]
+  "pending_round_items": ["cli-extensions-query-01","home-path-boundary-01"]
 }
 LEDGER_STATE_END -->
 
@@ -61,7 +63,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 5 | 16 | cli-extensions-query-01 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 5 | 17 | cli-extensions-query-01、home-path-boundary-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -85,6 +87,7 @@ LEDGER_STATE_END -->
 | 14 | [`process-report-privacy-01`](specs/process-report-privacy.md) | 复制进程详情时隐藏含敏感参数的命令 | `a692e651` |
 | 15 | [`defaults-plan-integrity-01`](specs/defaults-plan-integrity.md) | 导入默认应用方案前检查条目完整性 | `3b84b363` |
 | 16 | [`cli-extensions-query-01`](specs/cli-extensions-query.md) | 终端按宿主和状态筛选系统扩展 | `dfd0d9cb` |
+| 17 | [`home-path-boundary-01`](specs/home-path-boundary.md) | 主目录缩写和展开遵守路径边界 | `da9c453f` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -115,6 +118,7 @@ LEDGER_STATE_END -->
 | apfs-clock-guard-01 | `--nav cleanup` | static_only_mode |
 | slim-confirm-identity-01 | `--nav apps` | static_only_mode |
 | defaults-plan-integrity-01 | `--nav settings` | static_only_mode |
+| home-path-boundary-01 | `--nav cleanup` | static_only_mode |
 
 ## 轮次验收日志
 
