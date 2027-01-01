@@ -76,7 +76,20 @@ fn read_source(path: &Path) -> Result<Option<String>, String> {
 
 pub(super) fn decode_entries(raw: &str) -> Result<Vec<CustomSourceEntry>, String> {
     serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|e| {
+        if e.is_eof() {
+            return pick(
+                "自定义源文件不完整，请检查 JSON 结尾",
+                "The custom sources file is incomplete. Check the end of the JSON.",
+            )
+            .to_string();
+        }
         let (line, column) = (e.line(), e.column());
+        if column == 0 {
+            return match current_locale() {
+                Locale::ZhHans => format!("自定义源格式错误（第 {line} 行）"),
+                Locale::En => format!("Custom sources format error at line {line}"),
+            };
+        }
         match current_locale() {
             Locale::ZhHans => format!("自定义源格式错误（第 {line} 行，第 {column} 列）"),
             Locale::En => format!("Custom sources format error at line {line}, column {column}"),
@@ -197,6 +210,17 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         crate::update_verify::create_secure_temp_dir("appcycle-custom").expect("dir")
+    }
+
+    #[test]
+    fn end_of_file_explains_truncation_without_pointing_to_column_zero() {
+        for raw in ["", "[\n", "[{\"name\":\"hidden\"\n"] {
+            let err = decode_entries(raw).expect_err("truncated source");
+            assert!(err.contains("不完整") || err.contains("incomplete"));
+            assert!(!err.contains("hidden"));
+        }
+        let err = decode_entries("[?]").expect_err("syntax");
+        assert!(err.contains("第 2 列") || err.contains("column 2"));
     }
 
     #[test]
