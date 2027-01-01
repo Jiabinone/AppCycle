@@ -160,7 +160,7 @@ impl AppCycleView {
             self.roadmap.pending_confirm = None;
         }
         self.roadmap.large_files.report = None;
-        self.roadmap.large_files.identities = LargeFileIdentities::default();
+        let previous = std::mem::take(&mut self.roadmap.large_files.identities);
         if self.roadmap.large_files.loading || self.roadmap.large_files.removing {
             cx.notify();
             return;
@@ -191,12 +191,10 @@ impl AppCycleView {
                 }
                 match res {
                     Ok((report, identities)) => {
-                        let valid: HashSet<&str> =
-                            report.items.iter().map(|i| i.abs_path.as_str()).collect();
                         view.roadmap
                             .large_files
                             .selected_paths
-                            .retain(|path| valid.contains(path.as_str()));
+                            .retain(|path| previous.same_file(&identities, path));
                         if let Some(kind) = view.roadmap.large_files.kind_filter
                             && !report.items.iter().any(|i| i.kind == kind)
                         {

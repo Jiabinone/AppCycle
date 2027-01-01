@@ -39,6 +39,13 @@ pub fn scan_large_files_for_removal(
 }
 
 impl LargeFileIdentities {
+    /// 跨次扫描保留勾选时，路径和文件身份必须同时匹配。
+    pub fn same_file(&self, other: &Self, path: &str) -> bool {
+        self.0
+            .get(path)
+            .is_some_and(|before| other.0.get(path) == Some(before))
+    }
+
     pub fn remove(
         &self,
         paths: &[String],
@@ -231,6 +238,10 @@ mod tests {
         assert!(check(&identities).expect_err("changed").contains("scan"));
         assert_eq!(fs::read(&path).expect("still present"), b"other");
         let (_, fresh) = scan_large_files_for_removal(Some(&root), 0, 2).expect("rescan");
+        assert!(!identities.same_file(&fresh, raw));
+        assert!(identities.same_file(&fresh, second.to_str().expect("other path")));
+        assert!(!identities.same_file(&fresh, "unknown"));
+        assert!(!identities.same_file(&LargeFileIdentities::default(), raw));
         assert!(check(&fresh).is_ok());
         fs::write(&path, b"larger content").expect("resize");
         assert!(check(&fresh).is_err());
