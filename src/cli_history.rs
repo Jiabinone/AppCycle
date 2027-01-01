@@ -2,9 +2,10 @@
 
 use std::process::ExitCode;
 
+use appcycle_core::history::query::search_history;
 use appcycle_core::history::{
     format_history_entry_summary_for, format_history_json, format_history_markdown,
-    load_history_checked, query_history, summarize_history,
+    load_history_checked, summarize_history,
 };
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::{HistoryEntry, HistoryKind, format_size};
@@ -24,13 +25,14 @@ enum Output {
 
 struct HistoryOptions {
     kind: Option<HistoryKind>,
+    search: String,
     reclaimed: bool,
     limit: usize,
     output: Output,
 }
 
 fn parse_options(rest: &[String], loc: Locale) -> Result<HistoryOptions, String> {
-    let values = ["--kind", "--limit"];
+    let values = ["--kind", "--search", "--limit"];
     validate_flags(rest, &["--json", "--markdown", "--reclaimed"], &values)?;
     reject_unexpected_positionals(rest, &values, "history", loc)?;
     let output = match (has_flag(rest, "--json"), has_flag(rest, "--markdown")) {
@@ -57,12 +59,18 @@ fn parse_options(rest: &[String], loc: Locale) -> Result<HistoryOptions, String>
             }
         }),
     };
+    let search = match find_single_value_flag(rest, "--search", &values, loc)?.map(str::trim) {
+        Some("") => return Err(i18n_cli::err_flag_missing_value("--search", loc)),
+        Some(term) => term.to_owned(),
+        None => String::new(),
+    };
     let limit = parse_u32_flag(rest, "--limit", u32::MAX)?;
     if limit == 0 {
         return Err(i18n_cli::err_limit_must_be_positive(loc).into());
     }
     Ok(HistoryOptions {
         kind,
+        search,
         reclaimed: has_flag(rest, "--reclaimed"),
         limit: limit as usize,
         output,
@@ -95,7 +103,7 @@ pub(super) fn run_cli_history(rest: &[String]) -> ExitCode {
         }
     };
     let entries = match load_history_checked() {
-        Ok(entries) => query_history(entries, opts.kind, opts.reclaimed, opts.limit),
+        Ok(entries) => search_history(entries, &opts.search, opts.kind, opts.reclaimed, opts.limit),
         Err(e) => {
             eprintln!("{}", sanitize_terminal_text(&e));
             return ExitCode::FAILURE;
@@ -154,6 +162,30 @@ mod tests {
         let md = parse(&["--markdown", "--limit=2"]).expect("markdown");
         assert_eq!(md.output, Output::Markdown);
         assert_eq!(md.limit, 2);
+    }
+
+    #[test]
+    fn history_search_accepts_one_nonempty_literal_and_documents_both_locales() {
+        let args = ["--search", " 中文 Path ", "--kind", "clean", "--limit=2"];
+        let opts = parse(&args).expect("search");
+        assert_eq!(opts.search, "中文 Path");
+        assert_eq!(opts.kind, Some(HistoryKind::Clean));
+        assert_eq!(opts.limit, 2);
+        let literal = parse(&["--search=--json", "--markdown"]).expect("literal");
+        assert_eq!(literal.search, "--json");
+        assert_eq!(literal.output, Output::Markdown);
+        assert!(parse(&["--search"]).is_err());
+        assert!(parse(&["--search", "--reclaimed"]).is_err());
+        assert!(parse(&["--search=  "]).is_err());
+        assert!(parse(&["--search=a", "--search", "b"]).is_err());
+        assert!(parse(&["--search", "a", "b"]).is_err());
+        for loc in [Locale::ZhHans, Locale::En] {
+            assert!(
+                crate::cli::help_text(loc)
+                    .lines()
+                    .any(|line| line.contains("appcycle history ") && line.contains("--search"))
+            );
+        }
     }
 
     #[test]

@@ -28,8 +28,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      查看目录占用（默认 ~），或列出目录树中物理占用最大的 N 个文件（1–100）
   appcycle rollbacks [--app <name-or-bundle-id>] [--latest] [--json | --markdown]
                                      按名称或 Bundle ID 精确查询回滚快照，--latest 每款应用只显示最新一份
-  appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
-                                     按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
+  appcycle history [--kind <install|update|uninstall|clean|config>] [--search <query>] [--reclaimed] [--limit N] [--json | --markdown]
+                                     搜索操作标题或详情，忽略大小写。--reclaimed 仅保留释放空间的记录，筛选后取最新 N 条
   appcycle defaults [--query <target>] [--json]
                                      查看常用默认应用，或查询扩展名、UTI、协议的默认应用与候选（如 .rs、public.json、ssh://）
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown] [--search <query>]
@@ -86,8 +86,8 @@ Usage:
                                      Show directory usage (default ~) or the N largest files by allocated size in its tree (1–100)
   appcycle rollbacks [--app <name-or-bundle-id>] [--latest] [--json | --markdown]
                                      Match rollback snapshots by exact name or bundle ID. --latest shows the newest snapshot per app.
-  appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
-                                     Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
+  appcycle history [--kind <install|update|uninstall|clean|config>] [--search <query>] [--reclaimed] [--limit N] [--json | --markdown]
+                                     Search titles or details ignoring case. --reclaimed keeps records that freed space. Show the latest N matches.
   appcycle defaults [--query <target>] [--json]
                                      List default apps or query handlers for an extension, UTI or scheme (e.g. .rs, public.json, ssh://)
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown] [--search <query>]

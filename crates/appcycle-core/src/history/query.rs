@@ -154,6 +154,24 @@ pub fn count_reclaimed_entries(entries: &[HistoryEntry]) -> usize {
     entries.iter().filter(|e| has_reclaimed_space(e)).count()
 }
 
+/// 按原始标题和详情检索，不把本地化时间或类型标签算作命中。
+pub fn search_history(
+    mut entries: Vec<HistoryEntry>,
+    search: &str,
+    kind: Option<HistoryKind>,
+    reclaimed_only: bool,
+    limit: usize,
+) -> Vec<HistoryEntry> {
+    let needle = search.trim().to_lowercase();
+    if !needle.is_empty() {
+        entries.retain(|entry| {
+            entry.title.to_lowercase().contains(&needle)
+                || entry.detail.to_lowercase().contains(&needle)
+        });
+    }
+    super::query_history(entries, kind, reclaimed_only, limit)
+}
+
 fn matches_history_options_with_dates(
     entry: &HistoryEntry,
     opts: &HistoryFilterOptions,
@@ -280,6 +298,32 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn cli_search_checks_title_and_detail_before_limit_and_keeps_exact_kind() {
+        let mut first = mk_entry(HistoryKind::Config, "目录设置", "Today", Some("-4 MB"));
+        first.detail = "~/项目/Paper Tools [1]".into();
+        let entries = vec![
+            mk_entry(HistoryKind::Config, "Other", "Paper Tools", Some("-1 MB")),
+            mk_entry(HistoryKind::Install, "Paper Tools", "Today", Some("-2 MB")),
+            mk_entry(HistoryKind::Config, "Paper Tools", "Today", Some("-0 B")),
+            first,
+            mk_entry(HistoryKind::Config, "Paper Tools", "Yesterday", Some("-5 MB")),
+        ];
+        let matches = |term: &str, limit| {
+            search_history(entries.clone(), term, Some(HistoryKind::Config), true, limit)
+        };
+        let recent = matches("  PAPER tools ", 1);
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].title, "目录设置");
+        assert_eq!(matches("项目", 10).len(), 1);
+        assert_eq!(matches("[1]", 10).len(), 1);
+        assert!(matches(".*", 10).is_empty());
+        assert!(matches("yesterday", 10).is_empty());
+        assert_eq!(matches("", 10).len(), 3);
+        assert_eq!(matches("paper", 10).len(), 2);
+        assert!(matches("paper", 0).is_empty());
     }
 
     #[test]
