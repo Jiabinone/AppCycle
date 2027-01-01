@@ -3,8 +3,8 @@ pub(crate) mod health;
 
 use appcycle_core::discover::{
     CustomSourceEntry, DiscoverSource, delete_custom_source_entry, ensure_custom_sources_template,
-    export_custom_sources_to_file, import_custom_sources_from_file, load_custom_source_entries,
-    pick_export_json_path, pick_import_json_path,
+    export_custom_sources_to_file, import_custom_sources_from_file,
+    load_custom_source_entries_checked, pick_export_json_path, pick_import_json_path,
 };
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
@@ -22,6 +22,21 @@ use crate::views::custom_source_form::CustomSourceForm;
 pub(crate) struct CustomSourceModalState {
     pub(crate) entries: Vec<CustomSourceEntry>,
     pub(crate) form: Option<CustomSourceForm>,
+    read_error: Option<String>,
+}
+
+impl CustomSourceModalState {
+    fn loaded(result: Result<Vec<CustomSourceEntry>, String>) -> Self {
+        let (entries, read_error) = match result {
+            Ok(entries) => (entries, None),
+            Err(message) => (Vec::new(), Some(message)),
+        };
+        Self {
+            entries,
+            form: None,
+            read_error,
+        }
+    }
 }
 
 impl AppCycleView {
@@ -29,11 +44,42 @@ impl AppCycleView {
         self.search_focused = false;
         self.discover_focused = false;
         health::clear_custom_health_cache();
-        self.custom_source_modal = Some(CustomSourceModalState {
-            entries: load_custom_source_entries(),
-            form: None,
-        });
+        let result = load_custom_source_entries_checked();
+        self.custom_source_modal = Some(CustomSourceModalState::loaded(result));
         cx.notify();
+    }
+
+    fn render_source_reveal(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.p();
+        div()
+            .id("cs-reveal-btn")
+            .cursor_pointer()
+            .px(px(11.0))
+            .py(px(6.0))
+            .rounded(px(7.0))
+            .bg(p.surface_elevated)
+            .border_1()
+            .border_color(p.border)
+            .text_size(px(11.0))
+            .text_color(p.text_muted)
+            .hover(|s| s.text_color(p.text))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let result = ensure_custom_sources_template()
+                    .and_then(|path| reveal_in_finder(&path.to_string_lossy()));
+                match result {
+                    Ok(()) => this.set_toast(
+                        pick_for(
+                            current_locale(),
+                            "已在 Finder 中定位自定义源",
+                            "Revealed custom sources in Finder",
+                        ),
+                        cx,
+                    ),
+                    Err(err) => this.set_toast(err, cx),
+                }
+            }))
+            .child(pick_for(current_locale(), "定位文件", "Reveal File"))
+            .into_any_element()
     }
 
     pub(crate) fn handle_custom_source_modal_key(
@@ -110,6 +156,19 @@ impl AppCycleView {
             return div().into_any_element();
         };
 
+        let subtitle = if state.read_error.is_some() {
+            pick_for(
+                loc,
+                "原文件已保留，修复后请重试",
+                "Your file is unchanged. Fix it and try again.",
+            )
+        } else {
+            pick_for(
+                loc,
+                "管理软件源和 JSON 备份",
+                "Manage sources and JSON backups",
+            )
+        };
         let header =
             div()
                 .flex()
@@ -136,13 +195,12 @@ impl AppCycleView {
                                     pick_for(loc, "管理自定义源", "Manage Custom Sources")
                                 }),
                         )
-                        .child(div().text_size(px(11.0)).text_color(p.text_subtle).child(
-                            pick_for(
-                                loc,
-                                "支持界面增删改、导入外部 JSON 与导出备份",
-                                "Add, edit, delete, import JSON, or export backups",
-                            ),
-                        )),
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(p.text_muted)
+                                .child(subtitle),
+                        ),
                 )
                 .child(
                     div()
@@ -162,7 +220,44 @@ impl AppCycleView {
                         .child("×"),
                 );
 
-        let body: AnyElement = if let Some(form) = state.form {
+        let body: AnyElement = if let Some(error) = state.read_error {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .child(
+                    div()
+                        .p(px(12.0))
+                        .rounded(px(8.0))
+                        .bg(p.warning_soft)
+                        .text_size(px(12.0))
+                        .text_color(p.text)
+                        .child(error),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(self.render_source_reveal(cx))
+                        .child(
+                            div()
+                                .id("cs-retry")
+                                .cursor_pointer()
+                                .px(px(12.0))
+                                .py(px(6.0))
+                                .rounded(px(7.0))
+                                .bg(p.accent)
+                                .text_size(px(12.0))
+                                .text_color(rgb(0xffffff))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_custom_source_modal(cx);
+                                }))
+                                .child(pick_for(loc, "重试", "Retry")),
+                        ),
+                )
+                .into_any_element()
+        } else if let Some(form) = state.form {
             self.render_custom_source_form(&form, cx).into_any_element()
         } else {
             self.render_custom_source_list(&state.entries, cx)
@@ -479,37 +574,7 @@ impl AppCycleView {
                             }))
                             .child(pick_for(loc, "导出 JSON", "Export JSON")),
                     )
-                    .child(
-                        div()
-                            .id("cs-reveal-btn")
-                            .cursor_pointer()
-                            .px(px(11.0))
-                            .py(px(6.0))
-                            .rounded(px(7.0))
-                            .bg(p.surface_elevated)
-                            .border_1()
-                            .border_color(p.border)
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .hover(|s| s.text_color(p.text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                match ensure_custom_sources_template() {
-                                    Ok(path) => {
-                                        let _ = reveal_in_finder(&path.to_string_lossy());
-                                        this.set_toast(
-                                            pick_for(
-                                                current_locale(),
-                                                "已在 Finder 中定位 custom_sources.json",
-                                                "Revealed custom_sources.json in Finder",
-                                            ),
-                                            cx,
-                                        );
-                                    }
-                                    Err(err) => this.set_toast(err, cx),
-                                }
-                            }))
-                            .child(pick_for(loc, "打开文件", "Reveal File")),
-                    ),
+                    .child(self.render_source_reveal(cx)),
             )
             .child(
                 div()
@@ -540,5 +605,19 @@ impl AppCycleView {
             .child(self.render_custom_list_health_bar(entries, cx))
             .child(list)
             .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_sources_keep_the_editor_closed_until_retry() {
+        let failed = CustomSourceModalState::loaded(Err("invalid".into()));
+        assert_eq!(failed.read_error.as_deref(), Some("invalid"));
+        assert!(failed.entries.is_empty() && failed.form.is_none());
+        let empty = CustomSourceModalState::loaded(Ok(Vec::new()));
+        assert!(empty.read_error.is_none() && empty.entries.is_empty());
     }
 }

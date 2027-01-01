@@ -2,14 +2,19 @@ pub mod custom_health;
 mod json_picker;
 pub mod preview;
 pub mod queue;
+mod source_store;
 
 pub use json_picker::{
     pick_export_json_path, pick_export_json_with_prompt, pick_import_json_path,
     pick_import_json_with_prompt,
 };
+pub use source_store::{
+    ensure_custom_sources_template, export_custom_sources_to_file, import_custom_sources_from_file,
+    load_custom_source_entries, load_custom_source_entries_checked, save_custom_source_entries,
+};
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -155,21 +160,6 @@ pub fn default_custom_source_entries() -> Vec<CustomSourceEntry> {
     ]
 }
 
-/// 若自定义源配置文件尚不存在，则写入带示例条目的模板文件，方便用户直接编辑导入。
-pub fn ensure_custom_sources_template() -> Result<PathBuf, String> {
-    let path = custom_sources_path().ok_or_else(|| crate::i18n_verify::disc_err("no_home"))?;
-    if !path.exists() {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| crate::i18n_verify::disc_io("mkdir", e))?;
-        }
-        let template = default_custom_source_entries();
-        let json = serde_json::to_string_pretty(&template)
-            .map_err(|e| crate::i18n_verify::disc_io("ser_tpl", e))?;
-        std::fs::write(&path, json).map_err(|e| crate::i18n_verify::disc_io("write_tpl", e))?;
-    }
-    Ok(path)
-}
-
 fn filter_custom_entries(entries: Vec<CustomSourceEntry>, query: &str) -> Vec<DiscoverItem> {
     let q = query.trim().to_lowercase();
     entries
@@ -205,36 +195,10 @@ fn filter_custom_entries(entries: Vec<CustomSourceEntry>, query: &str) -> Vec<Di
 }
 
 pub fn parse_custom_sources_json(raw: &str, query: &str) -> Vec<DiscoverItem> {
-    let Ok(entries) = serde_json::from_str::<Vec<CustomSourceEntry>>(raw) else {
+    let Ok(entries) = source_store::decode_entries(raw) else {
         return Vec::new();
     };
     filter_custom_entries(entries, query)
-}
-
-pub fn load_custom_source_entries() -> Vec<CustomSourceEntry> {
-    if let Some(path) = custom_sources_path()
-        && let Ok(raw) = std::fs::read_to_string(&path)
-        && let Ok(entries) = serde_json::from_str::<Vec<CustomSourceEntry>>(&raw)
-    {
-        return entries;
-    }
-    default_custom_source_entries()
-}
-
-pub fn save_custom_source_entries(entries: &[CustomSourceEntry]) -> Result<PathBuf, String> {
-    let path = custom_sources_path().ok_or_else(|| crate::i18n_verify::disc_err("no_home"))?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| crate::i18n_verify::disc_io("mkdir", e))?;
-    }
-    let json =
-        serde_json::to_string_pretty(entries).map_err(|e| crate::i18n_verify::disc_io("ser", e))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| crate::i18n_verify::disc_io("tmp", e))?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        crate::i18n_verify::disc_io("save", e)
-    })?;
-    Ok(path)
 }
 
 pub fn validate_custom_source_entry(
@@ -289,13 +253,12 @@ pub fn upsert_custom_source_entry(
     entry: CustomSourceEntry,
 ) -> Result<Vec<CustomSourceEntry>, String> {
     let clean = validate_custom_source_entry(&entry)?;
-    let mut entries = load_custom_source_entries();
+    let mut entries = load_custom_source_entries_checked()?;
     if let Some(idx) = index {
-        if idx < entries.len() {
-            entries[idx] = clean;
-        } else {
-            entries.push(clean);
-        }
+        let slot = entries
+            .get_mut(idx)
+            .ok_or_else(|| crate::i18n_verify::disc_err("oob"))?;
+        *slot = clean;
     } else {
         entries.push(clean);
     }
@@ -304,7 +267,7 @@ pub fn upsert_custom_source_entry(
 }
 
 pub fn delete_custom_source_entry(index: usize) -> Result<Vec<CustomSourceEntry>, String> {
-    let mut entries = load_custom_source_entries();
+    let mut entries = load_custom_source_entries_checked()?;
     if index >= entries.len() {
         return Err(crate::i18n_verify::disc_err("oob"));
     }
@@ -318,8 +281,7 @@ pub fn merge_custom_sources_json(
     existing: &[CustomSourceEntry],
     raw: &str,
 ) -> Result<(Vec<CustomSourceEntry>, usize), String> {
-    let incoming: Vec<CustomSourceEntry> =
-        serde_json::from_str(raw).map_err(|e| crate::i18n_verify::disc_io("json", e))?;
+    let incoming = source_store::decode_entries(raw)?;
     let mut merged = existing.to_vec();
     let mut imported = 0usize;
     for item in incoming {
@@ -337,28 +299,6 @@ pub fn merge_custom_sources_json(
         imported += 1;
     }
     Ok((merged, imported))
-}
-
-pub fn import_custom_sources_from_file(
-    path: &Path,
-) -> Result<(Vec<CustomSourceEntry>, usize), String> {
-    let raw =
-        std::fs::read_to_string(path).map_err(|e| crate::i18n_verify::disc_io("read_imp", e))?;
-    let existing = load_custom_source_entries();
-    let (merged, count) = merge_custom_sources_json(&existing, &raw)?;
-    if count == 0 {
-        return Err(crate::i18n_verify::disc_err("empty_import"));
-    }
-    save_custom_source_entries(&merged)?;
-    Ok((merged, count))
-}
-
-pub fn export_custom_sources_to_file(path: &Path) -> Result<usize, String> {
-    let entries = load_custom_source_entries();
-    let json = serde_json::to_string_pretty(&entries)
-        .map_err(|e| crate::i18n_verify::disc_io("ser_exp", e))?;
-    std::fs::write(path, json).map_err(|e| crate::i18n_verify::disc_io("write_exp", e))?;
-    Ok(entries.len())
 }
 
 pub fn load_custom_sources(query: &str) -> Vec<DiscoverItem> {

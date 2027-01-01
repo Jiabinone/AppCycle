@@ -408,6 +408,22 @@ fn write_synced_temp(path: &Path, bytes: &[u8], mode: u32) -> Result<PathBuf, St
     Ok(tmp_path)
 }
 
+/// 首次生成配置时只发布一次，若另一进程先一步创建了文件则保留它。
+pub(crate) fn create_private_file_once(path: &Path, bytes: &[u8]) -> Result<bool, String> {
+    let tmp = write_synced_temp(path, bytes, 0o600)?;
+    let result = std::fs::hard_link(&tmp, path);
+    let _ = std::fs::remove_file(tmp);
+    match result {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(crate::i18n_err::err_colon(
+            "创建配置文件失败",
+            "Failed to create configuration file",
+            e,
+        )),
+    }
+}
+
 /// 原子替换已有文件，写入临时文件前后均拒绝目标符号链接。
 pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
