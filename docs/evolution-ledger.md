@@ -19,7 +19,8 @@
     {"id":"cli-value-boundary-01","title":"阻止缺失参数值误触发执行选项","commit":"ee0d1024","review":"static-8-point-review"},
     {"id":"apfs-clock-guard-01","title":"时钟回拨时保留可用的 APFS 快照","commit":"e7a4172e","review":"static-8-point-review"},
     {"id":"trend-store-preserve-01","title":"空间趋势写入前保护异常基线文件","commit":"a92f13af","review":"static-8-point-review"},
-    {"id":"cli-space-top-01","title":"空间透视支持终端大文件排行和报告","commit":"abbab957","review":"static-8-point-review"}
+    {"id":"cli-space-top-01","title":"空间透视支持终端大文件排行和报告","commit":"abbab957","review":"static-8-point-review"},
+    {"id":"slim-confirm-identity-01","title":"瘦身确认绑定当前预估和应用身份","commit":"2183a66d","review":"static-8-point-review","is_cleanup":true}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -27,13 +28,13 @@
     {"id":"purge-source-activity-01","nav":"--nav cleanup","reason":"static_only_mode"},
     {"id":"rollback-inventory-guard-01","nav":"--nav history","reason":"static_only_mode"},
     {"id":"linked-file-savings-01","nav":"--nav cleanup","reason":"static_only_mode"},
-    {"id":"apfs-clock-guard-01","nav":"--nav cleanup","reason":"static_only_mode"}
+    {"id":"apfs-clock-guard-01","nav":"--nav cleanup","reason":"static_only_mode"},
+    {"id":"slim-confirm-identity-01","nav":"--nav apps","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"},
-    {"id":"scan-bundle-arch-01","task":"瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。","priority":"高"},
     {"id":"rollback-inventory-guard-01","task":"回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。","priority":"高"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
     {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"},
@@ -45,8 +46,8 @@
     {"round":3,"items":["rollback-inventory-guard-01","linked-file-savings-01","cli-value-boundary-01"],"review":"static-8-point-review"},
     {"round":4,"items":["apfs-clock-guard-01","trend-store-preserve-01","cli-space-top-01"],"review":"static-8-point-review"}
   ],
-  "cleanup_batches_done": 0,
-  "pending_round_items": []
+  "cleanup_batches_done": 1,
+  "pending_round_items": ["slim-confirm-identity-01"]
 }
 LEDGER_STATE_END -->
 
@@ -54,7 +55,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 4 | 12 | 无 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 4 | 13 | slim-confirm-identity-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -74,6 +75,7 @@ LEDGER_STATE_END -->
 | 10 | [`apfs-clock-guard-01`](specs/apfs-clock-guard.md) | 时钟回拨时保留可用的 APFS 快照 | `e7a4172e` |
 | 11 | [`trend-store-preserve-01`](specs/trend-store-preserve.md) | 空间趋势写入前保护异常基线文件 | `a92f13af` |
 | 12 | [`cli-space-top-01`](specs/cli-space-top.md) | 空间透视支持终端大文件排行和报告 | `abbab957` |
+| 13 | [`slim-confirm-identity-01`](specs/slim-confirm-identity.md) | 瘦身确认绑定当前预估和应用身份 | `2183a66d` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -82,7 +84,6 @@ LEDGER_STATE_END -->
 | ports-release-scope-01 | 统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。 | 高 |
 | doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
 | updates-export-preserve-01 | 将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。 | 高 |
-| scan-bundle-arch-01 | 瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。 | 高 |
 | rollback-inventory-guard-01 | 回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。 | 高 |
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
 | apfs-clock-guard-01 | 快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。 | 中 |
@@ -102,6 +103,7 @@ LEDGER_STATE_END -->
 | rollback-inventory-guard-01 | `--nav history` | static_only_mode |
 | linked-file-savings-01 | `--nav cleanup` | static_only_mode |
 | apfs-clock-guard-01 | `--nav cleanup` | static_only_mode |
+| slim-confirm-identity-01 | `--nav apps` | static_only_mode |
 
 ## 轮次验收日志
 
