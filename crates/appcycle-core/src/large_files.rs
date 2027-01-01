@@ -245,6 +245,15 @@ pub fn scan_large_files_in_roots(
     min_bytes: u64,
     limit: usize,
 ) -> LargeFilesReport {
+    scan_matching_roots(roots, min_bytes, limit, &Default::default())
+}
+
+fn scan_matching_roots(
+    roots: &[PathBuf],
+    min_bytes: u64,
+    limit: usize,
+    query: &filter::LargeFileQueryFilter,
+) -> LargeFilesReport {
     let loc = current_locale();
     let effective_limit = limit.max(1);
     let report_roots: Vec<String> = roots.iter().map(|r| shorten_home(r)).collect();
@@ -302,12 +311,7 @@ pub fn scan_large_files_in_roots(
 
             scanned_files += 1;
             let size_bytes = allocated_file_bytes(&meta);
-            let passes = if min_bytes == 0 {
-                size_bytes > 0
-            } else {
-                size_bytes >= min_bytes
-            };
-            if !passes {
+            if size_bytes < min_bytes.max(1) {
                 continue;
             }
 
@@ -317,6 +321,10 @@ pub fn scan_large_files_in_roots(
             }
 
             let (age_days, age_label) = age_from_metadata(&meta, loc);
+            let kind = LargeFileKind::classify_extension(path);
+            if !query.matches_metadata(kind, age_days) {
+                continue;
+            }
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -327,7 +335,7 @@ pub fn scan_large_files_in_roots(
                 name,
                 path: shorten_home(path),
                 abs_path: path.to_string_lossy().to_string(),
-                kind: LargeFileKind::classify_extension(path),
+                kind,
                 size_bytes,
                 age_days,
                 age_label,
@@ -382,6 +390,10 @@ pub fn scan_large_files_in_custom_dir(
     min_mb: u64,
     limit: usize,
 ) -> Result<LargeFilesReport, String> {
+    filter::scan_matching_large_files(Some(dir), min_mb, limit, &Default::default())
+}
+
+fn validate_custom_dir(dir: &Path) -> Result<(), String> {
     let loc = current_locale();
     let display = shorten_home(dir);
     let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
@@ -419,11 +431,7 @@ pub fn scan_large_files_in_custom_dir(
             "Protected system or sensitive privacy directory; scan denied",
         ));
     }
-    Ok(scan_large_files_in_roots(
-        &[dir.to_path_buf()],
-        min_mb.saturating_mul(1024 * 1024),
-        limit,
-    ))
+    Ok(())
 }
 
 fn remove_one_large_file(

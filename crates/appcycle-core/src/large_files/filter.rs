@@ -1,6 +1,7 @@
-//! 大文件雷达纯过滤引擎：按类别、陈旧天数与重复副本组筛选 `LargeFilesReport`。
+//! 大文件雷达查询：支持扫描前指定过滤条件，也可在已有报告上筛选。
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,35 @@ pub struct LargeFileQueryFilter {
     pub kind: Option<LargeFileKind>,
     pub stale_days: Option<u32>,
     pub duplicates_only: bool,
+}
+
+impl LargeFileQueryFilter {
+    pub(super) fn matches_metadata(&self, kind: LargeFileKind, age_days: u32) -> bool {
+        self.kind.is_none_or(|value| value == kind)
+            && self.stale_days.is_none_or(|days| age_days >= days)
+    }
+}
+
+/// 类型和时间先筛选，再按大小限量。只在入围文件中进行有界的重复内容比对。
+pub fn scan_matching_large_files(
+    dir: Option<&Path>,
+    min_mb: u64,
+    limit: usize,
+    query: &LargeFileQueryFilter,
+) -> Result<LargeFilesReport, String> {
+    let roots = if let Some(dir) = dir {
+        super::validate_custom_dir(dir)?;
+        vec![dir.to_path_buf()]
+    } else {
+        super::default_large_file_roots()
+    };
+    let min_bytes = min_mb.saturating_mul(1024 * 1024);
+    let report = super::scan_matching_roots(&roots, min_bytes, limit, query);
+    if query.duplicates_only {
+        Ok(filter_large_files_report(&report, query))
+    } else {
+        Ok(report)
+    }
 }
 
 /// 大小写不敏感解析 CLI `--kind` 大文件分类参数。
@@ -131,8 +161,7 @@ pub fn filter_large_files_report(
         .items
         .iter()
         .filter(|item| {
-            filter.kind.is_none_or(|k| item.kind == k)
-                && filter.stale_days.is_none_or(|d| item.age_days >= d)
+            filter.matches_metadata(item.kind, item.age_days)
                 && (!filter.duplicates_only || dup_members.contains(item.abs_path.as_str()))
         })
         .cloned()
@@ -235,6 +264,48 @@ mod tests {
             items,
             duplicate_groups,
         }
+    }
+
+    #[test]
+    fn matching_scan_applies_type_and_age_before_limiting_results() {
+        use std::fs;
+        use std::time::UNIX_EPOCH;
+
+        let dir = crate::update_verify::create_secure_temp_dir("large-filter").expect("dir");
+        let movie = dir.join("large.mov");
+        let fresh = dir.join("new.gguf");
+        let old = dir.join("old.gguf");
+        fs::write(&movie, vec![1u8; 128 * 1024]).expect("movie");
+        fs::write(&fresh, vec![2u8; 64 * 1024]).expect("new model");
+        fs::write(&old, vec![3u8; 32 * 1024]).expect("old model");
+        fs::File::open(&old)
+            .expect("open")
+            .set_modified(UNIX_EPOCH)
+            .expect("backdate");
+        let mut query = LargeFileQueryFilter {
+            kind: Some(LargeFileKind::AiModel),
+            ..Default::default()
+        };
+        let first = scan_matching_large_files(Some(&dir), 0, 1, &query).expect("top model");
+        assert_eq!(first.items.len(), 1);
+        assert_eq!(first.items[0].name, "new.gguf");
+        assert!(first.truncated);
+
+        query.stale_days = Some(30);
+        let aged = scan_matching_large_files(Some(&dir), 0, 1, &query).expect("old model");
+        assert_eq!(aged.scanned_files, 3);
+        assert_eq!(aged.items.len(), 1);
+        assert_eq!(aged.items[0].id, 1);
+        assert_eq!(aged.items[0].name, "old.gguf");
+        assert_eq!(aged.total_bytes, aged.items[0].size_bytes);
+        assert!(!aged.truncated);
+
+        query.duplicates_only = true;
+        let none = scan_matching_large_files(Some(&dir), 0, 1, &query).expect("no copies");
+        assert!(none.items.is_empty() && none.duplicate_groups.is_empty());
+        assert_eq!(none.total_bytes, 0);
+        assert!(scan_matching_large_files(Some(&movie), 0, 1, &query).is_err());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

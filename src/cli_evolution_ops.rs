@@ -12,14 +12,12 @@ use appcycle_core::apfs_snapshots::{
     format_apfs_snapshots_markdown, list_local_apfs_snapshots,
 };
 use appcycle_core::fs_utils::{escape_markdown_cell, expand_home};
+use appcycle_core::large_files::LargeFilesReport;
 use appcycle_core::large_files::duplicates::total_duplicate_reclaimable_bytes;
 use appcycle_core::large_files::filter::{
-    LargeFileQueryFilter, filter_large_files_report, parse_large_file_kind_arg,
+    LargeFileQueryFilter, parse_large_file_kind_arg, scan_matching_large_files,
 };
 use appcycle_core::large_files::report::format_large_files_markdown;
-use appcycle_core::large_files::{
-    LargeFilesReport, scan_large_files, scan_large_files_in_custom_dir,
-};
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::{format_size, serialize_pretty_json};
 
@@ -316,17 +314,12 @@ pub(crate) fn run_cli_large_files(rest: &[String], as_json: bool) -> ExitCode {
         Err(e) => return err_exit(&e),
     };
 
-    let raw_report = match opts.dir.as_deref() {
-        Some(dir) => {
-            match scan_large_files_in_custom_dir(&expand_home(dir), opts.min_mb, opts.limit) {
-                Ok(r) => r,
-                Err(e) => return err_exit(&e),
-            }
-        }
-        None => scan_large_files(opts.min_mb, opts.limit),
+    let dir = opts.dir.as_deref().map(expand_home);
+    let result = scan_matching_large_files(dir.as_deref(), opts.min_mb, opts.limit, &opts.filter);
+    let filtered = match result {
+        Ok(report) => report,
+        Err(e) => return err_exit(&e),
     };
-
-    let filtered = filter_large_files_report(&raw_report, &opts.filter);
     if opts.as_json {
         return print_json(serialize_pretty_json(&filtered));
     }
