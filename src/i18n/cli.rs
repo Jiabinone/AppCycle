@@ -581,24 +581,19 @@ pub fn doctor_header(score: u8, grade: &str, generated_at: &str, loc: Locale) ->
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn doctor_metrics_line_storage(
-    avail: &str,
-    total: &str,
-    free_pct: f32,
+    volume: &str,
     snapshots: usize,
     cleanable: &str,
     loc: Locale,
 ) -> String {
     match loc {
-        Locale::ZhHans => format!(
-            "  存储: 可用 {} / {} ({:.1}%) · APFS 快照 {} · 可清理 {}",
-            avail, total, free_pct, snapshots, cleanable
-        ),
-        Locale::En => format!(
-            "  Storage: {} / {} free ({:.1}%) · APFS snapshots {} · Cleanable {}",
-            avail, total, free_pct, snapshots, cleanable
-        ),
+        Locale::ZhHans => {
+            format!("  可用空间 {volume} · APFS 快照 {snapshots} · 可清理 {cleanable}")
+        }
+        Locale::En => {
+            format!("  Free space {volume} · APFS snapshots {snapshots} · Cleanable {cleanable}")
+        }
     }
 }
 
@@ -627,14 +622,6 @@ pub fn doctor_metrics_line_system(
             apps, duplicates, pressure, orphans, broken_startup, fda
         ),
     }
-}
-
-pub fn doctor_no_findings(loc: Locale) -> &'static str {
-    pick_for(
-        loc,
-        "未发现异常诊断项，整机运行健康。",
-        "No diagnostic issues found. Your Mac looks healthy.",
-    )
 }
 
 pub fn doctor_findings_header(count: usize, loc: Locale) -> String {

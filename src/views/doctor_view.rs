@@ -366,16 +366,13 @@ impl AppCycleView {
             .into_any_element();
         };
         if rep.findings.is_empty() {
-            return doctor_empty_card(
-                pick_for(loc, "整机状态优秀，未发现需要处理的风险项", "Your Mac is in great shape — no issues detected"),
-                Some(pick_for(
-                    loc,
-                    "磁盘空间、APFS 快照、内存压力、运行态与系统权限均处于健康状态。",
-                    "Disk space, APFS snapshots, memory pressure, runtime, and permissions all look healthy.",
-                )),
-                p,
-            )
-            .into_any_element();
+            let hint = (rep.metrics.volume_total_bytes == 0).then_some(pick_for(
+                loc,
+                "可稍后重新体检",
+                "Run the checkup again later.",
+            ));
+            return doctor_empty_card(rep.metrics.no_findings_summary(loc), hint, p)
+                .into_any_element();
         }
         let visible = filter_doctor_findings(&rep.findings, self.roadmap.doctor.filter);
         if visible.is_empty() {
@@ -532,7 +529,9 @@ fn summary_presentation(
         );
     };
     let (g_bg, g_fg) = grade_colors(rep.grade, p);
-    let summary = if rep.findings.is_empty() {
+    let summary = if rep.findings.is_empty() && rep.metrics.volume_total_bytes == 0 {
+        pick_for(loc, "部分检查已完成", "Partial results").into()
+    } else if rep.findings.is_empty() {
         pick_for(loc, "未发现异常项", "No issues detected").into()
     } else {
         match loc {
@@ -569,19 +568,12 @@ pub(crate) fn build_doctor_metric_tiles(
         ];
     };
     let m = &rep.metrics;
-    let disk_val = if m.volume_total_bytes > 0 {
-        format!(
-            "{} / {} ({:.0}%)",
-            format_size(m.volume_available_bytes),
-            format_size(m.volume_total_bytes),
-            m.volume_free_ratio * 100.0
-        )
-    } else {
-        pick_for(loc, "未知", "Unavailable").into()
-    };
-    let disk_color = if m.volume_total_bytes > 0 && m.volume_free_ratio < 0.10 {
+    let disk_val = m.volume_text(loc, false);
+    let disk_color = if m.volume_total_bytes == 0 {
+        p.text_muted
+    } else if m.volume_free_ratio < 0.10 {
         p.danger
-    } else if m.volume_total_bytes > 0 && m.volume_free_ratio < 0.20 {
+    } else if m.volume_free_ratio < 0.20 {
         p.warning
     } else {
         p.text
@@ -777,5 +769,12 @@ mod tests {
         assert!(en[2].1.contains("2 orphans"));
         assert!(en[3].1.contains("1 dupes"));
         assert_eq!(en[4].1, "Not Granted");
+        assert_eq!(en[0].1, "50.00 GB (10.0%)");
+        let mut missing = rep;
+        missing.metrics.volume_total_bytes = 0;
+        for (loc, label) in [(Locale::ZhHans, "未知"), (Locale::En, "Unavailable")] {
+            let tiles = build_doctor_metric_tiles(Some(&missing), loc, p);
+            assert_eq!(tiles[0].1, label);
+        }
     }
 }

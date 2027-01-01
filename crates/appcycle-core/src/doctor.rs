@@ -132,6 +132,35 @@ pub struct DoctorMetrics {
     pub fda_granted: bool,
 }
 
+impl DoctorMetrics {
+    /// 总量为零代表采集失败。真实满盘仍有总量，可用空间为零。
+    pub fn volume_text(&self, loc: Locale, show_total: bool) -> String {
+        if self.volume_total_bytes == 0 {
+            return pick_for(loc, "未知", "Unavailable").into();
+        }
+        let available = format_size(self.volume_available_bytes);
+        let pct = self.volume_free_ratio * 100.0;
+        if show_total {
+            let total = format_size(self.volume_total_bytes);
+            format!("{available} / {total} ({pct:.1}%)")
+        } else {
+            format!("{available} ({pct:.1}%)")
+        }
+    }
+
+    pub fn no_findings_summary(&self, loc: Locale) -> &'static str {
+        if self.volume_total_bytes == 0 {
+            pick_for(
+                loc,
+                "已检查的项目未发现异常，磁盘容量未知。",
+                "No issues in completed checks. Disk capacity was unavailable.",
+            )
+        } else {
+            pick_for(loc, "未发现异常项。", "No issues detected.")
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct DoctorInput {
     pub volume_available_bytes: u64,
@@ -513,16 +542,7 @@ pub fn run_system_doctor(settings: &AppSettings) -> DoctorReport {
 /// 渲染结构化双语 Markdown 体检报告（动态文本逐字段净化，保留换行格式）。
 pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
     let m = &report.metrics;
-    let disk_val = if m.volume_total_bytes > 0 {
-        format!(
-            "{} / {} ({:.1}%)",
-            format_size(m.volume_available_bytes),
-            format_size(m.volume_total_bytes),
-            m.volume_free_ratio * 100.0
-        )
-    } else {
-        pick_for(loc, "未知", "Unavailable").to_string()
-    };
+    let disk_val = m.volume_text(loc, true);
     let fda_val = if m.fda_granted {
         pick_for(loc, "已授权", "Granted")
     } else {
@@ -610,15 +630,7 @@ pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
         )
     );
     if report.findings.is_empty() {
-        let _ = writeln!(
-            md,
-            "{}",
-            pick_for(
-                loc,
-                "未发现需要关注的异常项，整机状态优秀。",
-                "No issues detected. Your Mac is in great shape."
-            )
-        );
+        let _ = writeln!(md, "{}", m.no_findings_summary(loc));
     } else {
         for f in &report.findings {
             let ded = if f.deduction > 0 {

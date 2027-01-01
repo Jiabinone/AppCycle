@@ -102,22 +102,10 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         )
     );
     let m = &report.metrics;
-    let avail = if m.volume_total_bytes > 0 {
-        format_size(m.volume_available_bytes)
-    } else {
-        "-".to_string()
-    };
-    let total = if m.volume_total_bytes > 0 {
-        format_size(m.volume_total_bytes)
-    } else {
-        "-".to_string()
-    };
     cli_println!(
         "{}",
         i18n_cli::doctor_metrics_line_storage(
-            &avail,
-            &total,
-            m.volume_free_ratio * 100.0,
+            &m.volume_text(loc, true),
             m.apfs_snapshot_count,
             &format_size(m.cleanable_bytes),
             loc
@@ -137,7 +125,7 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
     );
 
     if report.findings.is_empty() {
-        cli_println!("{}", i18n_cli::doctor_no_findings(loc));
+        cli_println!("{}", m.no_findings_summary(loc));
     } else {
         cli_println!(
             "{}",
@@ -260,6 +248,46 @@ mod tests {
             exit(&["--min-score=89", "--fail-on-warning"]),
             ExitCode::FAILURE
         );
+    }
+
+    #[test]
+    fn storage_output_distinguishes_unknown_full_and_healthy_volumes() {
+        for (loc, unknown, partial) in [
+            (Locale::ZhHans, "未知", "已检查"),
+            (Locale::En, "Unavailable", "completed checks"),
+        ] {
+            let input = DoctorInput {
+                fda_granted: true,
+                ..DoctorInput::default()
+            };
+            let report = evaluate_doctor_report(&input, loc);
+            let storage = |r: &DoctorReport| {
+                let volume = r.metrics.volume_text(loc, true);
+                i18n_cli::doctor_metrics_line_storage(&volume, 0, "0 B", loc)
+            };
+            let line = storage(&report);
+            assert!(line.contains(unknown) && !line.contains('%'));
+            assert!(report.findings.is_empty());
+            let md = render_doctor_markdown(&report, loc);
+            assert!(md.contains(unknown) && md.contains(partial));
+            assert!(!md.contains("0.0%"));
+
+            let full = DoctorInput {
+                volume_total_bytes: 500 * 1024 * 1024 * 1024,
+                ..input
+            };
+            let report = evaluate_doctor_report(&full, loc);
+            assert!(storage(&report).contains("0.0%"));
+            assert_eq!(report.findings[0].id, "disk_low_free");
+            let normal = DoctorInput {
+                volume_available_bytes: full.volume_total_bytes / 2,
+                ..full
+            };
+            let report = evaluate_doctor_report(&normal, loc);
+            assert!(report.findings.is_empty());
+            assert!(storage(&report).contains("50.0%"));
+            assert!(render_doctor_markdown(&report, loc).contains("50.0%"));
+        }
     }
 
     #[test]
