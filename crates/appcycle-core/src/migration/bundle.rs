@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::default_apps::plan_import::MAX_DEFAULT_APPS_IMPORT_SLOTS;
+use crate::default_apps::plan_import::validate_default_app_slots;
 use crate::default_apps::{
     DefaultAppImportPlan, DefaultAppSlot, DefaultAppsExport, plan_default_apps_import,
     scan_default_app_slots,
@@ -24,7 +24,6 @@ use crate::migration::{
     diff_brewfile_against_local_with_apps, parse_brewfile,
 };
 use crate::models::AppEntry;
-use crate::security_profile::is_valid_bundle_id;
 use crate::toolchain_probe::inspect_installed_toolchains;
 
 pub const BUNDLE_SCHEMA_VERSION: u32 = 1;
@@ -63,8 +62,8 @@ fn has_parent_dir_component(path: &Path) -> bool {
 fn too_large_bundle_err(loc: Locale) -> String {
     pick_for(
         loc,
-        "全栈换机档案超过 4 MiB 安全上限，已拒绝读取",
-        "Full-stack migration bundle exceeds 4 MiB safety limit; read rejected",
+        "换机档案超过 4 MiB 上限",
+        "Migration bundle exceeds the 4 MiB limit",
     )
     .to_string()
 }
@@ -98,29 +97,7 @@ fn validate_bundle(bundle: &MacMigrationBundle, loc: Locale) -> Result<(), Strin
         )
         .into());
     }
-    if bundle.default_apps.slots.len() > MAX_DEFAULT_APPS_IMPORT_SLOTS {
-        return Err(pick_for(
-            loc,
-            "换机档案默认应用槽位数超过安全上限",
-            "Default app slots in migration bundle exceed safety limit",
-        )
-        .into());
-    }
-    for slot in &bundle.default_apps.slots {
-        if slot.id.trim().is_empty() {
-            return Err(pick_for(
-                loc,
-                "换机档案包含空默认应用槽位 ID",
-                "Migration bundle contains an empty default app slot id",
-            )
-            .into());
-        }
-        if let Some(bid) = slot.current_bundle_id.as_deref()
-            && !is_valid_bundle_id(bid)
-        {
-            return Err(i18n_core::err_invalid_bundle_id(bid, loc));
-        }
-    }
+    validate_default_app_slots(&bundle.default_apps, loc)?;
     if bundle.custom_sources.len() > MAX_BUNDLE_CUSTOM_SOURCES {
         return Err(pick_for(
             loc,
@@ -158,6 +135,10 @@ pub fn export_mac_migration_bundle_to_path(
             e,
         )
     })?;
+    // 按实际写出的字节数校验，避免覆盖旧档案后才发现新文件无法导入。
+    if json.len() as u64 > MAX_BUNDLE_BYTES {
+        return Err(too_large_bundle_err(loc));
+    }
     write_file_atomic_nofollow(path, json.as_bytes(), 0o600)
 }
 
@@ -651,6 +632,45 @@ mod tests {
         assert!(load_mac_migration_bundle_from_path(&big_path).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_size_limit_includes_json_escaping_and_preserves_existing_file() {
+        let dir = temp_bundle_dir("escaped-size");
+        let file = dir.join("bundle.json");
+        let mut bundle = sample_bundle();
+        export_mac_migration_bundle_to_path(&bundle, &file).expect("initial export");
+        let original = std::fs::read(&file).expect("read");
+        // 原文正好符合 Brewfile 上限，换行转义后仅该字段就占满整个档案预算。
+        bundle.brewfile_text = "\n".repeat(MAX_BUNDLE_BREWFILE_BYTES);
+        assert!(export_mac_migration_bundle_to_path(&bundle, &file).is_err());
+        assert_eq!(std::fs::read(&file).expect("unchanged"), original);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn embedded_defaults_must_be_consistent_but_can_be_empty() {
+        let dir = temp_bundle_dir("defaults");
+        let file = dir.join("bundle.json");
+        let mut bundle = sample_bundle();
+        bundle.default_apps.slot_count = 2;
+        assert!(export_mac_migration_bundle_to_path(&bundle, &file).is_err());
+        assert!(!file.exists());
+        let duplicate = bundle.default_apps.slots[0].clone();
+        bundle.default_apps.slots.push(duplicate);
+        let bytes = serde_json::to_vec(&bundle).expect("fixture");
+        std::fs::write(&file, bytes).expect("write");
+        assert!(load_mac_migration_bundle_from_path(&file).is_err());
+
+        bundle.default_apps.slots[1].id = "unknown_type".into();
+        export_mac_migration_bundle_to_path(&bundle, &file).expect("unknown type");
+        assert!(load_mac_migration_bundle_from_path(&file).is_ok());
+        bundle.default_apps.slots.clear();
+        bundle.default_apps.slot_count = 0;
+        export_mac_migration_bundle_to_path(&bundle, &file).expect("empty defaults");
+        let loaded = load_mac_migration_bundle_from_path(&file).expect("reload");
+        assert_eq!(loaded.default_apps, bundle.default_apps);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

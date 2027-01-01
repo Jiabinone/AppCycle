@@ -187,6 +187,15 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         )
         .into());
     }
+    validate_default_app_slots(&export, loc)?;
+    Ok(export)
+}
+
+/// 独立方案和换机档案共用条目校验。换机档案允许不包含任何默认关联。
+pub(crate) fn validate_default_app_slots(
+    export: &DefaultAppsExport,
+    loc: Locale,
+) -> Result<(), String> {
     if export.slots.len() > MAX_DEFAULT_APPS_IMPORT_SLOTS {
         return Err(match loc {
             Locale::ZhHans => format!(
@@ -236,7 +245,7 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         }
     }
 
-    Ok(export)
+    Ok(())
 }
 
 /// 将导入方案与当前本机槽位逐项比对，生成无副作用的差异预览与还原计划。
