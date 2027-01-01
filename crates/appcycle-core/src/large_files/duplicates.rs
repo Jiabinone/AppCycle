@@ -187,7 +187,7 @@ fn build_group_from_cluster(mut cluster: Vec<Candidate<'_>>) -> Option<Duplicate
 }
 
 /// 两阶段精确重复大文件侦测：
-/// 1) 物理体积分桶 + 逻辑长度校验 + Unix `(dev, ino)` 硬链接去重；
+/// 1) 物理体积分桶 + 逻辑长度校验 + 排除多链接文件并按 Unix `(dev, ino)` 去重；
 /// 2) 首/中/尾 64 KiB FNV-1a 采样快筛 + 64 KiB 逐块精确字节比对。
 pub fn detect_duplicate_large_files(items: &[LargeFileItem]) -> Vec<DuplicateFileGroup> {
     let mut size_buckets: HashMap<u64, Vec<&LargeFileItem>> = HashMap::new();
@@ -222,8 +222,9 @@ pub fn detect_duplicate_large_files(items: &[LargeFileItem]) -> Vec<DuplicateFil
             if logical_len == 0 {
                 continue;
             }
+            // 其他链接可能在扫描范围之外。仅移除命中的路径不会释放该文件的磁盘块。
             #[cfg(unix)]
-            if !seen_inodes.insert((meta.dev(), meta.ino())) {
+            if meta.nlink() != 1 || !seen_inodes.insert((meta.dev(), meta.ino())) {
                 continue;
             }
             len_buckets.entry(logical_len).or_default().push(Candidate {
@@ -511,6 +512,44 @@ mod tests {
         assert_eq!(group.redundant_paths, vec![p_orig.to_string_lossy()]);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_hard_link_is_not_counted_as_reclaimable_space() {
+        let base = make_temp_dir("appcycle-dup-external");
+        let root = base.join("scan");
+        let linked = root.join("linked.dmg");
+        let external = base.join("outside.dmg");
+        let older = root.join("older.dmg");
+        let newest = root.join("newest.dmg");
+        let payload = vec![0x5A_u8; 128 * 1024];
+        write_bytes_with_mtime(&linked, &payload, 1_700_000_100);
+        fs::hard_link(&linked, &external).expect("link outside the scan");
+        write_bytes_with_mtime(&older, &payload, 1_700_000_200);
+
+        let scan = || scan_large_files_in_roots(std::slice::from_ref(&root), 1024, 50);
+        let pair = scan();
+        assert_eq!(pair.items.len(), 2);
+        assert!(pair.duplicate_groups.is_empty());
+
+        // 两份独立副本仍按修改时间择新保留，多链接文件不会出现在自动勾选列表。
+        write_bytes_with_mtime(&newest, &payload, 1_700_000_300);
+        let mixed = scan();
+        assert_eq!(mixed.items.len(), 3);
+        assert_eq!(mixed.duplicate_groups.len(), 1);
+        let group = &mixed.duplicate_groups[0];
+        assert_eq!(group.keep_path, newest.to_string_lossy());
+        assert_eq!(group.redundant_paths, vec![older.to_string_lossy()]);
+        assert_eq!(group.reclaimable_bytes, group.size_bytes);
+
+        fs::remove_file(external).expect("drop external link");
+        let unlinked = scan();
+        assert_eq!(unlinked.duplicate_groups.len(), 1);
+        let group = &unlinked.duplicate_groups[0];
+        assert_eq!(group.redundant_paths.len(), 2);
+        assert_eq!(group.reclaimable_bytes, group.size_bytes * 2);
+        let _ = fs::remove_dir_all(base);
     }
 
     #[cfg(unix)]
