@@ -36,7 +36,8 @@
     {"id":"clean-target-bytes-01","title":"清理预览按实际目标计算预计释放量","commit":"33bcc183","review":"static-8-point-review"},
     {"id":"cli-defaults-query-01","title":"终端查询指定类型的默认应用和候选项","commit":"25b5f30b","review":"static-8-point-review"},
     {"id":"startup-selection-identity-01","title":"启动项重扫后保持选中目标一致","commit":"13392d4f","review":"static-8-point-review"},
-    {"id":"forecast-volume-validity-01","title":"满盘预测区分容量缺失与真实零余量","commit":"902e31ce","review":"static-8-point-review"}
+    {"id":"forecast-volume-validity-01","title":"满盘预测区分容量缺失与真实零余量","commit":"902e31ce","review":"static-8-point-review"},
+    {"id":"cli-process-search-01","title":"终端按名称、PID 和路径查询进程","commit":"936623fd","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -71,7 +72,7 @@
     {"round":9,"items":["rollback-confirm-targets-01","clean-target-bytes-01","cli-defaults-query-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": ["startup-selection-identity-01","forecast-volume-validity-01"]
+  "pending_round_items": ["startup-selection-identity-01","forecast-volume-validity-01","cli-process-search-01"]
 }
 LEDGER_STATE_END -->
 
@@ -79,7 +80,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 9 | 29 | startup-selection-identity-01、forecast-volume-validity-01 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 9 | 30 | startup-selection-identity-01、forecast-volume-validity-01、cli-process-search-01 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -116,6 +117,7 @@ LEDGER_STATE_END -->
 | 27 | [`cli-defaults-query-01`](specs/cli-defaults-query.md) | 终端查询指定类型的默认应用和候选项 | `25b5f30b` |
 | 28 | [`startup-selection-identity-01`](specs/startup-selection-identity.md) | 启动项重扫后保持选中目标一致 | `13392d4f` |
 | 29 | [`forecast-volume-validity-01`](specs/forecast-volume-validity.md) | 满盘预测区分容量缺失与真实零余量 | `902e31ce` |
+| 30 | [`cli-process-search-01`](specs/cli-process-search.md) | 终端按名称、PID 和路径查询进程 | `936623fd` |
 
 ## CLOSING_CLEANUP_QUEUE
 
