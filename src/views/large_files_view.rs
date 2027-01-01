@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
-use appcycle_core::fs_utils::expand_home;
+use appcycle_core::fs_utils::{expand_home, shorten_home};
 use appcycle_core::large_files::duplicates::visible_duplicate_groups;
 use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::{
@@ -15,10 +16,10 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{Locale, current_locale, large_files as i18n};
+use crate::i18n::{Locale, current_locale, large_files as i18n, pick_for};
 use crate::theme::Palette;
 use crate::ui::{badge, card, checkbox};
-use crate::views::roadmap_state::PendingRoadmapConfirm;
+use crate::views::roadmap_state::{LargeFilesUiState, PendingRoadmapConfirm};
 
 mod actions;
 mod duplicates;
@@ -112,6 +113,36 @@ fn secondary_btn_shell(id: &'static str, enabled: bool, p: Palette) -> Stateful<
         .text_color(if enabled { p.text } else { p.text_subtle })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LargeRemovalPlan {
+    pub(crate) files: BTreeMap<String, u64>,
+    custom_root: Option<String>,
+    roots: Vec<String>,
+    pub(crate) use_trash: bool,
+}
+
+impl LargeRemovalPlan {
+    fn capture(st: &LargeFilesUiState, use_trash: bool) -> Option<Self> {
+        let report = st.report.as_ref()?;
+        let paths: HashSet<_> = visible_large_file_paths_for_remove(st).into_iter().collect();
+        if st.loading || st.removing || paths.is_empty() {
+            return None;
+        }
+        let files = report
+            .items
+            .iter()
+            .filter(|i| paths.contains(&i.abs_path))
+            .map(|i| (i.abs_path.clone(), i.size_bytes))
+            .collect();
+        Some(Self {
+            files,
+            custom_root: st.custom_root.clone(),
+            roots: report.roots.clone(),
+            use_trash,
+        })
+    }
+}
+
 impl AppCycleView {
     fn effective_large_file_min_mb(&self) -> u64 {
         let m = self.roadmap.large_files.min_mb;
@@ -120,6 +151,12 @@ impl AppCycleView {
 
     pub(crate) fn trigger_large_files_scan(&mut self, cx: &mut Context<Self>) {
         // 扫描范围变化后，旧报告不能再用于导出或勾选删除。
+        if matches!(
+            self.roadmap.pending_confirm,
+            Some(PendingRoadmapConfirm::LargeFilesRemove(_))
+        ) {
+            self.roadmap.pending_confirm = None;
+        }
         self.roadmap.large_files.report = None;
         if self.roadmap.large_files.loading || self.roadmap.large_files.removing {
             cx.notify();
@@ -181,18 +218,24 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn execute_large_files_remove(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.large_files.removing {
+    pub(super) fn execute_large_files_remove(
+        &mut self,
+        plan: Arc<LargeRemovalPlan>,
+        cx: &mut Context<Self>,
+    ) {
+        let current = LargeRemovalPlan::capture(&self.roadmap.large_files, self.settings.use_trash);
+        if current.as_ref() != Some(plan.as_ref()) {
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "文件或设置已变，请重新确认",
+                    "Files or settings changed. Review the selection again.",
+                ),
+                cx,
+            );
             return;
         }
-        let paths = visible_large_file_paths_for_remove(&self.roadmap.large_files);
-        if paths.is_empty() {
-            self.set_toast(i18n::toast_select_first(current_locale()), cx);
-            return;
-        }
-
-        let custom_root = self.roadmap.large_files.custom_root.clone();
-        let use_trash = self.settings.use_trash;
+        let use_trash = plan.use_trash;
         self.roadmap.large_files.removing = true;
         cx.notify();
 
@@ -200,10 +243,12 @@ impl AppCycleView {
             let (result, vol) = cx
                 .background_executor()
                 .spawn(async move {
-                    let roots = match custom_root.as_deref() {
+                    let paths: Vec<_> = plan.files.keys().cloned().collect();
+                    let mut roots = match plan.custom_root.as_deref() {
                         Some(raw) => vec![expand_home(raw)],
                         None => default_large_file_roots(),
                     };
+                    roots.retain(|r| plan.roots.contains(&shorten_home(r)));
                     let res = remove_large_files(&paths, &roots, use_trash);
                     let vol = if res.removed > 0 {
                         appcycle_core::fs_utils::root_volume_space()
@@ -407,41 +452,23 @@ impl AppCycleView {
         let dup_paths = duplicate_path_set(dup_groups);
         let dup_total = count_duplicate_items(&visible, &dup_paths);
 
-        let stale_total = all_items
-            .iter()
-            .filter(|i| {
-                i.age_days >= STALE_FILE_MIN_DAYS
-                    && active_folder
-                        .as_deref()
-                        .is_none_or(|f| item_matches_folder(i, f))
-                    && (!dup_only || dup_paths.contains(&i.abs_path))
-            })
+        let scoped = all_items.iter().filter(|i| {
+            active_folder
+                .as_deref()
+                .is_none_or(|f| item_matches_folder(i, f))
+                && (!dup_only || dup_paths.contains(&i.abs_path))
+        });
+        let stale_total = scoped
+            .clone()
+            .filter(|i| i.age_days >= STALE_FILE_MIN_DAYS)
             .count();
-        let base_count = all_items
-            .iter()
-            .filter(|i| {
-                (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
-                    && active_folder
-                        .as_deref()
-                        .is_none_or(|f| item_matches_folder(i, f))
-                    && (!dup_only || dup_paths.contains(&i.abs_path))
-            })
-            .count();
-        let kind_counts: Vec<(LargeFileKind, usize)> = ALL_KINDS
+        let matching = scoped.filter(|i| !st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS);
+        let base_count = matching.clone().count();
+        let kind_counts: Vec<_> = ALL_KINDS
             .iter()
             .copied()
             .filter_map(|kind| {
-                let cnt = all_items
-                    .iter()
-                    .filter(|i| {
-                        i.kind == kind
-                            && (!st.stale_only || i.age_days >= STALE_FILE_MIN_DAYS)
-                            && active_folder
-                                .as_deref()
-                                .is_none_or(|f| item_matches_folder(i, f))
-                            && (!dup_only || dup_paths.contains(&i.abs_path))
-                    })
-                    .count();
+                let cnt = matching.clone().filter(|i| i.kind == kind).count();
                 (cnt > 0).then_some((kind, cnt))
             })
             .collect();
@@ -470,14 +497,13 @@ impl AppCycleView {
                 rgb(0xffffff)
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                if selected_count == 0 || this.roadmap.large_files.removing {
+                let st = &this.roadmap.large_files;
+                let Some(plan) = LargeRemovalPlan::capture(st, this.settings.use_trash) else {
                     this.set_toast(i18n::toast_select_first(current_locale()), cx);
                     return;
-                }
-                this.roadmap.pending_confirm = Some(PendingRoadmapConfirm::LargeFilesRemove {
-                    count: selected_count,
-                    total_bytes: selected_bytes,
-                });
+                };
+                this.roadmap.pending_confirm =
+                    Some(PendingRoadmapConfirm::LargeFilesRemove(Arc::new(plan)));
                 cx.notify();
             }))
             .child(i18n::btn_remove(
@@ -579,93 +605,40 @@ impl AppCycleView {
                     .child(i18n::sort_by_age(loc)),
             );
 
-        let control_card =
-            card(p)
-                .p(px(14.0))
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(p.text)
-                                        .child(i18n::header_title(
-                                            loc,
-                                            all_items.len(),
-                                            &format_size(total_bytes),
-                                            st.loading,
-                                            custom_root.as_deref(),
-                                        )),
-                                )
-                                .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
-                                    i18n::header_hint(loc, truncated, custom_root.as_deref()),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(rescan_btn)
-                                .child(select_btn)
-                                .child(remove_btn),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(6.0))
-                                .child(choose_folder_btn)
-                                .children(default_folders_btn),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(6.0))
-                                .child(copy_md_btn)
-                                .child(export_md_btn),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(threshold_row)
-                        .child(sort_row),
-                );
-
-        let filter_bar = div()
+        let row = |gap: f32| div().flex().flex_wrap().items_center().gap(px(gap));
+        let title = i18n::header_title(
+            loc,
+            all_items.len(),
+            &format_size(total_bytes),
+            st.loading,
+            custom_root.as_deref(),
+        );
+        let hint = i18n::header_hint(loc, truncated, custom_root.as_deref());
+        let heading = div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0))
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title),
+            )
+            .child(div().text_size(px(11.0)).text_color(p.text_muted).child(hint));
+        let tools = row(8.0).child(rescan_btn).child(select_btn).child(remove_btn);
+        let folders = row(6.0).child(choose_folder_btn).children(default_folders_btn);
+        let export = row(6.0).child(copy_md_btn).child(export_md_btn);
+        let control_card = card(p)
+            .p(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(row(10.0).justify_between().child(heading).child(tools))
+            .child(row(8.0).justify_between().child(folders).child(export))
+            .child(row(8.0).justify_between().child(threshold_row).child(sort_row));
+
+        let filter_bar = row(6.0)
             .child(
                 filter_pill_shell(("lf-kind", 0usize), st.kind_filter.is_none(), p)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -768,5 +741,54 @@ impl AppCycleView {
                     .gap(px(8.0))
                     .child(list_body),
             )
+    }
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+
+    #[test]
+    fn same_size_replacement_or_new_destination_invalidates_confirmation() {
+        hotspots::reset_hotspot_filters();
+        let plan = |path: &str, root: &str, use_trash| {
+            let item = LargeFileItem {
+                id: 1,
+                name: "demo".into(),
+                path: path.into(),
+                abs_path: path.into(),
+                kind: LargeFileKind::Other,
+                size_bytes: 4096,
+                age_days: 1,
+                age_label: String::new(),
+                selected: false,
+            };
+            let st = LargeFilesUiState {
+                custom_root: Some(root.into()),
+                report: Some(appcycle_core::large_files::LargeFilesReport {
+                    roots: vec![root.into()],
+                    items: vec![item],
+                    ..Default::default()
+                }),
+                selected_paths: HashSet::from([path.into(), "/hidden".into()]),
+                ..Default::default()
+            };
+            LargeRemovalPlan::capture(&st, use_trash).expect("visible file")
+        };
+        let first = plan("/a/one", "/a", true);
+        assert_eq!(first.files.len(), 1);
+        assert_ne!(first, plan("/a/two", "/a", true));
+        assert_ne!(first, plan("/a/one", "/", true));
+        assert_ne!(first, plan("/a/one", "/a", false));
+        let open = || {
+            PendingRoadmapConfirm::LargeFilesRemove(Arc::new(plan("/a/one", "/a", true)))
+        };
+        let current = open();
+        let (_, _, _, danger) =
+            crate::i18n::startup::confirm_modal_copy(Locale::En, &current, false, false);
+        assert!(!danger);
+        assert!(current.clone().is_current(Some(&current)));
+        assert!(!open().is_current(Some(&current)));
+        assert!(!current.is_current(None));
     }
 }

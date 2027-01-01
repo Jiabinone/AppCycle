@@ -429,30 +429,40 @@ impl AppCycleView {
         let unlocked = admin_session_remaining_secs().is_some();
         let (title, desc, action_label, danger) =
             i18n::confirm_modal_copy(loc, &confirm, use_trash, unlocked);
-        let paths = match &confirm {
-            PendingRoadmapConfirm::PurgeClean { plan } => Some(
-                div()
-                    .id("purge-confirm-paths")
-                    .max_h(px(136.0))
-                    .overflow_y_scroll()
-                    .bg(p.surface_elevated)
-                    .rounded(px(8.0))
-                    .p(px(8.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.0))
-                    .children(plan.targets.iter().map(|item| {
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(11.0))
-                            .text_color(p.text)
-                            .child(appcycle_core::plist_safe::sanitize_terminal_text(
-                                &item.artifact_path,
-                            ))
-                    })),
-            ),
-            _ => None,
+        let paths: Vec<_> = match &confirm {
+            PendingRoadmapConfirm::PurgeClean { plan } => {
+                plan.targets
+                    .iter()
+                    .map(|i| i.artifact_path.as_str())
+                    .collect()
+            }
+            PendingRoadmapConfirm::LargeFilesRemove(plan) => {
+                plan.files.keys().map(String::as_str).collect()
+            }
+            _ => Vec::new(),
         };
+        let paths = (!paths.is_empty()).then(|| {
+            div()
+                .id("cleanup-confirm-paths")
+                .max_h(px(136.0))
+                .overflow_y_scroll()
+                .bg(p.surface_elevated)
+                .rounded(px(8.0))
+                .p(px(8.0))
+                .flex()
+                .flex_col()
+                .gap(px(5.0))
+                .children(paths.into_iter().map(|path| {
+                    let text = appcycle_core::plist_safe::sanitize_terminal_text(path);
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(11.0))
+                        .text_color(p.text)
+                        .child(text)
+                }))
+        });
+        let backdrop = confirm.clone();
+        let cancel = confirm.clone();
 
         div()
             .id("roadmap-confirm-backdrop")
@@ -466,9 +476,11 @@ impl AppCycleView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.roadmap.pending_confirm = None;
-                    cx.notify();
+                cx.listener(move |this, _, _, cx| {
+                    if backdrop.is_current(this.roadmap.pending_confirm.as_ref()) {
+                        this.roadmap.pending_confirm = None;
+                        cx.notify();
+                    }
                 }),
             )
             .child(
@@ -516,9 +528,12 @@ impl AppCycleView {
                                     .border_color(p.border)
                                     .text_size(px(12.0))
                                     .text_color(p.text_muted)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.roadmap.pending_confirm = None;
-                                        cx.notify();
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let pending = this.roadmap.pending_confirm.as_ref();
+                                        if cancel.is_current(pending) {
+                                            this.roadmap.pending_confirm = None;
+                                            cx.notify();
+                                        }
                                     }))
                                     .child(i18n::btn_cancel(loc)),
                             )
@@ -549,8 +564,8 @@ impl AppCycleView {
                                             } => {
                                                 this.trigger_space_delete(path, size_bytes, cx);
                                             }
-                                            PendingRoadmapConfirm::LargeFilesRemove { .. } => {
-                                                this.execute_large_files_remove(cx);
+                                            PendingRoadmapConfirm::LargeFilesRemove(plan) => {
+                                                this.execute_large_files_remove(plan, cx);
                                             }
                                             PendingRoadmapConfirm::ApfsThin { gb } => {
                                                 this.execute_apfs_thin(gb, cx);

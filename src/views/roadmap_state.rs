@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::mem::discriminant;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -490,10 +491,7 @@ pub(crate) enum PendingRoadmapConfirm {
         path: String,
         size_bytes: u64,
     },
-    LargeFilesRemove {
-        count: usize,
-        total_bytes: u64,
-    },
+    LargeFilesRemove(Arc<super::large_files_view::LargeRemovalPlan>),
     ApfsThin {
         gb: u64,
     },
@@ -543,12 +541,16 @@ impl PendingRoadmapConfirm {
                 pending,
                 Some(Self::PurgeClean { plan: active }) if Arc::ptr_eq(plan, active)
             ),
+            Self::LargeFilesRemove(plan) => matches!(
+                pending,
+                Some(Self::LargeFilesRemove(current)) if Arc::ptr_eq(plan, current)
+            ),
             Self::SpaceDelete { path, size_bytes } => matches!(
                 pending,
                 Some(Self::SpaceDelete { path: current, size_bytes: size })
                     if path == current && size_bytes == size
             ),
-            _ => true,
+            _ => pending.is_some_and(|p| discriminant(self) == discriminant(p)),
         }
     }
 }

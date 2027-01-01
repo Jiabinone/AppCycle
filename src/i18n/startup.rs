@@ -4,7 +4,7 @@ pub mod audit;
 
 use appcycle_core::format_size;
 
-use crate::i18n::{Locale, cleanup, pick_for};
+use crate::i18n::{Locale, cleanup, large_files, pick_for};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 fn plural_en(count: usize, singular: &'static str, plural: &'static str) -> &'static str {
@@ -550,8 +550,10 @@ pub fn confirm_modal_copy(
         PendingRoadmapConfirm::SpaceDelete { path, size_bytes } => {
             cleanup::confirm_space_delete(loc, path, &format_size(*size_bytes), use_trash)
         }
-        PendingRoadmapConfirm::LargeFilesRemove { count, total_bytes } => {
-            crate::i18n::large_files::confirm_remove(loc, *count, &format_size(*total_bytes), use_trash)
+        PendingRoadmapConfirm::LargeFilesRemove(plan) => {
+            let total = plan.files.values().copied().fold(0u64, u64::saturating_add);
+            let size = format_size(total);
+            large_files::confirm_remove(loc, plan.files.len(), &size, plan.use_trash)
         }
         PendingRoadmapConfirm::ApfsThin { gb } => {
             crate::i18n::apfs_snapshots::confirm_thin(loc, *gb)
