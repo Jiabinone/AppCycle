@@ -85,20 +85,10 @@
     {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]},
     {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]},
     {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]},
-    {"batch":4,"checked_at":"2027-01-01T13:21:20Z","revision":"3e178a10","review":"local-macos-ui","verdict":"pass_after_fixes","items":["brew-progress-order-01","duplicate-file-identity-01","doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01","runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01","doctor-apfs-unavailable-01","custom-source-preserve-01"],"fixes":["60f7e0b3","06258a25","72febd5a","33b5cf4b","80bfebc8","0f419d69","13be7ae2","ed563ffc","d9d983f1","72f70bbd","3e178a10"]}
+    {"batch":4,"checked_at":"2027-01-01T13:21:20Z","revision":"3e178a10","review":"local-macos-ui","verdict":"pass_after_fixes","items":["brew-progress-order-01","duplicate-file-identity-01","doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01","runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01","doctor-apfs-unavailable-01","custom-source-preserve-01"],"fixes":["60f7e0b3","06258a25","72febd5a","33b5cf4b","80bfebc8","0f419d69","13be7ae2","ed563ffc","d9d983f1","72f70bbd","3e178a10"]},
+    {"batch":5,"checked_at":"2027-01-01T15:12:23Z","revision":"1ba52f22","review":"local-macos-ui","verdict":"pass_after_fixes","items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01","github-darwin-asset-01","large-personal-roots-01","apfs-capacity-status-01","doctor-history-coverage-01","migration-source-snapshot-01","doctor-history-preserve-01","discover-history-local-01"],"fixes":["aa81c5db","afb680cf","f92d6328","f4882fb7","1ba52f22"]}
   ],
-  "ui_qa_deferred": [
-    {"id":"custom-source-identity-01","nav":"--nav discover","reason":"awaiting_batch"},
-    {"id":"apfs-retention-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"large-hardlink-report-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"github-darwin-asset-01","nav":"--nav discover","reason":"awaiting_batch"},
-    {"id":"large-personal-roots-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"apfs-capacity-status-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"doctor-history-coverage-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"migration-source-snapshot-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"doctor-history-preserve-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"discover-history-local-01","nav":"--nav discover","reason":"awaiting_batch"}
-  ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
@@ -236,16 +226,6 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| custom-source-identity-01 | `--nav discover` | awaiting_batch |
-| apfs-retention-confirm-01 | `--nav cleanup` | awaiting_batch |
-| large-hardlink-report-01 | `--nav cleanup` | awaiting_batch |
-| github-darwin-asset-01 | `--nav discover` | awaiting_batch |
-| large-personal-roots-01 | `--nav cleanup` | awaiting_batch |
-| apfs-capacity-status-01 | `--nav cleanup` | awaiting_batch |
-| doctor-history-coverage-01 | `--nav settings` | awaiting_batch |
-| migration-source-snapshot-01 | `--nav settings` | awaiting_batch |
-| doctor-history-preserve-01 | `--nav settings` | awaiting_batch |
-| discover-history-local-01 | `--nav discover` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
@@ -324,6 +304,23 @@ LEDGER_STATE_END -->
 | `settings-file-purpose-01` | `settings` | 从设置页滚动到配置备份，点选导入、导出，在系统对话框前核对双语提示、JSON 限制及文件名，模拟取消。 |
 | `doctor-apfs-unavailable-01` | `settings` | 未读快照显示未知、提示和部分结果，确认 0 项时显示零，9 项时显示警告并扣 10 分。 |
 | `custom-source-preserve-01` | `discover` | 截断时原 JSON 保留，只有定位、重试和关闭。修复后重试显示空列表，有效样本导出 JSON 权限为 0600。离线时检测按钮停用，不再标成失效。 |
+
+### 第 5 批 · 2027-01-01 · 10 项通过
+
+在 macOS 上实际构建并用隔离的离线用户目录检查发现软件、深度清理和设置。通过本地临时副本向真实 GPUI 窗口投递交互，使用合成发行清单、体检指标、快照和换机档案，原生文件选择框用固定路径替代。实测文件扫描、历史读写与导出。快照仅预览、切换和取消，未执行实际系统修改、联网下载或安装。修复 `aa81c5db`、`afb680cf`、`f92d6328`、`f4882fb7`、`1ba52f22` 后复验，并从仓库重建普通调试包，复查发现页。67 张本机截图含修复前后对照，仅本地人工检查，未外发。已清理临时副本，未运行测试、Lint 或格式化。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `custom-source-identity-01` | `discover` | 模拟外部重排后，保存、删除、导入都被拦截，原文及草稿保留。修复返回时仍显示旧列表的问题，英文返回和重载均呈现最新顺序。 |
+| `apfs-retention-confirm-01` | `cleanup` | 保留 3 份时列出 8 个待移除时间戳。同日期同数量更换条目标识后旧确认撤销，切换为保留 7 份后可预览并取消。修复预览时间断行，中文 24 小时策略下完整预览 10 份，取消后恢复列表。英文预览遇读取失败也会退出。 |
+| `large-hardlink-report-01` | `cleanup` | 文稿 4 项合计 156 MB，目录分摊 103 + 53 MB。过滤出一个硬链接后为 52 MB。实际导出两份 Markdown，与界面合计和范围一致，均为 0600。修复后中英文均解释 52 MB 的跨目录计数，单选 References 共 105 MB。 |
+| `github-darwin-asset-01` | `discover` | 本地发行清单同时包含 Windows、Linux、Darwin 和通用包。普通选择器分别选中 ARM 的 DMG 与 Intel 的 PKG，当前架构与表单预填一致，未下载。 |
+| `large-personal-roots-01` | `cleanup` | 临时目录选择器返回 ~/Documents 后通过真实扫描。只含文稿的 4 项 156 MB 和默认 5 项 210 MB 正好相差下载目录中 54 MB 的文件。 |
+| `apfs-capacity-status-01` | `cleanup` | 本地合成 11 份快照分别验证满盘、容量未知、枚举异常及已知零份，中英文界面与对应 Markdown 数值一致。 |
+| `doctor-history-coverage-01` | `settings` | 从 65 分到部分结果时不误报已修复，零空间到 160 GB 后显示 +160 GB，快照缺失时仍计算已读取磁盘的 −20 GB。复验 65 和 100 分柱高可辨，结论限定为共同检查项目。 |
+| `migration-source-snapshot-01` | `settings` | 预览后手动重排本地软件源，过期合并被拒绝且文件未变。重载后只新增一项，权限 0600，合并入口停用。损坏时阻止导出并保留旧备份，其他预览仍可用。英文返回按钮修复后完整显示并可返回。 |
+| `doctor-history-preserve-01` | `settings` | 截断文件初始提示不可读，两次追加后仍保留原有 33 字节，标明仅本次可见。修成空列表后恢复正常保存，权限 0600。 |
+| `discover-history-local-01` | `discover` | 最近项移除后输入和结果不变，同名热搜回到普通样式。切换来源不恢复已移除项。历史文件只剩其他三项且权限为 0600。普通调试包重开后该词仍仅出现在热搜。 |
 
 ## 轮次验收日志
 
