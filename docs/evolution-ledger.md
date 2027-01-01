@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 21,
+  "last_completed_round": 22,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -118,10 +118,11 @@
     {"round":18,"items":["doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01"],"review":"static-8-point-review"},
     {"round":19,"items":["runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01"],"review":"static-8-point-review"},
     {"round":20,"items":["doctor-apfs-unavailable-01","custom-source-preserve-01","frozen-journal-read-01"],"review":"static-8-point-review"},
-    {"round":21,"items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01"],"review":"static-8-point-review"}
+    {"round":21,"items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01"],"review":"static-8-point-review"},
+    {"round":22,"items":["github-darwin-asset-01","large-personal-roots-01","apfs-capacity-status-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 5,
-  "pending_round_items": ["github-darwin-asset-01","large-personal-roots-01","apfs-capacity-status-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -129,7 +130,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 21 | 66 | github-darwin-asset-01、large-personal-roots-01、apfs-capacity-status-01 | 5 |
+| `auto-evolve/20270101` | `dev@0558b960` | 22 | 66 | 无 | 5 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -332,3 +333,4 @@ LEDGER_STATE_END -->
 | 19 | runtime-executable-recheck-01、large-remove-identity-01、settings-file-purpose-01 | `static-8-point-review` |
 | 20 | doctor-apfs-unavailable-01、custom-source-preserve-01、frozen-journal-read-01 | `static-8-point-review` |
 | 21 | custom-source-identity-01、apfs-retention-confirm-01、large-hardlink-report-01 | `static-8-point-review` |
+| 22 | github-darwin-asset-01、large-personal-roots-01、apfs-capacity-status-01 | `static-8-point-review` |
