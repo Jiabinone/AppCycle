@@ -238,6 +238,7 @@ pub(crate) struct LargeFilesUiState {
     pub(crate) kind_filter: Option<LargeFileKind>,
     pub(crate) sort_by_age: bool,
     pub(crate) report: Option<LargeFilesReport>,
+    pub(crate) identities: appcycle_core::large_files::LargeFileIdentities,
     pub(crate) selected_paths: HashSet<String>,
 }
 

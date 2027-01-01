@@ -1,21 +1,21 @@
 use std::collections::HashSet;
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use walkdir::{DirEntry, WalkDir};
 
-use crate::fs_utils::{allocated_file_bytes, expand_home, home_dir, shorten_home};
+use crate::fs_utils::{allocated_file_bytes, home_dir, shorten_home};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::space_lens::is_space_protected_path;
-use crate::trash::move_to_trash;
 
 pub mod duplicates;
 pub mod filter;
 pub mod folders;
+mod removal;
 pub mod report;
+
+pub use removal::{LargeFileIdentities, remove_large_files, scan_large_files_for_removal};
 
 const MAX_SCAN_DEPTH: usize = 10;
 const MAX_VISITED_ENTRIES: usize = 120_000;
@@ -254,6 +254,15 @@ fn scan_matching_roots(
     limit: usize,
     query: &filter::LargeFileQueryFilter,
 ) -> LargeFilesReport {
+    scan_with_identities(roots, min_bytes, limit, query).0
+}
+
+fn scan_with_identities(
+    roots: &[PathBuf],
+    min_bytes: u64,
+    limit: usize,
+    query: &filter::LargeFileQueryFilter,
+) -> (LargeFilesReport, Vec<duplicates::FileIdentity>) {
     let loc = current_locale();
     let effective_limit = limit.max(1);
     let report_roots: Vec<String> = roots.iter().map(|r| shorten_home(r)).collect();
@@ -365,9 +374,10 @@ fn scan_matching_roots(
         total_bytes = total_bytes.saturating_add(item.size_bytes);
     }
 
-    let duplicate_groups = duplicates::detect_scanned_duplicates(items.iter().zip(identities));
+    let duplicate_groups =
+        duplicates::detect_scanned_duplicates(items.iter().zip(identities.iter().copied()));
 
-    LargeFilesReport {
+    let report = LargeFilesReport {
         roots: report_roots,
         min_bytes,
         scanned_files,
@@ -375,7 +385,8 @@ fn scan_matching_roots(
         total_bytes,
         items,
         duplicate_groups,
-    }
+    };
+    (report, identities)
 }
 
 pub fn scan_large_files(min_mb: u64, limit: usize) -> LargeFilesReport {
@@ -435,127 +446,6 @@ fn validate_custom_dir(dir: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-fn remove_one_large_file(
-    raw: &str,
-    canon_roots: &[PathBuf],
-    use_trash: bool,
-    loc: Locale,
-) -> Result<u64, String> {
-    let path = expand_home(raw);
-    let display = shorten_home(&path);
-    let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
-
-    let meta = std::fs::symlink_metadata(&path).map_err(|e| {
-        format!(
-            "{}: {display} ({e})",
-            pick_for(loc, "无法访问目标文件", "Cannot access target file")
-        )
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(err("拒绝删除符号链接", "Refusing to delete symbolic link"));
-    }
-    if meta.is_dir() || !meta.is_file() {
-        return Err(err(
-            "仅支持删除常规文件，拒绝删除目录",
-            "Only regular files can be deleted; refusing directory",
-        ));
-    }
-    if is_space_protected_path(&path) {
-        return Err(err(
-            "受保护路径，拒绝删除",
-            "Protected path; deletion denied",
-        ));
-    }
-    let canon = path.canonicalize().map_err(|e| {
-        format!(
-            "{}: {display} ({e})",
-            pick_for(
-                loc,
-                "无法解析目标规范路径",
-                "Cannot canonicalize target path"
-            )
-        )
-    })?;
-    let canon_meta = std::fs::symlink_metadata(&canon).map_err(|e| {
-        format!(
-            "{}: {display} ({e})",
-            pick_for(
-                loc,
-                "无法复核目标文件状态",
-                "Cannot verify target file state"
-            )
-        )
-    })?;
-    if canon_meta.file_type().is_symlink() || !canon_meta.is_file() {
-        return Err(err(
-            "目标已变更为非常规文件，已中止删除",
-            "Target is no longer a regular file; deletion aborted",
-        ));
-    }
-    #[cfg(unix)]
-    if (meta.dev(), meta.ino()) != (canon_meta.dev(), canon_meta.ino()) {
-        return Err(err(
-            "目标文件在校验期间发生变化，已中止删除",
-            "Target file changed during verification; deletion aborted",
-        ));
-    }
-    if is_space_protected_path(&canon) || is_inside_opaque_bundle(&canon) {
-        return Err(err(
-            "受保护路径或 macOS 图库/工程套件内部文件，拒绝删除",
-            "Protected path or inside a macOS library/package bundle; deletion denied",
-        ));
-    }
-    if !canon_roots.iter().any(|root| canon.starts_with(root)) {
-        return Err(err(
-            "目标超出允许的扫描根目录范围，拒绝删除",
-            "Target is outside allowed scan roots; deletion denied",
-        ));
-    }
-
-    let size_bytes = allocated_file_bytes(&canon_meta);
-    let target_str = canon.to_string_lossy().to_string();
-    let res = if use_trash {
-        move_to_trash(&target_str)
-    } else {
-        std::fs::remove_file(&canon).map_err(|e| {
-            format!(
-                "{}: {e}",
-                pick_for(loc, "永久删除文件失败", "Failed to permanently delete file")
-            )
-        })
-    };
-    res.map(|()| size_bytes)
-        .map_err(|e| format!("{display}: {e}"))
-}
-
-pub fn remove_large_files(
-    paths: &[String],
-    allowed_roots: &[PathBuf],
-    use_trash: bool,
-) -> LargeFileRemoveReport {
-    let loc = current_locale();
-    let mut report = LargeFileRemoveReport::default();
-    let canon_roots: Vec<PathBuf> = allowed_roots
-        .iter()
-        .filter(|r| {
-            std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
-        })
-        .filter_map(|r| r.canonicalize().ok())
-        .collect();
-
-    for raw in paths {
-        match remove_one_large_file(raw, &canon_roots, use_trash, loc) {
-            Ok(size_bytes) => {
-                report.removed += 1;
-                report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(size_bytes);
-            }
-            Err(msg) => report.errors.push(msg),
-        }
-    }
-
-    report
 }
 
 #[cfg(test)]

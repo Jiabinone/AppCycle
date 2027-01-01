@@ -1,0 +1,242 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use super::duplicates::FileIdentity;
+use super::{
+    LargeFileRemoveReport, LargeFilesReport, default_large_file_roots, is_inside_opaque_bundle,
+    scan_with_identities, validate_custom_dir,
+};
+use crate::fs_utils::{allocated_file_bytes, expand_home, shorten_home};
+use crate::i18n::{Locale, current_locale, pick_for};
+use crate::space_lens::is_space_protected_path;
+use crate::trash::move_to_trash;
+
+/// 身份只来自实时扫描。导出的报告不能充当移除依据。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LargeFileIdentities(Arc<BTreeMap<String, FileIdentity>>);
+
+pub fn scan_large_files_for_removal(
+    dir: Option<&Path>,
+    min_mb: u64,
+    limit: usize,
+) -> Result<(LargeFilesReport, LargeFileIdentities), String> {
+    let roots = if let Some(dir) = dir {
+        validate_custom_dir(dir)?;
+        vec![dir.to_path_buf()]
+    } else {
+        default_large_file_roots()
+    };
+    let bytes = min_mb.saturating_mul(1024 * 1024);
+    let (report, ids) = scan_with_identities(&roots, bytes, limit, &Default::default());
+    let records = report
+        .items
+        .iter()
+        .map(|item| item.abs_path.clone())
+        .zip(ids)
+        .collect();
+    Ok((report, LargeFileIdentities(Arc::new(records))))
+}
+
+impl LargeFileIdentities {
+    pub fn remove(
+        &self,
+        paths: &[String],
+        allowed_roots: &[PathBuf],
+        use_trash: bool,
+    ) -> LargeFileRemoveReport {
+        remove_many(paths, allowed_roots, use_trash, Some(self))
+    }
+}
+
+fn checked_target(
+    raw: &str,
+    canon_roots: &[PathBuf],
+    scanned: Option<&LargeFileIdentities>,
+    loc: Locale,
+) -> Result<(String, u64), String> {
+    let path = expand_home(raw);
+    let display = shorten_home(&path);
+    let err = |zh: &'static str, en: &'static str| format!("{}: {display}", pick_for(loc, zh, en));
+
+    let meta = std::fs::symlink_metadata(&path).map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(loc, "无法访问目标文件", "Cannot access target file")
+        )
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(err("拒绝删除符号链接", "Refusing to delete symbolic link"));
+    }
+    if meta.is_dir() || !meta.is_file() {
+        return Err(err(
+            "仅支持删除常规文件，拒绝删除目录",
+            "Only regular files can be deleted; refusing directory",
+        ));
+    }
+    if is_space_protected_path(&path) {
+        return Err(err(
+            "受保护路径，拒绝删除",
+            "Protected path; deletion denied",
+        ));
+    }
+    let canon = path.canonicalize().map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(
+                loc,
+                "无法解析目标规范路径",
+                "Cannot canonicalize target path"
+            )
+        )
+    })?;
+    let canon_meta = std::fs::symlink_metadata(&canon).map_err(|e| {
+        format!(
+            "{}: {display} ({e})",
+            pick_for(
+                loc,
+                "无法复核目标文件状态",
+                "Cannot verify target file state"
+            )
+        )
+    })?;
+    if canon_meta.file_type().is_symlink() || !canon_meta.is_file() {
+        return Err(err(
+            "目标已变更为非常规文件，已中止删除",
+            "Target is no longer a regular file; deletion aborted",
+        ));
+    }
+    let identity = FileIdentity::from(&meta);
+    if FileIdentity::from(&canon_meta) != identity
+        || scanned.is_some_and(|ids| ids.0.get(raw) != Some(&identity))
+    {
+        return Err(err(
+            "文件已变化或无法核实，请重新扫描",
+            "File changed or could not be verified. Please rescan",
+        ));
+    }
+    if is_space_protected_path(&canon) || is_inside_opaque_bundle(&canon) {
+        return Err(err(
+            "受保护路径或 macOS 图库/工程套件内部文件，拒绝删除",
+            "Protected path or inside a macOS library/package bundle; deletion denied",
+        ));
+    }
+    if !canon_roots.iter().any(|root| canon.starts_with(root)) {
+        return Err(err(
+            "目标超出允许的扫描根目录范围，拒绝删除",
+            "Target is outside allowed scan roots; deletion denied",
+        ));
+    }
+
+    let canon = canon
+        .into_os_string()
+        .into_string()
+        .map_err(|_| err("文件路径无法准确表示", "Cannot represent file path safely"))?;
+    if !std::fs::symlink_metadata(&canon)
+        .is_ok_and(|m| m.is_file() && FileIdentity::from(&m) == identity)
+    {
+        return Err(err(
+            "目标文件在校验期间发生变化，请重新扫描",
+            "File changed during verification. Please rescan",
+        ));
+    }
+    Ok((canon, allocated_file_bytes(&canon_meta)))
+}
+
+fn remove_one_large_file(
+    raw: &str,
+    canon_roots: &[PathBuf],
+    use_trash: bool,
+    scanned: Option<&LargeFileIdentities>,
+    loc: Locale,
+) -> Result<u64, String> {
+    let (canon, size_bytes) = checked_target(raw, canon_roots, scanned, loc)?;
+    let res = if use_trash {
+        move_to_trash(&canon)
+    } else {
+        std::fs::remove_file(&canon).map_err(|e| {
+            format!(
+                "{}: {e}",
+                pick_for(loc, "永久删除文件失败", "Failed to permanently delete file")
+            )
+        })
+    };
+    res.map(|()| size_bytes)
+        .map_err(|e| format!("{}: {e}", shorten_home(Path::new(&canon))))
+}
+
+pub fn remove_large_files(
+    paths: &[String],
+    allowed_roots: &[PathBuf],
+    use_trash: bool,
+) -> LargeFileRemoveReport {
+    remove_many(paths, allowed_roots, use_trash, None)
+}
+
+fn remove_many(
+    paths: &[String],
+    allowed_roots: &[PathBuf],
+    use_trash: bool,
+    scanned: Option<&LargeFileIdentities>,
+) -> LargeFileRemoveReport {
+    let loc = current_locale();
+    let mut report = LargeFileRemoveReport::default();
+    let canon_roots: Vec<PathBuf> = allowed_roots
+        .iter()
+        .filter(|r| {
+            std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        })
+        .filter_map(|r| r.canonicalize().ok())
+        .collect();
+
+    for raw in paths {
+        match remove_one_large_file(raw, &canon_roots, use_trash, scanned, loc) {
+            Ok(size_bytes) => {
+                report.removed += 1;
+                report.reclaimed_bytes = report.reclaimed_bytes.saturating_add(size_bytes);
+            }
+            Err(msg) => report.errors.push(msg),
+        }
+    }
+
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn disk_identity_keeps_the_scanned_object_across_sorting_and_replacement() {
+        let root = crate::update_verify::create_secure_temp_dir("large-check").expect("root");
+        let path = root.join("source.bin");
+        let second = root.join("other.bin");
+        fs::write(&path, b"first").expect("write");
+        fs::write(&second, vec![0u8; 32 * 1024]).expect("larger");
+        let (report, identities) =
+            scan_large_files_for_removal(Some(&root), 0, 2).expect("scan");
+        assert_eq!(report.items.len(), 2);
+        let roots = [root.canonicalize().expect("canonical root")];
+        let raw = path.to_str().expect("path");
+        let check = |index: &LargeFileIdentities| {
+            checked_target(raw, &roots, Some(index), Locale::En)
+        };
+        assert!(check(&identities).is_ok());
+        assert!(check(&LargeFileIdentities::default()).is_err());
+        let replacement = root.join("replacement.bin");
+        fs::write(&replacement, b"other").expect("equal length");
+        fs::rename(replacement, &path).expect("replace");
+        assert!(check(&identities).expect_err("changed").contains("scan"));
+        assert_eq!(fs::read(&path).expect("still present"), b"other");
+        let (_, fresh) = scan_large_files_for_removal(Some(&root), 0, 2).expect("rescan");
+        assert!(check(&fresh).is_ok());
+        fs::write(&path, b"larger content").expect("resize");
+        assert!(check(&fresh).is_err());
+        fs::rename(&path, root.join("original.bin")).expect("move");
+        symlink(&second, &path).expect("link");
+        assert!(check(&fresh).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+}

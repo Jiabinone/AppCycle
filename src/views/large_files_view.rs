@@ -5,8 +5,8 @@ use appcycle_core::fs_utils::{expand_home, shorten_home};
 use appcycle_core::large_files::duplicates::visible_duplicate_groups;
 use appcycle_core::large_files::folders::item_matches_folder;
 use appcycle_core::large_files::{
-    LargeFileItem, LargeFileKind, default_large_file_roots, remove_large_files, scan_large_files,
-    scan_large_files_in_custom_dir,
+    LargeFileIdentities, LargeFileItem, LargeFileKind, default_large_file_roots,
+    scan_large_files_for_removal,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -116,6 +116,7 @@ fn secondary_btn_shell(id: &'static str, enabled: bool, p: Palette) -> Stateful<
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct LargeRemovalPlan {
     pub(crate) files: BTreeMap<String, u64>,
+    identities: LargeFileIdentities,
     custom_root: Option<String>,
     roots: Vec<String>,
     pub(crate) use_trash: bool,
@@ -136,6 +137,7 @@ impl LargeRemovalPlan {
             .collect();
         Some(Self {
             files,
+            identities: st.identities.clone(),
             custom_root: st.custom_root.clone(),
             roots: report.roots.clone(),
             use_trash,
@@ -158,6 +160,7 @@ impl AppCycleView {
             self.roadmap.pending_confirm = None;
         }
         self.roadmap.large_files.report = None;
+        self.roadmap.large_files.identities = LargeFileIdentities::default();
         if self.roadmap.large_files.loading || self.roadmap.large_files.removing {
             cx.notify();
             return;
@@ -172,10 +175,8 @@ impl AppCycleView {
             let (custom_root, res) = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = match custom_root.as_deref() {
-                        Some(raw) => scan_large_files_in_custom_dir(&expand_home(raw), min_mb, 200),
-                        None => Ok(scan_large_files(min_mb, 200)),
-                    };
+                    let dir = custom_root.as_deref().map(expand_home);
+                    let result = scan_large_files_for_removal(dir.as_deref(), min_mb, 200);
                     (custom_root, result)
                 })
                 .await;
@@ -189,7 +190,7 @@ impl AppCycleView {
                     return;
                 }
                 match res {
-                    Ok(report) => {
+                    Ok((report, identities)) => {
                         let valid: HashSet<&str> =
                             report.items.iter().map(|i| i.abs_path.as_str()).collect();
                         view.roadmap
@@ -202,6 +203,7 @@ impl AppCycleView {
                             view.roadmap.large_files.kind_filter = None;
                         }
                         reconcile_filters_for_report(&report);
+                        view.roadmap.large_files.identities = identities;
                         view.roadmap.large_files.report = Some(report);
                         view.roadmap.large_files.scanned_once = true;
                     }
@@ -249,7 +251,7 @@ impl AppCycleView {
                         None => default_large_file_roots(),
                     };
                     roots.retain(|r| plan.roots.contains(&shorten_home(r)));
-                    let res = remove_large_files(&paths, &roots, use_trash);
+                    let res = plan.identities.remove(&paths, &roots, use_trash);
                     let vol = if res.removed > 0 {
                         appcycle_core::fs_utils::root_volume_space()
                     } else {
