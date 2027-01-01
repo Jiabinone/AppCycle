@@ -12,7 +12,8 @@
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
     {"id":"updates-export-preserve-01","title":"同名更新清单保留每次导出","commit":"bdc35431","review":"static-8-point-review"},
     {"id":"scan-bundle-arch-01","title":"首屏按实际程序头识别应用架构","commit":"9ffe4242","review":"static-8-point-review"},
-    {"id":"purge-source-activity-01","title":"项目清理识别未暂存的源码活动","commit":"80b986b1","review":"static-8-point-review"}
+    {"id":"purge-source-activity-01","title":"项目清理识别未暂存的源码活动","commit":"80b986b1","review":"static-8-point-review"},
+    {"id":"cli-history-01","title":"终端按操作与释放空间查询历史","commit":"c485273d","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -29,7 +30,7 @@
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["scan-bundle-arch-01","purge-source-activity-01"]
+  "pending_round_items": ["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"]
 }
 LEDGER_STATE_END -->
 
@@ -37,7 +38,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 1 | 5 | scan-bundle-arch-01、purge-source-activity-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 1 | 6 | scan-bundle-arch-01、purge-source-activity-01、cli-history-01 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -50,6 +51,7 @@ LEDGER_STATE_END -->
 | 3 | [`updates-export-preserve-01`](specs/updates-export-preserve.md) | 同名更新清单保留每次导出 | `bdc35431` |
 | 4 | [`scan-bundle-arch-01`](specs/scan-bundle-arch.md) | 首屏按实际程序头识别应用架构 | `9ffe4242` |
 | 5 | [`purge-source-activity-01`](specs/purge-source-activity.md) | 项目清理识别未暂存的源码活动 | `80b986b1` |
+| 6 | [`cli-history-01`](specs/cli-history.md) | 终端按操作与释放空间查询历史 | `c485273d` |
 
 ## CLOSING_CLEANUP_QUEUE
 
