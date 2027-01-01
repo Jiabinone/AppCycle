@@ -1,3 +1,4 @@
+use appcycle_core::updates_report::plan::is_update_app_running;
 use appcycle_core::{AppSource, HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -13,6 +14,17 @@ use crate::ui::{app_icon, badge, card, progress_bar, section_header};
 mod batch_bar;
 #[path = "updates_page/notes_drawer.rs"]
 mod notes_drawer;
+
+/// 全部升级的按钮计数与实际队列必须同时遵守「跳过运行中」。
+pub(crate) fn brew_batch_candidate(
+    item: &UpdateItem,
+    apps: &[appcycle_core::AppEntry],
+    active: bool,
+) -> bool {
+    item.source == UpdateSource::Homebrew
+        && !active
+        && !(batch_bar::is_skip_running() && is_update_app_running(item, apps))
+}
 
 impl AppCycleView {
     pub(crate) fn render_updates_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -83,34 +95,40 @@ impl AppCycleView {
             }))
             .child(i18n::btn_check_updates(loc, is_checking_now));
 
+        let eligible = visible_all
+            .iter()
+            .filter(|u| {
+                let active = self.active_updates.contains_key(&u.stable_key());
+                brew_batch_candidate(u, &self.apps, active)
+            })
+            .count();
+        let can_batch = eligible > 0 && !self.upgrading_all && !self.settings.offline_mode;
         let update_all_btn = div()
             .id("btn-update-all")
-            .cursor_pointer()
+            .whitespace_nowrap()
             .px(px(14.0))
             .py(px(8.0))
             .rounded(px(9.0))
-            .bg(if brew_count == 0 || self.upgrading_all {
-                p.track
-            } else {
-                p.accent
-            })
+            .bg(if can_batch { p.accent } else { p.track })
             .text_size(px(12.0))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if brew_count == 0 || self.upgrading_all {
-                p.text_subtle
-            } else {
+            .text_color(if can_batch {
                 rgb(0xffffff)
+            } else {
+                p.text_subtle
             })
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.start_batch_homebrew_upgrade(cx);
-            }))
+            .when(can_batch, |d| {
+                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    this.start_batch_homebrew_upgrade(cx);
+                }))
+            })
             .child(i18n::btn_update_all_label(
                 loc,
                 self.batch_upgrade_progress
                     .as_ref()
                     .map(|(cur, total, _, _)| (*cur, *total)),
                 self.upgrading_all,
-                brew_count,
+                eligible,
                 self.settings.offline_mode,
                 visible_all.is_empty(),
             ));
@@ -441,11 +459,9 @@ impl AppCycleView {
                         let row_progress = self.active_updates.get(&ukey).cloned();
                         let is_row_updating = row_progress.is_some();
                         let select_mode = batch_bar::is_select_mode();
-                        let is_running =
-                            appcycle_core::updates_report::plan::is_update_app_running(
-                                &item, &self.apps,
-                            );
-                        let item_for_click = item.clone();
+                        let is_running = is_update_app_running(&item, &self.apps);
+                        let can_update = !is_row_updating && !self.settings.offline_mode;
+                        let target = item.clone();
                         card(p)
                             .p(px(14.0))
                             .flex()
@@ -699,7 +715,7 @@ impl AppCycleView {
                                         d.child(
                                             div()
                                                 .id(("upd-btn", uid))
-                                                .cursor_pointer()
+                                                .when(self.settings.offline_mode, |d| d.opacity(0.55))
                                                 .px(px(12.0))
                                                 .py(px(6.0))
                                                 .rounded(px(8.0))
@@ -721,13 +737,16 @@ impl AppCycleView {
                                                 } else {
                                                     p.text
                                                 })
-                                                .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.trigger_single_item_update(
-                                                        item_for_click.clone(),
-                                                        cx,
-                                                    );
-                                                }))
+                                                .when(can_update, |d| {
+                                                    d.cursor_pointer()
+                                                        .hover(|s| s.bg(p.accent).text_color(rgb(0xffffff)))
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.trigger_single_item_update(
+                                                                target.clone(),
+                                                                cx,
+                                                            );
+                                                        }))
+                                                })
                                                 .child(i18n::btn_row_update(
                                                     loc,
                                                     is_row_updating,

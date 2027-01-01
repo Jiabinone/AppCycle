@@ -758,11 +758,8 @@ mod tests {
 
     #[test]
     fn batch_bar_filter_and_selection_state_roundtrip() {
-        with_state(|st| {
-            st.select_mode = false;
-            st.skip_running = false;
-            st.selected_keys.clear();
-        });
+        use crate::views::updates_page::brew_batch_candidate;
+        with_state(|st| *st = BatchSelectState::default());
         let apps = vec![
             test_app(1, "Ghostty", "com.mitchellh.ghostty", true),
             test_app(2, "iTerm2", "com.googlecode.iterm2", false),
@@ -782,6 +779,9 @@ mod tests {
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].name, "iTerm2");
         assert_eq!(hidden, 1);
+        assert!(!brew_batch_candidate(&items[0], &apps, false));
+        assert!(brew_batch_candidate(&items[1], &apps, false));
+        assert!(!brew_batch_candidate(&items[1], &apps, true));
         with_state(|st| {
             st.select_mode = false;
             st.skip_running = false;
@@ -792,6 +792,7 @@ mod tests {
                 .selected_keys
                 .contains(&update_selection_key(&items[1]))
         }));
-        with_state(|st| st.selected_keys.clear());
+        assert!(brew_batch_candidate(&items[0], &apps, false));
+        with_state(|st| *st = BatchSelectState::default());
     }
 }

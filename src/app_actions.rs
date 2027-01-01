@@ -8,6 +8,7 @@ use gpui::Context;
 
 use crate::app_view::AppCycleView;
 use crate::i18n::{apps as t, current_locale};
+use crate::views::updates_page::brew_batch_candidate;
 
 impl AppCycleView {
     pub(crate) fn trigger_scan(&mut self, cx: &mut Context<Self>) {
@@ -558,7 +559,7 @@ impl AppCycleView {
 
     /// 逐项执行当前未忽略的 Homebrew 批量升级，实时同步顶部总进度条与每张卡片的细粒度进度。
     pub(crate) fn start_batch_homebrew_upgrade(&mut self, cx: &mut Context<Self>) {
-        if self.upgrading_all {
+        if self.upgrading_all || self.settings.offline_mode {
             return;
         }
         let before_prune = self.updates.len();
@@ -577,8 +578,8 @@ impl AppCycleView {
         let queue: Vec<appcycle_core::UpdateItem> = visible
             .iter()
             .filter(|u| {
-                u.source == appcycle_core::UpdateSource::Homebrew
-                    && !self.active_updates.contains_key(&u.stable_key())
+                let active = self.active_updates.contains_key(&u.stable_key());
+                brew_batch_candidate(u, &self.apps, active)
             })
             .cloned()
             .collect();

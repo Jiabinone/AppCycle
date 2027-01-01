@@ -203,6 +203,10 @@ impl AppCycleView {
 
     /// 触发单个软件更新条目（自动分发 Toolchain / Mac App Store / Sparkle & 直链 / Homebrew）。
     pub(crate) fn trigger_single_item_update(&mut self, item: UpdateItem, cx: &mut Context<Self>) {
+        if self.settings.offline_mode {
+            self.set_toast(i18n::toast_offline_enabled(current_locale()), cx);
+            return;
+        }
         let ukey = item.stable_key();
         if self.active_updates.contains_key(&ukey) {
             return;
