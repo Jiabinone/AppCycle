@@ -310,6 +310,7 @@ fn run_single_port_kill(
         );
         if o.released {
             cli_println!(
+                failed = any_err,
                 "{}",
                 i18n_cli::ports_released_line(o.port, &name, o.pid, &msg, loc)
             );
@@ -414,6 +415,7 @@ fn run_batch_release_ports(
         );
         if o.released {
             cli_println!(
+                failed = outcomes.iter().any(|item| !item.released),
                 "{}",
                 match loc {
                     Locale::ZhHans =>

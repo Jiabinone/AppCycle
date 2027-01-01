@@ -453,7 +453,11 @@ pub(crate) fn run_cli_brew(rest: &[String], _as_json: bool) -> ExitCode {
             let out_code = match fmt {
                 BrewOutputFormat::Json => print_json(serialize_pretty_json(&report)),
                 BrewOutputFormat::Markdown => {
-                    cli_println!("{}", format_brew_doctor_markdown(&report, loc));
+                    cli_println!(
+                        failed = exit_code != ExitCode::SUCCESS,
+                        "{}",
+                        format_brew_doctor_markdown(&report, loc)
+                    );
                     ExitCode::SUCCESS
                 }
                 BrewOutputFormat::Text => print_doctor_text(&report, loc),

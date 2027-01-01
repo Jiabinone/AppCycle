@@ -142,7 +142,7 @@ pub(crate) fn run_cli_slim(rest: &[String], as_json: bool) -> ExitCode {
                 code
             };
         }
-        cli_println!("{}", format_batch_summary(&summary, loc));
+        cli_println!(failed = summary.failed > 0, "{}", format_batch_summary(&summary, loc));
         for o in &summary.outcomes {
             let status_tag = match o.status {
                 BatchSlimStatus::Succeeded => pick_for(loc, "成功", "OK"),
@@ -164,7 +164,7 @@ pub(crate) fn run_cli_slim(rest: &[String], as_json: bool) -> ExitCode {
             if o.status == BatchSlimStatus::Failed {
                 eprintln!("{}", line);
             } else {
-                cli_println!("{}", line);
+                cli_println!(failed = summary.failed > 0, "{}", line);
             }
         }
         return if summary.failed == 0 {

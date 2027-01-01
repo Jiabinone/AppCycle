@@ -271,11 +271,7 @@ fn print_upgrade_text(report: &ToolchainBatchUpgradeReport, loc: Locale) -> Exit
             eprintln!("{}", line);
         }
     }
-    if report.failed > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    ExitCode::SUCCESS
 }
 
 /// `appcycle toolchain [--outdated] [--eco <name>] [--apply --yes] [--json | --markdown]`
@@ -348,14 +344,11 @@ pub(crate) fn run_cli_toolchain(rest: &[String], as_json: bool) -> ExitCode {
                 loc,
             );
             md.push_str(&format_toolchain_upgrade_markdown(&report, loc));
-            cli_println!("{}", md.trim_end_matches('\n'));
-            return if report.failed > 0 {
-                ExitCode::FAILURE
-            } else {
-                ExitCode::SUCCESS
-            };
+            cli_println!(failed = report.failed > 0, "{}", md.trim_end_matches('\n'));
+            return crate::cli::report_exit(ExitCode::SUCCESS, report.failed > 0);
         }
-        return print_upgrade_text(&report, loc);
+        let code = print_upgrade_text(&report, loc);
+        return crate::cli::report_exit(code, report.failed > 0);
     }
 
     if opts.as_json {

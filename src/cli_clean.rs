@@ -318,34 +318,24 @@ pub(crate) fn run_cli_clean(rest: &[String], as_json: bool) -> ExitCode {
 
     if opts.apply {
         let report = execute_cleanup_plan(&plan, settings.use_trash);
+        let failed = !report.errors.is_empty();
         if opts.as_json {
             let code = print_json(serialize_pretty_json(&report));
-            return if !report.errors.is_empty() {
-                ExitCode::FAILURE
-            } else {
-                code
-            };
+            return crate::cli::report_exit(code, failed);
         }
         if opts.as_markdown {
             cli_println!(
+                failed = failed,
                 "{}",
                 format_apply_markdown(&report, loc).trim_end_matches('\n')
             );
-            return if report.errors.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            };
-        }
-        cli_println!("{}", format_apply_summary(&report, loc));
-        for err in &report.errors {
-            eprintln!("  ! {}", sanitize_terminal_text(err));
-        }
-        return if report.errors.is_empty() {
-            ExitCode::SUCCESS
         } else {
-            ExitCode::FAILURE
-        };
+            cli_println!(failed = failed, "{}", format_apply_summary(&report, loc));
+            for err in &report.errors {
+                eprintln!("  ! {}", sanitize_terminal_text(err));
+            }
+        }
+        return crate::cli::report_exit(ExitCode::SUCCESS, failed);
     }
 
     if opts.as_json {

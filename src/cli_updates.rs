@@ -376,11 +376,7 @@ fn print_apply_report_text(report: &CliUpdatesApplyReport, loc: Locale) -> ExitC
             eprintln!("{}", line);
         }
     }
-    if report.failed > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    ExitCode::SUCCESS
 }
 
 pub(crate) fn run_cli_updates(rest: &[String], as_json: bool) -> ExitCode {
@@ -426,7 +422,8 @@ pub(crate) fn run_cli_updates(rest: &[String], as_json: bool) -> ExitCode {
             let code = print_json(format_apply_report_json(&report));
             return if failed > 0 { ExitCode::FAILURE } else { code };
         }
-        return print_apply_report_text(&report, loc);
+        let code = print_apply_report_text(&report, loc);
+        return crate::cli::report_exit(code, report.failed > 0);
     }
 
     let filtered = filter_cli_updates(

@@ -59,11 +59,19 @@ pub(crate) fn write_stdout_line(args: std::fmt::Arguments<'_>) -> Result<(), Exi
     }
 }
 
+/// 管道提前关闭只代表可以停止输出，不能清除已知的操作失败。
+pub(crate) fn report_exit(output: ExitCode, failed: bool) -> ExitCode {
+    if failed { ExitCode::FAILURE } else { output }
+}
+
 macro_rules! cli_println {
-    ($($arg:tt)*) => {
+    (failed = $failed:expr, $($arg:tt)*) => {
         if let Err(code) = $crate::cli::write_stdout_line(format_args!($($arg)*)) {
-            return code;
+            return $crate::cli::report_exit(code, $failed);
         }
+    };
+    ($($arg:tt)*) => {
+        $crate::cli::cli_println!(failed = false, $($arg)*);
     };
 }
 pub(crate) use cli_println;
@@ -457,6 +465,15 @@ mod tests {
 
     fn vec_s(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn a_closed_output_pipe_does_not_hide_a_failed_operation() {
+        // write_stdout_line 在下游提前退出时返回 Err(SUCCESS)。
+        assert_eq!(report_exit(ExitCode::SUCCESS, true), ExitCode::FAILURE);
+        assert_eq!(report_exit(ExitCode::SUCCESS, false), ExitCode::SUCCESS);
+        assert_eq!(report_exit(ExitCode::FAILURE, false), ExitCode::FAILURE);
+        assert_eq!(report_exit(ExitCode::FAILURE, true), ExitCode::FAILURE);
     }
 
     #[test]

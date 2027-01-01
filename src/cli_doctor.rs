@@ -78,18 +78,18 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
 
     let settings = AppSettings::load();
     let report = run_system_doctor(&settings);
+    let failed = doctor_exit_code(&report, opts) != ExitCode::SUCCESS;
+    crate::cli::report_exit(print_doctor_report(&report, opts, loc), failed)
+}
 
+fn print_doctor_report(report: &DoctorReport, opts: DoctorCliOptions, loc: Locale) -> ExitCode {
     if opts.as_json {
-        let code = print_json(serialize_pretty_json(&report));
-        if code != ExitCode::SUCCESS {
-            return code;
-        }
-        return doctor_exit_code(&report, opts);
+        return print_json(serialize_pretty_json(report));
     }
 
     if opts.as_markdown {
-        cli_println!("{}", render_doctor_markdown(&report, loc));
-        return doctor_exit_code(&report, opts);
+        cli_println!("{}", render_doctor_markdown(report, loc));
+        return ExitCode::SUCCESS;
     }
 
     cli_println!(
@@ -154,7 +154,7 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         }
     }
 
-    doctor_exit_code(&report, opts)
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

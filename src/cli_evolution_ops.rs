@@ -571,11 +571,7 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
                 None => print_json(serialize_pretty_json(&report)),
             },
         };
-        return if has_failures {
-            ExitCode::FAILURE
-        } else {
-            code
-        };
+        return crate::cli::report_exit(code, has_failures);
     }
     if opts.as_markdown {
         let md = format_snapshots_markdown_ops(
@@ -585,24 +581,21 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
             prune_res.as_ref(),
             loc,
         );
-        cli_println!("{}", md.trim_end_matches('\n'));
-        return if has_failures {
-            ExitCode::FAILURE
-        } else {
-            ExitCode::SUCCESS
-        };
+        cli_println!(failed = has_failures, "{}", md.trim_end_matches('\n'));
+        return crate::cli::report_exit(ExitCode::SUCCESS, has_failures);
     }
     if let Some(msg) = &created_message {
-        cli_println!("{}", sanitize_terminal_text(msg));
+        cli_println!(failed = has_failures, "{}", sanitize_terminal_text(msg));
     }
     let Some(p) = &plan else {
         return print_snapshots_text_list(&report, loc);
     };
     for line in format_snapshots_plan_text_lines(&report, p, !opts.apply, loc) {
-        cli_println!("{}", line);
+        cli_println!(failed = has_failures, "{}", line);
     }
     if let Some(res) = &prune_res {
         cli_println!(
+            failed = has_failures,
             "{}",
             match loc {
                 Locale::ZhHans => format!(
@@ -625,11 +618,7 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
             );
         }
     }
-    if has_failures {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    crate::cli::report_exit(ExitCode::SUCCESS, has_failures)
 }
 
 #[cfg(test)]

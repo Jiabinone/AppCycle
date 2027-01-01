@@ -292,6 +292,7 @@ pub(crate) fn run_cli_purge(rest: &[String], as_json: bool) -> ExitCode {
             };
         }
         cli_println!(
+            failed = !errors.is_empty(),
             "{}",
             i18n_cli::purge_applied_summary(cleaned, &format_size(reclaimed), errors.len(), loc)
         );
