@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 2,
+  "last_completed_round": 3,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -35,10 +35,11 @@
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
-    {"round":2,"items":["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"],"review":"static-8-point-review"}
+    {"round":2,"items":["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"],"review":"static-8-point-review"},
+    {"round":3,"items":["rollback-inventory-guard-01","linked-file-savings-01","cli-value-boundary-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["rollback-inventory-guard-01","linked-file-savings-01","cli-value-boundary-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -46,7 +47,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 2 | 9 | rollback-inventory-guard-01、linked-file-savings-01、cli-value-boundary-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 3 | 9 | 无 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -95,3 +96,4 @@ LEDGER_STATE_END -->
 | ---: | --- | --- |
 | 1 | ports-release-scope-01、doctor-score-floor-01、updates-export-preserve-01 | `static-8-point-review` |
 | 2 | scan-bundle-arch-01、purge-source-activity-01、cli-history-01 | `static-8-point-review` |
+| 3 | rollback-inventory-guard-01、linked-file-savings-01、cli-value-boundary-01 | `static-8-point-review` |
