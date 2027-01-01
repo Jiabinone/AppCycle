@@ -68,6 +68,13 @@ fn too_large_bundle_err(loc: Locale) -> String {
     .to_string()
 }
 
+fn checked_package_total(bundle: &MacMigrationBundle) -> Option<usize> {
+    bundle
+        .toolchains
+        .iter()
+        .try_fold(0usize, |sum, t| sum.checked_add(t.package_count))
+}
+
 fn validate_bundle(bundle: &MacMigrationBundle, loc: Locale) -> Result<(), String> {
     if bundle.schema_version != BUNDLE_SCHEMA_VERSION {
         return Err(match loc {
@@ -111,6 +118,14 @@ fn validate_bundle(bundle: &MacMigrationBundle, loc: Locale) -> Result<(), Strin
             loc,
             "换机档案工具链生态条目数超过安全上限",
             "Toolchain entries in migration bundle exceed safety limit",
+        )
+        .into());
+    }
+    if checked_package_total(bundle).is_none() {
+        return Err(pick_for(
+            loc,
+            "换机档案中的工具链包总数超出上限",
+            "Toolchain package total exceeds the supported limit",
         )
         .into());
     }
@@ -328,28 +343,28 @@ pub fn merge_bundle_custom_sources(bundle_sources: &[CustomSourceEntry]) -> Resu
     Ok(added)
 }
 
-/// 显式注入上下文的纯分析入口（便于确定性单元测试）。
+/// 只有存在 Brewfile 条目时才查询本机软件包。
 pub fn analyze_bundle_import_with_context(
     bundle: &MacMigrationBundle,
     current_slots: &[DefaultAppSlot],
     existing_sources: &[CustomSourceEntry],
     installed_apps: &[AppEntry],
 ) -> BundleImportPreview {
-    let parsed_brew = parse_brewfile(&bundle.brewfile_text);
-    let brewfile_entries = diff_brewfile_against_local_with_apps(parsed_brew, installed_apps);
+    let mut brewfile_entries = parse_brewfile(&bundle.brewfile_text);
+    if !brewfile_entries.is_empty() {
+        brewfile_entries = diff_brewfile_against_local_with_apps(brewfile_entries, installed_apps);
+    }
     let default_apps_plan = plan_default_apps_import(current_slots, &bundle.default_apps);
     let (_, new_custom_source_count) =
         merge_custom_source_lists(existing_sources, &bundle.custom_sources);
-    let toolchain_ecosystem_count = bundle.toolchains.len();
-    let toolchain_package_count = bundle.toolchains.iter().map(|t| t.package_count).sum();
 
     BundleImportPreview {
         bundle: bundle.clone(),
         brewfile_entries,
         default_apps_plan,
         new_custom_source_count,
-        toolchain_ecosystem_count,
-        toolchain_package_count,
+        toolchain_ecosystem_count: bundle.toolchains.len(),
+        toolchain_package_count: checked_package_total(bundle).unwrap_or(usize::MAX),
     }
 }
 
@@ -382,7 +397,6 @@ pub fn format_bundle_runbook_markdown(bundle: &MacMigrationBundle, loc: Locale) 
         .iter()
         .filter(|e| e.kind == BrewfileEntryKind::Mas)
         .count();
-    let tc_pkgs: usize = bundle.toolchains.iter().map(|t| t.package_count).sum();
 
     let mut out = String::new();
     out.push_str(pick_for(
@@ -425,7 +439,7 @@ pub fn format_bundle_runbook_markdown(bundle: &MacMigrationBundle, loc: Locale) 
         "| {} | {} ({} {}) |\n",
         pick_for(loc, "开发工具链", "Dev Toolchains"),
         bundle.toolchains.len(),
-        tc_pkgs,
+        checked_package_total(bundle).unwrap_or(usize::MAX),
         pick_for(loc, "项", "items")
     );
 
@@ -527,6 +541,10 @@ pub fn format_bundle_runbook_markdown(bundle: &MacMigrationBundle, loc: Locale) 
     }
     out
 }
+
+#[cfg(test)]
+#[path = "bundle/tests_totals.rs"]
+mod tests_totals;
 
 #[cfg(test)]
 mod tests {
