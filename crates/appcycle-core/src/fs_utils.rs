@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
@@ -7,26 +7,39 @@ pub fn home_dir() -> Option<PathBuf> {
 }
 
 pub fn shorten_home(path: &Path) -> String {
-    let s = path.to_string_lossy().to_string();
-    if let Some(home) = home_dir() {
-        let hs = home.to_string_lossy();
-        if let Some(rest) = s.strip_prefix(hs.as_ref()) {
-            return format!("~{}", rest);
+    shorten_with_home(path, home_dir().as_deref())
+}
+
+fn shorten_with_home(path: &Path, home: Option<&Path>) -> String {
+    // 以目录组件为界，避免把 /Users/alice2 误写成 ~2。
+    if let Some(root) = home.filter(|dir| dir.is_absolute())
+        && let Ok(rest) = path.strip_prefix(root)
+        && !path.components().any(|part| part == Component::ParentDir)
+    {
+        if rest.as_os_str().is_empty() {
+            return "~".into();
         }
+        return format!("~/{}", rest.display());
     }
-    s
+    path.to_string_lossy().into_owned()
 }
 
 pub fn expand_home(path: &str) -> PathBuf {
-    if path == "~"
-        && let Some(home) = home_dir()
-    {
-        return home;
+    if !path.starts_with('~') {
+        return PathBuf::from(path);
     }
-    if let Some(rest) = path.strip_prefix("~/")
-        && let Some(home) = home_dir()
-    {
-        return home.join(rest);
+    expand_with_home(path, home_dir().as_deref())
+}
+
+fn expand_with_home(path: &str, home: Option<&Path>) -> PathBuf {
+    if let Some(root) = home.filter(|dir| dir.is_absolute()) {
+        if path == "~" {
+            return root.to_path_buf();
+        }
+        if let Some(rest) = path.strip_prefix("~/") {
+            // Path::join 遇到绝对后缀会丢掉前缀，~//tmp 仍应相对主目录展开。
+            return root.join(rest.trim_start_matches('/'));
+        }
     }
     PathBuf::from(path)
 }
@@ -559,6 +572,42 @@ pub fn unique_export_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_shortening_requires_a_complete_directory_component() {
+        let home = Path::new("/Users/林 林/");
+        let short = |s: &str| shorten_with_home(Path::new(s), Some(home));
+        assert_eq!(short("/Users/林 林"), "~");
+        assert_eq!(short("/Users/林 林/"), "~");
+        assert_eq!(short("/Users/林 林//代码/ Demo "), "~/代码/ Demo ");
+        for raw in [
+            "/Users/林 林2/代码",
+            "/Users/林 林.backup",
+            "/Users/林 林/../Other",
+            "Users/林 林/代码",
+        ] {
+            assert_eq!(short(raw), raw);
+        }
+        let raw = "/Users/林 林/代码";
+        for invalid in [None, Some(Path::new("")), Some(Path::new("Users"))] {
+            assert_eq!(shorten_with_home(Path::new(raw), invalid), raw);
+        }
+    }
+
+    #[test]
+    fn home_expansion_keeps_repeated_slashes_relative_and_round_trips() {
+        let home = Path::new("/Users/alice");
+        let expand = |s: &str| expand_with_home(s, Some(home));
+        assert_eq!(expand("~"), home);
+        assert_eq!(expand("~///"), home);
+        assert_eq!(expand("~//tmp/report"), home.join("tmp/report"));
+        assert_eq!(expand("~other/Desktop"), Path::new("~other/Desktop"));
+        assert_eq!(expand("/tmp/~"), Path::new("/tmp/~"));
+        assert_eq!(expand("~/../other"), home.join("../other"));
+        assert_eq!(expand_with_home("~/src", None), Path::new("~/src"));
+        let path = home.join("Projects/示例 App/ data ");
+        assert_eq!(expand(&shorten_with_home(&path, Some(home))), path);
+    }
 
     #[test]
     fn escape_markdown_cell_collapses_newlines_escapes_pipes_and_trims() {
