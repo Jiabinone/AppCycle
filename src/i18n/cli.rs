@@ -552,14 +552,12 @@ pub fn err_ports_release_dev_needs_yes(loc: Locale) -> &'static str {
 
 // ── CLI Doctor ────────────────────────────────────────────────────────────────
 
-pub fn err_doctor_unexpected_arg(arg: &str, loc: Locale) -> String {
-    match loc {
-        Locale::ZhHans => format!("doctor 子命令不接受位置参数：{}", arg),
-        Locale::En => format!(
-            "The `doctor` subcommand does not accept positional arguments: {}",
-            arg
-        ),
-    }
+pub fn err_doctor_score_range(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选项 --min-score 必须是 0 到 100 之间的整数",
+        "Option --min-score must be an integer from 0 to 100",
+    )
 }
 
 pub fn err_doctor_conflicting_formats(loc: Locale) -> &'static str {

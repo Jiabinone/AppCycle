@@ -1,4 +1,4 @@
-//! 无头 CLI 全机健康体检子命令：`appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]`。
+//! 全机健康体检，支持按最低健康分和诊断严重度设置退出码。
 
 use std::process::ExitCode;
 
@@ -9,7 +9,10 @@ use appcycle_core::doctor::{
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::{AppSettings, format_size, serialize_pretty_json};
 
-use crate::cli::{cli_println, has_flag, print_json, validate_flags};
+use crate::cli::{
+    cli_println, has_flag, parse_u32_flag, print_json, reject_unexpected_positionals,
+    validate_flags,
+};
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +21,7 @@ pub(crate) struct DoctorCliOptions {
     pub as_markdown: bool,
     pub strict: bool,
     pub fail_on_warning: bool,
+    pub min_score: u32,
 }
 
 pub(crate) fn parse_doctor_options(
@@ -25,14 +29,12 @@ pub(crate) fn parse_doctor_options(
     loc: Locale,
 ) -> Result<DoctorCliOptions, String> {
     let flags = ["--json", "--markdown", "--strict", "--fail-on-warning"];
-    validate_flags(rest, &flags, &[])?;
-    for arg in rest {
-        if !arg.starts_with('-') {
-            return Err(i18n_cli::err_doctor_unexpected_arg(
-                &sanitize_terminal_text(arg),
-                loc,
-            ));
-        }
+    let values = ["--min-score"];
+    validate_flags(rest, &flags, &values)?;
+    reject_unexpected_positionals(rest, &values, "doctor", loc)?;
+    let min_score = parse_u32_flag(rest, "--min-score", 0)?;
+    if min_score > 100 {
+        return Err(i18n_cli::err_doctor_score_range(loc).to_string());
     }
     let as_json = has_flag(rest, "--json");
     let as_markdown = has_flag(rest, "--markdown");
@@ -44,10 +46,14 @@ pub(crate) fn parse_doctor_options(
         as_markdown,
         strict: has_flag(rest, "--strict"),
         fail_on_warning: has_flag(rest, "--fail-on-warning"),
+        min_score,
     })
 }
 
 fn doctor_exit_code(report: &DoctorReport, opts: DoctorCliOptions) -> ExitCode {
+    if u32::from(report.score) < opts.min_score {
+        return ExitCode::FAILURE;
+    }
     if report.findings.iter().any(|f| match f.severity {
         DoctorSeverity::Critical => opts.strict || opts.fail_on_warning,
         DoctorSeverity::Warning => opts.fail_on_warning,
@@ -59,7 +65,7 @@ fn doctor_exit_code(report: &DoctorReport, opts: DoctorCliOptions) -> ExitCode {
     }
 }
 
-/// `appcycle doctor [--json] [--markdown] [--strict] [--fail-on-warning]`
+/// 三种输出格式都先写完整报告，再应用同一组退出规则。
 pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
     let loc = current_locale();
     let opts = match parse_doctor_options(rest, loc) {
@@ -182,6 +188,7 @@ mod tests {
                 as_markdown: false,
                 strict: false,
                 fail_on_warning: false,
+                min_score: 0,
             })
         );
         assert_eq!(
@@ -191,6 +198,7 @@ mod tests {
                 as_markdown: false,
                 strict: true,
                 fail_on_warning: false,
+                min_score: 0,
             })
         );
         assert_eq!(
@@ -200,6 +208,7 @@ mod tests {
                 as_markdown: true,
                 strict: false,
                 fail_on_warning: false,
+                min_score: 0,
             })
         );
 
@@ -207,6 +216,50 @@ mod tests {
         assert!(parse_doctor_options(&vec_s(&["--json", "--markdown"]), Locale::ZhHans).is_err());
         assert!(parse_doctor_options(&vec_s(&["--unknown"]), Locale::En).is_err());
         assert!(parse_doctor_options(&vec_s(&["extra-arg"]), Locale::En).is_err());
+    }
+
+    #[test]
+    fn doctor_min_score_accepts_both_forms_and_rejects_invalid_thresholds() {
+        for loc in [Locale::En, Locale::ZhHans] {
+            let parse = |args: &[&str]| parse_doctor_options(&vec_s(args), loc);
+            assert_eq!(parse(&["--min-score", "0"]), parse(&[]));
+            let max = parse(&["--markdown", "--min-score=100"]).expect("maximum");
+            assert!(max.as_markdown);
+            assert_eq!(max.min_score, 100);
+            assert_eq!(
+                parse(&["--min-score=101"]).unwrap_err(),
+                i18n_cli::err_doctor_score_range(loc)
+            );
+            assert!(parse(&["--min-score"]).is_err());
+            assert!(parse(&["--min-score", "--json"]).is_err());
+            assert!(parse(&["--min-score=-1"]).is_err());
+            assert!(parse(&["--min-score=9.5"]).is_err());
+            assert!(parse(&["--min-score=80", "--min-score", "90"]).is_err());
+            assert!(parse(&["--min-score", "80", "extra"]).is_err());
+            assert!(i18n_cli::help_text("test", loc).contains("--min-score N"));
+        }
+    }
+
+    #[test]
+    fn doctor_score_floor_is_inclusive_and_combines_with_severity() {
+        let input = DoctorInput {
+            apfs_snapshot_count: 8,
+            fda_granted: true,
+            ..DoctorInput::default()
+        };
+        let report = evaluate_doctor_report(&input, Locale::En);
+        assert_eq!(report.score, 90);
+        let exit = |args: &[&str]| {
+            let opts = parse_doctor_options(&vec_s(args), Locale::En).expect("valid options");
+            doctor_exit_code(&report, opts)
+        };
+        assert_eq!(exit(&["--min-score", "90", "--json"]), ExitCode::SUCCESS);
+        assert_eq!(exit(&["--min-score=91", "--strict"]), ExitCode::FAILURE);
+        assert_eq!(exit(&["--min-score=89", "--markdown"]), ExitCode::SUCCESS);
+        assert_eq!(
+            exit(&["--min-score=89", "--fail-on-warning"]),
+            ExitCode::FAILURE
+        );
     }
 
     #[test]
