@@ -187,7 +187,7 @@ impl CustomSourceSnapshot {
         Self::read(&source_path()?)
     }
 
-    fn read(path: &Path) -> Result<Self, String> {
+    pub(crate) fn read(path: &Path) -> Result<Self, String> {
         let raw = read_source(path)?;
         let entries = match &raw {
             Some(text) => decode_entries(text)?,
@@ -204,25 +204,6 @@ impl CustomSourceSnapshot {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
-    fn commit(&self, entries: Vec<CustomSourceEntry>) -> Result<Self, String> {
-        let path = &self.0.path;
-        let data = encoded(&entries)?;
-        let _guard = SOURCE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
-        let exists = prepare_target(path)?;
-        let raw = read_source(path)?;
-        if exists != raw.is_some()
-            || raw.as_ref().map(String::as_bytes) != self.0.original.as_deref()
-        {
-            return Err(changed());
-        }
-        publish(path, &data, exists)?;
-        Ok(Self(Arc::new(OpenedSource {
-            path: path.clone(),
-            original: Some(data),
-            entries,
-        })))
-    }
-
     pub fn upsert(&self, index: Option<usize>, entry: CustomSourceEntry) -> Result<Self, String> {
         let clean = validate_custom_source_entry(&entry)?;
         let mut next = self.to_vec();
@@ -231,7 +212,7 @@ impl CustomSourceSnapshot {
         } else {
             next.push(clean);
         }
-        self.commit(next)
+        save_custom_source_entries(self, next)
     }
 
     pub fn delete(&self, index: usize) -> Result<Self, String> {
@@ -240,7 +221,7 @@ impl CustomSourceSnapshot {
         }
         let mut next = self.to_vec();
         next.remove(index);
-        self.commit(next)
+        save_custom_source_entries(self, next)
     }
 
     pub fn import_from(&self, path: &Path) -> Result<(Self, usize), String> {
@@ -251,7 +232,7 @@ impl CustomSourceSnapshot {
         if count == 0 {
             return Err(disc_err("empty_import"));
         }
-        Ok((self.commit(merged)?, count))
+        Ok((save_custom_source_entries(self, merged)?, count))
     }
 }
 
@@ -265,22 +246,27 @@ fn publish(path: &Path, data: &[u8], exists: bool) -> Result<(), String> {
     }
 }
 
-fn save_at(path: &Path, entries: &[CustomSourceEntry]) -> Result<(), String> {
-    let data = encoded(entries)?;
+/// 编辑器和换机预览共用同一份写入前置条件。不能用当前列表替代预览时的原文。
+pub fn save_custom_source_entries(
+    expected: &CustomSourceSnapshot,
+    entries: Vec<CustomSourceEntry>,
+) -> Result<CustomSourceSnapshot, String> {
+    let path = &expected.0.path;
+    let data = encoded(&entries)?;
     let _guard = SOURCE_WRITER.lock().unwrap_or_else(|e| e.into_inner());
     let exists = prepare_target(path)?;
-    // 换机合并也不能覆盖无法解析的本地配置。
-    if exists {
-        let raw = read_source(path)?.ok_or_else(changed)?;
-        decode_entries(&raw)?;
+    let raw = read_source(path)?;
+    if exists != raw.is_some()
+        || raw.as_ref().map(String::as_bytes) != expected.0.original.as_deref()
+    {
+        return Err(changed());
     }
-    publish(path, &data, exists)
-}
-
-pub fn save_custom_source_entries(entries: &[CustomSourceEntry]) -> Result<PathBuf, String> {
-    let path = source_path()?;
-    save_at(&path, entries)?;
-    Ok(path)
+    publish(path, &data, exists)?;
+    Ok(CustomSourceSnapshot(Arc::new(OpenedSource {
+        path: path.clone(),
+        original: Some(data),
+        entries,
+    })))
 }
 
 fn export_at(path: &Path, entries: &[CustomSourceEntry]) -> Result<(), String> {
@@ -304,6 +290,11 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         crate::update_verify::create_secure_temp_dir("appcycle-custom").expect("dir")
+    }
+
+    fn save_at(path: &Path, entries: &[CustomSourceEntry]) -> Result<(), String> {
+        let current = CustomSourceSnapshot::read(path)?;
+        save_custom_source_entries(&current, entries.to_vec()).map(|_| ())
     }
 
     fn sample(name: &str) -> CustomSourceEntry {

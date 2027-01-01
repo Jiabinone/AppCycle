@@ -19,6 +19,15 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::badge;
 
+fn source_summary(count: Option<usize>, loc: Locale) -> String {
+    match (count, loc) {
+        (None, _) => pick_for(loc, "软件源待核对", "Sources need review").into(),
+        (Some(n), Locale::ZhHans) => format!("新增自定义源 {n}"),
+        (Some(1), Locale::En) => "1 new source".into(),
+        (Some(n), Locale::En) => format!("{n} new sources"),
+    }
+}
+
 fn bundle_action_btn(
     id: &'static str,
     label: &'static str,
@@ -71,7 +80,7 @@ impl AppCycleView {
                     let Some(path) = pick_export_path(&default_name, prompt) else {
                         return Ok(None);
                     };
-                    let bundle = build_mac_migration_bundle(&apps);
+                    let bundle = build_mac_migration_bundle(&apps)?;
                     export_mac_migration_bundle_to_path(&bundle, &path)?;
                     Ok::<Option<String>, String>(Some(shorten_home(&path)))
                 })
@@ -153,24 +162,20 @@ impl AppCycleView {
                 match res {
                     Ok(Some((disp, mut preview))) => {
                         let entries = std::mem::take(&mut preview.brewfile_entries);
-                        let brew_total = entries.len();
-                        let will_chg = preview.default_apps_plan.will_change_count;
-                        let new_src = preview.new_custom_source_count;
-                        let tc_cnt = preview.toolchain_ecosystem_count;
+                        let needs_review = preview.new_custom_source_count.is_none();
 
                         let st = &mut view.roadmap.migration;
                         st.set_imported_entries(disp, entries, false);
                         st.import.bundle = Some(preview);
                         view.set_toast(
-                            match cur_loc {
-                                Locale::ZhHans => format!(
-                                    "已载入全栈档案：Brewfile {} 项，默认应用待变更 {} 项，新增源 {} 项，工具链 {} 类",
-                                    brew_total, will_chg, new_src, tc_cnt
-                                ),
-                                Locale::En => format!(
-                                    "Loaded bundle: {} Brewfile, {} default app changes, {} new sources, {} toolchains",
-                                    brew_total, will_chg, new_src, tc_cnt
-                                ),
+                            if needs_review {
+                                pick_for(
+                                    cur_loc,
+                                    "档案已载入，无法核对本机软件源",
+                                    "Bundle loaded. Could not check local sources.",
+                                )
+                            } else {
+                                pick_for(cur_loc, "换机档案已载入", "Migration bundle loaded")
                             },
                             cx,
                         );
@@ -284,20 +289,16 @@ impl AppCycleView {
         if !st.accepts_import(id) {
             return;
         }
-        let Some(pre) = st.import.bundle.as_ref() else {
+        let Some(plan) = st.import.bundle.as_mut().and_then(|p| p.source_plan.take()) else {
             return;
         };
-        if pre.new_custom_source_count == 0 {
-            return;
-        }
-        let sources = pre.bundle.custom_sources.clone();
         st.import.merging_sources = true;
         cx.notify();
 
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { merge_bundle_custom_sources(&sources) })
+                .spawn(async move { merge_bundle_custom_sources(plan) })
                 .await;
 
             let _ = this.update(cx, |view, cx| {
@@ -305,16 +306,17 @@ impl AppCycleView {
                 st.import.merging_sources = false;
                 cx.notify();
                 let cur_loc = current_locale();
+                if st.accepts_import(id)
+                    && let Some(pre) = st.import.bundle.as_mut()
+                {
+                    pre.new_custom_source_count = res.is_ok().then_some(0);
+                }
                 match res {
                     Ok(added) => {
-                        if st.accepts_import(id)
-                            && let Some(pre) = st.import.bundle.as_mut()
-                        {
-                            pre.new_custom_source_count = 0;
-                        }
                         view.refresh_discover_if_custom(cx);
                         let msg = match cur_loc {
                             Locale::ZhHans => format!("已合并 {} 条新增自定义软件源", added),
+                            Locale::En if added == 1 => "Merged 1 new custom source".into(),
                             Locale::En => format!("Merged {} new custom software sources", added),
                         };
                         view.push_history(
@@ -330,11 +332,12 @@ impl AppCycleView {
                         );
                         view.set_toast(msg, cx);
                     }
-                    Err(err) => view.set_toast(
-                        match cur_loc {
-                            Locale::ZhHans => format!("合并自定义源失败：{}", err),
-                            Locale::En => format!("Failed to merge custom sources: {}", err),
-                        },
+                    Err(_) => view.set_toast(
+                        pick_for(
+                            cur_loc,
+                            "合并失败，请检查本机软件源后重新载入档案",
+                            "Merge failed. Check local sources and reload the bundle.",
+                        ),
                         cx,
                     ),
                 }
@@ -379,7 +382,13 @@ impl AppCycleView {
         let p = self.p();
         let dp = &pre.default_apps_plan;
         let can_restore = dp.will_change_count > 0 && ready;
-        let can_merge = pre.new_custom_source_count > 0 && ready;
+        let can_merge = pre.source_plan.is_some() && ready;
+        let source_count = pre.new_custom_source_count;
+        let (source_bg, source_fg) = match source_count {
+            None => (p.warning_soft, p.warning),
+            Some(0) => (p.surface_elevated, p.text_muted),
+            Some(_) => (p.success_soft, p.success),
+        };
 
         Some(
             div()
@@ -449,24 +458,9 @@ impl AppCycleView {
                             },
                         ))
                         .child(badge(
-                            match loc {
-                                Locale::ZhHans => {
-                                    format!("新增自定义源 {}", pre.new_custom_source_count)
-                                }
-                                Locale::En => {
-                                    format!("New Sources {}", pre.new_custom_source_count)
-                                }
-                            },
-                            if pre.new_custom_source_count > 0 {
-                                p.success_soft
-                            } else {
-                                p.surface_elevated
-                            },
-                            if pre.new_custom_source_count > 0 {
-                                p.success
-                            } else {
-                                p.text_muted
-                            },
+                            source_summary(source_count, loc),
+                            source_bg,
+                            source_fg,
                         ))
                         .child(badge(
                             match loc {
@@ -483,6 +477,18 @@ impl AppCycleView {
                             p.text_muted,
                         )),
                 )
+                .when(source_count.is_none(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .child(pick_for(
+                                loc,
+                                "检查本机软件源后重新载入档案",
+                                "Check local sources and reload the bundle.",
+                            )),
+                    )
+                })
                 .child(
                     div()
                         .flex()
@@ -532,5 +538,22 @@ impl AppCycleView {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_source_list_is_not_reported_as_zero_changes() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let unavailable = source_summary(None, loc);
+            assert_ne!(unavailable, source_summary(Some(0), loc));
+            assert!(!unavailable.contains('0'));
+            assert!(source_summary(Some(2), loc).contains('2'));
+        }
+        assert_eq!(source_summary(Some(1), Locale::En), "1 new source");
+        assert_eq!(source_summary(Some(2), Locale::En), "2 new sources");
     }
 }
