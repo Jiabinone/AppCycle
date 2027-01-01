@@ -83,6 +83,7 @@ pub struct AppCycleView {
     pub(crate) theme: ThemeMode,
     pub(crate) settings: AppSettings,
     pub(crate) settings_file: appcycle_core::settings::SettingsFile,
+    pub(crate) launch_overrides: crate::launch_opts::LaunchOverrides,
     pub(crate) nav: NavSection,
     pub(crate) loading: bool,
     pub(crate) scanning: bool,
@@ -173,9 +174,10 @@ pub struct AppCycleView {
 impl AppCycleView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (mut settings, settings_file) = AppSettings::load_for_editing();
-        if let Some(opts) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
-            opts.apply_to_settings(&mut settings);
-        }
+        let launch_overrides = cx
+            .try_global::<crate::launch_opts::GuiLaunchOptions>()
+            .map(|opts| opts.apply_to_settings(&mut settings))
+            .unwrap_or_default();
         // 后台目录查询早于首次保存，必须先应用 --no-scan 的会话级离线设置。
         settings.sync_offline_checks();
         crate::i18n::sync_locale(settings.language);
@@ -218,6 +220,7 @@ impl AppCycleView {
             theme: initial_theme,
             settings,
             settings_file,
+            launch_overrides,
             nav: NavSection::Apps,
             loading: auto_scan && !has_cache,
             scanning: false,

@@ -576,10 +576,8 @@ impl AppCycleView {
                                             } => {
                                                 this.execute_apfs_delete(date_token, cx);
                                             }
-                                            PendingRoadmapConfirm::ClearStorageBaselines {
-                                                ..
-                                            } => {
-                                                this.execute_clear_storage_baselines(cx);
+                                            PendingRoadmapConfirm::ClearStorageBaselines(rows) => {
+                                                this.execute_clear_storage_baselines(rows, cx);
                                             }
                                             PendingRoadmapConfirm::PruneRollbacks(plan) => {
                                                 this.execute_prune_rollback_vault(plan, cx);

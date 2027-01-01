@@ -182,6 +182,7 @@ fn confirm_prompt_text(loc: Locale, delete_count: usize, keep_count: usize) -> S
 }
 
 fn format_prune_toast(loc: Locale, res: &ApfsBatchPruneResult, keep_count: usize) -> String {
+    let removed = crate::i18n::apfs_snapshots::metric_count_value(loc, res.deleted);
     if res.failed.is_empty() {
         return match loc {
             Locale::ZhHans => {
@@ -190,9 +191,7 @@ fn format_prune_toast(loc: Locale, res: &ApfsBatchPruneResult, keep_count: usize
                     res.deleted
                 )
             }
-            Locale::En => {
-                format!("Pruned {} old snapshot(s) (kept {keep_count})", res.deleted)
-            }
+            Locale::En => format!("Pruned {removed} (kept {keep_count})"),
         };
     }
     let first_err = res
@@ -212,11 +211,7 @@ fn format_prune_toast(loc: Locale, res: &ApfsBatchPruneResult, keep_count: usize
             res.deleted,
             res.failed.len()
         ),
-        Locale::En => format!(
-            "Pruned {} snapshot(s), {} failed ({first_err})",
-            res.deleted,
-            res.failed.len()
-        ),
+        Locale::En => format!("Pruned {removed}, {} failed ({first_err})", res.failed.len()),
     }
 }
 
@@ -231,14 +226,13 @@ fn format_prune_history(
         "Batch pruned APFS snapshots by policy",
     )
     .to_string();
+    let removed = crate::i18n::apfs_snapshots::metric_count_value(loc, res.deleted);
     let detail = if res.failed.is_empty() {
         match loc {
             Locale::ZhHans => {
                 format!("已清理 {} 份旧快照，保留最新 {keep_count} 份", res.deleted)
             }
-            Locale::En => {
-                format!("Deleted {} old snapshot(s), kept {keep_count}", res.deleted)
-            }
+            Locale::En => format!("Deleted {removed}, kept {keep_count}"),
         }
     } else {
         match loc {
@@ -248,15 +242,14 @@ fn format_prune_history(
                 res.failed.len()
             ),
             Locale::En => format!(
-                "Deleted {} old snapshot(s), {} failed, kept {keep_count}",
-                res.deleted,
+                "Deleted {removed}, {} failed, kept {keep_count}",
                 res.failed.len()
             ),
         }
     };
     let meta = match loc {
         Locale::ZhHans => format!("-{} 份", res.deleted),
-        Locale::En => format!("-{} snapshots", res.deleted),
+        Locale::En => format!("-{removed}"),
     };
     (title, detail, meta)
 }
@@ -725,6 +718,10 @@ mod tests {
         };
         assert!(format_prune_toast(Locale::ZhHans, &partial, 3).contains("1 份失败"));
         assert!(format_prune_toast(Locale::En, &partial, 3).contains("1 failed"));
+        assert!(format_prune_toast(Locale::En, &partial, 3).contains("1 snapshot,"));
+        let (_, detail, delta) = format_prune_history(Locale::En, &partial, 3);
+        assert!(detail.contains("1 snapshot,"));
+        assert_eq!(delta, "-1 snapshot");
 
         let (title_zh, detail_zh, meta_zh) = format_prune_history(Locale::ZhHans, &ok_res, 2);
         let (title_en, detail_en, meta_en) = format_prune_history(Locale::En, &ok_res, 2);

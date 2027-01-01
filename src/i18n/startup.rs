@@ -561,13 +561,12 @@ pub fn confirm_modal_copy(
         PendingRoadmapConfirm::ApfsDelete { display_time, .. } => {
             crate::i18n::apfs_snapshots::confirm_delete(loc, display_time)
         }
-        PendingRoadmapConfirm::ClearStorageBaselines { count } => {
+        PendingRoadmapConfirm::ClearStorageBaselines(rows) => {
+            let count = rows.len();
             let title = match loc {
                 Locale::ZhHans => format!("确认清空全部 {count} 条历史存储基线？"),
-                Locale::En => format!(
-                    "Clear all {count} saved storage {}?",
-                    plural_en(*count, "baseline", "baselines")
-                ),
+                Locale::En if count == 1 => "Clear the saved storage baseline?".into(),
+                Locale::En => format!("Clear all {count} saved storage baselines?"),
             };
             let desc = pick_for(
                 loc,

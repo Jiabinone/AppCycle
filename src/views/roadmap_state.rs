@@ -1,8 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::mem::discriminant;
-use std::ops::Range;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::mem;
+use std::sync::{Arc, atomic::AtomicBool};
 
 use appcycle_core::StartupItem;
 use appcycle_core::apfs_snapshots::ApfsSnapshotsReport;
@@ -124,7 +122,7 @@ pub(crate) enum InlineSearchKind {
 pub(crate) struct TextInputField {
     pub(crate) query: String,
     pub(crate) cursor: usize,
-    pub(crate) marked_range: Option<Range<usize>>,
+    pub(crate) marked_range: Option<std::ops::Range<usize>>,
     pub(crate) focused: bool,
 }
 
@@ -500,9 +498,7 @@ pub(crate) enum PendingRoadmapConfirm {
         date_token: String,
         display_time: String,
     },
-    ClearStorageBaselines {
-        count: usize,
-    },
+    ClearStorageBaselines(Arc<[StorageBaseline]>),
     PruneRollbacks(RollbackPruneSelection),
     RestoreRollbackVault(RollbackSnapshot),
     BrewUninstall {
@@ -551,7 +547,11 @@ impl PendingRoadmapConfirm {
                 Some(Self::SpaceDelete { path: current, size_bytes: size })
                     if path == current && size_bytes == size
             ),
-            _ => pending.is_some_and(|p| discriminant(self) == discriminant(p)),
+            Self::ClearStorageBaselines(rows) => matches!(
+                pending,
+                Some(Self::ClearStorageBaselines(active)) if Arc::ptr_eq(rows, active)
+            ),
+            _ => pending.is_some_and(|p| mem::discriminant(self) == mem::discriminant(p)),
         }
     }
 }

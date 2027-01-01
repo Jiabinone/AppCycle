@@ -263,6 +263,7 @@ fn format_large_files_text_lines(
     loc: Locale,
 ) -> Vec<String> {
     let mut lines = Vec::with_capacity(report.items.len() + 2);
+    let files = report.items.len();
     lines.push(match loc {
         Locale::ZhHans => format!(
             "大文件雷达 (>= {} MB): 共发现 {} 个文件，物理总占用 {}",
@@ -271,15 +272,15 @@ fn format_large_files_text_lines(
             format_size(report.total_bytes)
         ),
         Locale::En => format!(
-            "Large Files (>= {} MB): {} files found, {} allocated total",
-            min_mb,
-            report.items.len(),
+            "Large Files (>= {min_mb} MB): {files} {} found, {} allocated total",
+            if files == 1 { "file" } else { "files" },
             format_size(report.total_bytes)
         ),
     });
 
     if !report.duplicate_groups.is_empty() {
         let reclaimable = total_duplicate_reclaimable_bytes(&report.duplicate_groups);
+        let groups = report.duplicate_groups.len();
         lines.push(match loc {
             Locale::ZhHans => format!(
                 "  精确重复副本：{} 组，可释放冗余空间 {}",
@@ -287,8 +288,8 @@ fn format_large_files_text_lines(
                 format_size(reclaimable)
             ),
             Locale::En => format!(
-                "  Exact duplicates: {} groups, {} reclaimable",
-                report.duplicate_groups.len(),
+                "  Exact duplicates: {groups} {}, {} reclaimable",
+                if groups == 1 { "group" } else { "groups" },
                 format_size(reclaimable)
             ),
         });

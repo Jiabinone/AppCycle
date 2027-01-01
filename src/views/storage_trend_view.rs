@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::storage_trend::{
@@ -389,8 +391,23 @@ impl AppCycleView {
         );
     }
 
-    pub(crate) fn execute_clear_storage_baselines(&mut self, cx: &mut Context<Self>) {
-        let displayed = self.roadmap.storage_trend.baselines.clone();
+    pub(crate) fn execute_clear_storage_baselines(
+        &mut self,
+        displayed: Arc<[StorageBaseline]>,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.roadmap.storage_trend.baselines.as_slice();
+        if displayed.is_empty() || displayed.as_ref() != current {
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "基线已变化，请重新确认",
+                    "Baselines changed. Review the list again.",
+                ),
+                cx,
+            );
+            return;
+        }
         self.spawn_trend_task(
             false,
             move || clear_matching_baselines(&displayed),
@@ -512,9 +529,14 @@ impl AppCycleView {
         if has_any {
             actions = actions.child(
                 sec("trend-clear-baselines", i18n::btn_clear_baselines(loc)).on_click(cx.listener(
-                    move |v, _, _, cx| {
+                    |v, _, _, cx| {
+                        let st = &v.roadmap.storage_trend;
+                        if st.loading || st.recording || st.baselines.is_empty() {
+                            return;
+                        }
+                        let rows = Arc::from(st.baselines.as_slice());
                         v.roadmap.pending_confirm =
-                            Some(PendingRoadmapConfirm::ClearStorageBaselines { count: cnt });
+                            Some(PendingRoadmapConfirm::ClearStorageBaselines(rows));
                         cx.notify();
                     },
                 )),
@@ -662,6 +684,15 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_clear_starts_a_new_confirmation_even_with_the_same_rows() {
+        let dialog = || PendingRoadmapConfirm::ClearStorageBaselines(Arc::from(Vec::new()));
+        let first = dialog();
+        assert!(first.clone().is_current(Some(&first)));
+        assert!(!first.is_current(Some(&dialog())));
+        assert!(!first.is_current(None));
+    }
 
     #[test]
     fn kpi_fourth_title_switches_between_live_and_compare_modes() {

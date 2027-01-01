@@ -100,12 +100,7 @@
     {"id":"storage-exports-preserve-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"trend-write-guard-01","nav":"--nav history","reason":"awaiting_batch"}
   ],
-  "closing_cleanup_queue": [
-    {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
-    {"id":"apfs-capacity-status-01","task":"大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。","priority":"低"},
-    {"id":"settings-file-preserve-01","task":"单次 GUI 启动覆盖项在后续保存其他设置时可能一并写回。分离窗口覆盖值和磁盘偏好，保留重新读取时的参数语义。","priority":"中"},
-    {"id":"trend-write-guard-01","task":"清空基线弹窗仍只携带数量，需在收官核对打开时的全量清单和本次确认身份，避免自动刷新改变范围。","priority":"高"}
-  ],
+  "closing_cleanup_queue": [],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
     {"round":2,"items":["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"],"review":"static-8-point-review"},
@@ -232,10 +227,6 @@ LEDGER_STATE_END -->
 
 | 来源 | 待处理项 | 优先级 |
 | --- | --- | --- |
-| frozen-journal-read-01 | 冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。 | 中 |
-| apfs-capacity-status-01 | 大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。 | 低 |
-| settings-file-preserve-01 | 单次 GUI 启动覆盖项在后续保存其他设置时可能一并写回。分离窗口覆盖值和磁盘偏好，保留重新读取时的参数语义。 | 中 |
-| trend-write-guard-01 | 清空基线弹窗仍只携带数量，需在收官核对打开时的全量清单和本次确认身份，避免自动刷新改变范围。 | 高 |
 
 ## 已剥离黑名单
 

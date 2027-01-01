@@ -18,22 +18,60 @@ pub struct GuiLaunchOptions {
 
 impl Global for GuiLaunchOptions {}
 
+/// 只保留被覆盖字段的原值和启动值。用户主动改动某项后，只解除那一项。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LaunchOverrides {
+    language: Option<(AppLanguage, AppLanguage)>,
+    dark: Option<(bool, bool)>,
+    tray: Option<(bool, bool)>,
+    scan: Option<(bool, bool)>,
+    offline: Option<(bool, bool)>,
+}
+
+impl LaunchOverrides {
+    pub(crate) fn for_save(mut self, active: &AppSettings) -> (AppSettings, Self) {
+        fn restore<T: Copy + Eq>(item: &mut Option<(T, T)>, value: &mut T) {
+            if let Some((original, temporary)) = *item {
+                if *value == temporary {
+                    *value = original;
+                } else {
+                    *item = None;
+                }
+            }
+        }
+        let mut stored = active.clone();
+        restore(&mut self.language, &mut stored.language);
+        restore(&mut self.dark, &mut stored.dark_mode);
+        restore(&mut self.tray, &mut stored.menu_bar_resident);
+        restore(&mut self.scan, &mut stored.auto_scan_on_launch);
+        restore(&mut self.offline, &mut stored.offline_mode);
+        (stored, self)
+    }
+}
+
 impl GuiLaunchOptions {
     /// 将启动覆盖参数以纯内存方式应用到本次会话设置（不触发落盘）。
-    pub fn apply_to_settings(&self, settings: &mut AppSettings) {
+    pub(crate) fn apply_to_settings(&self, settings: &mut AppSettings) -> LaunchOverrides {
+        let mut overrides = LaunchOverrides::default();
         if let Some(lang) = self.language {
+            overrides.language = Some((settings.language, lang));
             settings.language = lang;
         }
         if let Some(dark) = self.dark_mode {
+            overrides.dark = Some((settings.dark_mode, dark));
             settings.dark_mode = dark;
         }
         if self.no_tray {
+            overrides.tray = Some((settings.menu_bar_resident, false));
             settings.menu_bar_resident = false;
         }
         if self.no_scan {
+            overrides.scan = Some((settings.auto_scan_on_launch, false));
+            overrides.offline = Some((settings.offline_mode, true));
             settings.auto_scan_on_launch = false;
             settings.offline_mode = true;
         }
+        overrides
     }
 
     pub fn effective_language(&self, saved: AppLanguage) -> AppLanguage {
@@ -234,6 +272,37 @@ mod tests {
         assert!(!settings.menu_bar_resident);
         assert!(!settings.auto_scan_on_launch);
         assert!(settings.offline_mode);
+    }
+
+    #[test]
+    fn saving_unrelated_changes_does_not_write_launch_flags() {
+        let opts = GuiLaunchOptions {
+            language: Some(AppLanguage::En),
+            dark_mode: Some(false),
+            no_tray: true,
+            no_scan: true,
+            ..Default::default()
+        };
+        let mut active = AppSettings::default();
+        let scope = opts.apply_to_settings(&mut active);
+        active.notify_on_new_updates = false;
+        let (stored, remaining) = scope.for_save(&active);
+        assert_eq!(
+            stored,
+            AppSettings {
+                notify_on_new_updates: false,
+                ..AppSettings::default()
+            }
+        );
+        assert!(active.offline_mode && !active.auto_scan_on_launch);
+        active.language = AppLanguage::ZhHans;
+        let (changed, committed) = remaining.for_save(&active);
+        assert_eq!(changed.language, AppLanguage::ZhHans);
+        active.language = AppLanguage::En;
+        assert_eq!(committed.for_save(&active).0.language, AppLanguage::En);
+        // 上一次保存失败时继续使用未提交的原作用域。
+        assert_eq!(remaining.for_save(&active).0.language, AppLanguage::System);
+        assert_eq!(LaunchOverrides::default().for_save(&active).0, active);
     }
 
     #[test]

@@ -1,9 +1,7 @@
 //! 运行态进程家族信号控制、带启动时间戳防 PID 复用的持久化全局冻结注册表及端口地址格式化。
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use crate::icon::verified_cache_base_dir;
@@ -31,51 +29,16 @@ fn frozen_journal_path() -> Option<PathBuf> {
     verified_cache_base_dir().map(|d| d.join("frozen_pids.tsv"))
 }
 
-fn persist_frozen_registry(reg: &HashMap<u32, u64>) {
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
-    let Some(path) = frozen_journal_path() else {
-        return;
-    };
-    if reg.is_empty() {
-        let _ = std::fs::remove_file(&path);
-        return;
-    }
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    for _ in 0..8 {
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = parent.join(format!(".frozen_pids_{}_{}.tmp", std::process::id(), seq));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(target_os = "macos")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600).custom_flags(0x0100); // O_NOFOLLOW
-        }
-        let Ok(mut f) = opts.open(&tmp) else {
-            continue;
-        };
-        let mut ok = true;
-        for (&pid, &st) in reg {
-            if st > 0 && writeln!(f, "{}\t{}", pid, st).is_err() {
-                ok = false;
-                break;
-            }
-        }
-        if ok && f.sync_all().is_ok() {
-            if std::fs::rename(&tmp, &path).is_err() {
-                let _ = std::fs::remove_file(&tmp);
-            }
-        } else {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        break;
-    }
+fn persist_frozen_registry(reg: &HashMap<u32, u64>) -> bool {
+    frozen_journal_path().is_some_and(|path| journal::persist(&path, current_uid(), reg))
 }
 
 /// 启动时自动恢复上次因 `SIGKILL` / 崩溃异常退出遗留的本用户 `SSTOP` 冻结进程（严格核对 `start_tvsec`）。
 pub fn recover_stale_frozen_processes_on_startup() -> usize {
+    let registry = lock_frozen_registry();
+    if !registry.is_empty() {
+        return 0;
+    }
     let Some(path) = frozen_journal_path() else {
         return 0;
     };
@@ -144,23 +107,31 @@ pub fn freeze_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
         {
             continue;
         }
-        {
-            let mut reg = lock_frozen_registry();
-            reg.insert(m.pid, m.start_tvsec);
-            persist_frozen_registry(&reg);
-        }
-        match send_signal_checked(m.pid, Some(m.start_tvsec), SIG_STOP, &m.exe_path, &m.name) {
-            Ok(()) => count += 1,
-            Err(e) => {
-                {
-                    let mut reg = lock_frozen_registry();
-                    reg.remove(&m.pid);
-                    persist_frozen_registry(&reg);
-                }
-                if first_err.is_none() {
-                    first_err = Some(e);
-                }
+        // 写入恢复记录后才能冻结，持有注册表锁直至信号返回，避免退出清理抢先移除。
+        let mut reg = lock_frozen_registry();
+        let previous = reg.insert(m.pid, m.start_tvsec);
+        let saved = persist_frozen_registry(&reg);
+        let result = if saved {
+            send_signal_checked(m.pid, Some(m.start_tvsec), SIG_STOP, &m.exe_path, &m.name)
+        } else {
+            Err(crate::i18n::pick(
+                "无法保存恢复记录，已取消冻结",
+                "Could not save the recovery record. Freeze cancelled.",
+            )
+            .into())
+        };
+        if let Err(e) = result {
+            if let Some(old) = previous {
+                reg.insert(m.pid, old);
+            } else {
+                reg.remove(&m.pid);
             }
+            if saved {
+                persist_frozen_registry(&reg);
+            }
+            first_err.get_or_insert(e);
+        } else {
+            count += 1;
         }
     }
     if count > 0 {
@@ -184,11 +155,13 @@ pub fn thaw_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
         if m.start_tvsec == 0 {
             continue;
         }
+        let mut reg = lock_frozen_registry();
         match send_signal_checked(m.pid, Some(m.start_tvsec), SIG_CONT, &m.exe_path, &m.name) {
             Ok(()) => {
-                let mut reg = lock_frozen_registry();
-                reg.remove(&m.pid);
-                persist_frozen_registry(&reg);
+                if reg.get(&m.pid) == Some(&m.start_tvsec) {
+                    reg.remove(&m.pid);
+                    persist_frozen_registry(&reg);
+                }
                 count += 1;
             }
             Err(e) if first_err.is_none() => first_err = Some(e),
@@ -206,24 +179,15 @@ pub fn thaw_app_family(family: &AppFamilyUsage) -> Result<usize, String> {
 
 /// 在 AppCycle 退出前恢复所有本次会话曾冻结的进程（强制核对 `start_tvsec > 0` 防 PID 复用，锁中毒亦不放弃恢复）。
 pub fn thaw_all_frozen_processes() -> usize {
-    let entries: Vec<(u32, u64)> = {
-        let mut reg = lock_frozen_registry();
-        // 本次没有登记过冻结时，不能在退出时删除启动阶段保留的异常记录。
-        if reg.is_empty() {
-            return 0;
-        }
-        let list: Vec<(u32, u64)> = reg.drain().collect();
+    let mut reg = lock_frozen_registry();
+    let before = reg.len();
+    // 恢复成功后再清除记录，失败项保留给后续采样和重试。
+    reg.retain(|&pid, start| {
+        *start == 0 || send_signal_checked(pid, Some(*start), SIG_CONT, "", "").is_err()
+    });
+    let thawed = before - reg.len();
+    if thawed > 0 {
         persist_frozen_registry(&reg);
-        list
-    };
-    let mut thawed = 0usize;
-    for (pid, start_tvsec) in entries {
-        if start_tvsec == 0 {
-            continue;
-        }
-        if send_signal_checked(pid, Some(start_tvsec), SIG_CONT, "", "").is_ok() {
-            thawed += 1;
-        }
     }
     thawed
 }
@@ -383,8 +347,10 @@ pub fn force_kill_family(family: &AppFamilyUsage) -> Result<usize, String> {
         match send_signal_checked(m.pid, Some(m.start_tvsec), SIG_KILL, &m.exe_path, &m.name) {
             Ok(()) => {
                 let mut reg = lock_frozen_registry();
-                reg.remove(&m.pid);
-                persist_frozen_registry(&reg);
+                if reg.get(&m.pid) == Some(&m.start_tvsec) {
+                    reg.remove(&m.pid);
+                    persist_frozen_registry(&reg);
+                }
                 killed += 1;
             }
             Err(e) if first_err.is_none() => first_err = Some(e),
@@ -416,7 +382,8 @@ pub fn terminate_single_process(
     let res = send_signal_checked(pid, expected_start_tvsec, sig, exe_path, name);
     if res.is_ok() {
         let mut reg = lock_frozen_registry();
-        if reg.remove(&pid).is_some() {
+        if reg.contains_key(&pid) && reg.get(&pid).copied() == expected_start_tvsec {
+            reg.remove(&pid);
             persist_frozen_registry(&reg);
         }
     }

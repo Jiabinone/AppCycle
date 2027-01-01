@@ -287,8 +287,17 @@ impl SettingsFile {
     }
 
     pub fn save(&mut self, settings: &AppSettings) -> Result<PathBuf, String> {
-        let path = self.persist(settings)?;
-        settings.sync_offline_checks();
+        self.save_for_session(settings, settings)
+    }
+
+    /// 落盘成功后只同步窗口的联网策略，避免临时离线期间短暂启用网络。
+    pub fn save_for_session(
+        &mut self,
+        stored: &AppSettings,
+        active: &AppSettings,
+    ) -> Result<PathBuf, String> {
+        let path = self.persist(stored)?;
+        active.sync_offline_checks();
         Ok(path)
     }
 }

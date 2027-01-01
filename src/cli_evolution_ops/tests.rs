@@ -121,7 +121,13 @@ fn large_files_markdown_and_text_formatting_include_filtered_summary_and_duplica
     let zh = format_large_files_text_lines(&report, 100, Locale::ZhHans);
     let en = format_large_files_text_lines(&report, 100, Locale::En);
     assert!(zh.iter().any(|l| l.contains("精确重复副本：1 组")));
-    assert!(en.iter().any(|l| l.contains("Exact duplicates: 1 groups")));
+    assert!(en.iter().any(|l| l.contains("Exact duplicates: 1 group,")));
+    assert!(en[0].contains("2 files found"));
+    let mut single = report;
+    single.items.truncate(1);
+    single.duplicate_groups.clear();
+    single.total_bytes = sz;
+    assert!(format_large_files_text_lines(&single, 100, Locale::En)[0].contains("1 file found"));
 }
 
 #[test]

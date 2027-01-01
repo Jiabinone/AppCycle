@@ -150,7 +150,7 @@ impl AppCycleView {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.accent_text)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                let snapshot = this.settings.clone();
+                                let (snapshot, _) = this.launch_overrides.for_save(&this.settings);
                                 let prompt = export_prompt(current_locale());
                                 let default_name = format!(
                                     "AppCycle-Settings-{}.json",
@@ -294,13 +294,15 @@ impl AppCycleView {
     }
 
     pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
-        if let Err(err) = self.settings_file.save(&self.settings) {
+        let (stored, remaining) = self.launch_overrides.for_save(&self.settings);
+        if let Err(err) = self.settings_file.save_for_session(&stored, &self.settings) {
             self.set_toast(
                 crate::i18n::shell::toast_save_settings_failed(current_locale(), &err),
                 cx,
             );
             return false;
         }
+        self.launch_overrides = remaining;
         self.sync_tray_status(cx);
         cx.notify();
         true
@@ -333,16 +335,22 @@ impl AppCycleView {
     /// 导入和重置先核验并提交整个文件，失败时不切换语言、登录项或托盘。
     pub(crate) fn replace_preferences(
         &mut self,
-        mut next: AppSettings,
+        stored: AppSettings,
         cx: &mut Context<Self>,
     ) -> bool {
-        if let Err(err) = self.settings_file.save(&next) {
+        let mut next = stored.clone();
+        let overrides = cx
+            .try_global::<crate::launch_opts::GuiLaunchOptions>()
+            .map(|options| options.apply_to_settings(&mut next))
+            .unwrap_or_default();
+        if let Err(err) = self.settings_file.save_for_session(&stored, &next) {
             self.set_toast(
                 crate::i18n::shell::toast_save_settings_failed(current_locale(), &err),
                 cx,
             );
             return false;
         }
+        self.launch_overrides = overrides;
         let mut login_failed = false;
         if next.launch_at_login != self.settings.launch_at_login
             && set_login_autostart(next.launch_at_login).is_err()
@@ -402,9 +410,10 @@ impl AppCycleView {
             );
             return;
         }
-        if let Some(options) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
-            options.apply_to_settings(&mut loaded);
-        }
+        self.launch_overrides = cx
+            .try_global::<crate::launch_opts::GuiLaunchOptions>()
+            .map(|options| options.apply_to_settings(&mut loaded))
+            .unwrap_or_default();
         loaded.launch_at_login = is_login_autostart_enabled();
         loaded.sync_offline_checks();
         self.settings_file = file;

@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags, flock, open, openat, unlinkat};
+
+use crate::fs_utils::bounded;
 
 const LIMIT: u64 = 64 * 1024;
 
@@ -48,8 +51,7 @@ fn unchanged(before: &Metadata, now: &Metadata) -> bool {
         && before.ctime_nsec() == now.ctime_nsec()
 }
 
-/// 不跟随目录或文件链接，独占锁与读取句柄保持到本次恢复结束。
-fn open_private(path: &Path, uid: u32) -> Option<(File, File, Metadata)> {
+fn private_parent(path: &Path, uid: u32) -> Option<File> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let parent_fd = open(path.parent()?, flags | OFlags::DIRECTORY, Mode::empty()).ok()?;
     let dir = File::from(parent_fd);
@@ -57,17 +59,80 @@ fn open_private(path: &Path, uid: u32) -> Option<(File, File, Metadata)> {
     if parent.uid() != uid || parent.mode() & 0o022 != 0 {
         return None;
     }
+    Some(dir)
+}
+
+// 日志在写入时会被替换，不能仅锁旧文件。固定的锁文件随句柄释放，不删除重建。
+fn lock_journal(dir: &File, uid: u32) -> Option<File> {
+    let flags = OFlags::RDWR
+        | OFlags::CREATE
+        | OFlags::CLOEXEC
+        | OFlags::NOFOLLOW
+        | OFlags::NONBLOCK;
+    let mode = Mode::RUSR | Mode::WUSR;
+    let lock = File::from(openat(dir, ".frozen_pids.lock", flags, mode).ok()?);
+    let meta = lock.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != uid || meta.nlink() != 1 || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    flock(&lock, FlockOperation::NonBlockingLockExclusive).ok()?;
+    Some(lock)
+}
+
+pub(super) fn persist(path: &Path, uid: u32, records: &HashMap<u32, u64>) -> bool {
+    let Some(dir) = private_parent(path, uid) else {
+        return false;
+    };
+    let Some(_lock) = lock_journal(&dir, uid) else {
+        return false;
+    };
+    let Ok(before) = bounded::read(path, LIMIT) else {
+        return false;
+    };
+    if let Some(data) = before.as_deref() {
+        if !fs::symlink_metadata(path).is_ok_and(|meta| private_file(&meta, uid))
+            || std::str::from_utf8(data).ok().and_then(parse).is_none()
+        {
+            return false;
+        }
+        if records.is_empty() {
+            return bounded::remove_if_unchanged(path, data).is_ok();
+        }
+    } else if records.is_empty() {
+        return true;
+    }
+    let mut raw = String::new();
+    for (pid, start) in records {
+        if writeln!(raw, "{pid}\t{start}").is_err() || raw.len() as u64 > LIMIT {
+            return false;
+        }
+    }
+    parse(&raw).is_some()
+        && bounded::write_if_unchanged(path, before.as_deref(), raw.as_bytes(), LIMIT).is_ok()
+}
+
+fn open_private(dir: &File, path: &Path, uid: u32) -> Option<(File, Metadata)> {
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let before = fs::symlink_metadata(path).ok()?;
     if !private_file(&before, uid) {
         return None;
     }
-    let file = File::from(openat(&dir, path.file_name()?, flags, Mode::empty()).ok()?);
+    let file = File::from(openat(dir, path.file_name()?, flags, Mode::empty()).ok()?);
     flock(&file, FlockOperation::NonBlockingLockExclusive).ok()?;
-    unchanged(&before, &file.metadata().ok()?).then_some((dir, file, before))
+    unchanged(&before, &file.metadata().ok()?).then_some((file, before))
 }
 
 pub(super) fn consume(path: &Path, uid: u32, mut resume: impl FnMut(u32, u64) -> bool) -> usize {
-    let Some((dir, file, before)) = open_private(path, uid) else {
+    let Some(dir) = private_parent(path, uid) else {
+        return 0;
+    };
+    if !fs::symlink_metadata(path).is_ok_and(|m| private_file(&m, uid)) {
+        return 0;
+    }
+    let Some(_lock) = lock_journal(&dir, uid) else {
+        return 0;
+    };
+    let Some((file, before)) = open_private(&dir, path, uid) else {
         return 0;
     };
     let mut raw = String::with_capacity(before.len() as usize);
@@ -124,6 +189,28 @@ mod tests {
     fn write(path: &Path, text: &str) {
         fs::write(path, text).expect("journal");
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).expect("private");
+    }
+
+    #[test]
+    fn writers_and_recovery_share_one_lock_across_file_replacement() {
+        let (dir, path, uid) = fixture();
+        let records = HashMap::from([(42, 99)]);
+        assert!(persist(&path, uid, &records));
+        let count = consume(&path, uid, |_, _| {
+            assert!(!persist(&path, uid, &HashMap::new()));
+            assert!(!persist(&path, uid, &HashMap::from([(45, 102)])));
+            assert_eq!(fs::read_to_string(&path).expect("pinned"), "42\t99\n");
+            true
+        });
+        assert_eq!(count, 1);
+        assert!(!path.exists());
+        assert!(persist(&path, uid, &records));
+        assert!(persist(&path, uid, &HashMap::new()));
+        write(&path, "bad record");
+        assert!(!persist(&path, uid, &records));
+        assert!(!persist(&path, uid, &HashMap::new()));
+        assert_eq!(fs::read_to_string(&path).expect("kept"), "bad record");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
