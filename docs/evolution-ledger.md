@@ -32,7 +32,8 @@
     {"id":"rollback-metadata-binding-01","title":"将回滚记录绑定到所属快照目录","commit":"da5ba50f","review":"static-8-point-review"},
     {"id":"cli-rollback-list-01","title":"按应用查询回滚快照并导出版本清单","commit":"17349a8f","review":"static-8-point-review"},
     {"id":"large-files-filter-limit-01","title":"大文件按类型和陈旧天数筛选后再截断","commit":"b62b7d5f","review":"static-8-point-review"},
-    {"id":"rollback-confirm-targets-01","title":"批量清理只处理已确认的快照集合","commit":"d36aa158","review":"static-8-point-review","is_cleanup":true}
+    {"id":"rollback-confirm-targets-01","title":"批量清理只处理已确认的快照集合","commit":"d36aa158","review":"static-8-point-review","is_cleanup":true},
+    {"id":"clean-target-bytes-01","title":"清理预览按实际目标计算预计释放量","commit":"33bcc183","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -73,7 +74,7 @@
     {"round":8,"items":["rollback-metadata-binding-01","cli-rollback-list-01","large-files-filter-limit-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": ["rollback-confirm-targets-01"]
+  "pending_round_items": ["rollback-confirm-targets-01","clean-target-bytes-01"]
 }
 LEDGER_STATE_END -->
 
@@ -81,7 +82,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 8 | 25 | rollback-confirm-targets-01 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 8 | 26 | rollback-confirm-targets-01、clean-target-bytes-01 | 2 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -114,6 +115,7 @@ LEDGER_STATE_END -->
 | 23 | [`cli-rollback-list-01`](specs/cli-rollback-list.md) | 按应用查询回滚快照并导出版本清单 | `17349a8f` |
 | 24 | [`large-files-filter-limit-01`](specs/large-files-filter-limit.md) | 大文件按类型和陈旧天数筛选后再截断 | `b62b7d5f` |
 | 25 | [`rollback-confirm-targets-01`](specs/rollback-confirm-targets.md) | 批量清理只处理已确认的快照集合 | `d36aa158` |
+| 26 | [`clean-target-bytes-01`](specs/clean-target-bytes.md) | 清理预览按实际目标计算预计释放量 | `33bcc183` |
 
 ## CLOSING_CLEANUP_QUEUE
 
