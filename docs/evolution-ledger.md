@@ -62,20 +62,10 @@
   "ui_qa_batch_size": 10,
   "ui_qa_batches": [
     {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]},
-    {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]}
+    {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]},
+    {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]}
   ],
-  "ui_qa_deferred": [
-    {"id":"bulk-residual-owners-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"space-visible-selection-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"startup-bundle-path-01","nav":"--nav startup","reason":"awaiting_batch"},
-    {"id":"ports-batch-identity-01","nav":"--nav runtime","reason":"awaiting_batch"},
-    {"id":"default-import-session-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"inventory-export-preserve-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"brew-running-source-01","nav":"--nav updates","reason":"awaiting_batch"},
-    {"id":"migration-package-total-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"purge-fixed-targets-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"migration-import-session-01","nav":"--nav settings","reason":"awaiting_batch"}
-  ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
@@ -193,16 +183,6 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| bulk-residual-owners-01 | `--nav apps` | awaiting_batch |
-| space-visible-selection-01 | `--nav cleanup` | awaiting_batch |
-| startup-bundle-path-01 | `--nav startup` | awaiting_batch |
-| ports-batch-identity-01 | `--nav runtime` | awaiting_batch |
-| default-import-session-01 | `--nav settings` | awaiting_batch |
-| inventory-export-preserve-01 | `--nav apps` | awaiting_batch |
-| brew-running-source-01 | `--nav updates` | awaiting_batch |
-| migration-package-total-01 | `--nav settings` | awaiting_batch |
-| purge-fixed-targets-01 | `--nav cleanup` | awaiting_batch |
-| migration-import-session-01 | `--nav settings` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
@@ -247,6 +227,23 @@ LEDGER_STATE_END -->
 | `startup-label-recheck-01` | `startup` | 通过后台许可操作回调提交与临时 plist 不符的旧标签，界面提示刷新，配置内容保持原样。 |
 | `bulk-app-identity-01` | `apps` | 编号互换后确认仍列出原安装路径。替换 Bundle ID 后旧确认被拒，4 份模拟应用均在。 |
 | `history-write-preserve-01` | `history` | 损坏历史显示读取失败。新增记录保留在窗口并提示导出，磁盘原文不变，日志无样本内容。 |
+
+### 第 3 批 · 2027-01-01 · 10 项通过
+
+满 10 项即暂停新票。macOS 上用临时用户目录、离线参数和 1180 × 710 后台窗口验收 6 页，覆盖中文深色与英文浅色。正常调试包检查首屏，独立验收副本用 GPUI 点击、合成进程和应用、临时文件选择结果、固定文件名时间戳及延迟回调验证交互。按本地视觉标准逐图复核，保留 39 张截图，未外发评分。修复更新、端口、清理与导入问题后已复验，并从仓库重新打包复开，正常二进制不含验收目录标记。未执行实际卸载、清理、进程终止、升级、迁移安装或修改系统关联，未运行单元测试、Lint、格式化和项目检查。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `bulk-residual-owners-01` | `apps` | 两款样本共享 8 MB 缓存，确认框只计一次并显示全部关联应用卸载后才清理。取消后文件仍在。 |
+| `space-visible-selection-01` | `cleanup` | 64 项中全选可见的 60 项。切换到仅目录保留可见的 1 项，改筛选或移除方式撤销确认。返修后废纸篓与永久删除的文字、颜色分开。 |
+| `startup-bundle-path-01` | `startup` | InkAgent 的路径含 İİİİ、İ绘图.ApP 和嵌套助手，实机点击「应用」跳转到外层 İ绘图，名称与发布者一致。 |
+| `ports-batch-identity-01` | `runtime` | 5 条监听对应 2 个可操作进程。确认期间同数换进程后原确认消失。两种筛选各剩 1 个目标，未核实与受保护行不显示释放或强制终止。 |
+| `default-import-session-01` | `settings` | 预览 Paper Finch → Luma Studio 的 1 项变化后，重选损坏文件或取消均清除旧操作。中英文格式错误均高亮第 2 行第 30 列，未回显样本原文。 |
+| `inventory-export-preserve-01` | `apps` | 原包启动后，副本固定文件名时间戳。应用 CSV 分别保留 5 款与 1 款，启动项 Markdown 保留 4 项与 2 项，运行 JSON 两份都含 4 个进程。6 个文件均为 0600，第二次提示路径含 -2。 |
+| `brew-running-source-01` | `updates` | 英文浅色同名 Cask 与 Formula，仅前者显示运行中。修复后跳过一项，顶部从 2 降至 1，安全全选只选 Formula，离线状态禁用升级。 |
+| `migration-package-total-01` | `settings` | 导入显示 2 类工具链共 8 项。切到工具链总数溢出的档案时，中英文均提示超限，旧摘要与安装入口消失。 |
+| `purge-fixed-targets-01` | `cleanup` | 两处临时项目共 14 MB。打开弹窗后改变模拟移除方式，弹窗保留原方式，取消后文件仍在。移除最后自选目录提示恢复自动发现，复验三条路径共 18 MB。 |
+| `migration-import-session-01` | `settings` | 档案与 Brewfile 共用读取状态。人为延迟 5 秒后关闭重开，晚到结果没有回写。第三方条目未自动勾选，选择错误文件后待安装清单消失。 |
 
 ## 轮次验收日志
 
