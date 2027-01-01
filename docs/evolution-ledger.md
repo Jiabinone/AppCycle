@@ -13,25 +13,28 @@
     {"id":"updates-export-preserve-01","title":"同名更新清单保留每次导出","commit":"bdc35431","review":"static-8-point-review"},
     {"id":"scan-bundle-arch-01","title":"首屏按实际程序头识别应用架构","commit":"9ffe4242","review":"static-8-point-review"},
     {"id":"purge-source-activity-01","title":"项目清理识别未暂存的源码活动","commit":"80b986b1","review":"static-8-point-review"},
-    {"id":"cli-history-01","title":"终端按操作与释放空间查询历史","commit":"c485273d","review":"static-8-point-review"}
+    {"id":"cli-history-01","title":"终端按操作与释放空间查询历史","commit":"c485273d","review":"static-8-point-review"},
+    {"id":"rollback-inventory-guard-01","title":"应用清单不可用时保护回滚快照","commit":"1d4fbcee","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
     {"id":"scan-bundle-arch-01","nav":"--nav apps","reason":"static_only_mode"},
-    {"id":"purge-source-activity-01","nav":"--nav cleanup","reason":"static_only_mode"}
+    {"id":"purge-source-activity-01","nav":"--nav cleanup","reason":"static_only_mode"},
+    {"id":"rollback-inventory-guard-01","nav":"--nav history","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"},
-    {"id":"scan-bundle-arch-01","task":"瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。","priority":"高"}
+    {"id":"scan-bundle-arch-01","task":"瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。","priority":"高"},
+    {"id":"rollback-inventory-guard-01","task":"回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
     {"round":2,"items":["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": []
+  "pending_round_items": ["rollback-inventory-guard-01"]
 }
 LEDGER_STATE_END -->
 
@@ -39,7 +42,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 2 | 6 | 无 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 2 | 7 | rollback-inventory-guard-01 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -53,6 +56,7 @@ LEDGER_STATE_END -->
 | 4 | [`scan-bundle-arch-01`](specs/scan-bundle-arch.md) | 首屏按实际程序头识别应用架构 | `9ffe4242` |
 | 5 | [`purge-source-activity-01`](specs/purge-source-activity.md) | 项目清理识别未暂存的源码活动 | `80b986b1` |
 | 6 | [`cli-history-01`](specs/cli-history.md) | 终端按操作与释放空间查询历史 | `c485273d` |
+| 7 | [`rollback-inventory-guard-01`](specs/rollback-inventory-guard.md) | 应用清单不可用时保护回滚快照 | `1d4fbcee` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -62,6 +66,7 @@ LEDGER_STATE_END -->
 | doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
 | updates-export-preserve-01 | 将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。 | 高 |
 | scan-bundle-arch-01 | 瘦身预估完成前禁用确认，切换扫描快照后按应用路径复核预估及结果归属。 | 高 |
+| rollback-inventory-guard-01 | 回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。 | 高 |
 
 ## 已剥离黑名单
 
@@ -74,6 +79,7 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | scan-bundle-arch-01 | `--nav apps` | static_only_mode |
 | purge-source-activity-01 | `--nav cleanup` | static_only_mode |
+| rollback-inventory-guard-01 | `--nav history` | static_only_mode |
 
 ## 轮次验收日志
 
