@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{current_locale, pick_for};
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::badge;
 
 #[derive(Default)]
@@ -83,6 +83,30 @@ fn summarize_cached_health(entries: &[CustomSourceEntry]) -> Option<(usize, usiz
         }
     }
     (matched > 0).then_some((healthy, broken))
+}
+
+fn health_summary(
+    loc: Locale,
+    count: usize,
+    offline: bool,
+    results: Option<(usize, usize)>,
+) -> String {
+    let total = match loc {
+        Locale::ZhHans => format!("共 {count} 条"),
+        Locale::En if count == 1 => "1 source".to_string(),
+        Locale::En => format!("{count} sources"),
+    };
+    if offline && count > 0 {
+        let note = pick_for(loc, "离线时暂停检测", "Link checks paused offline");
+        format!("{total} · {note}")
+    } else if let Some((ok, bad)) = results {
+        match loc {
+            Locale::ZhHans => format!("{total} · {ok} 正常，{bad} 异常"),
+            Locale::En => format!("{total} · {ok} healthy, {bad} broken"),
+        }
+    } else {
+        total
+    }
 }
 
 impl AppCycleView {
@@ -187,7 +211,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn trigger_audit_custom_sources_health(&mut self, cx: &mut Context<Self>) {
-        if is_health_auditing() {
+        if self.settings.offline_mode || is_health_auditing() {
             return;
         }
         let entries = self
@@ -222,6 +246,11 @@ impl AppCycleView {
                     return;
                 }
                 HEALTH_AUDITING.with(|flag| flag.set(false));
+                if view.settings.offline_mode {
+                    clear_custom_health_cache();
+                    cx.notify();
+                    return;
+                }
 
                 let mut healthy = 0usize;
                 let mut broken = 0usize;
@@ -266,47 +295,18 @@ impl AppCycleView {
     ) -> impl IntoElement {
         let p = self.p();
         let loc = current_locale();
-        let auditing = is_health_auditing();
-        let disabled = auditing || entries.is_empty();
-
+        let offline = self.settings.offline_mode;
+        let auditing = !offline && is_health_auditing();
+        let disabled = offline || auditing || entries.is_empty();
         let status_text = if auditing {
-            pick_for(
-                loc,
-                "正在并发巡检下载链接可用性…",
-                "Checking link availability…",
-            )
-            .to_string()
-        } else if let Some((ok, bad)) = summarize_cached_health(entries) {
-            match loc {
-                appcycle_core::i18n::Locale::ZhHans => {
-                    format!(
-                        "共 {} 条 · 巡检结果：{} 正常，{} 异常",
-                        entries.len(),
-                        ok,
-                        bad
-                    )
-                }
-                appcycle_core::i18n::Locale::En => {
-                    format!(
-                        "{} sources · Audit: {} healthy, {} broken",
-                        entries.len(),
-                        ok,
-                        bad
-                    )
-                }
-            }
+            pick_for(loc, "正在检测下载链接…", "Checking links…").to_string()
         } else {
-            match loc {
-                appcycle_core::i18n::Locale::ZhHans => {
-                    format!("共 {} 条 · 可一键巡检所有下载链接存活状态", entries.len())
-                }
-                appcycle_core::i18n::Locale::En => {
-                    format!(
-                        "{} sources · Check all download links at once",
-                        entries.len()
-                    )
-                }
-            }
+            let results = if offline {
+                None
+            } else {
+                summarize_cached_health(entries)
+            };
+            health_summary(loc, entries.len(), offline, results)
         };
 
         div()
@@ -318,7 +318,7 @@ impl AppCycleView {
             .child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(p.text_subtle)
+                    .text_color(p.text_muted)
                     .child(status_text),
             )
             .child(
@@ -357,6 +357,9 @@ impl AppCycleView {
         idx: usize,
         entry: &CustomSourceEntry,
     ) -> Option<AnyElement> {
+        if self.settings.offline_mode {
+            return None;
+        }
         let health = cached_health_for_entry(idx, entry)?;
         let p = self.p();
         let loc = current_locale();
@@ -475,6 +478,17 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_summary_distinguishes_offline_from_broken_links() {
+        let offline = health_summary(Locale::En, 1, true, Some((0, 1)));
+        assert_eq!(offline, "1 source · Link checks paused offline");
+        assert!(health_summary(Locale::ZhHans, 1, true, None).contains("离线"));
+        assert_eq!(health_summary(Locale::En, 0, false, None), "0 sources");
+        assert_eq!(health_summary(Locale::En, 1, false, None), "1 source");
+        let checked = health_summary(Locale::En, 2, false, Some((1, 1)));
+        assert_eq!(checked, "2 sources · 1 healthy, 1 broken");
+    }
 
     fn mk_entry(name: &str, url: Option<&str>, cask: Option<&str>) -> CustomSourceEntry {
         CustomSourceEntry {
