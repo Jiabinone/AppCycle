@@ -1,10 +1,10 @@
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::project_purge::pick_directory_path;
+use appcycle_core::space_lens::batch_ops::visible_space_entries;
 use appcycle_core::space_lens::{
-    delete_space_entry, export_space_snapshot_markdown, filter_space_entries,
-    format_space_snapshot_markdown, parent_space_root, preset_space_roots, scan_space_directory,
-    space_breadcrumbs,
+    delete_space_entry, export_space_snapshot_markdown, format_space_snapshot_markdown,
+    parent_space_root, preset_space_roots, scan_space_directory, space_breadcrumbs,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -22,6 +22,63 @@ use crate::ui::{badge, card, progress_bar};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 use batch_bookmarks::{retain_existing_entries, sync_batch_root};
 use breakdown_ui::{current_space_filter, invalidate_top_files_cache, sync_top_files_root};
+
+fn batch_confirm_prompt(loc: Locale, use_trash: bool, count: usize, bytes: u64) -> String {
+    let size = format_size(bytes);
+    let noun = if count == 1 { "item" } else { "items" };
+    match (loc, use_trash) {
+        (Locale::ZhHans, true) => {
+            format!("确认将选中的 {count} 项（预计释放 {size}）移入废纸篓？")
+        }
+        (Locale::ZhHans, false) => {
+            format!("确认永久删除选中的 {count} 项（预计释放 {size}）？此操作不可撤销。")
+        }
+        (Locale::En, true) => format!("Move {count} selected {noun} ({size}) to Trash?"),
+        (Locale::En, false) => {
+            format!("Permanently delete {count} selected {noun} ({size})? This cannot be undone.")
+        }
+    }
+}
+
+fn batch_done_toast(
+    loc: Locale,
+    use_trash: bool,
+    deleted: usize,
+    reclaimed: u64,
+    failed: &[(String, String)],
+) -> String {
+    let size = format_size(reclaimed);
+    if failed.is_empty() {
+        return match (loc, use_trash) {
+            (Locale::ZhHans, true) => format!("已批量移入废纸篓 {deleted} 项（释放 {size}）"),
+            (Locale::ZhHans, false) => format!("已批量永久删除 {deleted} 项（释放 {size}）"),
+            (Locale::En, true) => {
+                let noun = if deleted == 1 { "item" } else { "items" };
+                format!("Moved {deleted} {noun} to Trash ({size} reclaimed)")
+            }
+            (Locale::En, false) => {
+                let noun = if deleted == 1 { "item" } else { "items" };
+                format!("Permanently deleted {deleted} {noun} ({size} reclaimed)")
+            }
+        };
+    }
+    let fail_count = failed.len();
+    let first_err = failed.first().map(|(_, e)| e.as_str()).unwrap_or_default();
+    if deleted == 0 {
+        return match loc {
+            Locale::ZhHans => format!("批量清理失败（{fail_count} 项）：{first_err}"),
+            Locale::En => format!("Batch cleanup failed ({fail_count}): {first_err}"),
+        };
+    }
+    match loc {
+        Locale::ZhHans => {
+            format!("已清理 {deleted} 项（释放 {size}），{fail_count} 项失败：{first_err}")
+        }
+        Locale::En => {
+            format!("Cleaned {deleted} items ({size} reclaimed), {fail_count} failed: {first_err}")
+        }
+    }
+}
 
 impl AppCycleView {
     pub(crate) fn trigger_space_scan(&mut self, root_path: String, cx: &mut Context<Self>) {
@@ -542,7 +599,7 @@ impl AppCycleView {
                                 .into_any_element(),
                         ]
                     } else if let Some(snap) = snapshot {
-                        let filtered = filter_space_entries(&snap.entries, current_space_filter());
+                        let filtered = visible_space_entries(&snap.entries, current_space_filter());
                         if filtered.is_empty() {
                             vec![
                                 card(p)
@@ -570,7 +627,6 @@ impl AppCycleView {
                         } else {
                             filtered
                                 .into_iter()
-                                .take(60)
                                 .enumerate()
                                 .map(|(i, e)| {
                                 let path_drill = e.path.clone();

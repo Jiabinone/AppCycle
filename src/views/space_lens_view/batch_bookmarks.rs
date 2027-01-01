@@ -1,13 +1,15 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use appcycle_core::HistoryKind;
 use appcycle_core::format_size;
 use appcycle_core::i18n::{Locale, pick_for};
+use appcycle_core::space_lens::batch_ops::{SpaceBatchRequest, visible_space_entries};
 use appcycle_core::space_lens::{
     SpaceBookmark, SpaceEntry, SpaceSnapshot, add_space_bookmark, delete_space_entries_batch,
-    filter_space_entries, load_space_bookmarks, normalize_space_bookmark_path,
-    plan_space_batch_delete, remove_space_bookmark, save_space_bookmarks,
+    load_space_bookmarks, normalize_space_bookmark_path, remove_space_bookmark,
+    save_space_bookmarks,
 };
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -20,14 +22,13 @@ use crate::theme::Palette;
 use crate::ui::{card, checkbox};
 
 use super::breakdown_ui::current_space_filter;
-
-const VISIBLE_ROW_LIMIT: usize = 60;
+use super::{batch_confirm_prompt, batch_done_toast};
 
 #[derive(Default)]
 struct SpaceBatchUiState {
     bound_root: Option<String>,
     selected_paths: HashSet<String>,
-    confirm_pending: bool,
+    pending: Option<Arc<SpaceBatchRequest>>,
     deleting: bool,
     bookmarks_loaded: bool,
     bookmarks: Vec<SpaceBookmark>,
@@ -54,7 +55,7 @@ fn sync_root_selection(st: &mut SpaceBatchUiState, root_path: &str) {
     if st.bound_root.as_deref() != Some(norm.as_str()) {
         st.bound_root = Some(norm);
         st.selected_paths.clear();
-        st.confirm_pending = false;
+        st.pending = None;
     }
 }
 
@@ -85,12 +86,13 @@ fn toggle_select_all_cleanable(entries: &[SpaceEntry], selected: &mut HashSet<St
 pub(super) fn sync_batch_root(root_path: &str) {
     with_state(|st| {
         sync_root_selection(st, root_path);
-        st.confirm_pending = false;
+        st.pending = None;
     });
 }
 
 pub(super) fn retain_existing_entries(entries: &[SpaceEntry]) {
-    let valid_cleanable: HashSet<&str> = entries
+    let visible = visible_space_entries(entries, current_space_filter());
+    let valid_cleanable: HashSet<&str> = visible
         .iter()
         .filter(|e| !e.protected)
         .map(|e| e.path.as_str())
@@ -98,9 +100,7 @@ pub(super) fn retain_existing_entries(entries: &[SpaceEntry]) {
     with_state(|st| {
         st.selected_paths
             .retain(|p| valid_cleanable.contains(p.as_str()));
-        if st.selected_paths.is_empty() {
-            st.confirm_pending = false;
-        }
+        st.pending = None;
     });
 }
 
@@ -111,63 +111,6 @@ fn batch_delete_btn_label(loc: Locale, use_trash: bool, count: usize, bytes: u64
         (Locale::ZhHans, false) => format!("批量永久删除 ({count} · {size})"),
         (Locale::En, true) => format!("Move {count} to Trash ({size})"),
         (Locale::En, false) => format!("Delete {count} Permanently ({size})"),
-    }
-}
-
-fn batch_confirm_prompt(loc: Locale, use_trash: bool, count: usize, bytes: u64) -> String {
-    let size = format_size(bytes);
-    let noun = if count == 1 { "item" } else { "items" };
-    match (loc, use_trash) {
-        (Locale::ZhHans, true) => {
-            format!("确认将选中的 {count} 项（预计释放 {size}）移入废纸篓？")
-        }
-        (Locale::ZhHans, false) => {
-            format!("确认永久删除选中的 {count} 项（预计释放 {size}）？此操作不可撤销。")
-        }
-        (Locale::En, true) => format!("Move {count} selected {noun} ({size}) to Trash?"),
-        (Locale::En, false) => {
-            format!("Permanently delete {count} selected {noun} ({size})? This cannot be undone.")
-        }
-    }
-}
-
-fn batch_done_toast(
-    loc: Locale,
-    use_trash: bool,
-    deleted: usize,
-    reclaimed: u64,
-    failed: &[(String, String)],
-) -> String {
-    let size = format_size(reclaimed);
-    if failed.is_empty() {
-        return match (loc, use_trash) {
-            (Locale::ZhHans, true) => format!("已批量移入废纸篓 {deleted} 项（释放 {size}）"),
-            (Locale::ZhHans, false) => format!("已批量永久删除 {deleted} 项（释放 {size}）"),
-            (Locale::En, true) => {
-                let noun = if deleted == 1 { "item" } else { "items" };
-                format!("Moved {deleted} {noun} to Trash ({size} reclaimed)")
-            }
-            (Locale::En, false) => {
-                let noun = if deleted == 1 { "item" } else { "items" };
-                format!("Permanently deleted {deleted} {noun} ({size} reclaimed)")
-            }
-        };
-    }
-    let fail_count = failed.len();
-    let first_err = failed.first().map(|(_, e)| e.as_str()).unwrap_or_default();
-    if deleted == 0 {
-        return match loc {
-            Locale::ZhHans => format!("批量清理失败（{fail_count} 项）：{first_err}"),
-            Locale::En => format!("Batch cleanup failed ({fail_count}): {first_err}"),
-        };
-    }
-    match loc {
-        Locale::ZhHans => {
-            format!("已清理 {deleted} 项（释放 {size}），{fail_count} 项失败：{first_err}")
-        }
-        Locale::En => {
-            format!("Cleaned {deleted} items ({size} reclaimed), {fail_count} failed: {first_err}")
-        }
     }
 }
 
@@ -372,7 +315,7 @@ impl AppCycleView {
                     if !st.selected_paths.remove(&path_key) {
                         st.selected_paths.insert(path_key.clone());
                     }
-                    st.confirm_pending = false;
+                    st.pending = None;
                 });
                 cx.notify();
             }))
@@ -380,30 +323,37 @@ impl AppCycleView {
             .into_any_element()
     }
 
-    pub(super) fn trigger_space_batch_delete(
+    fn trigger_space_batch_delete(
         &mut self,
-        targets: Vec<(String, u64)>,
-        use_trash: bool,
+        request: Arc<SpaceBatchRequest>,
         cx: &mut Context<Self>,
     ) {
         let Some(snapshot) = self.roadmap.space.current_snapshot() else {
             return;
         };
-        if targets.is_empty() || use_trash != self.settings.use_trash {
-            return;
-        }
+        let use_trash = self.settings.use_trash;
         let started = with_state(|st| {
             if st.deleting
-                || !st.confirm_pending
-                || plan_space_batch_delete(&snapshot.entries, &st.selected_paths).targets != targets
+                || request.plan.targets.is_empty()
+                || !st.pending.as_ref().is_some_and(|p| Arc::ptr_eq(p, &request))
             {
                 return false;
             }
+            st.pending = None;
+            let current = SpaceBatchRequest::new(
+                snapshot,
+                &st.selected_paths,
+                current_space_filter(),
+                use_trash,
+            );
+            if current != *request {
+                return false;
+            }
             st.deleting = true;
-            st.confirm_pending = false;
             true
         });
         if !started {
+            cx.notify();
             return;
         }
         cx.notify();
@@ -413,13 +363,13 @@ impl AppCycleView {
         cx.spawn(async move |this, cx| {
             let report = cx
                 .background_executor()
-                .spawn(async move { delete_space_entries_batch(&targets, use_trash) })
+                .spawn(async move { delete_space_entries_batch(&request.plan.targets, use_trash) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 with_state(|st| {
                     st.deleting = false;
                     if view.roadmap.space.request_id == request_id {
-                        st.confirm_pending = false;
+                        st.pending = None;
                         st.selected_paths.clear();
                     }
                 });
@@ -483,13 +433,11 @@ impl AppCycleView {
         snap: &SpaceSnapshot,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let visible: Vec<SpaceEntry> = filter_space_entries(&snap.entries, current_space_filter())
-            .into_iter()
-            .take(VISIBLE_ROW_LIMIT)
-            .collect();
+        let filter = current_space_filter();
+        let visible = visible_space_entries(&snap.entries, filter);
         let cleanable_count = visible.iter().filter(|e| !e.protected).count();
-        let (selected_snapshot, confirm_pending, deleting) =
-            with_state(|st| (st.selected_paths.clone(), st.confirm_pending, st.deleting));
+        let (selected_snapshot, deleting) =
+            with_state(|st| (st.selected_paths.clone(), st.deleting));
         if cleanable_count == 0 && !deleting {
             return None;
         }
@@ -497,8 +445,15 @@ impl AppCycleView {
         let loc = current_locale();
         let p = self.p();
         let use_trash = self.settings.use_trash;
-        let plan = plan_space_batch_delete(&snap.entries, &selected_snapshot);
-        let selected_count = plan.targets.len();
+        let request = SpaceBatchRequest::new(snap, &selected_snapshot, filter, use_trash);
+        let selected_count = request.plan.targets.len();
+        let selected_bytes = request.plan.total_bytes;
+        let pending = with_state(|st| {
+            if deleting || st.pending.as_deref() != Some(&request) {
+                st.pending = None;
+            }
+            st.pending.clone()
+        });
         let all_cleanable_selected = cleanable_count > 0
             && visible
                 .iter()
@@ -506,10 +461,9 @@ impl AppCycleView {
                 .all(|e| selected_snapshot.contains(&e.path));
 
         let visible_for_toggle = visible;
-        let targets_for_confirm = plan.targets.clone();
         let summary_text = match loc {
-            Locale::ZhHans => format!("可清理 {cleanable_count} 项 · 已选 {selected_count} 项"),
-            Locale::En => format!("{cleanable_count} cleanable · {selected_count} selected"),
+            Locale::ZhHans => format!("当前可清理 {cleanable_count} 项 · 已选 {selected_count} 项"),
+            Locale::En => format!("{cleanable_count} removable here · {selected_count} selected"),
         };
 
         Some(
@@ -564,14 +518,13 @@ impl AppCycleView {
                                         })
                                         .hover(|s| s.border_color(p.accent))
                                         .on_click(cx.listener(move |_, _, _, cx| {
-                                            let entries = visible_for_toggle.clone();
                                             with_state(|st| {
                                                 if !st.deleting {
                                                     toggle_select_all_cleanable(
-                                                        &entries,
+                                                        &visible_for_toggle,
                                                         &mut st.selected_paths,
                                                     );
-                                                    st.confirm_pending = false;
+                                                    st.pending = None;
                                                 }
                                             });
                                             cx.notify();
@@ -600,7 +553,7 @@ impl AppCycleView {
                                                 with_state(|st| {
                                                     if !st.deleting {
                                                         st.selected_paths.clear();
-                                                        st.confirm_pending = false;
+                                                        st.pending = None;
                                                     }
                                                 });
                                                 cx.notify();
@@ -637,10 +590,10 @@ impl AppCycleView {
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(p.danger)
-                                        .on_click(cx.listener(|_, _, _, cx| {
+                                        .on_click(cx.listener(move |_, _, _, cx| {
                                             with_state(|st| {
                                                 if !st.selected_paths.is_empty() && !st.deleting {
-                                                    st.confirm_pending = true;
+                                                    st.pending = Some(Arc::new(request.clone()));
                                                 }
                                             });
                                             cx.notify();
@@ -649,83 +602,80 @@ impl AppCycleView {
                                             loc,
                                             use_trash,
                                             selected_count,
-                                            plan.total_bytes,
+                                            selected_bytes,
                                         ))
                                 })),
                         ),
                 )
-                .children(
-                    (confirm_pending && !deleting && selected_count > 0).then(|| {
-                        div()
-                            .px(px(10.0))
-                            .py(px(8.0))
-                            .rounded(px(8.0))
-                            .bg(p.danger_soft)
-                            .border_1()
-                            .border_color(p.danger)
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.danger)
-                                    .child(batch_confirm_prompt(
-                                        loc,
-                                        use_trash,
-                                        selected_count,
-                                        plan.total_bytes,
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .id("btn-space-batch-cancel")
-                                            .cursor_pointer()
-                                            .px(px(9.0))
-                                            .py(px(4.0))
-                                            .rounded(px(6.0))
-                                            .bg(p.surface)
-                                            .border_1()
-                                            .border_color(p.border)
-                                            .text_size(px(11.0))
-                                            .text_color(p.text_muted)
-                                            .on_click(cx.listener(|_, _, _, cx| {
-                                                with_state(|st| st.confirm_pending = false);
-                                                cx.notify();
-                                            }))
-                                            .child(pick_for(loc, "取消", "Cancel")),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("btn-space-batch-confirm")
-                                            .cursor_pointer()
-                                            .px(px(10.0))
-                                            .py(px(4.0))
-                                            .rounded(px(6.0))
-                                            .bg(p.danger)
-                                            .text_size(px(11.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(0xffffff))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.trigger_space_batch_delete(
-                                                    targets_for_confirm.clone(),
-                                                    use_trash,
-                                                    cx,
-                                                );
-                                            }))
-                                            .child(pick_for(loc, "确认删除", "Confirm Delete")),
-                                    ),
-                            )
-                    }),
-                )
+                .children(pending.map(|confirmed| {
+                    div()
+                        .px(px(10.0))
+                        .py(px(8.0))
+                        .rounded(px(8.0))
+                        .bg(p.danger_soft)
+                        .border_1()
+                        .border_color(p.danger)
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.danger)
+                                .child(batch_confirm_prompt(
+                                    loc,
+                                    use_trash,
+                                    selected_count,
+                                    selected_bytes,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .id("btn-space-batch-cancel")
+                                        .cursor_pointer()
+                                        .px(px(9.0))
+                                        .py(px(4.0))
+                                        .rounded(px(6.0))
+                                        .bg(p.surface)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(11.0))
+                                        .text_color(p.text_muted)
+                                        .on_click(cx.listener(|_, _, _, cx| {
+                                            with_state(|st| st.pending = None);
+                                            cx.notify();
+                                        }))
+                                        .child(pick_for(loc, "取消", "Cancel")),
+                                )
+                                .child(
+                                    div()
+                                        .id("btn-space-batch-confirm")
+                                        .cursor_pointer()
+                                        .px(px(10.0))
+                                        .py(px(4.0))
+                                        .rounded(px(6.0))
+                                        .bg(p.danger)
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(0xffffff))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.trigger_space_batch_delete(
+                                                confirmed.clone(),
+                                                cx,
+                                            );
+                                        }))
+                                        .child(pick_for(loc, "确认删除", "Confirm Delete")),
+                                ),
+                        )
+                }))
                 .into_any_element(),
         )
     }
@@ -752,17 +702,27 @@ mod tests {
         let mut st = SpaceBatchUiState::default();
         sync_root_selection(&mut st, "~/Downloads");
         st.selected_paths.insert("~/Downloads/foo".into());
-        st.confirm_pending = true;
+        let snap = SpaceSnapshot {
+            root_path: "~/Downloads".into(),
+            entries: vec![mk_entry("foo", "~/Downloads/foo", false)],
+            ..Default::default()
+        };
+        st.pending = Some(Arc::new(SpaceBatchRequest::new(
+            &snap,
+            &st.selected_paths,
+            appcycle_core::space_lens::SpaceEntryFilter::All,
+            true,
+        )));
 
         // Same root (even with trailing slash) preserves selection
         sync_root_selection(&mut st, "~/Downloads/");
         assert_eq!(st.selected_paths.len(), 1);
-        assert!(st.confirm_pending);
+        assert!(st.pending.is_some());
 
         // Switching to another directory clears selection and pending confirm
         sync_root_selection(&mut st, "~/Documents");
         assert!(st.selected_paths.is_empty());
-        assert!(!st.confirm_pending);
+        assert!(st.pending.is_none());
     }
 
     #[test]

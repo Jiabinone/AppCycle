@@ -6,7 +6,12 @@ use serde::{Deserialize, Serialize};
 use crate::fs_utils::{expand_home, home_dir, shorten_home, write_file_atomic_nofollow};
 use crate::i18n::pick;
 
-use super::{SpaceEntry, delete_space_entry, is_space_protected_path};
+use super::{
+    SpaceEntry, SpaceEntryFilter, SpaceSnapshot, delete_space_entry, filter_space_entries,
+    is_space_protected_path,
+};
+
+const VISIBLE_ROW_LIMIT: usize = 60;
 
 pub const MAX_SPACE_BOOKMARKS: usize = 8;
 const MAX_BOOKMARKS_FILE_BYTES: u64 = 1024 * 1024;
@@ -16,6 +21,38 @@ pub struct SpaceBatchPlan {
     pub targets: Vec<(String, u64)>,
     pub skipped_protected: usize,
     pub total_bytes: u64,
+}
+
+/// 先筛选再截取，选择、确认和执行均以实际显示的条目为准。
+pub fn visible_space_entries(entries: &[SpaceEntry], filter: SpaceEntryFilter) -> Vec<SpaceEntry> {
+    let mut visible = filter_space_entries(entries, filter);
+    visible.truncate(VISIBLE_ROW_LIMIT);
+    visible
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceBatchRequest {
+    root: String,
+    filter: SpaceEntryFilter,
+    pub use_trash: bool,
+    pub plan: SpaceBatchPlan,
+}
+
+impl SpaceBatchRequest {
+    pub fn new(
+        snapshot: &SpaceSnapshot,
+        selected: &HashSet<String>,
+        filter: SpaceEntryFilter,
+        use_trash: bool,
+    ) -> Self {
+        let visible = visible_space_entries(&snapshot.entries, filter);
+        Self {
+            root: snapshot.root_path.clone(),
+            filter,
+            use_trash,
+            plan: plan_space_batch_delete(&visible, selected),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -257,6 +294,48 @@ mod tests {
             protected,
             color: 0x2563eb,
         }
+    }
+
+    #[test]
+    fn visible_batch_filters_before_cutoff_and_seals_the_confirmed_request() {
+        let mut entries = Vec::new();
+        for i in 0..60 {
+            entries.push(mk_entry("dir", &format!("~/Projects/{i}"), 100, false));
+        }
+        let mut file = mk_entry("a", "~/Projects/a.txt", 33, false);
+        file.is_dir = false;
+        entries.push(file.clone());
+        let mut other = file.clone();
+        other.path = "~/Projects/b.txt".into();
+        entries.push(other.clone());
+        let mut snap = SpaceSnapshot {
+            root_path: "~/Projects".into(),
+            entries,
+            ..Default::default()
+        };
+        let selected = HashSet::from(["~/Projects/0".into(), file.path.clone()]);
+        let all = SpaceBatchRequest::new(&snap, &selected, SpaceEntryFilter::All, true);
+        assert_eq!(all.plan.targets, vec![("~/Projects/0".to_string(), 100)]);
+        let files = SpaceBatchRequest::new(&snap, &selected, SpaceEntryFilter::FilesOnly, true);
+        assert_eq!(files.plan.targets, vec![(file.path.clone(), 33)]);
+        assert_eq!(files.plan.total_bytes, 33);
+        assert_ne!(all, files);
+        let only_file = HashSet::from([file.path.clone()]);
+        let ready = |filter, trash| SpaceBatchRequest::new(&snap, &only_file, filter, trash);
+        assert_eq!(files, ready(SpaceEntryFilter::FilesOnly, true));
+        assert_ne!(files, ready(SpaceEntryFilter::FilesOnly, false));
+        assert_ne!(
+            all,
+            SpaceBatchRequest::new(&snap, &selected, SpaceEntryFilter::DirsOnly, true)
+        );
+        let changed = HashSet::from([other.path]);
+        let replaced = SpaceBatchRequest::new(&snap, &changed, SpaceEntryFilter::FilesOnly, true);
+        assert_eq!(files.plan.total_bytes, replaced.plan.total_bytes);
+        assert_ne!(files, replaced);
+        snap.entries[60].protected = true;
+        let blocked = SpaceBatchRequest::new(&snap, &selected, SpaceEntryFilter::FilesOnly, true);
+        assert!(blocked.plan.targets.is_empty());
+        assert_eq!(blocked.plan.skipped_protected, 1);
     }
 
     #[test]

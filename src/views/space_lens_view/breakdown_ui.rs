@@ -262,10 +262,13 @@ impl AppCycleView {
                                         p.text_muted
                                     })
                                     .hover(|s| s.border_color(p.accent).text_color(p.text))
-                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         with_ui_state(|st| {
                                             st.filter = f;
                                         });
+                                        if let Some(snap) = this.roadmap.space.current_snapshot() {
+                                            super::retain_existing_entries(&snap.entries);
+                                        }
                                         cx.notify();
                                     }))
                                     .child(format!("{} ({})", f.label_for(loc), count))
