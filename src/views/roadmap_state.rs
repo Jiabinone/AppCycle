@@ -176,10 +176,53 @@ pub(crate) struct PurgeUiState {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SpaceLensUiState {
+    pub(crate) request_id: u64,
     pub(crate) loading: bool,
     pub(crate) current_root: String,
     pub(crate) snapshot: Option<SpaceSnapshot>,
     pub(crate) error: Option<String>,
+}
+
+impl SpaceLensUiState {
+    /// 窗口立即切换到新目录，旧任务退出后再启动最后一次请求。
+    pub(super) fn begin_scan(&mut self, root: String) -> Option<u64> {
+        let start = !self.loading;
+        self.request_id = self.request_id.wrapping_add(1);
+        self.current_root = root;
+        self.loading = true;
+        self.snapshot = None;
+        self.error = None;
+        start.then_some(self.request_id)
+    }
+
+    pub(super) fn finish_scan(
+        &mut self,
+        id: u64,
+        result: Result<SpaceSnapshot, String>,
+    ) -> bool {
+        self.loading = false;
+        if id != self.request_id {
+            return false;
+        }
+        match result {
+            Ok(snap) => {
+                self.current_root.clone_from(&snap.root_path);
+                self.snapshot = Some(snap);
+            }
+            Err(err) => self.error = Some(err),
+        }
+        true
+    }
+
+    pub(super) fn current_snapshot(&self) -> Option<&SpaceSnapshot> {
+        self.snapshot.as_ref().filter(|s| {
+            !self.loading && self.error.is_none() && self.current_root == s.root_path
+        })
+    }
+
+    pub(super) fn may_refresh_after_delete(&self, root: &str) -> bool {
+        !root.is_empty() && self.current_root == root
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -478,6 +521,11 @@ impl PendingRoadmapConfirm {
                 Some(Self::PurgeClean { count: n, total_bytes: size })
                     if count == n && total_bytes == size
             ),
+            Self::SpaceDelete { path, size_bytes } => matches!(
+                pending,
+                Some(Self::SpaceDelete { path: current, size_bytes: size })
+                    if path == current && size_bytes == size
+            ),
             _ => true,
         }
     }
@@ -569,6 +617,49 @@ impl RoadmapUiState {
         self.apfs_snapshots.scanned_once = false;
         self.doctor.report = None;
         self.doctor.scanned_once = false;
+    }
+}
+
+#[cfg(test)]
+mod space_scan_tests {
+    use super::*;
+
+    fn snapshot(root: &str) -> SpaceSnapshot {
+        SpaceSnapshot {
+            root_path: root.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn directory_changes_hide_reports_and_discard_late_errors_and_successes() {
+        let mut state = SpaceLensUiState::default();
+        let first = state.begin_scan("~/Old".into()).expect("initial");
+        assert!(state.finish_scan(first, Ok(snapshot("~/Old"))));
+        assert!(state.current_snapshot().is_some());
+        let a = state.begin_scan("~/A".into()).expect("a");
+        assert!(state.current_snapshot().is_none());
+        assert!(state.begin_scan("~/B".into()).is_none());
+        assert!(state.begin_scan("~/A".into()).is_none());
+        assert!(!state.finish_scan(a, Ok(snapshot("~/A"))));
+        assert!(state.current_snapshot().is_none());
+        let newer = state.begin_scan("~/A".into()).expect("again");
+        assert!(state.begin_scan("~/C/".into()).is_none());
+        assert!(!state.finish_scan(newer, Err("old error".into())));
+        assert!(state.error.is_none());
+        assert_eq!(state.current_root, "~/C/");
+        let last = state.begin_scan("~/C/".into()).expect("last");
+        assert!(state.finish_scan(last, Ok(snapshot("~/C"))));
+        assert_eq!(state.current_root, "~/C");
+        assert!(state.current_snapshot().is_some());
+        assert!(!state.may_refresh_after_delete("~/A"));
+        assert!(state.may_refresh_after_delete("~/C"));
+        let refresh = state.begin_scan("~/C".into()).expect("refresh");
+        assert!(state.snapshot.is_none());
+        assert!(state.finish_scan(refresh, Err("denied".into())));
+        assert!(state.current_snapshot().is_none());
+        assert_eq!(state.error.as_deref(), Some("denied"));
+        assert!(!state.loading);
     }
 }
 

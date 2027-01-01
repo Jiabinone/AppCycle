@@ -19,7 +19,7 @@ use crate::i18n::{cleanup as i18n, current_locale};
 use crate::theme::Palette;
 use crate::ui::{card, checkbox};
 
-use super::breakdown_ui::{current_space_filter, invalidate_top_files_cache};
+use super::breakdown_ui::current_space_filter;
 
 const VISIBLE_ROW_LIMIT: usize = 60;
 
@@ -83,7 +83,10 @@ fn toggle_select_all_cleanable(entries: &[SpaceEntry], selected: &mut HashSet<St
 }
 
 pub(super) fn sync_batch_root(root_path: &str) {
-    with_state(|st| sync_root_selection(st, root_path));
+    with_state(|st| {
+        sync_root_selection(st, root_path);
+        st.confirm_pending = false;
+    });
 }
 
 pub(super) fn retain_existing_entries(entries: &[SpaceEntry]) {
@@ -383,24 +386,30 @@ impl AppCycleView {
         use_trash: bool,
         cx: &mut Context<Self>,
     ) {
-        if targets.is_empty() {
+        let Some(snapshot) = self.roadmap.space.current_snapshot() else {
+            return;
+        };
+        if targets.is_empty() || use_trash != self.settings.use_trash {
             return;
         }
-        let already_deleting = with_state(|st| {
-            if st.deleting {
-                true
-            } else {
-                st.deleting = true;
-                st.confirm_pending = false;
-                false
+        let started = with_state(|st| {
+            if st.deleting
+                || !st.confirm_pending
+                || plan_space_batch_delete(&snapshot.entries, &st.selected_paths).targets != targets
+            {
+                return false;
             }
+            st.deleting = true;
+            st.confirm_pending = false;
+            true
         });
-        if already_deleting {
+        if !started {
             return;
         }
         cx.notify();
 
-        let cur_root = self.roadmap.space.current_root.clone();
+        let cur_root = snapshot.root_path.clone();
+        let request_id = self.roadmap.space.request_id;
         cx.spawn(async move |this, cx| {
             let report = cx
                 .background_executor()
@@ -409,8 +418,10 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| {
                 with_state(|st| {
                     st.deleting = false;
-                    st.confirm_pending = false;
-                    st.selected_paths.clear();
+                    if view.roadmap.space.request_id == request_id {
+                        st.confirm_pending = false;
+                        st.selected_paths.clear();
+                    }
                 });
 
                 let loc = current_locale();
@@ -455,12 +466,10 @@ impl AppCycleView {
                     cx,
                 );
 
-                if report.deleted_count > 0 && !cur_root.is_empty() {
-                    let was_top_expanded = invalidate_top_files_cache();
-                    view.trigger_space_scan(cur_root.clone(), cx);
-                    if was_top_expanded {
-                        view.trigger_scan_space_top_files(cur_root, cx);
-                    }
+                if report.deleted_count > 0
+                    && view.roadmap.space.may_refresh_after_delete(&cur_root)
+                {
+                    view.trigger_space_scan(cur_root, cx);
                 } else {
                     cx.notify();
                 }

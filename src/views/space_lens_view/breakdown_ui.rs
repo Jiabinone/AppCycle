@@ -25,8 +25,35 @@ struct SpaceLensExtraUiState {
     filter: SpaceEntryFilter,
     top_root: Option<String>,
     top_expanded: bool,
+    top_request_id: u64,
     top_loading: bool,
     top_result: Option<Result<Vec<SpaceTopFile>, String>>,
+}
+
+impl SpaceLensExtraUiState {
+    fn invalidate_top_files(&mut self) {
+        self.top_request_id = self.top_request_id.wrapping_add(1);
+        self.top_loading = false;
+        self.top_result = None;
+    }
+
+    fn begin_top_scan(&mut self, root: &str) -> Option<u64> {
+        if self.top_root.as_deref() == Some(root) && self.top_loading {
+            return None;
+        }
+        self.invalidate_top_files();
+        self.top_root = Some(root.to_string());
+        self.top_expanded = true;
+        self.top_loading = true;
+        Some(self.top_request_id)
+    }
+
+    fn finish_top_scan(&mut self, id: u64, result: Result<Vec<SpaceTopFile>, String>) {
+        if self.top_request_id == id && self.top_loading {
+            self.top_loading = false;
+            self.top_result = Some(result);
+        }
+    }
 }
 
 static SPACE_EXTRA_UI_STATE: OnceLock<Mutex<SpaceLensExtraUiState>> = OnceLock::new();
@@ -56,15 +83,14 @@ pub(super) fn sync_top_files_root(root_path: &str) {
         if st.top_root.as_deref() != Some(root_path) {
             st.top_root = Some(root_path.to_string());
             st.top_expanded = false;
-            st.top_loading = false;
-            st.top_result = None;
+            st.invalidate_top_files();
         }
     });
 }
 
 pub(super) fn invalidate_top_files_cache() -> bool {
     with_ui_state(|st| {
-        st.top_result = None;
+        st.invalidate_top_files();
         st.top_expanded
     })
 }
@@ -104,38 +130,23 @@ impl AppCycleView {
         root_path: String,
         cx: &mut Context<Self>,
     ) {
-        if root_path.trim().is_empty() {
+        if self.roadmap.space.current_snapshot().is_none()
+            || self.roadmap.space.current_root != root_path
+        {
             return;
         }
-        let already_loading = with_ui_state(|st| {
-            if st.top_root.as_deref() == Some(root_path.as_str()) && st.top_loading {
-                return true;
-            }
-            st.top_root = Some(root_path.clone());
-            st.top_expanded = true;
-            st.top_loading = true;
-            st.top_result = None;
-            false
-        });
-        if already_loading {
+        let Some(request_id) = with_ui_state(|st| st.begin_top_scan(&root_path)) else {
             return;
-        }
+        };
         cx.notify();
 
-        let req_root = root_path;
         cx.spawn(async move |this, cx| {
-            let scan_target = req_root.clone();
             let res = cx
                 .background_executor()
-                .spawn(async move { scan_dir_top_files(&scan_target, TOP_FILES_LIMIT) })
+                .spawn(async move { scan_dir_top_files(&root_path, TOP_FILES_LIMIT) })
                 .await;
-            with_ui_state(|st| {
-                if st.top_root.as_deref() == Some(req_root.as_str()) {
-                    st.top_loading = false;
-                    st.top_result = Some(res);
-                }
-            });
             let _ = this.update(cx, |_, cx| {
+                with_ui_state(|st| st.finish_top_scan(request_id, res));
                 cx.notify();
             });
         })
@@ -147,8 +158,7 @@ impl AppCycleView {
             if st.top_root.as_deref() != Some(root_path.as_str()) {
                 st.top_root = Some(root_path.clone());
                 st.top_expanded = true;
-                st.top_loading = false;
-                st.top_result = None;
+                st.invalidate_top_files();
                 return true;
             }
             if st.top_expanded {
@@ -641,6 +651,20 @@ fn render_breakdown_section(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_top_file_requests_cannot_replace_a_reopened_drawer() {
+        let mut state = SpaceLensExtraUiState::default();
+        let first = state.begin_top_scan("~/A").expect("first");
+        assert!(state.begin_top_scan("~/A").is_none());
+        state.invalidate_top_files();
+        let latest = state.begin_top_scan("~/A").expect("second");
+        state.finish_top_scan(first, Err("old error".into()));
+        assert!(state.top_loading && state.top_result.is_none());
+        state.finish_top_scan(latest, Ok(Vec::new()));
+        assert!(!state.top_loading);
+        assert!(matches!(state.top_result, Some(Ok(_))));
+    }
 
     #[test]
     fn sync_top_files_root_resets_cached_drawer_when_root_changes() {

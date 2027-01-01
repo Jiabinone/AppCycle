@@ -25,15 +25,23 @@ use breakdown_ui::{current_space_filter, invalidate_top_files_cache, sync_top_fi
 
 impl AppCycleView {
     pub(crate) fn trigger_space_scan(&mut self, root_path: String, cx: &mut Context<Self>) {
-        if self.roadmap.space.loading {
+        if root_path.trim().is_empty() {
             return;
         }
         sync_top_files_root(&root_path);
+        let refresh_top = invalidate_top_files_cache();
         sync_batch_root(&root_path);
-        self.roadmap.space.loading = true;
-        self.roadmap.space.current_root = root_path.clone();
-        self.roadmap.space.error = None;
+        if matches!(
+            self.roadmap.pending_confirm,
+            Some(PendingRoadmapConfirm::SpaceDelete { .. })
+        ) {
+            self.roadmap.pending_confirm = None;
+        }
+        let request = self.roadmap.space.begin_scan(root_path.clone());
         cx.notify();
+        let Some(id) = request else {
+            return;
+        };
 
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -41,18 +49,19 @@ impl AppCycleView {
                 .spawn(async move { scan_space_directory(&root_path) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                view.roadmap.space.loading = false;
-                match res {
-                    Ok(snap) => {
-                        sync_top_files_root(&snap.root_path);
-                        sync_batch_root(&snap.root_path);
-                        retain_existing_entries(&snap.entries);
-                        view.roadmap.space.current_root = snap.root_path.clone();
-                        view.roadmap.space.snapshot = Some(snap);
+                if !view.roadmap.space.finish_scan(id, res) {
+                    view.trigger_space_scan(view.roadmap.space.current_root.clone(), cx);
+                    return;
+                }
+                if let Some(snap) = view.roadmap.space.current_snapshot() {
+                    sync_top_files_root(&snap.root_path);
+                    sync_batch_root(&snap.root_path);
+                    retain_existing_entries(&snap.entries);
+                    if refresh_top {
+                        view.trigger_scan_space_top_files(snap.root_path.clone(), cx);
                     }
-                    Err(e) => {
-                        view.roadmap.space.error = Some(e);
-                    }
+                } else {
+                    retain_existing_entries(&[]);
                 }
                 cx.notify();
             });
@@ -66,6 +75,9 @@ impl AppCycleView {
         size_bytes: u64,
         cx: &mut Context<Self>,
     ) {
+        if self.roadmap.space.current_snapshot().is_none() {
+            return;
+        }
         let use_trash = self.settings.use_trash;
         let cur_root = self.roadmap.space.current_root.clone();
         cx.spawn(async move |this, cx| {
@@ -91,12 +103,8 @@ impl AppCycleView {
                         i18n::space_toast_deleted(loc, use_trash, &target_path, &size_str),
                         cx,
                     );
-                    if !cur_root.is_empty() {
-                        let was_top_expanded = invalidate_top_files_cache();
-                        view.trigger_space_scan(cur_root.clone(), cx);
-                        if was_top_expanded {
-                            view.trigger_scan_space_top_files(cur_root, cx);
-                        }
+                    if view.roadmap.space.may_refresh_after_delete(&cur_root) {
+                        view.trigger_space_scan(cur_root, cx);
                     }
                 }
                 Err(e) => view.set_toast(e, cx),
@@ -106,9 +114,6 @@ impl AppCycleView {
     }
 
     pub(crate) fn pick_space_root_action(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.space.loading {
-            return;
-        }
         let prompt = pick_for(
             current_locale(),
             "选择要透视分析的目录",
@@ -131,7 +136,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn copy_space_markdown_action(&mut self, cx: &mut Context<Self>) {
-        let Some(snap) = self.roadmap.space.snapshot.as_ref() else {
+        let Some(snap) = self.roadmap.space.current_snapshot() else {
             return;
         };
         let loc = current_locale();
@@ -156,7 +161,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn export_space_markdown_action(&mut self, cx: &mut Context<Self>) {
-        let Some(snap) = self.roadmap.space.snapshot.clone() else {
+        let Some(snap) = self.roadmap.space.current_snapshot().cloned() else {
             return;
         };
         let loc = current_locale();
@@ -204,10 +209,11 @@ impl AppCycleView {
         };
         let parent_root = parent_space_root(&cur_root);
         let cur_finder = cur_root.clone();
-        let has_snapshot = st.snapshot.is_some();
+        let snapshot = st.current_snapshot();
+        let has_snapshot = snapshot.is_some();
         let crumbs = space_breadcrumbs(&cur_root);
 
-        let treemap_blocks = st.snapshot.as_ref().map(|snap| {
+        let treemap_blocks = snapshot.map(|snap| {
             let top: Vec<_> = snap.entries.iter().take(8).cloned().collect();
             let top_sum: f32 = top.iter().map(|e| e.ratio.max(0.05)).sum::<f32>().max(0.01);
             div().flex().flex_col().gap(px(8.0)).child(
@@ -467,7 +473,7 @@ impl AppCycleView {
                                                     .child(name),
                                             )
                                     }))
-                                    .children(st.snapshot.as_ref().map(|snap| {
+                                    .children(snapshot.map(|snap| {
                                         div()
                                             .ml(px(8.0))
                                             .text_size(px(11.0))
@@ -504,18 +510,8 @@ impl AppCycleView {
                     )
                     .children(treemap_blocks),
             )
-            .children(
-                st.snapshot
-                    .as_ref()
-                    .filter(|_| !st.loading && st.error.is_none())
-                    .map(|snap| self.render_space_breakdown_and_toolbar(snap, cx)),
-            )
-            .children(
-                st.snapshot
-                    .as_ref()
-                    .filter(|_| !st.loading && st.error.is_none())
-                    .and_then(|snap| self.render_space_batch_bar(snap, cx)),
-            )
+            .children(snapshot.map(|snap| self.render_space_breakdown_and_toolbar(snap, cx)))
+            .children(snapshot.and_then(|snap| self.render_space_batch_bar(snap, cx)))
             .child(
                 div()
                     .id("space-list-scroll")
@@ -545,7 +541,7 @@ impl AppCycleView {
                                 .child(div().text_size(px(12.0)).text_color(p.danger).child(err.clone()))
                                 .into_any_element(),
                         ]
-                    } else if let Some(ref snap) = st.snapshot {
+                    } else if let Some(snap) = snapshot {
                         let filtered = filter_space_entries(&snap.entries, current_space_filter());
                         if filtered.is_empty() {
                             vec![
