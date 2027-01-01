@@ -42,7 +42,8 @@
     {"id":"sleep-blocker-names-01","title":"保留带括号的休眠阻止进程","commit":"00eccebf","review":"static-8-point-review"},
     {"id":"large-duplicates-scope-01","title":"重复文件勾选和释放量遵守当前筛选","commit":"4cbfb8e8","review":"static-8-point-review"},
     {"id":"cli-audit-risk-01","title":"终端审计支持按风险级别设置退出状态","commit":"e595f98c","review":"static-8-point-review"},
-    {"id":"space-latest-root-01","title":"空间透视只显示最后请求的目录","commit":"bd3e0042","review":"static-8-point-review"}
+    {"id":"space-latest-root-01","title":"空间透视只显示最后请求的目录","commit":"bd3e0042","review":"static-8-point-review"},
+    {"id":"snapshot-cache-safe-01","title":"保护桌面启动快照的读写","commit":"38cca1ea","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -55,7 +56,8 @@
     {"id":"purge-scan-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"sleep-blocker-names-01","nav":"--nav runtime","reason":"awaiting_batch"},
     {"id":"large-duplicates-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"space-latest-root-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"space-latest-root-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"snapshot-cache-safe-01","nav":"--nav apps","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -86,7 +88,7 @@
     {"round":11,"items":["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": ["cli-audit-risk-01","space-latest-root-01"]
+  "pending_round_items": ["cli-audit-risk-01","space-latest-root-01","snapshot-cache-safe-01"]
 }
 LEDGER_STATE_END -->
 
@@ -94,7 +96,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 11 | 35 | cli-audit-risk-01、space-latest-root-01 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 11 | 36 | cli-audit-risk-01、space-latest-root-01、snapshot-cache-safe-01 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -137,6 +139,7 @@ LEDGER_STATE_END -->
 | 33 | [`large-duplicates-scope-01`](specs/large-duplicates-scope.md) | 重复文件勾选和释放量遵守当前筛选 | `4cbfb8e8` |
 | 34 | [`cli-audit-risk-01`](specs/cli-audit-risk.md) | 终端审计支持按风险级别设置退出状态 | `e595f98c` |
 | 35 | [`space-latest-root-01`](specs/space-latest-root.md) | 空间透视只显示最后请求的目录 | `bd3e0042` |
+| 36 | [`snapshot-cache-safe-01`](specs/snapshot-cache-safe.md) | 保护桌面启动快照的读写 | `38cca1ea` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -171,6 +174,7 @@ LEDGER_STATE_END -->
 | sleep-blocker-names-01 | `--nav runtime` | awaiting_batch |
 | large-duplicates-scope-01 | `--nav cleanup` | awaiting_batch |
 | space-latest-root-01 | `--nav cleanup` | awaiting_batch |
+| snapshot-cache-safe-01 | `--nav apps` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
