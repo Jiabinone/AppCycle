@@ -455,6 +455,15 @@ pub struct UpdateItem {
 }
 
 impl UpdateItem {
+    /// 更新行直接标明包类型，避免同名同版本的 Cask 与 Formula 无法区分。
+    pub fn source_label_for(&self, locale: Locale) -> &'static str {
+        match self.source {
+            UpdateSource::Homebrew if self.is_cask => "Homebrew Cask",
+            UpdateSource::Homebrew => "Homebrew Formula",
+            source => source.label_for(locale),
+        }
+    }
+
     /// 组装自动更新完整性校验规格。
     pub fn verify_spec(&self) -> crate::update_verify::UpdateVerifySpec {
         crate::update_verify::UpdateVerifySpec {

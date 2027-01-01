@@ -431,6 +431,13 @@ mod tests {
         formula.is_cask = false;
         assert_eq!(cask.stable_key(), "Homebrew:cask:demo");
         assert_eq!(formula.stable_key(), "Homebrew:formula:demo");
+        for loc in [Locale::ZhHans, Locale::En] {
+            assert_eq!(cask.source_label_for(loc), "Homebrew Cask");
+            assert_eq!(formula.source_label_for(loc), "Homebrew Formula");
+            let mut other = cask.clone();
+            other.source = UpdateSource::Toolchain;
+            assert_eq!(other.source_label_for(loc), other.source.label_for(loc));
+        }
         let items = [cask, formula];
         let keys = collect_safe_selectable_keys(&items, &[], false);
         assert_eq!(keys.len(), 2);

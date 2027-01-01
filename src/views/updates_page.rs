@@ -477,21 +477,25 @@ impl AppCycleView {
                                         div()
                                             .flex()
                                             .flex_col()
+                                            .min_w(px(0.0))
                                             .gap(px(4.0))
                                             .child(
                                                 div()
                                                     .flex()
+                                                    .flex_wrap()
                                                     .items_center()
                                                     .gap(px(8.0))
                                                     .child(
                                                         div()
+                                                            .min_w(px(0.0))
+                                                            .truncate()
                                                             .text_size(px(14.0))
                                                             .font_weight(FontWeight::MEDIUM)
                                                             .text_color(p.text)
                                                             .child(item.name.clone()),
                                                     )
                                                     .child(badge(
-                                                        item.source.label(),
+                                                        item.source_label_for(loc),
                                                         p.accent_soft,
                                                         p.accent_text,
                                                     ))
