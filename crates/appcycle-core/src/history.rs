@@ -13,6 +13,7 @@ use crate::models::{HistoryEntry, HistoryKind, format_size};
 pub mod query;
 
 const MAX_HISTORY_ENTRIES: usize = 200;
+const MAX_HISTORY_READ_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HistorySummary {
@@ -41,6 +42,77 @@ pub fn load_history() -> Vec<HistoryEntry> {
         return Vec::new();
     };
     load_history_from_path(&path)
+}
+
+/// 只读审计入口。区分尚无历史文件与读取失败。
+pub fn load_history_checked() -> Result<Vec<HistoryEntry>, String> {
+    let path = history_path().ok_or_else(|| i18n_core::err_no_home_dir(current_locale()))?;
+    read_history_checked(&path)
+}
+
+fn history_read_error(error: impl std::fmt::Display) -> String {
+    crate::i18n_err::err_colon("读取操作历史失败", "Failed to read activity history", error)
+}
+
+fn read_history_checked(path: &Path) -> Result<Vec<HistoryEntry>, String> {
+    use std::io::Read;
+
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
+    use rustix::io::Errno;
+
+    let loc = current_locale();
+    let unsafe_file = pick_for(
+        loc,
+        "操作历史必须是 8 MiB 以内的普通文件",
+        "Activity history must be a regular file of at most 8 MiB",
+    );
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(unsafe_file.into());
+    };
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let dir = match open(parent, flags | OFlags::DIRECTORY, Mode::empty()) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT) => return Ok(Vec::new()),
+        Err(e) => return Err(history_read_error(e)),
+    };
+    let info = match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(info) => info,
+        Err(Errno::NOENT) => return Ok(Vec::new()),
+        Err(e) => return Err(history_read_error(e)),
+    };
+    if !FileType::from_raw_mode(info.st_mode).is_file() {
+        return Err(unsafe_file.into());
+    }
+    let fd = openat(&dir, name, flags, Mode::empty()).map_err(history_read_error)?;
+    let file = std::fs::File::from(fd);
+    let meta = file.metadata().map_err(history_read_error)?;
+    if !meta.is_file() || meta.len() > MAX_HISTORY_READ_BYTES {
+        return Err(unsafe_file.into());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_HISTORY_READ_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(history_read_error)?;
+    if bytes.len() as u64 > MAX_HISTORY_READ_BYTES {
+        return Err(unsafe_file.into());
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|e| i18n_core::fmt1(loc, "操作历史格式无效：", "Invalid activity history: ", e))
+}
+
+/// 历史按最新优先存储。命令行精确区分安装和配置，限量只作用于匹配结果。
+pub fn query_history(
+    entries: Vec<HistoryEntry>,
+    kind: Option<HistoryKind>,
+    reclaimed_only: bool,
+    limit: usize,
+) -> Vec<HistoryEntry> {
+    entries
+        .into_iter()
+        .filter(|entry| kind.is_none_or(|value| value == entry.kind))
+        .filter(|entry| !reclaimed_only || query::has_reclaimed_space(entry))
+        .take(limit)
+        .collect()
 }
 
 pub fn save_history_to_path(path: &Path, entries: &[HistoryEntry]) -> Result<(), String> {
@@ -299,6 +371,47 @@ mod tests {
         ));
         let _ = std::fs::create_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn checked_history_distinguishes_absence_from_unsafe_or_corrupt_input() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let dir = temp_test_dir("checked");
+        let path = dir.join("history.json");
+        assert!(read_history_checked(&path).expect("missing").is_empty());
+        let entry = sample_entry(HistoryKind::Clean, "Logs", "Done", "Today", Some("-2 MB"));
+        save_history_to_path(&path, &[entry]).expect("save");
+        let loaded = read_history_checked(&path).expect("read");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].title, "Logs");
+        let link = dir.join("history-link.json");
+        symlink(&path, &link).expect("link");
+        assert!(read_history_checked(&link).is_err());
+        assert!(read_history_checked(&dir).is_err());
+        fs::write(&path, "{").expect("corrupt");
+        assert!(read_history_checked(&path).is_err());
+        fs::File::create(&path)
+            .expect("create")
+            .set_len(MAX_HISTORY_READ_BYTES + 1)
+            .expect("resize");
+        assert!(read_history_checked(&path).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_query_limits_after_exact_kind_and_positive_reclamation() {
+        let entries = vec![
+            sample_entry(HistoryKind::Install, "App", "", "Today", Some("-2 MB")),
+            sample_entry(HistoryKind::Config, "Zero", "", "Today", Some("-0 B")),
+            sample_entry(HistoryKind::Config, "New", "", "Today", Some("-1 MB")),
+            sample_entry(HistoryKind::Config, "Old", "", "Yesterday", Some("-3 MB")),
+        ];
+        let filtered = query_history(entries, Some(HistoryKind::Config), true, 1);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].title, "New");
+        assert!(query_history(filtered, Some(HistoryKind::Clean), false, 1).is_empty());
     }
 
     #[test]

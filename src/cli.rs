@@ -25,6 +25,8 @@ mod cli_brew;
 mod cli_clean;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
+#[path = "cli_history.rs"]
+mod cli_history;
 #[path = "cli_purge.rs"]
 mod cli_purge;
 #[path = "cli_slim.rs"]
@@ -489,6 +491,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         "audit" => Some(crate::cli_evolution::run_cli_audit(rest, as_json)),
         "clean" => Some(cli_clean::run_cli_clean(rest, as_json)),
         "doctor" => Some(cli_doctor::run_cli_doctor(rest, as_json)),
+        "history" => Some(cli_history::run_cli_history(rest)),
         "slim" => Some(cli_slim::run_cli_slim(rest, as_json)),
         "startup" => Some(cli_startup::run_cli_startup(rest, as_json)),
         "toolchain" => Some(cli_toolchain::run_cli_toolchain(rest, as_json)),
@@ -584,6 +587,7 @@ mod tests {
             "appcycle trend",
             "appcycle audit",
             "appcycle doctor",
+            "appcycle history",
             "appcycle clean",
             "appcycle slim",
             "appcycle startup",
@@ -593,6 +597,7 @@ mod tests {
             assert!(en.contains(cmd), "en help missing {}", cmd);
         }
         for flag in [
+            "--reclaimed",
             "--source <all|homebrew|appstore|sparkle|toolchain>",
             "--include-ignored",
             "--skip-running",

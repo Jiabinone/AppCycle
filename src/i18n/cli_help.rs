@@ -25,6 +25,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
   appcycle space [PATH] [--json]     分析指定目录真实物理空间占比（默认 ~）
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
+  appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
+                                     按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
   appcycle defaults [--json]         查看常用文件类型与协议默认打开方式
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
   appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
@@ -75,6 +77,8 @@ Usage:
   appcycle extensions [--json]       List system extensions, app plugins, and browser extensions
   appcycle space [PATH] [--json]     Analyze physical disk usage for a directory (default: ~)
   appcycle rollbacks [--json]        List all APFS pre-update snapshots
+  appcycle history [--kind <install|update|uninstall|clean|config>] [--reclaimed] [--limit N] [--json | --markdown]
+                                     Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
   appcycle defaults [--json]         Show default handlers for common file types and URL schemes
   appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
   appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
