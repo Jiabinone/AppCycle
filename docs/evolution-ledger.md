@@ -27,7 +27,8 @@
     {"id":"home-path-boundary-01","title":"主目录缩写和展开遵守路径边界","commit":"da9c453f","review":"static-8-point-review"},
     {"id":"brew-update-identity-01","title":"分离同名 Cask 和 Formula 的更新状态","commit":"7dc94a71","review":"static-8-point-review"},
     {"id":"migration-roundtrip-01","title":"导出换机档案前核对总大小和默认应用方案","commit":"156bba7d","review":"static-8-point-review"},
-    {"id":"startup-unicode-title-01","title":"启动项保留多语言服务名","commit":"6f2b9941","review":"static-8-point-review"}
+    {"id":"startup-unicode-title-01","title":"启动项保留多语言服务名","commit":"6f2b9941","review":"static-8-point-review"},
+    {"id":"discover-cask-dedupe-01","title":"装机队列按实际 Cask 去重","commit":"9bedddc5","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -41,7 +42,8 @@
     {"id":"home-path-boundary-01","nav":"--nav cleanup","reason":"static_only_mode"},
     {"id":"brew-update-identity-01","nav":"--nav updates","reason":"static_only_mode"},
     {"id":"migration-roundtrip-01","nav":"--nav settings","reason":"static_only_mode"},
-    {"id":"startup-unicode-title-01","nav":"--nav startup","reason":"static_only_mode"}
+    {"id":"startup-unicode-title-01","nav":"--nav startup","reason":"static_only_mode"},
+    {"id":"discover-cask-dedupe-01","nav":"--nav discover","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -64,7 +66,7 @@
     {"round":6,"items":["cli-extensions-query-01","home-path-boundary-01","brew-update-identity-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": ["migration-roundtrip-01","startup-unicode-title-01"]
+  "pending_round_items": ["migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01"]
 }
 LEDGER_STATE_END -->
 
@@ -72,7 +74,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 6 | 20 | migration-roundtrip-01、startup-unicode-title-01 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 6 | 21 | migration-roundtrip-01、startup-unicode-title-01、discover-cask-dedupe-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -100,6 +102,7 @@ LEDGER_STATE_END -->
 | 18 | [`brew-update-identity-01`](specs/brew-update-identity.md) | 分离同名 Cask 和 Formula 的更新状态 | `7dc94a71` |
 | 19 | [`migration-roundtrip-01`](specs/migration-roundtrip.md) | 导出换机档案前核对总大小和默认应用方案 | `156bba7d` |
 | 20 | [`startup-unicode-title-01`](specs/startup-unicode-title.md) | 启动项保留多语言服务名 | `6f2b9941` |
+| 21 | [`discover-cask-dedupe-01`](specs/discover-cask-dedupe.md) | 装机队列按实际 Cask 去重 | `9bedddc5` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -136,6 +139,7 @@ LEDGER_STATE_END -->
 | brew-update-identity-01 | `--nav updates` | static_only_mode |
 | migration-roundtrip-01 | `--nav settings` | static_only_mode |
 | startup-unicode-title-01 | `--nav startup` | static_only_mode |
+| discover-cask-dedupe-01 | `--nav discover` | static_only_mode |
 
 ## 轮次验收日志
 
