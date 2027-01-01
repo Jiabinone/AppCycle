@@ -262,7 +262,7 @@ fn scan_matching_roots(
     let mut scanned_files = 0usize;
     let mut truncated = false;
     let mut seen_paths = HashSet::<PathBuf>::new();
-    let mut items = Vec::<LargeFileItem>::new();
+    let mut scanned = Vec::new();
 
     for root in roots {
         if visited >= MAX_VISITED_ENTRIES {
@@ -325,44 +325,47 @@ fn scan_matching_roots(
             if !query.matches_metadata(kind, age_days) {
                 continue;
             }
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.to_string_lossy().to_string());
+            // 操作入口以字符串保存路径，不能把有损转换后的名字当成另一个真实文件。
+            let Some(abs_path) = path.to_str() else {
+                continue;
+            };
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(abs_path);
 
-            items.push(LargeFileItem {
+            let item = LargeFileItem {
                 id: 0,
-                name,
+                name: name.to_owned(),
                 path: shorten_home(path),
-                abs_path: path.to_string_lossy().to_string(),
+                abs_path: abs_path.to_owned(),
                 kind,
                 size_bytes,
                 age_days,
                 age_label,
                 selected: false,
-            });
+            };
+            scanned.push((item, duplicates::FileIdentity::from(&meta)));
         }
     }
 
-    items.sort_by(|a, b| {
+    scanned.sort_by(|(a, _), (b, _)| {
         b.size_bytes
             .cmp(&a.size_bytes)
             .then_with(|| b.age_days.cmp(&a.age_days))
             .then_with(|| a.abs_path.cmp(&b.abs_path))
     });
 
-    if items.len() > effective_limit {
+    if scanned.len() > effective_limit {
         truncated = true;
-        items.truncate(effective_limit);
+        scanned.truncate(effective_limit);
     }
 
+    let (mut items, identities): (Vec<_>, Vec<_>) = scanned.into_iter().unzip();
     let mut total_bytes = 0u64;
     for (idx, item) in items.iter_mut().enumerate() {
         item.id = idx + 1;
         total_bytes = total_bytes.saturating_add(item.size_bytes);
     }
 
-    let duplicate_groups = duplicates::detect_duplicate_large_files(&items);
+    let duplicate_groups = duplicates::detect_scanned_duplicates(items.iter().zip(identities));
 
     LargeFilesReport {
         roots: report_roots,

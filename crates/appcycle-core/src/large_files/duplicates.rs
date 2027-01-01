@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use crate::fs_utils::{escape_markdown_cell, shorten_home};
 use crate::i18n::{Locale, pick_for};
 use crate::large_files::{LargeFileItem, LargeFilesReport};
+
+mod identity;
+pub(super) use identity::FileIdentity;
 
 const SAMPLE_CHUNK_BYTES: usize = 64 * 1024;
 const COMPARE_CHUNK_BYTES: usize = 64 * 1024;
@@ -31,8 +31,7 @@ pub struct DuplicateFileGroup {
 #[derive(Clone, Debug)]
 struct Candidate<'a> {
     item: &'a LargeFileItem,
-    logical_len: u64,
-    modified_ns: u128,
+    identity: FileIdentity,
 }
 
 fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
@@ -43,19 +42,6 @@ fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn read_chunk(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
-    let mut filled = 0usize;
-    while filled < buf.len() {
-        match file.read(&mut buf[filled..]) {
-            Ok(0) => break,
-            Ok(n) => filled += n,
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(filled)
-}
-
 fn read_at_offset(
     file: &mut File,
     offset: u64,
@@ -63,33 +49,34 @@ fn read_at_offset(
     hash: &mut u64,
 ) -> std::io::Result<()> {
     file.seek(SeekFrom::Start(offset))?;
-    let n = read_chunk(file, buf)?;
-    *hash = fnv1a_update(*hash, &buf[..n]);
+    file.read_exact(buf)?;
+    *hash = fnv1a_update(*hash, buf);
     Ok(())
 }
 
 /// 对文件计算「长度 + 首/中/尾 64 KiB」FNV-1a 快速采样指纹；小文件直接读全文。
-fn compute_sample_fingerprint(path: &Path, logical_len: u64) -> std::io::Result<u64> {
-    let mut file = File::open(path)?;
+fn compute_sample_fingerprint(path: &Path, identity: &FileIdentity) -> std::io::Result<u64> {
+    let mut file = identity.open(path)?;
+    let logical_len = identity.len;
     let mut hash = fnv1a_update(FNV1A_OFFSET_BASIS, &logical_len.to_le_bytes());
     let mut buf = vec![0u8; SAMPLE_CHUNK_BYTES];
 
     if logical_len <= (SAMPLE_CHUNK_BYTES as u64).saturating_mul(3) {
-        loop {
-            let n = read_chunk(&mut file, &mut buf)?;
-            if n == 0 {
-                break;
-            }
+        let mut remaining = logical_len;
+        while remaining > 0 {
+            let n = remaining.min(SAMPLE_CHUNK_BYTES as u64) as usize;
+            file.read_exact(&mut buf[..n])?;
             hash = fnv1a_update(hash, &buf[..n]);
+            remaining -= n as u64;
         }
-        return Ok(hash);
+    } else {
+        let mid = (logical_len - SAMPLE_CHUNK_BYTES as u64) / 2;
+        let tail = logical_len - SAMPLE_CHUNK_BYTES as u64;
+        for offset in [0, mid, tail] {
+            read_at_offset(&mut file, offset, &mut buf, &mut hash)?;
+        }
     }
-
-    read_at_offset(&mut file, 0, &mut buf, &mut hash)?;
-    let mid_offset = (logical_len / 2).saturating_sub((SAMPLE_CHUNK_BYTES / 2) as u64);
-    read_at_offset(&mut file, mid_offset, &mut buf, &mut hash)?;
-    let tail_offset = logical_len.saturating_sub(SAMPLE_CHUNK_BYTES as u64);
-    read_at_offset(&mut file, tail_offset, &mut buf, &mut hash)?;
+    identity.verify(path, &file)?;
     Ok(hash)
 }
 
@@ -97,40 +84,40 @@ fn compute_sample_fingerprint(path: &Path, logical_len: u64) -> std::io::Result<
 pub fn files_byte_equal(a: &Path, b: &Path) -> std::io::Result<bool> {
     let meta_a = std::fs::symlink_metadata(a)?;
     let meta_b = std::fs::symlink_metadata(b)?;
-    if meta_a.file_type().is_symlink()
-        || meta_b.file_type().is_symlink()
-        || !meta_a.is_file()
-        || !meta_b.is_file()
-    {
+    if !meta_a.is_file() || !meta_b.is_file() {
         return Ok(false);
     }
-    if meta_a.len() != meta_b.len() {
-        return Ok(false);
-    }
-
-    let mut file_a = File::open(a)?;
-    let mut file_b = File::open(b)?;
-    let mut buf_a = vec![0u8; COMPARE_CHUNK_BYTES];
-    let mut buf_b = vec![0u8; COMPARE_CHUNK_BYTES];
-
-    loop {
-        let n_a = read_chunk(&mut file_a, &mut buf_a)?;
-        let n_b = read_chunk(&mut file_b, &mut buf_b)?;
-        if n_a != n_b || buf_a[..n_a] != buf_b[..n_b] {
-            return Ok(false);
-        }
-        if n_a == 0 {
-            return Ok(true);
-        }
-    }
+    let left = FileIdentity::from(&meta_a);
+    let right = FileIdentity::from(&meta_b);
+    compare_files(a, &left, b, &right)
 }
 
-fn modified_nanos(meta: &std::fs::Metadata) -> u128 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
+fn compare_files(
+    a: &Path,
+    left: &FileIdentity,
+    b: &Path,
+    right: &FileIdentity,
+) -> std::io::Result<bool> {
+    if left.len != right.len {
+        return Ok(false);
+    }
+    let mut file_a = left.open(a)?;
+    let mut file_b = right.open(b)?;
+    let mut buf_a = vec![0u8; COMPARE_CHUNK_BYTES];
+    let mut buf_b = vec![0u8; COMPARE_CHUNK_BYTES];
+    let mut remaining = left.len;
+    while remaining > 0 {
+        let n = remaining.min(COMPARE_CHUNK_BYTES as u64) as usize;
+        file_a.read_exact(&mut buf_a[..n])?;
+        file_b.read_exact(&mut buf_b[..n])?;
+        if buf_a[..n] != buf_b[..n] {
+            return Ok(false);
+        }
+        remaining -= n as u64;
+    }
+    left.verify(a, &file_a)?;
+    right.verify(b, &file_b)?;
+    Ok(true)
 }
 
 fn cluster_exact_duplicates<'a>(candidates: Vec<Candidate<'a>>) -> Vec<Vec<Candidate<'a>>> {
@@ -139,8 +126,10 @@ fn cluster_exact_duplicates<'a>(candidates: Vec<Candidate<'a>>) -> Vec<Vec<Candi
         let cand_path = Path::new(&cand.item.abs_path);
         let mut matched_idx = None;
         for (idx, cluster) in clusters.iter().enumerate() {
-            let rep_path = Path::new(&cluster[0].item.abs_path);
-            if matches!(files_byte_equal(cand_path, rep_path), Ok(true)) {
+            let rep = &cluster[0];
+            let rep_path = Path::new(&rep.item.abs_path);
+            let equal = compare_files(cand_path, &cand.identity, rep_path, &rep.identity);
+            if matches!(equal, Ok(true)) {
                 matched_idx = Some(idx);
                 break;
             }
@@ -158,12 +147,15 @@ fn cluster_exact_duplicates<'a>(candidates: Vec<Candidate<'a>>) -> Vec<Vec<Candi
 }
 
 fn build_group_from_cluster(mut cluster: Vec<Candidate<'_>>) -> Option<DuplicateFileGroup> {
+    // 其他候选还在比对时，先前已通过核对的文件也可能被替换。
+    cluster.retain(|c| c.identity.matches_path(Path::new(&c.item.abs_path)));
     if cluster.len() < 2 {
         return None;
     }
     cluster.sort_by(|a, b| {
-        b.modified_ns
-            .cmp(&a.modified_ns)
+        b.identity
+            .modified
+            .cmp(&a.identity.modified)
             .then_with(|| a.item.abs_path.cmp(&b.item.abs_path))
     });
 
@@ -190,71 +182,45 @@ fn build_group_from_cluster(mut cluster: Vec<Candidate<'_>>) -> Option<Duplicate
 /// 1) 物理体积分桶 + 逻辑长度校验 + 排除多链接文件并按 Unix `(dev, ino)` 去重；
 /// 2) 首/中/尾 64 KiB FNV-1a 采样快筛 + 64 KiB 逐块精确字节比对。
 pub fn detect_duplicate_large_files(items: &[LargeFileItem]) -> Vec<DuplicateFileGroup> {
-    let mut size_buckets: HashMap<u64, Vec<&LargeFileItem>> = HashMap::new();
-    for item in items {
-        if item.size_bytes > 0 {
-            size_buckets.entry(item.size_bytes).or_default().push(item);
+    detect_scanned_duplicates(items.iter().filter_map(|item| {
+        let meta = std::fs::symlink_metadata(&item.abs_path).ok()?;
+        meta.is_file().then(|| (item, FileIdentity::from(&meta)))
+    }))
+}
+
+pub(super) fn detect_scanned_duplicates<'a>(
+    items: impl Iterator<Item = (&'a LargeFileItem, FileIdentity)>,
+) -> Vec<DuplicateFileGroup> {
+    let mut buckets: HashMap<_, Vec<Candidate<'a>>> = HashMap::new();
+    for (item, identity) in items {
+        // 外部硬链接仍会占用空间，原始文件和别名均不纳入建议清单。
+        if item.size_bytes > 0 && identity.len > 0 && identity.links == 1 {
+            buckets
+                .entry((item.size_bytes, identity.len))
+                .or_default()
+                .push(Candidate { item, identity });
         }
     }
 
-    let mut groups: Vec<DuplicateFileGroup> = Vec::new();
-    for (_size, bucket) in size_buckets {
-        if bucket.len() < 2 {
+    let mut groups = Vec::new();
+    for mut candidates in buckets.into_values().filter(|v| v.len() >= 2) {
+        candidates.sort_by(|a, b| a.item.abs_path.cmp(&b.item.abs_path));
+        let mut seen = HashSet::new();
+        candidates.retain(|c| seen.insert(c.identity.object));
+        if candidates.len() < 2 {
             continue;
         }
-
-        let mut sorted_bucket = bucket;
-        sorted_bucket.sort_by(|a, b| a.abs_path.cmp(&b.abs_path));
-
-        #[cfg(unix)]
-        let mut seen_inodes: HashSet<(u64, u64)> = HashSet::new();
-        let mut len_buckets: HashMap<u64, Vec<Candidate<'_>>> = HashMap::new();
-
-        for item in sorted_bucket {
-            let path = Path::new(&item.abs_path);
-            let Ok(meta) = std::fs::symlink_metadata(path) else {
-                continue;
-            };
-            if meta.file_type().is_symlink() || !meta.is_file() {
-                continue;
+        let mut samples: HashMap<u64, Vec<_>> = HashMap::new();
+        for cand in candidates {
+            let path = Path::new(&cand.item.abs_path);
+            if let Ok(fp) = compute_sample_fingerprint(path, &cand.identity) {
+                samples.entry(fp).or_default().push(cand);
             }
-            let logical_len = meta.len();
-            if logical_len == 0 {
-                continue;
-            }
-            // 其他链接可能在扫描范围之外。仅移除命中的路径不会释放该文件的磁盘块。
-            #[cfg(unix)]
-            if meta.nlink() != 1 || !seen_inodes.insert((meta.dev(), meta.ino())) {
-                continue;
-            }
-            len_buckets.entry(logical_len).or_default().push(Candidate {
-                item,
-                logical_len,
-                modified_ns: modified_nanos(&meta),
-            });
         }
-
-        for (_logical_len, candidates) in len_buckets {
-            if candidates.len() < 2 {
-                continue;
-            }
-
-            let mut sample_buckets: HashMap<u64, Vec<Candidate<'_>>> = HashMap::new();
-            for cand in candidates {
-                let path = Path::new(&cand.item.abs_path);
-                if let Ok(fp) = compute_sample_fingerprint(path, cand.logical_len) {
-                    sample_buckets.entry(fp).or_default().push(cand);
-                }
-            }
-
-            for (_fp, sample_group) in sample_buckets {
-                if sample_group.len() < 2 {
-                    continue;
-                }
-                for cluster in cluster_exact_duplicates(sample_group) {
-                    if let Some(group) = build_group_from_cluster(cluster) {
-                        groups.push(group);
-                    }
+        for sample in samples.into_values().filter(|v| v.len() >= 2) {
+            for cluster in cluster_exact_duplicates(sample) {
+                if let Some(group) = build_group_from_cluster(cluster) {
+                    groups.push(group);
                 }
             }
         }
@@ -421,7 +387,7 @@ mod tests {
     use std::fs::{self, OpenOptions};
     use std::io::Write;
     use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     fn make_temp_dir(prefix: &str) -> PathBuf {
         crate::update_verify::create_secure_temp_dir(prefix).expect("create temp dir")
@@ -458,6 +424,23 @@ mod tests {
             age_label: "1d".into(),
             selected: false,
         }
+    }
+
+    #[test]
+    fn same_name_and_length_do_not_reuse_an_earlier_scan_identity() {
+        let root = make_temp_dir("dup-refresh");
+        let a = root.join("a.bin");
+        let b = root.join("b.bin");
+        let new = root.join("new.bin");
+        for path in [&a, &b, &new] {
+            write_bytes_with_mtime(path, b"identical", 1_700_000_100);
+        }
+        let items = [make_item_from_path(1, &a, 9), make_item_from_path(2, &b, 9)];
+        let identities = [&a, &b].map(|p| FileIdentity::from(&fs::metadata(p).expect("meta")));
+        fs::rename(new, &b).expect("replace");
+        assert!(detect_scanned_duplicates(items.iter().zip(identities)).is_empty());
+        assert_eq!(detect_duplicate_large_files(&items).len(), 1);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
