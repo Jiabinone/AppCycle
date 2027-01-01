@@ -1,7 +1,9 @@
+mod activity;
 pub mod report;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -198,13 +200,16 @@ fn classify_artifact(parent: &Path, name: &str) -> Option<PurgeArtifactKind> {
     }
 }
 
-fn modified_days_ago(path: &Path) -> (u32, String) {
-    let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let Some(t) = mtime else {
+fn project_inactive_days(project: Option<SystemTime>, artifact: &Path) -> (u32, String) {
+    let modified = std::fs::symlink_metadata(artifact)
+        .ok()
+        .filter(|meta| meta.is_dir())
+        .and_then(|meta| meta.modified().ok());
+    let Some((project, artifact)) = project.zip(modified) else {
         return (0, crate::i18n::pick("未知", "Unknown").into());
     };
     let secs = SystemTime::now()
-        .duration_since(t)
+        .duration_since(project.max(artifact))
         .unwrap_or_default()
         .as_secs();
     let days = (secs / 86_400) as u32;
@@ -247,29 +252,6 @@ fn modified_days_ago(path: &Path) -> (u32, String) {
         }
     };
     (days, label)
-}
-
-fn project_inactive_days(project_dir: &Path, artifact_dir: &Path) -> (u32, String) {
-    // 综合项目目录、构建产物、Git 状态与锁文件的最近修改时间，取最近一方避免深层源码活跃项目被误判静置
-    let mut best = modified_days_ago(project_dir);
-    let probes = [
-        artifact_dir.to_path_buf(),
-        project_dir.join(".git/HEAD"),
-        project_dir.join(".git/index"),
-        project_dir.join("Cargo.lock"),
-        project_dir.join("package-lock.json"),
-        project_dir.join("pnpm-lock.yaml"),
-        project_dir.join("yarn.lock"),
-    ];
-    for p in probes {
-        if std::fs::symlink_metadata(&p).is_ok() {
-            let cand = modified_days_ago(&p);
-            if cand.0 < best.0 {
-                best = cand;
-            }
-        }
-    }
-    best
 }
 
 fn should_skip_walk_dir(name: &str) -> bool {
@@ -348,16 +330,23 @@ pub fn scan_project_artifacts(roots: &[String], min_inactive_days: u32) -> Vec<P
         return Vec::new();
     }
 
-    // 有界 4 线程并发统计目录物理大小
-    let chunk_size = (raw_candidates.len() / 4).max(1);
+    // 同一项目可能在不同线程测量多种产物，源码活动只探测一次。
+    let projects: HashMap<&Path, OnceLock<Option<SystemTime>>> = raw_candidates
+        .iter()
+        .map(|(dir, _, _)| (dir.as_path(), OnceLock::new()))
+        .collect();
+    let chunk_size = raw_candidates.len().div_ceil(4);
     let mut measured: Vec<PurgeArtifact> = std::thread::scope(|s| {
         let mut handles = Vec::new();
         for chunk in raw_candidates.chunks(chunk_size) {
+            let projects = &projects;
             handles.push(s.spawn(move || {
                 let mut local = Vec::new();
                 for (project_dir, artifact_path, kind) in chunk {
-                    let (inactive_days, age_label) =
-                        project_inactive_days(project_dir, artifact_path);
+                    let modified = projects.get(project_dir.as_path()).and_then(|slot| {
+                        *slot.get_or_init(|| activity::project_modified(project_dir))
+                    });
+                    let (inactive_days, age_label) = project_inactive_days(modified, artifact_path);
                     if inactive_days < min_inactive_days {
                         continue;
                     }
@@ -603,6 +592,39 @@ mod tests {
         let _ = fs::create_dir_all(dir);
         let blob = vec![b'x'; 1_250_000];
         let _ = fs::write(dir.join(name), &blob);
+    }
+
+    #[test]
+    fn unstaged_nested_edit_protects_an_otherwise_idle_project() {
+        let root = unique_temp_dir("unstaged");
+        let roots = vec![root.to_string_lossy().to_string()];
+        let target = root.join("target");
+        let manifest = root.join("Cargo.toml");
+        let src = root.join("src");
+        let nested = src.join("worker");
+        let code = nested.join("mod.rs");
+        write_blob(&target, "build.bin");
+        fs::create_dir_all(&nested).expect("source tree");
+        fs::write(&manifest, "[package]").expect("manifest");
+        fs::write(&code, "fn old() {}").expect("source");
+        for path in [&manifest, &code, &nested, &src, &target, &root] {
+            fs::File::open(path)
+                .expect("open")
+                .set_modified(std::time::UNIX_EPOCH)
+                .expect("backdate");
+        }
+        let idle = scan_project_artifacts(&roots, 14);
+        assert_eq!(idle.len(), 1);
+        assert!(idle[0].selected);
+
+        // 只改文件内容，不改根目录、索引或构建产物的时间。
+        fs::write(&code, "fn current() {}").expect("edit");
+        assert!(scan_project_artifacts(&roots, 14).is_empty());
+        let all = scan_project_artifacts(&roots, 0);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].inactive_days, 0);
+        assert!(!all[0].selected);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
