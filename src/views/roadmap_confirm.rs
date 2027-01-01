@@ -16,7 +16,9 @@ use gpui::{
 
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{Locale, current_locale, pick_for, startup as i18n};
-use crate::views::roadmap_state::{PendingRoadmapConfirm, RollbackPruneSelection};
+use crate::views::roadmap_state::{
+    PendingRoadmapConfirm, RollbackPruneSelection, StartupRemovalPlan,
+};
 
 impl AppCycleView {
     /// 独立状态轮询器（不受 SmartDelete 开关影响）：
@@ -75,28 +77,19 @@ impl AppCycleView {
         })
         .detach();
     }
-    pub(crate) fn execute_startup_batch_remove(&mut self, cx: &mut Context<Self>) {
+
+    fn execute_startup_batch_remove(&mut self, plan: StartupRemovalPlan, cx: &mut Context<Self>) {
         if self.roadmap.startup_batch_busy {
             return;
         }
-        let pairs: Vec<(String, String)> = self
-            .startup_items
-            .iter()
-            .filter(|i| !i.protected && self.roadmap.startup_selected_ids.contains(&i.id))
-            .map(|i| (i.path.clone(), i.name.clone()))
-            .collect();
-        if pairs.is_empty() {
-            self.set_toast(
-                pick_for(
-                    current_locale(),
-                    "请先勾选要移除的自启动项",
-                    "Select startup items to remove first",
-                ),
-                cx,
-            );
+        if !plan.matches(
+            &self.roadmap.startup_selection,
+            &self.startup_items,
+            self.settings.use_trash,
+        ) {
+            self.set_toast(i18n::startup_selection_changed(current_locale()), cx);
             return;
         }
-        let use_trash = self.settings.use_trash;
         self.roadmap.startup_batch_busy = true;
         cx.notify();
 
@@ -104,20 +97,26 @@ impl AppCycleView {
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    let batch = remove_startup_items_batch(&pairs, use_trash)?;
-                    let fresh = scan_startup_items();
-                    Ok::<((usize, Vec<String>), Vec<appcycle_core::StartupItem>), String>((
-                        batch, fresh,
-                    ))
+                    // 弹窗期间磁盘上的配置也可能换过，缺少任一目标就整批中止。
+                    let before = scan_startup_items();
+                    if !plan.present_in(&before) {
+                        return Ok((None, before));
+                    }
+                    let batch = remove_startup_items_batch(&plan.targets, plan.use_trash)?;
+                    Ok::<_, String>((Some(batch), scan_startup_items()))
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.startup_batch_busy = false;
                 match res {
-                    Ok(((removed, errors), fresh)) => {
+                    Ok((batch, fresh)) => {
                         let loc = current_locale();
                         view.startup_items = fresh;
-                        view.roadmap.startup_selected_ids.clear();
+                        view.roadmap.startup_selection.clear();
+                        let Some((removed, errors)) = batch else {
+                            view.set_toast(i18n::startup_selection_changed(loc), cx);
+                            return;
+                        };
                         if removed > 0 {
                             let item_word = if removed == 1 { "item" } else { "items" };
                             view.push_history(
@@ -130,8 +129,8 @@ impl AppCycleView {
                                 },
                                 pick_for(
                                     loc,
-                                    "系统级项目已合并为单次管理员授权移除",
-                                    "System items were removed in a single admin authorization",
+                                    "已按确认清单移除启动配置",
+                                    "Removed startup configurations from the confirmed list",
                                 )
                                 .into(),
                                 None,
@@ -231,21 +230,21 @@ impl AppCycleView {
 
     pub(crate) fn render_startup_batch_bar(
         &self,
-        missing_count: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let loc = current_locale();
         let p = self.p();
-        let selected_items: Vec<_> = self
+        let missing_count = self
             .startup_items
             .iter()
-            .filter(|i| !i.protected && self.roadmap.startup_selected_ids.contains(&i.id))
-            .collect();
-        let sel_count = selected_items.len();
-        let sys_count = selected_items
-            .iter()
-            .filter(|i| i.path.starts_with("/Library/"))
+            .filter(|i| i.missing_binary && !i.protected)
             .count();
+        let plan = self
+            .roadmap
+            .startup_selection
+            .plan(&self.startup_items, self.settings.use_trash);
+        let sel_count = plan.targets.len();
+        let sys_count = plan.system_count();
         let busy = self.roadmap.startup_batch_busy;
         let admin_rem = admin_session_remaining_secs();
 
@@ -340,9 +339,12 @@ impl AppCycleView {
                                 .text_size(px(11.0))
                                 .text_color(p.warning)
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.roadmap.startup_batch_busy {
+                                        return;
+                                    }
                                     for item in &this.startup_items {
                                         if !item.protected && item.missing_binary {
-                                            this.roadmap.startup_selected_ids.insert(item.id);
+                                            this.roadmap.startup_selection.select(item);
                                         }
                                     }
                                     cx.notify();
@@ -360,7 +362,10 @@ impl AppCycleView {
                                 .text_size(px(11.0))
                                 .text_color(p.text_muted)
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.roadmap.startup_selected_ids.clear();
+                                    if this.roadmap.startup_batch_busy {
+                                        return;
+                                    }
+                                    this.roadmap.startup_selection.clear();
                                     cx.notify();
                                 }))
                                 .child(pick_for(loc, "清空", "Clear"))
@@ -380,11 +385,9 @@ impl AppCycleView {
                                     if this.roadmap.startup_batch_busy {
                                         return;
                                     }
-                                    this.roadmap.pending_confirm =
-                                        Some(PendingRoadmapConfirm::StartupBatchRemove {
-                                            total: sel_count,
-                                            sys_count,
-                                        });
+                                    this.roadmap.pending_confirm = Some(
+                                        PendingRoadmapConfirm::StartupBatchRemove(plan.clone()),
+                                    );
                                     cx.notify();
                                 }))
                                 .child(i18n::batch_btn_remove(loc, busy, sel_count))
@@ -492,12 +495,8 @@ impl AppCycleView {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(0xffffff))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        use PendingRoadmapConfirm::PruneRollbacks;
-
                                         let pending = this.roadmap.pending_confirm.as_ref();
-                                        if let PruneRollbacks(plan) = &confirm
-                                            && !plan.is_current(pending)
-                                        {
+                                        if !confirm.is_current(pending) {
                                             return;
                                         }
                                         this.roadmap.pending_confirm = None;
@@ -550,10 +549,8 @@ impl AppCycleView {
                                                     cx,
                                                 );
                                             }
-                                            PendingRoadmapConfirm::StartupBatchRemove {
-                                                ..
-                                            } => {
-                                                this.execute_startup_batch_remove(cx);
+                                            PendingRoadmapConfirm::StartupBatchRemove(plan) => {
+                                                this.execute_startup_batch_remove(plan, cx);
                                             }
                                             PendingRoadmapConfirm::RemoveExtension {
                                                 name,

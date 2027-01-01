@@ -13,7 +13,7 @@ use gpui::{
 use crate::app_view::{AppCycleView, StartupFilter};
 use crate::i18n::{current_locale, pick_for, startup as i18n};
 use crate::ui::{app_icon, badge, card, checkbox, section_header, toggle_switch};
-use crate::views::roadmap_state::StartupSubTab;
+use crate::views::roadmap_state::{StartupSubTab, StartupTarget};
 
 fn find_linked_app<'a>(item: &StartupItem, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
     if let Some(bundle_path) = item.linked_app_bundle_path() {
@@ -101,7 +101,7 @@ impl AppCycleView {
         let filtered = self.filtered_startup_items();
 
         let sub_tabs = self.render_startup_sub_tabs(cx);
-        let batch_bar = self.render_startup_batch_bar(missing_count, cx);
+        let batch_bar = self.render_startup_batch_bar(cx);
         let header_actions = self.render_startup_header_actions(cx);
         let filter_pill = |id: &'static str, filter: StartupFilter, label: String, danger: bool| {
             let active = self.startup_filter == filter;
@@ -238,10 +238,11 @@ impl AppCycleView {
                     .children(filtered.into_iter().map(|item| {
                         let id = item.id;
                         let protected = item.protected;
-                        let is_batch_selected = self.roadmap.startup_selected_ids.contains(&id);
+                        let is_batch_selected = self.roadmap.startup_selection.contains(item);
                         let missing = item.missing_binary;
                         let running_pid = item.running_pid;
-                        let item_path = item.path.clone();
+                        let toggle_target = StartupTarget::from(item);
+                        let check_target = toggle_target.clone();
                         let item_path_finder = item.path.clone();
                         let item_path_drawer = item.path.clone();
                         let item_for_delete = item.clone();
@@ -295,12 +296,10 @@ impl AppCycleView {
                                                 .cursor_pointer()
                                                 .flex_shrink_0()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let set =
-                                                        &mut this.roadmap.startup_selected_ids;
-                                                    if !set.remove(&id) {
-                                                        set.insert(id);
-                                                    }
-                                                    cx.notify();
+                                                    this.toggle_startup_selection(
+                                                        &check_target,
+                                                        cx,
+                                                    );
                                                 }))
                                                 .child(checkbox(is_batch_selected, p)),
                                         )
@@ -483,6 +482,11 @@ impl AppCycleView {
                                                 })
                                                 .hover(|s| s.border_color(p.danger))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.roadmap.startup_batch_busy {
+                                                        return;
+                                                    }
+                                                    this.roadmap.startup_delete_use_trash =
+                                                        this.settings.use_trash;
                                                     this.startup_delete_confirm =
                                                         Some(item_for_delete.clone());
                                                     cx.notify();
@@ -507,68 +511,7 @@ impl AppCycleView {
                                                     );
                                                     return;
                                                 }
-                                                let Some(idx) = this
-                                                    .startup_items
-                                                    .iter()
-                                                    .position(|i| i.id == id)
-                                                else {
-                                                    return;
-                                                };
-                                                let target_enable =
-                                                    !this.startup_items[idx].enabled;
-                                                let label = this.startup_items[idx].name.clone();
-                                                let path_bg = item_path.clone();
-                                                let path_ui = item_path.clone();
-                                                let label_bg = label.clone();
-                                                cx.spawn(async move |this, cx| {
-                                                    let res = cx
-                                                        .background_executor()
-                                                        .spawn(async move {
-                                                            toggle_startup_item(
-                                                                &path_bg,
-                                                                &label_bg,
-                                                                target_enable,
-                                                            )
-                                                        })
-                                                        .await;
-                                                    let _ = this.update(cx, |view, cx| match res {
-                                                        Ok(()) => {
-                                                            if let Some(slot) = view
-                                                                .startup_items
-                                                                .iter_mut()
-                                                                .find(|i| i.id == id)
-                                                            {
-                                                                slot.enabled = target_enable;
-                                                            }
-                                                            let cur_loc = current_locale();
-                                                            view.push_history(
-                                                                HistoryKind::Config,
-                                                                i18n::startup_toggle_history_title(
-                                                                    cur_loc,
-                                                                    target_enable,
-                                                                    &label,
-                                                                ),
-                                                                i18n::startup_toggle_history_detail(
-                                                                    cur_loc,
-                                                                    &path_ui,
-                                                                ),
-                                                                None,
-                                                            );
-                                                            view.set_toast(
-                                                                i18n::startup_toggle_toast(
-                                                                    cur_loc,
-                                                                    target_enable,
-                                                                    &label,
-                                                                ),
-                                                                cx,
-                                                            );
-                                                        }
-                                                        Err(err) => {
-                                                            view.set_toast(err, cx);
-                                                        }
-                                                    });
-                                                })
-                                                .detach();
+                                                this.toggle_startup_target(&toggle_target, cx);
                                             }))
                                             .child(toggle_switch(item.enabled, protected, p)),
                                     ),
@@ -582,6 +525,106 @@ impl AppCycleView {
             .into_any_element()
     }
 
+    fn toggle_startup_selection(&mut self, target: &StartupTarget, cx: &mut Context<Self>) {
+        if !self.roadmap.startup_batch_busy
+            && let Some(item) = self.startup_items.iter().find(|i| target.matches(i))
+        {
+            self.roadmap.startup_selection.toggle(item);
+            cx.notify();
+        }
+    }
+
+    fn toggle_startup_target(&mut self, target: &StartupTarget, cx: &mut Context<Self>) {
+        if self.roadmap.startup_batch_busy {
+            return;
+        }
+        let Some(current) = self.startup_items.iter().find(|i| target.matches(i)) else {
+            self.set_toast(i18n::startup_selection_changed(current_locale()), cx);
+            return;
+        };
+        let enable = !current.enabled;
+        let target = target.clone();
+        cx.spawn(async move |this, cx| {
+            let worker = target.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    worker.check_current()?;
+                    toggle_startup_item(&worker.path, &worker.label, enable)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| match res {
+                Ok(()) => {
+                    if let Some(slot) = view.startup_items.iter_mut().find(|i| target.matches(i)) {
+                        slot.enabled = enable;
+                    }
+                    let loc = current_locale();
+                    view.push_history(
+                        HistoryKind::Config,
+                        i18n::startup_toggle_history_title(loc, enable, &target.label),
+                        i18n::startup_toggle_history_detail(loc, &target.path),
+                        None,
+                    );
+                    view.set_toast(i18n::startup_toggle_toast(loc, enable, &target.label), cx);
+                }
+                Err(err) => view.set_toast(err, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn remove_startup_target(
+        &mut self,
+        target: &StartupTarget,
+        use_trash: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.startup_delete_confirm.as_ref() else {
+            return;
+        };
+        if !target.matches(item) || self.roadmap.startup_delete_use_trash != use_trash {
+            return;
+        }
+        let name = item.display_name();
+        self.startup_delete_confirm = None;
+        if self.roadmap.startup_batch_busy
+            || self.settings.use_trash != use_trash
+            || !self.startup_items.iter().any(|i| target.matches(i))
+        {
+            self.set_toast(i18n::startup_selection_changed(current_locale()), cx);
+            return;
+        }
+        cx.notify();
+        let target = target.clone();
+        cx.spawn(async move |this, cx| {
+            let worker = target.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    worker.check_current()?;
+                    remove_startup_item(&worker.path, &worker.label, use_trash)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| match res {
+                Ok(()) => {
+                    view.startup_items.retain(|i| !target.matches(i));
+                    view.roadmap.startup_selection.remove(&target);
+                    let loc = current_locale();
+                    let permanent = target.path.starts_with("/Library/") || !use_trash;
+                    view.push_history(
+                        HistoryKind::Clean,
+                        i18n::startup_delete_history_title(loc, &name),
+                        i18n::startup_delete_history_detail(loc, permanent, &target.path),
+                        None,
+                    );
+                    view.set_toast(i18n::startup_delete_toast(loc, permanent, &name), cx);
+                }
+                Err(err) => view.set_toast(err, cx),
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn render_startup_delete_modal(
         &self,
         item: &StartupItem,
@@ -589,9 +632,8 @@ impl AppCycleView {
     ) -> impl IntoElement {
         let loc = current_locale();
         let p = self.p();
-        let target_id = item.id;
-        let target_path = item.path.clone();
-        let target_label = item.name.clone();
+        let target = StartupTarget::from(item);
+        let use_trash = self.roadmap.startup_delete_use_trash;
         let display_name = item.display_name();
         let is_system = item.path.starts_with("/Library/");
 
@@ -635,7 +677,7 @@ impl AppCycleView {
                             .child(i18n::startup_delete_title(loc, &display_name)),
                     )
                     .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
-                        i18n::startup_delete_desc(loc, is_system, self.settings.use_trash),
+                        i18n::startup_delete_desc(loc, is_system, use_trash),
                     ))
                     .child(
                         div()
@@ -646,7 +688,7 @@ impl AppCycleView {
                             .border_color(p.border)
                             .text_size(px(11.0))
                             .text_color(p.text_subtle)
-                            .child(target_path.clone()),
+                            .child(target.path.clone()),
                     )
                     .child(
                         div()
@@ -683,56 +725,9 @@ impl AppCycleView {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(0xffffff))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.startup_delete_confirm = None;
-                                        let use_trash = this.settings.use_trash;
-                                        let p_bg = target_path.clone();
-                                        let l_bg = target_label.clone();
-                                        let disp = display_name.clone();
-                                        let p_hist = target_path.clone();
-                                        cx.notify();
-                                        cx.spawn(async move |this, cx| {
-                                            let res = cx
-                                                .background_executor()
-                                                .spawn(async move {
-                                                    remove_startup_item(&p_bg, &l_bg, use_trash)
-                                                })
-                                                .await;
-                                            let _ = this.update(cx, |view, cx| match res {
-                                                Ok(()) => {
-                                                    view.startup_items
-                                                        .retain(|i| i.id != target_id);
-                                                    view.roadmap
-                                                        .startup_selected_ids
-                                                        .remove(&target_id);
-                                                    let cur_loc = current_locale();
-                                                    let permanent = is_system || !use_trash;
-                                                    view.push_history(
-                                                        HistoryKind::Clean,
-                                                        i18n::startup_delete_history_title(
-                                                            cur_loc, &disp,
-                                                        ),
-                                                        i18n::startup_delete_history_detail(
-                                                            cur_loc, permanent, &p_hist,
-                                                        ),
-                                                        None,
-                                                    );
-                                                    view.set_toast(
-                                                        i18n::startup_delete_toast(
-                                                            cur_loc, permanent, &disp,
-                                                        ),
-                                                        cx,
-                                                    );
-                                                }
-                                                Err(err) => view.set_toast(err, cx),
-                                            });
-                                        })
-                                        .detach();
+                                        this.remove_startup_target(&target, use_trash, cx);
                                     }))
-                                    .child(i18n::startup_delete_btn(
-                                        loc,
-                                        is_system,
-                                        self.settings.use_trash,
-                                    )),
+                                    .child(i18n::startup_delete_btn(loc, is_system, use_trash)),
                             ),
                     ),
             )

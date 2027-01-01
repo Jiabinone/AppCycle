@@ -522,6 +522,14 @@ pub fn batch_btn_remove(loc: Locale, busy: bool, count: usize) -> String {
     }
 }
 
+pub fn startup_selection_changed(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "启动项或设置已变，请刷新后重新选择",
+        "Startup items or settings changed. Refresh and select again.",
+    )
+}
+
 pub fn rollback_plan_changed(loc: Locale) -> &'static str {
     pick_for(
         loc,
@@ -614,35 +622,49 @@ pub fn confirm_modal_copy(
                 true,
             )
         }
-        PendingRoadmapConfirm::StartupBatchRemove { total, sys_count } => {
+        PendingRoadmapConfirm::StartupBatchRemove(plan) => {
+            let total = plan.targets.len();
+            let sys_count = plan.system_count();
             let title = match loc {
-                Locale::ZhHans => format!("确认批量移除选中的 {total} 项自启动配置？"),
+                Locale::ZhHans => format!("移除选中的 {total} 项启动配置？"),
                 Locale::En => format!(
                     "Remove {total} selected startup {}?",
-                    plural_en(*total, "item", "items")
+                    plural_en(total, "item", "items")
                 ),
             };
-            let desc = match (loc, *sys_count > 0) {
-                (Locale::ZhHans, true) => format!(
-                    "其中包含 {sys_count} 项系统级 LaunchDaemon，将合并为单次管理员密码授权执行 bootout 并移除，无需逐项重复输密码。"
-                ),
-                (Locale::ZhHans, false) => {
-                    "全部为用户级 LaunchAgent，将免密码卸载并移除 plist 配置文件。".into()
-                }
-                (Locale::En, true) => format!(
-                    "Includes {sys_count} system {}. All will be unloaded and removed in a single admin authorization.",
-                    plural_en(*sys_count, "LaunchDaemon", "LaunchDaemons")
-                ),
-                (Locale::En, false) => {
-                    "All selected items are user LaunchAgents and will be unloaded and removed without a password.".into()
-                }
-            };
-            let action = if *sys_count > 0 {
-                pick_for(loc, "授权并批量移除", "Authorize & Remove")
+            let mut lines = Vec::new();
+            if sys_count > 0 {
+                lines.push(match loc {
+                    Locale::ZhHans => {
+                        format!("{sys_count} 项系统服务将停止并永久移除，需要管理员权限。")
+                    }
+                    Locale::En => format!(
+                        "System services ({sys_count}) will be stopped and permanently removed with administrator privileges."
+                    ),
+                });
+            }
+            if total > sys_count {
+                let user_hint = if plan.use_trash {
+                    pick_for(
+                        loc,
+                        "用户服务将停止，配置移入废纸篓。",
+                        "User agents will stop and their files will move to Trash.",
+                    )
+                } else {
+                    pick_for(
+                        loc,
+                        "用户服务将停止，配置永久删除。",
+                        "User agents will stop and their files will be permanently deleted.",
+                    )
+                };
+                lines.push(user_hint.to_string());
+            }
+            let action = if sys_count > 0 && !unlocked {
+                pick_for(loc, "授权移除", "Authorize & Remove")
             } else {
-                pick_for(loc, "确认批量移除", "Remove Selected")
+                pick_for(loc, "确认移除", "Remove Selected")
             };
-            (title, desc, action, true)
+            (title, lines.join("\n"), action, true)
         }
         PendingRoadmapConfirm::RemoveExtension {
             name,
