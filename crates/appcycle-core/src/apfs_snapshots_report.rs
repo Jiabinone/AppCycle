@@ -19,6 +19,21 @@ pub struct ApfsSnapshotCreateOutput {
     pub report: ApfsSnapshotsReport,
 }
 
+impl ApfsSnapshotsReport {
+    pub fn has_snapshot_list(&self) -> bool {
+        self.available && self.error.is_none()
+    }
+
+    /// 空间和快照来自两次独立读取。总容量有效时，零可用空间就是满盘。
+    pub fn available_space_text(&self, loc: Locale) -> String {
+        if self.volume_total_bytes == 0 || self.volume_available_bytes > self.volume_total_bytes {
+            pick_for(loc, "未知", "Unavailable").into()
+        } else {
+            format_size(self.volume_available_bytes)
+        }
+    }
+}
+
 fn format_source_label(source: &str, loc: Locale) -> &str {
     if source == "Time Machine" {
         pick_for(loc, "时间机器", "Time Machine")
@@ -41,16 +56,20 @@ pub fn format_apfs_snapshots_markdown(report: &ApfsSnapshotsReport, loc: Locale)
     } else {
         report.volume.trim()
     };
-    let avail = if report.volume_available_bytes > 0 {
-        format_size(report.volume_available_bytes)
+    let avail = report.available_space_text(loc);
+    let count = if report.has_snapshot_list() {
+        let n = report.snapshots.len();
+        match loc {
+            Locale::ZhHans => format!("{n} 个"),
+            Locale::En => n.to_string(),
+        }
     } else {
-        "—".to_string()
+        pick_for(loc, "未知", "Unavailable").to_string()
     };
-    let count = report.snapshots.len();
 
     let summary = match loc {
         Locale::ZhHans => format!(
-            "- 卷路径：`{}`\n- 根卷可用空间：{}\n- 快照总数：{} 个",
+            "- 卷路径：`{}`\n- 根卷可用空间：{}\n- 快照总数：{}",
             escape_markdown_cell(volume),
             avail,
             count
@@ -63,21 +82,21 @@ pub fn format_apfs_snapshots_markdown(report: &ApfsSnapshotsReport, loc: Locale)
         ),
     };
 
+    if !report.has_snapshot_list() {
+        let note = pick_for(
+            loc,
+            "未能读取本地 APFS 快照，请稍后重新扫描。",
+            "Could not read local APFS snapshots. Try scanning again later.",
+        );
+        return format!("{title}\n\n{summary}\n\n{note}\n");
+    }
     if report.snapshots.is_empty() {
         let empty = pick_for(
             loc,
             "当前未检测到 APFS 本地快照。",
             "No local APFS snapshots detected.",
         );
-        return if let Some(err) = report.error.as_deref().filter(|s| !s.trim().is_empty()) {
-            let note_prefix = pick_for(loc, "备注：", "Note: ");
-            format!(
-                "{title}\n\n{summary}\n\n{empty}\n\n{note_prefix}{}\n",
-                err.trim()
-            )
-        } else {
-            format!("{title}\n\n{summary}\n\n{empty}\n")
-        };
+        return format!("{title}\n\n{summary}\n\n{empty}\n");
     }
 
     let header = match loc {
@@ -206,6 +225,34 @@ mod tests {
             age_label: "1 小时内".to_string(),
             volume: "/".to_string(),
             source: "Time Machine".to_string(),
+        }
+    }
+
+    #[test]
+    fn capacity_and_snapshot_availability_are_independent() {
+        for (loc, unknown, zero, empty) in [
+            (Locale::ZhHans, "未知", "快照总数：0 个", "当前未检测到"),
+            (Locale::En, "Unavailable", "Total Snapshots: 0", "No local APFS"),
+        ] {
+            let mut report = sample_report(Vec::new());
+            report.volume_available_bytes = 0;
+            let md = format_apfs_snapshots_markdown(&report, loc);
+            assert!(md.contains("0 B") && md.contains(zero) && md.contains(empty));
+            report.volume_total_bytes = 0;
+            assert_eq!(report.available_space_text(loc), unknown);
+            report.volume_available_bytes = 100;
+            assert_eq!(report.available_space_text(loc), unknown);
+            report.volume_total_bytes = 1000;
+            assert_eq!(report.available_space_text(loc), "100 B");
+            report.available = false;
+            let unavailable = format_apfs_snapshots_markdown(&report, loc);
+            assert!(unavailable.contains("100 B") && unavailable.contains(unknown));
+            assert!(!unavailable.contains(zero) && !unavailable.contains(empty));
+            report.available = true;
+            report.error = Some("listing failed".into());
+            report.snapshots.push(sample_snapshot());
+            let error = format_apfs_snapshots_markdown(&report, loc);
+            assert!(error.contains(unknown) && !error.contains(&report.snapshots[0].id));
         }
     }
 

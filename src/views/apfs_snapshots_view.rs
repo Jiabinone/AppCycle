@@ -1,11 +1,11 @@
+use appcycle_core::HistoryKind;
 use appcycle_core::apfs_snapshots::{
-    ApfsSnapshot, create_local_apfs_snapshot, delete_local_apfs_snapshot,
+    ApfsSnapshot, ApfsSnapshotsReport, create_local_apfs_snapshot, delete_local_apfs_snapshot,
     export_apfs_snapshots_json, format_apfs_snapshots_markdown, list_local_apfs_snapshots,
     thin_local_apfs_snapshots,
 };
 use appcycle_core::console_log::copy_text_to_clipboard;
 use appcycle_core::fs_utils::{root_volume_space, shorten_home};
-use appcycle_core::{HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -13,13 +13,34 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{Locale, apfs_snapshots as i18n, current_locale};
+use crate::i18n::{Locale, apfs_snapshots as i18n, current_locale, pick_for};
 use crate::theme::Palette;
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::PendingRoadmapConfirm;
 
 #[path = "apfs_snapshots_view/retention_ui.rs"]
 mod retention_ui;
+
+fn snapshot_metrics(
+    report: Option<&ApfsSnapshotsReport>,
+    loc: Locale,
+) -> (String, String, String) {
+    let Some(report) = report else {
+        return ("—".into(), "—".into(), "—".into());
+    };
+    let available = report.available_space_text(loc);
+    if !report.has_snapshot_list() {
+        let unknown = pick_for(loc, "未知", "Unavailable");
+        return (available, unknown.into(), unknown.into());
+    }
+    let count = i18n::metric_count_value(loc, report.snapshots.len());
+    let latest = report
+        .snapshots
+        .first()
+        .map(|s| s.display_time.clone())
+        .unwrap_or_else(|| i18n::metric_none(loc).to_string());
+    (available, count, latest)
+}
 
 impl AppCycleView {
     pub(crate) fn trigger_apfs_snapshots_scan(&mut self, cx: &mut Context<Self>) {
@@ -134,39 +155,21 @@ impl AppCycleView {
         let p = self.p();
         let st = &self.roadmap.apfs_snapshots;
         let report = st.report.as_ref();
-        let snapshots = report.map(|r| r.snapshots.as_slice()).unwrap_or(&[]);
-
-        let avail_bytes = report
-            .map(|r| r.volume_available_bytes)
-            .filter(|&b| b > 0)
-            .or_else(|| self.volume_space.as_ref().map(|v| v.available_bytes))
-            .unwrap_or(0);
-        let avail_text = if avail_bytes > 0 {
-            format_size(avail_bytes)
-        } else {
-            "—".to_string()
-        };
-        let count_text = if report.is_some() {
-            i18n::metric_count_value(loc, snapshots.len())
-        } else {
-            "—".to_string()
-        };
-        let latest_text = snapshots
-            .first()
-            .map(|s| s.display_time.clone())
-            .unwrap_or_else(|| i18n::metric_none(loc).to_string());
+        let listed = report.filter(|r| r.has_snapshot_list());
+        let snapshots = listed.map(|r| r.snapshots.as_slice()).unwrap_or(&[]);
 
         let can_refresh = !st.busy && !st.loading;
         let can_thin = can_refresh && !snapshots.is_empty();
         let can_export = report.is_some();
 
         let warning_banner = report.and_then(|r| {
-            if r.error.is_none() && r.available {
+            if r.has_snapshot_list() {
                 return None;
             }
             let message = r
                 .error
                 .clone()
+                .filter(|message| !message.trim().is_empty())
                 .unwrap_or_else(|| i18n::unavailable_fallback(loc).to_string());
             Some(render_warning_banner(p, loc, message))
         });
@@ -187,13 +190,11 @@ impl AppCycleView {
         let hero_card = self.render_apfs_hero_card(
             p,
             loc,
-            (avail_text, count_text, latest_text),
+            snapshot_metrics(report, loc),
             (can_refresh, can_thin, can_export, st.loading, st.busy),
             cx,
         );
-        let retention_card = if let Some(report) = report
-            && report.available
-            && report.error.is_none()
+        let retention_card = if let Some(report) = listed
             && !snapshots.is_empty()
         {
             let disabled = !can_refresh || self.roadmap.pending_confirm.is_some();
@@ -202,7 +203,8 @@ impl AppCycleView {
             retention_ui::clear_confirmation();
             None
         };
-        let list_card = self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx);
+        let list_card = (st.loading || listed.is_some())
+            .then(|| self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx));
 
         div()
             .flex_1()
@@ -214,7 +216,7 @@ impl AppCycleView {
             .children(warning_banner)
             .children(busy_notice)
             .children(retention_card)
-            .child(list_card)
+            .children(list_card)
     }
 
     fn render_apfs_hero_card(
@@ -278,7 +280,7 @@ impl AppCycleView {
                         .apfs_snapshots
                         .report
                         .as_ref()
-                        .is_some_and(|r| !r.snapshots.is_empty());
+                        .is_some_and(|r| r.has_snapshot_list() && !r.snapshots.is_empty());
                     if !this.roadmap.apfs_snapshots.busy
                         && !this.roadmap.apfs_snapshots.loading
                         && has_snaps
@@ -478,12 +480,14 @@ impl AppCycleView {
                             .text_color(p.text)
                             .child(i18n::list_header_title(loc)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_subtle)
-                            .child(i18n::list_header_hint(loc, snapshots.len())),
-                    ),
+                    .when(!loading, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(p.text_subtle)
+                                .child(i18n::list_header_hint(loc, snapshots.len())),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -662,4 +666,31 @@ fn render_warning_banner(p: Palette, loc: Locale, message: String) -> gpui::Div 
                 .child(i18n::unavailable_title(loc)),
         )
         .child(div().text_size(px(12.0)).text_color(p.text).child(message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metric_tiles_distinguish_initial_empty_unavailable_and_full_states() {
+        let loc = Locale::En;
+        let initial = snapshot_metrics(None, loc);
+        assert_eq!([initial.0, initial.1, initial.2], ["—", "—", "—"]);
+        let mut report = ApfsSnapshotsReport {
+            available: true,
+            volume_total_bytes: 1024,
+            ..Default::default()
+        };
+        let empty = snapshot_metrics(Some(&report), loc);
+        assert_eq!([empty.0, empty.1, empty.2], ["0 B", "0 snapshots", "None"]);
+        report.error = Some("failed".into());
+        let (avail, count, recent) = snapshot_metrics(Some(&report), loc);
+        assert_eq!(avail, "0 B");
+        assert_eq!(count, "Unavailable");
+        assert_eq!(recent, "Unavailable");
+        report.volume_total_bytes = 0;
+        let zh = snapshot_metrics(Some(&report), Locale::ZhHans);
+        assert_eq!([zh.0, zh.1, zh.2], ["未知", "未知", "未知"]);
+    }
 }

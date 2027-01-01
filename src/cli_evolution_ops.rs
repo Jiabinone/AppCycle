@@ -462,35 +462,40 @@ fn format_snapshots_plan_text_lines(
     lines
 }
 
-fn print_snapshots_text_list(report: &ApfsSnapshotsReport, loc: Locale) -> ExitCode {
-    if let Some(err) = &report.error {
-        return err_exit(err);
-    }
-    if report.snapshots.is_empty() {
-        cli_println!(
-            "{}",
+fn snapshot_list_error(report: &ApfsSnapshotsReport, loc: Locale) -> &str {
+    report
+        .error
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
             pick_for(
                 loc,
-                "根卷 / 当前未发现本地 APFS 快照",
-                "No local APFS snapshots found on /"
+                "无法读取本机 APFS 快照",
+                "Unable to read local APFS snapshots",
             )
-        );
-        return ExitCode::SUCCESS;
+        })
+}
+
+fn snapshot_list_header(report: &ApfsSnapshotsReport, loc: Locale) -> Result<String, String> {
+    if !report.has_snapshot_list() {
+        return Err(snapshot_list_error(report, loc).to_string());
     }
-    let avail = format_size(report.volume_available_bytes);
-    cli_println!(
-        "{}",
-        match loc {
-            Locale::ZhHans => format!(
-                "APFS 本地快照 ({} 个 · 根卷可用 {avail})",
-                report.snapshots.len()
-            ),
-            Locale::En => format!(
-                "APFS Local Snapshots ({} found · {avail} available on /)",
-                report.snapshots.len()
-            ),
-        }
-    );
+    let avail = report.available_space_text(loc);
+    let n = report.snapshots.len();
+    Ok(match (loc, n) {
+        (Locale::ZhHans, 0) => format!("根卷 / 当前未发现本地 APFS 快照 · 可用空间 {avail}"),
+        (Locale::En, 0) => format!("No local APFS snapshots found on / · Free space {avail}"),
+        (Locale::ZhHans, _) => format!("APFS 本地快照 ({n} 个 · 根卷可用 {avail})"),
+        (Locale::En, _) => format!("APFS Local Snapshots ({n} found · Free space on / {avail})"),
+    })
+}
+
+fn print_snapshots_text_list(report: &ApfsSnapshotsReport, loc: Locale) -> ExitCode {
+    let header = match snapshot_list_header(report, loc) {
+        Ok(text) => text,
+        Err(err) => return err_exit(&err),
+    };
+    cli_println!("{header}");
     for s in &report.snapshots {
         cli_println!(
             "  - {}  [{}]  {}",
@@ -519,29 +524,35 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
     };
 
     let report = list_local_apfs_snapshots();
+    let listed = report.has_snapshot_list();
+    if opts.policy.is_some() && !opts.as_json && !listed {
+        return err_exit(snapshot_list_error(&report, loc));
+    }
+    let snapshots = if listed {
+        report.snapshots.as_slice()
+    } else {
+        &[]
+    };
     let plan = opts
         .policy
-        .map(|p| plan_apfs_retention(&report.snapshots, p, current_local_epoch_secs()));
-    if plan.is_some()
-        && !opts.as_json
-        && let Some(err) = &report.error
-    {
-        return err_exit(err);
-    }
+        .map(|p| plan_apfs_retention(snapshots, p, current_local_epoch_secs()));
 
     // JSON 仍需输出错误报告，但枚举失败时不能执行或报告一次成功的空裁剪。
-    let prune_res = match (&plan, opts.apply && report.error.is_none()) {
+    let prune_res = match (&plan, opts.apply && listed) {
         (Some(p), true) if p.delete_tokens.is_empty() => Some(ApfsBatchPruneResult::default()),
         (Some(p), true) => Some(prune_apfs_snapshots_by_tokens(&p.delete_tokens)),
         _ => None,
     };
-    let has_failures =
-        report.error.is_some() || prune_res.as_ref().is_some_and(|r| !r.failed.is_empty());
+    let has_failures = !listed || prune_res.as_ref().is_some_and(|r| !r.failed.is_empty());
 
     if opts.as_json {
         let code = match plan {
             Some(p) => {
-                let summary = format_retention_plan_summary(&p, loc);
+                let summary = if listed {
+                    format_retention_plan_summary(&p, loc)
+                } else {
+                    snapshot_list_error(&report, loc).to_string()
+                };
                 print_json(format_snapshots_ops_json(
                     created_message.as_deref(),
                     !opts.apply,
@@ -621,172 +632,5 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use appcycle_core::apfs_snapshots::ApfsSnapshot;
-    use appcycle_core::large_files::duplicates::DuplicateFileGroup;
-    use appcycle_core::large_files::{LargeFileItem, LargeFileKind};
-
-    fn sample_snap(token: &str) -> ApfsSnapshot {
-        ApfsSnapshot {
-            id: format!("com.apple.TimeMachine.{token}.local"),
-            date_token: token.into(),
-            display_time: format!("{} 20:00:00", &token[0..10]),
-            age_label: "1h ago".into(),
-            volume: "/".into(),
-            source: "Time Machine".into(),
-        }
-    }
-
-    fn make_lf_item(id: usize, name: &str, size_bytes: u64, age_days: u32) -> LargeFileItem {
-        LargeFileItem {
-            id,
-            name: name.into(),
-            path: format!("~/Downloads/{name}"),
-            abs_path: format!("/tmp/{name}"),
-            kind: LargeFileKind::AiModel,
-            size_bytes,
-            age_days,
-            age_label: format!("{age_days} days ago"),
-            selected: false,
-        }
-    }
-
-    fn parse_lf(cmdline: &str, as_json: bool) -> Result<LargeFilesCliOptions, String> {
-        let args: Vec<String> = cmdline.split_whitespace().map(str::to_string).collect();
-        parse_large_files_options(&args, as_json, Locale::En)
-    }
-
-    fn parse_snap(cmdline: &str, as_json: bool) -> Result<SnapshotsCliOptions, String> {
-        let args: Vec<String> = cmdline.split_whitespace().map(str::to_string).collect();
-        parse_snapshots_options(&args, as_json, Locale::En)
-    }
-
-    #[test]
-    fn parse_options_validates_large_files_and_snapshots_flags() {
-        let opts = parse_lf(
-            "--dir ~/Downloads --min-mb 250 --limit=40 --kind AI-Model --stale-days 30 --duplicates --markdown",
-            false,
-        )
-        .expect("valid options");
-        assert_eq!(
-            (opts.dir.as_deref(), opts.min_mb, opts.limit),
-            (Some("~/Downloads"), 250, 40)
-        );
-        assert_eq!(
-            (opts.filter.kind, opts.filter.stale_days),
-            (Some(LargeFileKind::AiModel), Some(30))
-        );
-        assert!(opts.filter.duplicates_only && opts.as_markdown && !opts.as_json);
-
-        for bad in [
-            "--json --markdown",
-            "--limit 0",
-            "--kind bogus",
-            "/tmp/extra",
-            "--bogus",
-            "--stale-days abc",
-            "--dir /tmp --dir=/var",
-        ] {
-            assert!(parse_lf(bad, false).is_err(), "{bad}");
-        }
-        assert!(
-            parse_large_files_options(&["--dir".into(), "  ".into()], false, Locale::En).is_err()
-        );
-
-        let dry = parse_snap("--create --prune-keep 3 --markdown", false).expect("dry");
-        assert!(dry.create && !dry.apply && dry.as_markdown);
-        assert_eq!(dry.policy, Some(ApfsRetentionPolicy::KeepLatest(3)));
-
-        let apply = parse_snap("--prune-older-days=7 --apply --yes --json", true).expect("apply");
-        assert!(apply.apply && apply.yes && apply.as_json);
-        assert_eq!(
-            apply.policy,
-            Some(ApfsRetentionPolicy::KeepWithinHours(168))
-        );
-
-        for bad in [
-            "--prune-keep 3 --prune-older-days 7",
-            "--json --markdown",
-            "--prune-keep 0",
-            "--prune-older-days 0",
-            "--apply --yes",
-            "--prune-keep 2 --apply",
-            "extra",
-            "--unknown",
-        ] {
-            assert!(parse_snap(bad, false).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn large_files_markdown_and_text_formatting_include_filtered_summary_and_duplicates() {
-        let sz = 200 * 1024 * 1024;
-        let report = LargeFilesReport {
-            roots: vec!["~/Downloads".into()],
-            min_bytes: 100 * 1024 * 1024,
-            total_bytes: sz * 2,
-            items: vec![
-                make_lf_item(1, "a.gguf", sz, 40),
-                make_lf_item(2, "b.gguf", sz, 40),
-            ],
-            duplicate_groups: vec![DuplicateFileGroup {
-                group_id: 1,
-                size_bytes: sz,
-                paths: vec!["/tmp/a.gguf".into(), "/tmp/b.gguf".into()],
-                keep_path: "/tmp/a.gguf".into(),
-                redundant_paths: vec!["/tmp/b.gguf".into()],
-                reclaimable_bytes: sz,
-            }],
-            ..Default::default()
-        };
-        let md = format_large_files_markdown(&report, &report.items, Locale::En);
-        assert!(md.contains("# AppCycle Large Files Radar Report") && md.contains("a.gguf"));
-        let zh = format_large_files_text_lines(&report, 100, Locale::ZhHans);
-        let en = format_large_files_text_lines(&report, 100, Locale::En);
-        assert!(zh.iter().any(|l| l.contains("精确重复副本：1 组")));
-        assert!(en.iter().any(|l| l.contains("Exact duplicates: 1 groups")));
-    }
-
-    #[test]
-    fn snapshots_plan_json_and_markdown_render_dry_run_and_apply_states() {
-        let report = ApfsSnapshotsReport {
-            volume: "/".into(),
-            available: true,
-            snapshots: vec![
-                sample_snap("2026-12-31-200000"),
-                sample_snap("2026-12-30-200000"),
-            ],
-            ..Default::default()
-        };
-        let now = 1_798_761_600; // 2027-01-01 00:00:00，晚于两份样本。
-        let plan = plan_apfs_retention(&report.snapshots, ApfsRetentionPolicy::KeepLatest(1), now);
-        let summary = format_retention_plan_summary(&plan, Locale::En);
-        let md = format_snapshots_markdown_ops(&report, None, Some(&plan), None, Locale::En);
-        assert!(
-            md.contains("# APFS Local Snapshots Audit Report")
-                && md.contains("## Retention Policy Plan")
-        );
-        assert!(md.contains("2026-12-31-200000") && md.contains("2026-12-30-200000"));
-
-        let lines = format_snapshots_plan_text_lines(&report, &plan, true, Locale::ZhHans);
-        assert!(
-            lines[0].starts_with("[预演] ")
-                && lines.iter().any(|l| l.contains("[保留]"))
-                && lines.iter().any(|l| l.contains("[待清理]"))
-        );
-
-        let prune = ApfsBatchPruneResult {
-            deleted: 1,
-            failed: vec![("2026-12-30-200000".into(), "denied".into())],
-        };
-        let json = format_snapshots_ops_json(None, false, &report, &plan, &summary, Some(&prune))
-            .expect("json");
-        assert!(
-            json.contains("\"dry_run\": false")
-                && json.contains("\"delete_tokens\"")
-                && json.contains("\"deleted\": 1")
-                && json.contains("\"date_token\": \"2026-12-30-200000\"")
-        );
-    }
-}
+#[path = "cli_evolution_ops/tests.rs"]
+mod tests;
