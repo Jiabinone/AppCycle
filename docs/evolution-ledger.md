@@ -51,20 +51,10 @@
   "blacklist": [],
   "ui_qa_batch_size": 10,
   "ui_qa_batches": [
-    {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]}
+    {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]},
+    {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]}
   ],
-  "ui_qa_deferred": [
-    {"id":"startup-selection-identity-01","nav":"--nav startup","reason":"awaiting_batch"},
-    {"id":"forecast-volume-validity-01","nav":"--nav history","reason":"awaiting_batch"},
-    {"id":"purge-scan-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"sleep-blocker-names-01","nav":"--nav runtime","reason":"awaiting_batch"},
-    {"id":"large-duplicates-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"space-latest-root-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"snapshot-cache-safe-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"startup-label-recheck-01","nav":"--nav startup","reason":"awaiting_batch"},
-    {"id":"bulk-app-identity-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"history-write-preserve-01","nav":"--nav history","reason":"awaiting_batch"}
-  ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
@@ -76,7 +66,6 @@
     {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"},
     {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"},
     {"id":"purge-scan-scope-01","task":"确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。","priority":"中"},
-    {"id":"sleep-blocker-names-01","task":"统一显示器电源断言的中文含义，报告、筛选和页面摘要均使用阻止息屏。","priority":"低"},
     {"id":"space-latest-root-01","task":"空间透视批量清理按筛选后的可见行限定范围，切换类型使旧确认失效。","priority":"高"},
     {"id":"startup-label-recheck-01","task":"发布者推断从转换大小写后的路径获取偏移再切原文，需按原始字符边界提取包名，避免 Unicode 路径越界。","priority":"高"},
     {"id":"bulk-app-identity-01","task":"多款已选应用共用残留时，等全部关联应用本体卸载成功后再清理共享路径，保留失败应用的数据。","priority":"高"}
@@ -167,7 +156,6 @@ LEDGER_STATE_END -->
 | brew-update-identity-01 | 复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。 | 中 |
 | migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
 | purge-scan-scope-01 | 确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。 | 中 |
-| sleep-blocker-names-01 | 统一显示器电源断言的中文含义，报告、筛选和页面摘要均使用阻止息屏。 | 低 |
 | space-latest-root-01 | 空间透视批量清理按筛选后的可见行限定范围，切换类型使旧确认失效。 | 高 |
 | startup-label-recheck-01 | 发布者推断从转换大小写后的路径获取偏移再切原文，需按原始字符边界提取包名，避免 Unicode 路径越界。 | 高 |
 | bulk-app-identity-01 | 多款已选应用共用残留时，等全部关联应用本体卸载成功后再清理共享路径，保留失败应用的数据。 | 高 |
@@ -181,16 +169,6 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| startup-selection-identity-01 | `--nav startup` | awaiting_batch |
-| forecast-volume-validity-01 | `--nav history` | awaiting_batch |
-| purge-scan-scope-01 | `--nav cleanup` | awaiting_batch |
-| sleep-blocker-names-01 | `--nav runtime` | awaiting_batch |
-| large-duplicates-scope-01 | `--nav cleanup` | awaiting_batch |
-| space-latest-root-01 | `--nav cleanup` | awaiting_batch |
-| snapshot-cache-safe-01 | `--nav apps` | awaiting_batch |
-| startup-label-recheck-01 | `--nav startup` | awaiting_batch |
-| bulk-app-identity-01 | `--nav apps` | awaiting_batch |
-| history-write-preserve-01 | `--nav history` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
@@ -216,6 +194,25 @@ LEDGER_STATE_END -->
 | `discover-cask-dedupe-01` | `discover` | 从自定义源勾选后官方卡片同步，队列计 1 项。从官方卡片取消后两个勾选都清空。 |
 | `rollback-metadata-binding-01` | `history` | 两份有效记录和一份跨目录引用只显示两份，有效版本和占用总量一致。 |
 | `rollback-confirm-targets-01` | `history` | 确认 1 份 110 MB 的清理计划后，改动临时样本版本号。旧确认触发刷新，两份样本仍在。 |
+
+### 第 2 批 · 2027-01-01 · 10 项通过
+
+正常调试包与独立命名的临时副本均构建成功。在 5 个页面验证简中深色和英文浅色，用 1080 × 640 最小窗口补验英文运行页。临时副本在 GPUI 窗口内投递操作，使用隔离目录和模拟读数，对扫描响应加入延迟。只验证不匹配时的拒绝、选择与预览，未执行真实卸载、清理或服务变更。截图按 ui-qa 标准在本地审阅，未外发评分。
+
+实机修复启动项可移除数量与阻止息屏文案 `f7419192`、历史记录读写失败提示 `7d2d828f`、空间变化缺失标记 `8e962359`、窄窗口运行页裁切 `0354c7aa`。正常包复验历史页，两个正常产物均未检出临时目录标记，已清理验收副本。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `startup-selection-identity-01` | `startup` | 重排编号后原服务仍勾选。标签改变时拒绝旧确认，2 项失效中明确只有 1 项可移除。 |
+| `forecast-volume-validity-01` | `history` | 3 份基线中仅 2 份有效，计算为每天减少 10 GB。0 B、剩 1 GB 和无有效读数分别显示已满、不足一天及数据不足。 |
+| `purge-scan-scope-01` | `cleanup` | 快速切换全部、7 天、30 天，加载时旧列表和导出入口收起，最终仅显示 1 个旧项目。 |
+| `sleep-blocker-names-01` | `runtime` | 含方括号和多语言的两条有效断言均保留，损坏行跳过，筛选与徽标统一。英文最小窗口按钮和数值完整。 |
+| `large-duplicates-scope-01` | `cleanup` | 3 份同内容文件共可释放 106 MB。只看下载目录勾选 1 份 53 MB，恢复全部后隐藏项仍未选，保留项目录不展示回收按钮。 |
+| `space-latest-root-01` | `cleanup` | 快速切换目录后停在 Movies。缺失目录不展示旧报告，切回 Documents 后显示正确的文件与体积。 |
+| `snapshot-cache-safe-01` | `apps` | 正常包恢复 4 款样本应用。损坏快照启动回退为空列表，截断的原文件未被改写。 |
+| `startup-label-recheck-01` | `startup` | 通过后台许可操作回调提交与临时 plist 不符的旧标签，界面提示刷新，配置内容保持原样。 |
+| `bulk-app-identity-01` | `apps` | 编号互换后确认仍列出原安装路径。替换 Bundle ID 后旧确认被拒，4 份模拟应用均在。 |
+| `history-write-preserve-01` | `history` | 损坏历史显示读取失败。新增记录保留在窗口并提示导出，磁盘原文不变，日志无样本内容。 |
 
 ## 轮次验收日志
 
