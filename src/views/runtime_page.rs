@@ -35,6 +35,7 @@ impl AppCycleView {
             || (tab == RuntimeSubTab::SleepBlockers && sleep_blockers::is_sleep_blockers_loading());
 
         let actions = div()
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -95,12 +96,7 @@ impl AppCycleView {
             .gap(px(12.0))
             .child(section_header(
                 pick_for(loc, "运行监控", "Runtime"),
-                pick_for(
-                    loc,
-                    "按应用家族聚合真实物理内存足迹，治理孤儿后台暗桩、临时冻结大户与释放开发端口",
-                    "Group physical memory by app family, manage orphan daemons, freeze heavy apps, and release dev ports",
-                )
-                .into(),
+                i18n_rt::tab_description(tab, loc).into(),
                 Some(actions),
                 p,
             ))
@@ -182,14 +178,23 @@ impl AppCycleView {
             MemoryPressure::Critical => (p.danger_soft, p.danger, p.danger),
         };
 
+        let breakdown = i18n_rt::card_mem_breakdown(
+            loc,
+            &format_size(mem.app_bytes),
+            &format_size(mem.wired_bytes),
+            &format_size(mem.compressed_bytes),
+        );
         let card_mem = card(p)
             .p(px(12.0))
             .flex()
             .flex_col()
+            .justify_between()
             .gap(px(6.0))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .gap(px(5.0))
                     .items_center()
                     .justify_between()
                     .child(
@@ -201,7 +206,7 @@ impl AppCycleView {
                                 div()
                                     .text_size(px(11.0))
                                     .text_color(p.text_muted)
-                                    .child(pick_for(loc, "统一内存压力", "Memory Pressure")),
+                                    .child(pick_for(loc, "内存压力", "Memory")),
                             )
                             .child(badge(
                                 i18n_rt::memory_pressure_label(loc, mem.pressure),
@@ -224,16 +229,14 @@ impl AppCycleView {
             .child(progress_bar(mem.used_ratio(), bar_c, p, 5.0))
             .child(
                 div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.0))
                     .text_size(px(10.0))
                     .text_color(p.text_subtle)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(i18n_rt::card_mem_breakdown(
-                        loc,
-                        &format_size(mem.app_bytes),
-                        &format_size(mem.wired_bytes),
-                        &format_size(mem.compressed_bytes),
-                    )),
+                    .children(breakdown.into_iter().map(|text| {
+                        div().flex_shrink_0().whitespace_nowrap().child(text)
+                    })),
             )
             .child(telemetry_sparkline::render_mem_sparkline_footer(p, loc));
 
@@ -248,17 +251,20 @@ impl AppCycleView {
             .p(px(12.0))
             .flex()
             .flex_col()
+            .justify_between()
             .gap(px(6.0))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .gap(px(5.0))
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child(pick_for(loc, "交换内存 (Swap)", "Swap Used")),
+                            .child(pick_for(loc, "交换内存", "Swap Used")),
                     )
                     .child(
                         div()
@@ -281,8 +287,6 @@ impl AppCycleView {
                 div()
                     .text_size(px(10.0))
                     .text_color(p.text_subtle)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
                     .child(i18n_rt::card_swap_detail(
                         loc,
                         &format_size(mem.cached_files_bytes),
@@ -301,13 +305,15 @@ impl AppCycleView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .gap(px(5.0))
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
-                            .child(pick_for(loc, "活跃负载拓扑", "Active Workload")),
+                            .child(pick_for(loc, "活跃负载", "Workload")),
                     )
                     .child(
                         div()
@@ -331,8 +337,6 @@ impl AppCycleView {
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
                             .text_size(px(10.0))
                             .text_color(p.text_subtle)
                             .child(i18n_rt::card_topo_sub(
@@ -587,5 +591,31 @@ impl AppCycleView {
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Locale;
+
+    #[test]
+    fn runtime_header_describes_the_current_tab_in_both_languages() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let mut labels = std::collections::HashSet::new();
+            let fields = i18n_rt::card_mem_breakdown(loc, "1 GB", "2 GB", "3 GB");
+            for (field, size) in fields.iter().zip(["1 GB", "2 GB", "3 GB"]) {
+                assert!(field.ends_with(size));
+            }
+            for tab in [
+                RuntimeSubTab::Families,
+                RuntimeSubTab::Orphans,
+                RuntimeSubTab::Ports,
+                RuntimeSubTab::SleepBlockers,
+            ] {
+                let label = i18n_rt::tab_description(tab, loc);
+                assert!(!label.is_empty() && labels.insert(label));
+            }
+        }
     }
 }

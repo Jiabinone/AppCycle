@@ -4,13 +4,38 @@ use appcycle_core::i18n::{Locale, pick_for};
 use appcycle_core::proc_ffi::MemoryPressure;
 use appcycle_core::runtime::OrphanProcessKind;
 
-use crate::runtime_actions::PortCategoryFilter;
+use crate::runtime_actions::{PortCategoryFilter, RuntimeSubTab};
 
 fn en_plural(n: usize, singular: &'static str, plural: &'static str) -> &'static str {
     if n == 1 { singular } else { plural }
 }
 
 // --- 运行监控与家族行 ---
+
+pub(crate) fn tab_description(tab: RuntimeSubTab, loc: Locale) -> &'static str {
+    match tab {
+        RuntimeSubTab::Families => pick_for(
+            loc,
+            "按应用查看进程、内存和 CPU 用量",
+            "See processes, memory and CPU usage by app.",
+        ),
+        RuntimeSubTab::Orphans => pick_for(
+            loc,
+            "排查常驻后台的服务和卸载残留进程",
+            "Find background services and processes left after uninstalling.",
+        ),
+        RuntimeSubTab::Ports => pick_for(
+            loc,
+            "查看监听端口和占用它们的进程",
+            "See which processes are listening on each port.",
+        ),
+        RuntimeSubTab::SleepBlockers => pick_for(
+            loc,
+            "查看哪些进程阻止系统休眠或显示器息屏",
+            "See which processes keep your Mac or display awake.",
+        ),
+    }
+}
 
 pub fn unresponsive_banner(loc: Locale, name: &str) -> String {
     match loc {
@@ -33,17 +58,25 @@ pub fn memory_pressure_label(loc: Locale, pressure: MemoryPressure) -> &'static 
     }
 }
 
-pub fn card_mem_breakdown(loc: Locale, app: &str, wired: &str, compressed: &str) -> String {
+pub fn card_mem_breakdown(loc: Locale, app: &str, wired: &str, compressed: &str) -> [String; 3] {
     match loc {
-        Locale::ZhHans => format!("App {} · 联动 {} · 压缩 {}", app, wired, compressed),
-        Locale::En => format!("App {} · Wired {} · Compressed {}", app, wired, compressed),
+        Locale::ZhHans => [
+            format!("应用 {app}"),
+            format!("联动 {wired}"),
+            format!("压缩 {compressed}"),
+        ],
+        Locale::En => [
+            format!("App {app}"),
+            format!("Wired {wired}"),
+            format!("Compressed {compressed}"),
+        ],
     }
 }
 
 pub fn card_swap_detail(loc: Locale, cached: &str) -> String {
     match loc {
-        Locale::ZhHans => format!("缓存文件 {} · 退出高脏页家族可真回收内存", cached),
-        Locale::En => format!("Cached {} · Quit heavy apps to reclaim memory", cached),
+        Locale::ZhHans => format!("已缓存文件 {cached}"),
+        Locale::En => format!("Cached files {cached}"),
     }
 }
 
