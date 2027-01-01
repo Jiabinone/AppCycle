@@ -157,7 +157,7 @@ pub(crate) struct BrewHubUiState {
     pub(crate) search: TextInputField,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PurgeScanScope {
     pub(crate) roots: Vec<String>,
     pub(crate) days: u32,
@@ -458,10 +458,32 @@ impl StartupRemovalPlan {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct PurgeCleanPlan {
+    pub(crate) targets: Vec<PurgeArtifact>,
+    pub(crate) total_bytes: u64,
+    pub(crate) use_trash: bool,
+    pub(super) scope: PurgeScanScope,
+}
+
+impl PurgeCleanPlan {
+    pub(super) fn capture(state: &PurgeUiState, use_trash: bool) -> Arc<Self> {
+        let targets: Vec<_> = state.items.iter().filter(|i| i.selected).cloned().collect();
+        let total_bytes = targets
+            .iter()
+            .fold(0u64, |sum, item| sum.saturating_add(item.size_bytes));
+        Arc::new(Self {
+            targets,
+            total_bytes,
+            use_trash,
+            scope: state.completed_scope.clone(),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum PendingRoadmapConfirm {
     PurgeClean {
-        count: usize,
-        total_bytes: u64,
+        plan: Arc<PurgeCleanPlan>,
     },
     SpaceDelete {
         path: String,
@@ -516,10 +538,9 @@ impl PendingRoadmapConfirm {
                 Some(Self::StartupBatchRemove(current))
                     if Arc::ptr_eq(&plan.targets, &current.targets)
             ),
-            Self::PurgeClean { count, total_bytes } => matches!(
+            Self::PurgeClean { plan } => matches!(
                 pending,
-                Some(Self::PurgeClean { count: n, total_bytes: size })
-                    if count == n && total_bytes == size
+                Some(Self::PurgeClean { plan: active }) if Arc::ptr_eq(plan, active)
             ),
             Self::SpaceDelete { path, size_bytes } => matches!(
                 pending,

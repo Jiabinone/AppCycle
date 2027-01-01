@@ -543,8 +543,9 @@ pub fn confirm_modal_copy(
     unlocked: bool,
 ) -> (String, String, &'static str, bool) {
     match confirm {
-        PendingRoadmapConfirm::PurgeClean { count, total_bytes } => {
-            cleanup::confirm_purge_clean(loc, *count, &format_size(*total_bytes), use_trash)
+        PendingRoadmapConfirm::PurgeClean { plan } => {
+            let size = format_size(plan.total_bytes);
+            cleanup::confirm_purge_clean(loc, plan.targets.len(), &size, plan.use_trash)
         }
         PendingRoadmapConfirm::SpaceDelete { path, size_bytes } => {
             cleanup::confirm_space_delete(loc, path, &format_size(*size_bytes), use_trash)

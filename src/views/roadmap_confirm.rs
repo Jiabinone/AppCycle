@@ -6,6 +6,7 @@ use appcycle_core::admin_session::{
 };
 use appcycle_core::extensions::{remove_standalone_extension, scan_all_extensions};
 use appcycle_core::format_size;
+use appcycle_core::project_purge::{PurgeArtifact, PurgeArtifactKind};
 use appcycle_core::rollback::RollbackSnapshot;
 use appcycle_core::security_profile::TccService;
 use appcycle_core::startup::{remove_startup_items_batch, scan_startup_items};
@@ -17,8 +18,21 @@ use gpui::{
 use crate::app_view::{AppCycleView, NavSection};
 use crate::i18n::{Locale, current_locale, pick_for, startup as i18n};
 use crate::views::roadmap_state::{
-    PendingRoadmapConfirm, RollbackPruneSelection, StartupRemovalPlan,
+    PendingRoadmapConfirm, PurgeCleanPlan, PurgeUiState, RollbackPruneSelection, StartupRemovalPlan,
 };
+
+impl PurgeCleanPlan {
+    pub(super) fn matches(&self, state: &PurgeUiState, use_trash: bool) -> bool {
+        fn key(item: &PurgeArtifact) -> (&str, PurgeArtifactKind, u64) {
+            (&item.artifact_path, item.kind, item.size_bytes)
+        }
+        let selected = state.items.iter().filter(|i| i.selected).map(key);
+        !self.targets.is_empty()
+            && self.use_trash == use_trash
+            && self.scope == state.completed_scope
+            && self.targets.iter().map(key).eq(selected)
+    }
+}
 
 impl AppCycleView {
     /// 独立状态轮询器（不受 SmartDelete 开关影响）：
@@ -415,6 +429,30 @@ impl AppCycleView {
         let unlocked = admin_session_remaining_secs().is_some();
         let (title, desc, action_label, danger) =
             i18n::confirm_modal_copy(loc, &confirm, use_trash, unlocked);
+        let paths = match &confirm {
+            PendingRoadmapConfirm::PurgeClean { plan } => Some(
+                div()
+                    .id("purge-confirm-paths")
+                    .max_h(px(136.0))
+                    .overflow_y_scroll()
+                    .bg(p.surface_elevated)
+                    .rounded(px(8.0))
+                    .p(px(8.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.0))
+                    .children(plan.targets.iter().map(|item| {
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.0))
+                            .text_color(p.text)
+                            .child(appcycle_core::plist_safe::sanitize_terminal_text(
+                                &item.artifact_path,
+                            ))
+                    })),
+            ),
+            _ => None,
+        };
 
         div()
             .id("roadmap-confirm-backdrop")
@@ -460,6 +498,7 @@ impl AppCycleView {
                             .text_color(p.text_muted)
                             .child(desc),
                     )
+                    .children(paths)
                     .child(
                         div()
                             .flex()
@@ -501,8 +540,8 @@ impl AppCycleView {
                                         }
                                         this.roadmap.pending_confirm = None;
                                         match confirm.clone() {
-                                            PendingRoadmapConfirm::PurgeClean { .. } => {
-                                                this.execute_purge_clean(cx);
+                                            PendingRoadmapConfirm::PurgeClean { plan } => {
+                                                this.execute_purge_clean(plan, cx);
                                             }
                                             PendingRoadmapConfirm::SpaceDelete {
                                                 path,
@@ -663,6 +702,47 @@ mod tests {
             size_bytes,
             cdhash: None,
         }
+    }
+
+    #[test]
+    fn purge_confirmation_requires_original_targets_scope_and_destination() {
+        let mut state = PurgeUiState::default();
+        state.completed_scope.roots.push("~/Code".into());
+        state.items.push(PurgeArtifact {
+            id: 1,
+            project_name: "Demo".into(),
+            project_dir: "~/Code/Demo".into(),
+            artifact_path: "~/Code/Demo/target".into(),
+            kind: PurgeArtifactKind::RustTarget,
+            size_bytes: 4096,
+            inactive_days: 30,
+            age_label: String::new(),
+            selected: true,
+        });
+        let plan = PurgeCleanPlan::capture(&state, true);
+        let dialog = PendingRoadmapConfirm::PurgeClean { plan: plan.clone() };
+        let other = PendingRoadmapConfirm::PurgeClean {
+            plan: PurgeCleanPlan::capture(&state, true),
+        };
+        assert!(dialog.clone().is_current(Some(&dialog)));
+        assert!(!dialog.is_current(Some(&other)));
+        assert!(!dialog.is_current(None));
+        assert!(plan.matches(&state, true));
+        assert!(!plan.matches(&state, false));
+        for loc in [Locale::ZhHans, Locale::En] {
+            let (title, desc, _, danger) = i18n::confirm_modal_copy(loc, &dialog, false, false);
+            assert!(title.contains(pick_for(loc, "废纸篓", "Trash")));
+            assert!(desc.contains(&format_size(4096)) && !danger);
+        }
+        state.completed_scope.days = 7;
+        assert!(!plan.matches(&state, true));
+        state.completed_scope.days = 0;
+        state.items[0].selected = false;
+        assert!(!plan.matches(&state, true));
+        state.items[0].selected = true;
+        state.items[0].artifact_path = "~/Code/Other/target".into();
+        assert!(!plan.matches(&state, true));
+        assert_eq!(plan.targets[0].artifact_path, "~/Code/Demo/target");
     }
 
     #[test]

@@ -19,7 +19,7 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{cleanup as i18n, current_locale, pick_for};
 use crate::theme::Palette;
 use crate::ui::{badge, card, checkbox};
-use crate::views::roadmap_state::{CleanupSubTab, PendingRoadmapConfirm};
+use crate::views::roadmap_state::{CleanupSubTab, PendingRoadmapConfirm, PurgeCleanPlan};
 
 fn pill_shell(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div> {
     div()
@@ -198,30 +198,33 @@ impl AppCycleView {
         .detach();
     }
 
-    pub(crate) fn execute_purge_clean(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn execute_purge_clean(
+        &mut self,
+        plan: std::sync::Arc<PurgeCleanPlan>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(roots) = self.current_purge_roots(cx) else {
             return;
         };
-        let targets: Vec<_> = self
-            .roadmap
-            .purge
-            .items
-            .iter()
-            .filter(|i| i.selected)
-            .cloned()
-            .collect();
-        if targets.is_empty() {
-            self.set_toast(i18n::purge_toast_select_first(current_locale()), cx);
+        if !plan.matches(&self.roadmap.purge, self.settings.use_trash) {
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "清理项目或设置已变，请重新确认",
+                    "Items or settings changed. Review the selection again.",
+                ),
+                cx,
+            );
             return;
         }
-        let use_trash = self.settings.use_trash;
+        let use_trash = plan.use_trash;
         self.roadmap.purge.cleaning = true;
         cx.notify();
 
         cx.spawn(async move |this, cx| {
             let (cleaned, reclaimed, errors) = cx
                 .background_executor()
-                .spawn(async move { clean_purge_artifacts(&targets, &roots, use_trash) })
+                .spawn(async move { clean_purge_artifacts(&plan.targets, &roots, use_trash) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
@@ -400,7 +403,11 @@ impl AppCycleView {
                                         if this.current_purge_roots(cx).is_none() {
                                             return;
                                         }
-                                        if selected_count == 0 {
+                                        let plan = PurgeCleanPlan::capture(
+                                            &this.roadmap.purge,
+                                            this.settings.use_trash,
+                                        );
+                                        if plan.targets.is_empty() {
                                             this.set_toast(
                                                 i18n::purge_toast_select_first(current_locale()),
                                                 cx,
@@ -408,10 +415,7 @@ impl AppCycleView {
                                             return;
                                         }
                                         this.roadmap.pending_confirm =
-                                            Some(PendingRoadmapConfirm::PurgeClean {
-                                                count: selected_count,
-                                                total_bytes: selected_bytes,
-                                            });
+                                            Some(PendingRoadmapConfirm::PurgeClean { plan });
                                         cx.notify();
                                     }))
                                     .child(i18n::purge_btn_clean(
@@ -470,6 +474,16 @@ impl AppCycleView {
                                                         default_purge_roots();
                                                 }
                                                 this.settings.purge_roots.retain(|x| x != &r_rm);
+                                                if this.settings.purge_roots.is_empty() {
+                                                    this.set_toast(
+                                                        pick_for(
+                                                            current_locale(),
+                                                            "已恢复自动查找项目目录",
+                                                            "Project folders will be detected automatically.",
+                                                        ),
+                                                        cx,
+                                                    );
+                                                }
                                                 this.save_settings(cx);
                                                 this.trigger_purge_scan(cx);
                                             }))
