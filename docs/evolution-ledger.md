@@ -34,14 +34,17 @@
     {"id":"large-files-filter-limit-01","title":"大文件按类型和陈旧天数筛选后再截断","commit":"b62b7d5f","review":"static-8-point-review"},
     {"id":"rollback-confirm-targets-01","title":"批量清理只处理已确认的快照集合","commit":"d36aa158","review":"static-8-point-review","is_cleanup":true},
     {"id":"clean-target-bytes-01","title":"清理预览按实际目标计算预计释放量","commit":"33bcc183","review":"static-8-point-review"},
-    {"id":"cli-defaults-query-01","title":"终端查询指定类型的默认应用和候选项","commit":"25b5f30b","review":"static-8-point-review"}
+    {"id":"cli-defaults-query-01","title":"终端查询指定类型的默认应用和候选项","commit":"25b5f30b","review":"static-8-point-review"},
+    {"id":"startup-selection-identity-01","title":"启动项重扫后保持选中目标一致","commit":"13392d4f","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
   "ui_qa_batches": [
     {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]}
   ],
-  "ui_qa_deferred": [],
+  "ui_qa_deferred": [
+    {"id":"startup-selection-identity-01","nav":"--nav startup","reason":"awaiting_batch"}
+  ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
@@ -51,7 +54,8 @@
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"defaults-plan-integrity-01","task":"默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。","priority":"中"},
     {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"},
-    {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"}
+    {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"},
+    {"id":"startup-selection-identity-01","task":"核心层在操作前核对调用方提供的服务标签与当前 plist 实际标签，避免两次核查之间发生替换。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -65,7 +69,7 @@
     {"round":9,"items":["rollback-confirm-targets-01","clean-target-bytes-01","cli-defaults-query-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": []
+  "pending_round_items": ["startup-selection-identity-01"]
 }
 LEDGER_STATE_END -->
 
@@ -73,7 +77,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 9 | 27 | 无 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 9 | 28 | startup-selection-identity-01 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -108,6 +112,7 @@ LEDGER_STATE_END -->
 | 25 | [`rollback-confirm-targets-01`](specs/rollback-confirm-targets.md) | 批量清理只处理已确认的快照集合 | `d36aa158` |
 | 26 | [`clean-target-bytes-01`](specs/clean-target-bytes.md) | 清理预览按实际目标计算预计释放量 | `33bcc183` |
 | 27 | [`cli-defaults-query-01`](specs/cli-defaults-query.md) | 终端查询指定类型的默认应用和候选项 | `25b5f30b` |
+| 28 | [`startup-selection-identity-01`](specs/startup-selection-identity.md) | 启动项重扫后保持选中目标一致 | `13392d4f` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -122,6 +127,7 @@ LEDGER_STATE_END -->
 | defaults-plan-integrity-01 | 默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。 | 中 |
 | brew-update-identity-01 | 复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。 | 中 |
 | migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
+| startup-selection-identity-01 | 核心层在操作前核对调用方提供的服务标签与当前 plist 实际标签，避免两次核查之间发生替换。 | 高 |
 
 ## 已剥离黑名单
 
@@ -132,6 +138,7 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
+| startup-selection-identity-01 | `--nav startup` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
