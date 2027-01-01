@@ -360,8 +360,14 @@ impl AppCycleView {
                             .child(
                                 div()
                                     .flex()
+                                    .w_full()
+                                    .flex_wrap()
                                     .items_center()
                                     .gap(px(5.0))
+                                    .when_some(self.adopt.active.get(&app.id), |d, (ratio, _)| {
+                                        let txt = t::adopt_progress_badge(loc, *ratio);
+                                        d.child(badge(txt, p.accent_soft, p.accent_text))
+                                    })
                                     .child(badge(
                                         app.source_label(),
                                         if app.is_web_app() {
@@ -402,11 +408,7 @@ impl AppCycleView {
                                                 p.accent_text,
                                             ))
                                         },
-                                    )
-                                    .when_some(self.adopt.active.get(&app.id), |d, (ratio, _)| {
-                                        let txt = t::adopt_progress_badge(loc, *ratio);
-                                        d.child(badge(txt, p.accent_soft, p.accent_text))
-                                    }),
+                                    ),
                             ),
                     ),
             )
