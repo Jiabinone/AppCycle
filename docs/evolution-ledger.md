@@ -69,7 +69,8 @@
     {"id":"custom-source-preserve-01","title":"自定义软件源损坏时保护原文件","commit":"24ca6996","review":"static-8-point-review"},
     {"id":"frozen-journal-read-01","title":"冻结恢复只读取可信的本地记录","commit":"4143dc0a","review":"static-8-point-review"},
     {"id":"custom-source-identity-01","title":"自定义源变更后拒绝按旧列表写入","commit":"e5563fdd","review":"static-8-point-review","is_cleanup":true},
-    {"id":"apfs-retention-confirm-01","title":"快照保留策略确认锁定原清单","commit":"34152063","review":"static-8-point-review"}
+    {"id":"apfs-retention-confirm-01","title":"快照保留策略确认锁定原清单","commit":"34152063","review":"static-8-point-review"},
+    {"id":"large-hardlink-report-01","title":"大文件目录和导出按选区核算硬链接","commit":"a43c5825","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -81,12 +82,12 @@
   ],
   "ui_qa_deferred": [
     {"id":"custom-source-identity-01","nav":"--nav discover","reason":"awaiting_batch"},
-    {"id":"apfs-retention-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"apfs-retention-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"large-hardlink-report-01","nav":"--nav cleanup","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试，统一桌面、CLI 和 Markdown 的未读容量与真实零空间显示。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"duplicate-file-identity-01","task":"将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。","priority":"中"},
     {"id":"large-remove-confirm-01","task":"手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。","priority":"中"},
     {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
     {"id":"custom-source-identity-01","task":"换机档案导出未区分自定义源损坏与空列表，合并也未绑定预览后配置。复用有界读取和原文比对。","priority":"中"}
@@ -114,7 +115,7 @@
     {"round":20,"items":["doctor-apfs-unavailable-01","custom-source-preserve-01","frozen-journal-read-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 5,
-  "pending_round_items": ["custom-source-identity-01","apfs-retention-confirm-01"]
+  "pending_round_items": ["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01"]
 }
 LEDGER_STATE_END -->
 
@@ -122,7 +123,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 20 | 62 | custom-source-identity-01、apfs-retention-confirm-01 | 5 |
+| `auto-evolve/20270101` | `dev@0558b960` | 20 | 63 | custom-source-identity-01、apfs-retention-confirm-01、large-hardlink-report-01 | 5 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -192,6 +193,7 @@ LEDGER_STATE_END -->
 | 60 | [`frozen-journal-read-01`](specs/frozen-journal-read.md) | 冻结恢复只读取可信的本地记录 | `4143dc0a` |
 | 61 | [`custom-source-identity-01`](specs/custom-source-identity.md) | 自定义源变更后拒绝按旧列表写入 | `e5563fdd` |
 | 62 | [`apfs-retention-confirm-01`](specs/apfs-retention-confirm.md) | 快照保留策略确认锁定原清单 | `34152063` |
+| 63 | [`large-hardlink-report-01`](specs/large-hardlink-report.md) | 大文件目录和导出按选区核算硬链接 | `a43c5825` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -199,7 +201,6 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试，统一桌面、CLI 和 Markdown 的未读容量与真实零空间显示。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| duplicate-file-identity-01 | 将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。 | 中 |
 | large-remove-confirm-01 | 手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。 | 中 |
 | frozen-journal-read-01 | 冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。 | 中 |
 | custom-source-identity-01 | 换机档案导出未区分自定义源损坏与空列表，合并也未绑定预览后配置。复用有界读取和原文比对。 | 中 |
@@ -215,6 +216,7 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | custom-source-identity-01 | `--nav discover` | awaiting_batch |
 | apfs-retention-confirm-01 | `--nav cleanup` | awaiting_batch |
+| large-hardlink-report-01 | `--nav cleanup` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
