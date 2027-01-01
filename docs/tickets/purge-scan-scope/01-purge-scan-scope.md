@@ -12,9 +12,11 @@
   - `src/views/purge_view.rs`
   - `src/views/purge_view/scan.rs`
   - `src/views/purge_view/extra.rs`
+  - `src/views/roadmap_state.rs`
 
 ## 验收边界
 
 - 扫描进行时无旧列表可清理或导出，过期结果不会发布。
 - 新范围扫描可正常完成，现有类型筛选继续按新列表核对。
+- 在窗口状态中保存已发布结果的范围，导入设置或自动根目录变化后不展示原范围。
 - 单票静态核对代码与测试，涉及界面的任务每累计 10 项进行一次实机验收。交付与验收状态见[演化账本](../../evolution-ledger.md)。
