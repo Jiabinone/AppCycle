@@ -14,7 +14,7 @@ use gpui::{
 
 use super::actions::visible_large_file_items;
 use crate::app_view::AppCycleView;
-use crate::i18n::{Locale, current_locale};
+use crate::i18n::{Locale, current_locale, large_files as i18n};
 use crate::theme::Palette;
 use crate::ui::{badge, card};
 use crate::views::roadmap_state::LargeFilesUiState;
@@ -113,14 +113,7 @@ pub(super) fn render_duplicate_summary_banner(
     let redundant_count: usize = groups.iter().map(|g| g.redundant_paths.len()).sum();
     let reclaimable_str = format_size(total_duplicate_reclaimable_bytes(groups));
 
-    let title_text = match loc {
-        Locale::ZhHans => format!(
-            "发现 {group_count} 组重复副本 · 共 {redundant_count} 个冗余文件 · 可释放 {reclaimable_str}"
-        ),
-        Locale::En => format!(
-            "{group_count} duplicate groups · {redundant_count} redundant files · {reclaimable_str} reclaimable"
-        ),
-    };
+    let title_text = i18n::duplicate_summary(loc, group_count, redundant_count, &reclaimable_str);
     let subtitle_text = pick_for(
         loc,
         "仅选可见副本，每组保留最新",
@@ -217,14 +210,7 @@ impl AppCycleView {
             return;
         };
         let size_str = format_size(bytes);
-        let msg = match loc {
-            Locale::ZhHans => format!(
-                "已勾选 {groups} 组共 {redundant} 个可见副本，预计可释放 {size_str}"
-            ),
-            Locale::En => format!(
-                "Selected {redundant} visible copies in {groups} groups ({size_str} reclaimable)"
-            ),
-        };
+        let msg = i18n::duplicate_selection(loc, groups, redundant, &size_str);
         self.set_toast(msg, cx);
         cx.notify();
     }

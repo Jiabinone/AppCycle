@@ -1,5 +1,31 @@
 use crate::i18n::{Locale, pick_for};
 
+fn english_counts(groups: usize, copies: usize) -> (&'static str, &'static str) {
+    let group = if groups == 1 { "group" } else { "groups" };
+    let copy = if copies == 1 { "copy" } else { "copies" };
+    (group, copy)
+}
+
+pub fn duplicate_summary(loc: Locale, groups: usize, copies: usize, size: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("{groups} 组重复文件 · {copies} 个冗余副本 · 可释放 {size}"),
+        Locale::En => {
+            let (group, copy) = english_counts(groups, copies);
+            format!("{groups} {group} · {copies} extra {copy} · {size} reclaimable")
+        }
+    }
+}
+
+pub fn duplicate_selection(loc: Locale, groups: usize, copies: usize, size: &str) -> String {
+    match loc {
+        Locale::ZhHans => format!("已勾选 {groups} 组共 {copies} 个可见副本，预计可释放 {size}"),
+        Locale::En => {
+            let (group, copy) = english_counts(groups, copies);
+            format!("Selected {copies} {copy} in {groups} {group} · {size} reclaimable")
+        }
+    }
+}
+
 pub fn confirm_remove(
     loc: Locale,
     count: usize,
@@ -15,14 +41,14 @@ pub fn confirm_remove(
         pick_for(
             loc,
             "选中文件将移入废纸篓，可随时还原。",
-            "Selected files will be moved to Trash and can be restored.",
+            "You can restore the selection from the Trash.",
         )
         .into()
     } else {
         pick_for(
             loc,
             "选中文件将跳过废纸篓，永久删除后无法恢复。",
-            "These files will skip the Trash and be permanently deleted.",
+            "This skips the Trash. Permanent deletion cannot be undone.",
         )
         .into()
     };
@@ -64,6 +90,7 @@ pub fn header_title(
     }
     match loc {
         Locale::ZhHans => format!("发现 {count} 个大文件 · 共占 {total_size}"),
+        Locale::En if count == 1 => format!("1 large file · {total_size} on disk"),
         Locale::En => format!("{count} large files · {total_size} on disk"),
     }
 }
@@ -283,6 +310,7 @@ pub fn toast_export_md_failed(loc: Locale, err: &str) -> String {
 pub fn toast_removed(loc: Locale, count: usize, size_label: &str) -> String {
     match loc {
         Locale::ZhHans => format!("已移除 {count} 个大文件，释放 {size_label}"),
+        Locale::En if count == 1 => format!("Removed 1 large file, reclaimed {size_label}"),
         Locale::En => format!("Removed {count} large files, reclaimed {size_label}"),
     }
 }
@@ -307,6 +335,7 @@ pub fn toast_partial(
 pub fn history_title(loc: Locale, count: usize) -> String {
     match loc {
         Locale::ZhHans => format!("大文件清理（{count} 项）"),
+        Locale::En if count == 1 => "Large Files Cleanup (1 item)".into(),
         Locale::En => format!("Large Files Cleanup ({count} items)"),
     }
 }
@@ -326,6 +355,20 @@ pub fn history_detail(loc: Locale, use_trash: bool, size_label: &str) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_counts_change_independently() {
+        let en = Locale::En;
+        assert_eq!(
+            duplicate_summary(en, 1, 1, "52 MB"),
+            "1 group · 1 extra copy · 52 MB reclaimable"
+        );
+        assert!(duplicate_summary(en, 1, 2, "2 GB").starts_with("1 group · 2 extra copies"));
+        assert!(duplicate_selection(en, 1, 1, "52 MB").starts_with("Selected 1 copy in 1 group"));
+        assert!(duplicate_selection(en, 2, 3, "2 GB").starts_with("Selected 3 copies in 2 groups"));
+        assert!(duplicate_summary(Locale::ZhHans, 1, 2, "2 GB").contains("2 个"));
+        assert!(header_title(en, 1, "52 MB", false, None).contains("1 large file ·"));
+    }
 
     #[test]
     fn removal_uses_the_correct_count_and_destination() {
