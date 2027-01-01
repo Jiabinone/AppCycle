@@ -76,7 +76,8 @@
     {"id":"apfs-capacity-status-01","title":"快照页区分空间未读和真实满盘","commit":"8c6a761b","review":"static-8-point-review"},
     {"id":"doctor-history-coverage-01","title":"体检历史不把未读容量算成磁盘骤降","commit":"4680ec19","review":"static-8-point-review"},
     {"id":"migration-source-snapshot-01","title":"换机档案保护未读取或已变更的软件源","commit":"cbce35fc","review":"static-8-point-review"},
-    {"id":"doctor-history-preserve-01","title":"体检历史异常时保留原文件与本次结果","commit":"62e7e35c","review":"static-8-point-review"}
+    {"id":"doctor-history-preserve-01","title":"体检历史异常时保留原文件与本次结果","commit":"62e7e35c","review":"static-8-point-review"},
+    {"id":"discover-history-local-01","title":"发现页支持移除单条最近搜索","commit":"d8fb732b","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -95,12 +96,14 @@
     {"id":"apfs-capacity-status-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"doctor-history-coverage-01","nav":"--nav settings","reason":"awaiting_batch"},
     {"id":"migration-source-snapshot-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"doctor-history-preserve-01","nav":"--nav settings","reason":"awaiting_batch"}
+    {"id":"doctor-history-preserve-01","nav":"--nav settings","reason":"awaiting_batch"},
+    {"id":"discover-history-local-01","nav":"--nav discover","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
-    {"id":"apfs-capacity-status-01","task":"大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。","priority":"低"}
+    {"id":"apfs-capacity-status-01","task":"大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。","priority":"低"},
+    {"id":"discover-history-local-01","task":"热搜榜单缓存仍在渲染路径整文件读取，联网刷新使用固定临时路径。改为有界缓存和独占暂存，保留离线榜单。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -128,7 +131,7 @@
     {"round":23,"items":["doctor-history-coverage-01","migration-source-snapshot-01","doctor-history-preserve-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 5,
-  "pending_round_items": []
+  "pending_round_items": ["discover-history-local-01"]
 }
 LEDGER_STATE_END -->
 
@@ -136,7 +139,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 23 | 69 | 无 | 5 |
+| `auto-evolve/20270101` | `dev@0558b960` | 23 | 70 | discover-history-local-01 | 5 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -213,6 +216,7 @@ LEDGER_STATE_END -->
 | 67 | [`doctor-history-coverage-01`](specs/doctor-history-coverage.md) | 体检历史不把未读容量算成磁盘骤降 | `4680ec19` |
 | 68 | [`migration-source-snapshot-01`](specs/migration-source-snapshot.md) | 换机档案保护未读取或已变更的软件源 | `cbce35fc` |
 | 69 | [`doctor-history-preserve-01`](specs/doctor-history-preserve.md) | 体检历史异常时保留原文件与本次结果 | `62e7e35c` |
+| 70 | [`discover-history-local-01`](specs/discover-history-local.md) | 发现页支持移除单条最近搜索 | `d8fb732b` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -221,6 +225,7 @@ LEDGER_STATE_END -->
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 | frozen-journal-read-01 | 冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。 | 中 |
 | apfs-capacity-status-01 | 大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。 | 低 |
+| discover-history-local-01 | 热搜榜单缓存仍在渲染路径整文件读取，联网刷新使用固定临时路径。改为有界缓存和独占暂存，保留离线榜单。 | 中 |
 
 ## 已剥离黑名单
 
@@ -240,6 +245,7 @@ LEDGER_STATE_END -->
 | doctor-history-coverage-01 | `--nav settings` | awaiting_batch |
 | migration-source-snapshot-01 | `--nav settings` | awaiting_batch |
 | doctor-history-preserve-01 | `--nav settings` | awaiting_batch |
+| discover-history-local-01 | `--nav discover` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
