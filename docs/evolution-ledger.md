@@ -53,7 +53,8 @@
     {"id":"ports-batch-identity-01","title":"批量释放前复核监听进程清单","commit":"410cc13f","review":"static-8-point-review"},
     {"id":"default-import-session-01","title":"重新导入默认应用时撤销旧方案","commit":"cac01180","review":"static-8-point-review"},
     {"id":"inventory-export-preserve-01","title":"同秒导出保留应用清单、启动项和运行报告","commit":"1791a785","review":"static-8-point-review"},
-    {"id":"brew-running-source-01","title":"运行中应用不再隐藏同名 Formula 更新","commit":"b5980683","review":"static-8-point-review"}
+    {"id":"brew-running-source-01","title":"运行中应用不再隐藏同名 Formula 更新","commit":"b5980683","review":"static-8-point-review"},
+    {"id":"migration-package-total-01","title":"换机档案拒绝溢出的工具链包数","commit":"9d03e2a8","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -68,18 +69,19 @@
     {"id":"ports-batch-identity-01","nav":"--nav runtime","reason":"awaiting_batch"},
     {"id":"default-import-session-01","nav":"--nav settings","reason":"awaiting_batch"},
     {"id":"inventory-export-preserve-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"brew-running-source-01","nav":"--nav updates","reason":"awaiting_batch"}
+    {"id":"brew-running-source-01","nav":"--nav updates","reason":"awaiting_batch"},
+    {"id":"migration-package-total-01","nav":"--nav settings","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"},
     {"id":"purge-scan-scope-01","task":"确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。","priority":"中"},
     {"id":"ports-batch-identity-01","task":"进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。","priority":"高"},
     {"id":"default-import-session-01","task":"设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。","priority":"中"},
-    {"id":"brew-running-source-01","task":"Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。","priority":"高"}
+    {"id":"brew-running-source-01","task":"Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。","priority":"高"},
+    {"id":"migration-package-total-01","task":"导入换机档案或 Brewfile 时清除上一次预览，避免新文件失败后仍能还原旧默认关联或安装旧清单。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -99,7 +101,7 @@
     {"round":15,"items":["ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 3,
-  "pending_round_items": ["brew-running-source-01"]
+  "pending_round_items": ["brew-running-source-01","migration-package-total-01"]
 }
 LEDGER_STATE_END -->
 
@@ -107,7 +109,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 15 | 46 | brew-running-source-01 | 3 |
+| `auto-evolve/20270101` | `dev@0558b960` | 15 | 47 | brew-running-source-01、migration-package-total-01 | 3 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -161,6 +163,7 @@ LEDGER_STATE_END -->
 | 44 | [`default-import-session-01`](specs/default-import-session.md) | 重新导入默认应用时撤销旧方案 | `cac01180` |
 | 45 | [`inventory-export-preserve-01`](specs/inventory-export-preserve.md) | 同秒导出保留应用清单、启动项和运行报告 | `1791a785` |
 | 46 | [`brew-running-source-01`](specs/brew-running-source.md) | 运行中应用不再隐藏同名 Formula 更新 | `b5980683` |
+| 47 | [`migration-package-total-01`](specs/migration-package-total.md) | 换机档案拒绝溢出的工具链包数 | `9d03e2a8` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -170,11 +173,11 @@ LEDGER_STATE_END -->
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
 | purge-scan-scope-01 | 确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。 | 中 |
 | ports-batch-identity-01 | 进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。 | 高 |
 | default-import-session-01 | 设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。 | 中 |
 | brew-running-source-01 | Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。 | 高 |
+| migration-package-total-01 | 导入换机档案或 Brewfile 时清除上一次预览，避免新文件失败后仍能还原旧默认关联或安装旧清单。 | 高 |
 
 ## 已剥离黑名单
 
@@ -192,6 +195,7 @@ LEDGER_STATE_END -->
 | default-import-session-01 | `--nav settings` | awaiting_batch |
 | inventory-export-preserve-01 | `--nav apps` | awaiting_batch |
 | brew-running-source-01 | `--nav updates` | awaiting_batch |
+| migration-package-total-01 | `--nav settings` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
