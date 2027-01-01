@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{current_locale, updates as i18n};
+use crate::i18n::{current_locale, item_progress, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar, section_header};
 
 #[path = "updates_page/batch_bar.rs"]
@@ -281,9 +281,7 @@ impl AppCycleView {
             )
             .when_some(
                 self.batch_upgrade_progress.clone(),
-                |d, (cur, total, ratio, label)| {
-                    d.child(self.render_batch_upgrade_banner(cur, total, ratio, label))
-                },
+                |d, (_, _, ratio, label)| d.child(self.render_batch_upgrade_banner(ratio, label)),
             )
             .when(
                 !self.show_ignored_updates && batch_bar::is_select_mode(),
@@ -762,7 +760,7 @@ impl AppCycleView {
                             ),
                             )
                             .when_some(row_progress, |d, (ratio, msg)| {
-                                let pct = (ratio * 100.0).round() as u32;
+                                let progress = item_progress(loc, ratio);
                                 d.child(
                                     div()
                                         .w_full()
@@ -784,7 +782,7 @@ impl AppCycleView {
                                                 .child(
                                                     div()
                                                         .text_color(p.text_muted)
-                                                        .child(format!("{}%", pct)),
+                                                        .child(progress),
                                                 ),
                                         )
                                         .child(progress_bar(ratio, p.accent, p, 5.0)),

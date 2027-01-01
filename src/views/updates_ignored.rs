@@ -9,19 +9,13 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{current_locale, pick_for, updates as i18n};
+use crate::i18n::{batch_progress, current_locale, pick_for, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar};
 
 impl AppCycleView {
-    pub(crate) fn render_batch_upgrade_banner(
-        &self,
-        cur: usize,
-        total: usize,
-        ratio: f32,
-        label: String,
-    ) -> impl IntoElement {
+    pub(crate) fn render_batch_upgrade_banner(&self, ratio: f32, label: String) -> impl IntoElement {
         let p = self.p();
-        let pct = (ratio * 100.0).round() as u32;
+        let progress = batch_progress(current_locale(), ratio);
         card(p)
             .p(px(12.0))
             .border_color(p.accent)
@@ -63,7 +57,7 @@ impl AppCycleView {
                             .text_size(px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.accent_text)
-                            .child(format!("{}/{} · {}%", cur, total, pct)),
+                            .child(progress),
                     ),
             )
             .child(progress_bar(ratio, p.accent, p, 5.0))

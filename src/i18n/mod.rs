@@ -16,6 +16,16 @@ pub mod updates;
 
 pub use appcycle_core::i18n::{AppLanguage, Locale, current_locale, pick, pick_for};
 
+pub(crate) fn item_progress(loc: Locale, ratio: f32) -> String {
+    let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as u32;
+    format!("{} {pct}%", pick_for(loc, "本项", "Item"))
+}
+
+pub(crate) fn batch_progress(loc: Locale, ratio: f32) -> String {
+    let pct = (ratio.clamp(0.0, 1.0) * 100.0).round() as u32;
+    format!("{} {pct}%", pick_for(loc, "总进度", "Overall"))
+}
+
 /// 获取 macOS 首选语言列表（原生 `NSLocale.preferredLanguages`，兼容单应用语言覆盖）。
 /// 失败或无 GUI 上下文时回退核心层探测。
 pub fn system_preferred_languages() -> Vec<String> {
@@ -73,6 +83,14 @@ pub fn sync_locale(setting: AppLanguage) -> Locale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn item_and_overall_progress_have_distinct_labels() {
+        assert_eq!(item_progress(Locale::En, 0.46), "Item 46%");
+        assert_eq!(item_progress(Locale::ZhHans, 0.475), "本项 48%");
+        assert_eq!(batch_progress(Locale::En, 0.23), "Overall 23%");
+        assert_eq!(batch_progress(Locale::ZhHans, 1.0), "总进度 100%");
+    }
 
     #[test]
     fn language_autonyms_stay_readable_in_both_locales() {

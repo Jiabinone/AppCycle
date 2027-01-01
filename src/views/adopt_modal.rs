@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, AppFilter};
-use crate::i18n::{brew as i18n, current_locale, pick_for};
+use crate::i18n::{batch_progress, brew as i18n, current_locale, item_progress, pick_for};
 use crate::ui::{badge, card, checkbox, progress_bar};
 
 #[path = "adopt_modal/plan_ui.rs"]
@@ -92,7 +92,7 @@ impl AppCycleView {
     pub(crate) fn render_detail_adopt_progress(&self, app_id: usize) -> Option<AnyElement> {
         let (ratio, msg) = self.adopt.active.get(&app_id)?;
         let p = self.p();
-        let pct = (*ratio * 100.0).round() as u32;
+        let progress = item_progress(current_locale(), *ratio);
         Some(
             div()
                 .flex()
@@ -105,7 +105,7 @@ impl AppCycleView {
                         .justify_between()
                         .text_size(px(11.0))
                         .child(div().text_color(p.accent_text).child(msg.clone()))
-                        .child(div().text_color(p.text_muted).child(format!("{}%", pct))),
+                        .child(div().flex_shrink_0().text_color(p.text_muted).child(progress)),
                 )
                 .child(progress_bar(*ratio, p.accent, p, 4.0))
                 .into_any_element(),
@@ -116,8 +116,8 @@ impl AppCycleView {
     pub(crate) fn render_adopt_page_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.p();
         let loc = current_locale();
-        if let Some((cur, total, ratio, label)) = self.adopt.batch_progress.clone() {
-            let pct = (ratio * 100.0).round() as u32;
+        if let Some((_, _, ratio, label)) = self.adopt.batch_progress.clone() {
+            let progress = batch_progress(loc, ratio);
             let stopping = self.adopt.batch_cancel_requested;
             return Some(
                 card(p)
@@ -166,7 +166,7 @@ impl AppCycleView {
                                             .text_size(px(11.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.accent_text)
-                                            .child(format!("{}/{} · {}%", cur, total, pct)),
+                                            .child(progress),
                                     )
                                     .child(
                                         div()
