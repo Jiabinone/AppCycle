@@ -13,7 +13,7 @@ Runs an open-ended, 3-slot streaming evolution loop on an isolated `auto-evolve/
 Run in the repo root (all checks must succeed before launching):
 
 1. Remove stale stop signal: `rm -f /tmp/appcycle-evolve.stop`.
-2. Verify the base branch (`dev`, or user-specified `base_branch`) is clean (`git status --porcelain` is empty); keep `dev` and `master` untouched during evolution.
+2. Verify the base branch (`dev`, or user-specified `base_branch`) is clean (`git status --porcelain` is empty); keep `dev` and `main` untouched during evolution.
 3. Let `TODAY=$(date +%Y%m%d)` and `BRANCH="auto-evolve/$TODAY"`. Checkout `$BRANCH` if resuming an active cycle, else `git checkout -b "$BRANCH" "$BASE_BRANCH"`.
 4. If `docs/evolution-ledger.md` still records a previous cycle already merged into `$BASE_BRANCH`, archive it with `git mv docs/evolution-ledger.md "docs/evolution-ledger-${TODAY}-prev.md"`, write a fresh `docs/evolution-ledger.md` containing an empty `<!-- LEDGER_STATE_START ... LEDGER_STATE_END -->` JSON block (`branch`, `base_branch`, `started_at`, `last_completed_round: 0`, empty `delivered`, `blacklist`, `ui_qa_deferred`, `closing_cleanup_queue`, `rounds`, `pending_round_items`, `recent_ui_tickets` arrays, `cleanup_batches_done: 0`, `ui_since_last_qa: 0`), and commit it on `$BRANCH`.
 5. Let `SCRATCH="<appDataDir>/brain/<conversation-id>/scratch"`. Run:
@@ -60,7 +60,7 @@ Call BOTH tools in parallel in a single turn:
 
 ## Invariants
 
-- Keep all work on `auto-evolve/YYYYMMDD`; leave `dev` / `master`, remote pushes, and `./scripts/release.sh` untouched.
+- Keep all work on `auto-evolve/YYYYMMDD`; leave `dev` / `main`, remote pushes, and `./scripts/release.sh` untouched.
 - Enforce every `AGENTS.md` and `scripts/verify_guards.sh` redline: Rust files ≤ 800 lines, zero `unwrap`/`expect`/`panic!`/`xattr` in production Rust, `deny.toml` compliance with `--locked` builds, Release bundle ≤ 8.0 MB, EN/ZH i18n parity, and user-facing copy only.
 - Serialize builds across worktrees via `APPCYCLE_BG_QOS=1 bash scripts/with-build-lock.sh <single-cargo-cmd>` (shared warm `CARGO_TARGET_DIR` + `nice -n 10` priority; wrap one cargo command per lock acquisition).
 - Run Zero-Hijack UI QA against `dist/AppCycle.app/Contents/MacOS/AppCycle` with `--no-activate --no-tray --no-scan --nav <section> --lang <zh-Hans|en> --appearance <dark|light>` so the user's cursor, focus, and installed `/Applications/AppCycle.app` stay untouched.

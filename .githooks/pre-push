@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 cd "${ROOT_DIR}"
 
-PUSH_MASTER=false
+PUSH_MAIN=false
 RELEASE_TAG_VERSION=""
 
 while read -r _local_ref local_sha remote_ref _remote_sha; do
@@ -13,17 +13,17 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   if [[ "${local_sha}" == "0000000000000000000000000000000000000000" ]]; then
     continue
   fi
-  if [[ "${remote_ref}" == "refs/heads/master" || "${remote_ref}" == "refs/heads/main" ]]; then
-    PUSH_MASTER=true
+  if [[ "${remote_ref}" == "refs/heads/main" || "${remote_ref}" == "refs/heads/master" ]]; then
+    PUSH_MAIN=true
   fi
   if [[ "${remote_ref}" == refs/tags/v* ]]; then
-    PUSH_MASTER=true
+    PUSH_MAIN=true
     RELEASE_TAG_VERSION="${remote_ref#refs/tags/v}"
   fi
 done
 
-if [[ "${PUSH_MASTER}" == "true" ]]; then
-  echo "[pre-push] Protected ref detected (master / release tag). Running full gate..."
+if [[ "${PUSH_MAIN}" == "true" ]]; then
+  echo "[pre-push] Protected ref detected (main / release tag). Running full gate..."
   "${ROOT_DIR}/scripts/verify_guards.sh" "${RELEASE_TAG_VERSION}"
   "${ROOT_DIR}/scripts/check.sh"
 fi

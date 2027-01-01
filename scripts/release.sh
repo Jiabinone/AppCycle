@@ -114,8 +114,8 @@ if [[ "${PUBLISH}" == "false" ]]; then
 fi
 
 TAG="v${VERSION}"
-echo "[publish 1/4] Pushing master and tag ${TAG}..."
-git push origin master
+echo "[publish 1/4] Pushing main and tag ${TAG}..."
+git push origin main
 if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
   git tag -a "${TAG}" -m "AppCycle ${TAG}"
 fi

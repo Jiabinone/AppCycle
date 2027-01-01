@@ -622,8 +622,8 @@ export const zh: Dictionary = {
     ],
     resourceLinks: [
       { label: 'GitHub Releases', href: SITE.allReleasesUrl, external: true },
-      { label: '中文 README', href: `${SITE.repoUrl}/blob/master/README.md`, external: true },
-      { label: 'English README', href: `${SITE.repoUrl}/blob/master/README.en.md`, external: true },
+      { label: '中文 README', href: `${SITE.repoUrl}/blob/main/README.md`, external: true },
+      { label: 'English README', href: `${SITE.repoUrl}/blob/main/README.en.md`, external: true },
       { label: 'Star 趋势图', href: SITE.starHistoryUrl, external: true },
     ],
     communityLinks: [
