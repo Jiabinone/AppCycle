@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 7,
+  "last_completed_round": 8,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -68,10 +68,11 @@
     {"round":4,"items":["apfs-clock-guard-01","trend-store-preserve-01","cli-space-top-01"],"review":"static-8-point-review"},
     {"round":5,"items":["slim-confirm-identity-01","process-report-privacy-01","defaults-plan-integrity-01"],"review":"static-8-point-review"},
     {"round":6,"items":["cli-extensions-query-01","home-path-boundary-01","brew-update-identity-01"],"review":"static-8-point-review"},
-    {"round":7,"items":["migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01"],"review":"static-8-point-review"}
+    {"round":7,"items":["migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01"],"review":"static-8-point-review"},
+    {"round":8,"items":["rollback-metadata-binding-01","cli-rollback-list-01","large-files-filter-limit-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": ["rollback-metadata-binding-01","cli-rollback-list-01","large-files-filter-limit-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -79,7 +80,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 7 | 24 | rollback-metadata-binding-01、cli-rollback-list-01、large-files-filter-limit-01 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 8 | 24 | 无 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -161,3 +162,4 @@ LEDGER_STATE_END -->
 | 5 | slim-confirm-identity-01、process-report-privacy-01、defaults-plan-integrity-01 | `static-8-point-review` |
 | 6 | cli-extensions-query-01、home-path-boundary-01、brew-update-identity-01 | `static-8-point-review` |
 | 7 | migration-roundtrip-01、startup-unicode-title-01、discover-cask-dedupe-01 | `static-8-point-review` |
+| 8 | rollback-metadata-binding-01、cli-rollback-list-01、large-files-filter-limit-01 | `static-8-point-review` |
