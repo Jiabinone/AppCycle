@@ -4,6 +4,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use appcycle_core::AppEntry;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     StatefulInteractiveElement, Styled, div, img, px, rgb,
@@ -15,13 +16,42 @@ use crate::ui::badge;
 
 static CONFIRM_REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
+pub(super) fn next_confirm_request_id() -> u64 {
+    CONFIRM_REQ_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 应用编号会随重扫变化。跨预估、确认和回写时用路径与包信息识别原目标。
+#[derive(Clone)]
+pub(crate) struct SlimTarget {
+    pub(super) name: String,
+    pub(super) path: String,
+    bundle_id: String,
+    version: String,
+    build_version: Option<String>,
+}
+
+impl SlimTarget {
+    pub(super) fn from_app(app: &AppEntry) -> Self {
+        Self {
+            name: app.name.clone(),
+            path: app.path.clone(),
+            bundle_id: app.bundle_id.clone(),
+            version: app.version.clone(),
+            build_version: app.build_version.clone(),
+        }
+    }
+
+    pub(super) fn matches(&self, app: &AppEntry) -> bool {
+        self.path == app.path
+            && self.bundle_id == app.bundle_id
+            && self.version == app.version
+            && self.build_version == app.build_version
+    }
+}
+
 pub(crate) enum ConfirmModalAction {
     SyncReply(Option<SyncSender<bool>>),
-    UniversalSlim {
-        app_id: usize,
-        slim_path: String,
-        slim_name: String,
-    },
+    UniversalSlim(SlimTarget),
 }
 
 pub(crate) struct NativeConfirmModal {
@@ -125,7 +155,7 @@ impl AppCycleView {
 
         if let Ok(mut slot) = confirm_handler_slot().lock() {
             *slot = Some(Arc::new(move |title, detail, confirm_label| {
-                let req_id = CONFIRM_REQ_SEQ.fetch_add(1, Ordering::Relaxed);
+                let req_id = next_confirm_request_id();
                 let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel::<bool>(1);
                 tx.send(SyncConfirmReq {
                     req_id,
@@ -231,8 +261,8 @@ impl AppCycleView {
                         let _ = tx.send(false);
                     }
                 }
-                ConfirmModalAction::UniversalSlim { ref slim_name, .. } => {
-                    self.set_toast(tm::slim_cancelled_toast(current_locale(), slim_name), cx);
+                ConfirmModalAction::UniversalSlim(ref target) => {
+                    self.set_toast(tm::slim_cancelled_toast(current_locale(), &target.name), cx);
                 }
             }
             cx.notify();
@@ -257,17 +287,8 @@ impl AppCycleView {
                 }
                 cx.notify();
             }
-            ConfirmModalAction::UniversalSlim {
-                ref app_id,
-                ref slim_path,
-                ref slim_name,
-            } => {
-                self.execute_universal_slim_confirmed(
-                    *app_id,
-                    slim_path.clone(),
-                    slim_name.clone(),
-                    cx,
-                );
+            ConfirmModalAction::UniversalSlim(ref target) => {
+                self.execute_universal_slim_confirmed(target.clone(), cx);
             }
         }
     }
@@ -420,5 +441,64 @@ impl AppCycleView {
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use appcycle_core::{AppSource, Arch};
+
+    #[test]
+    fn slim_target_survives_renumbering_but_rejects_changed_identity() {
+        let mut app = AppEntry {
+            id: 7,
+            name: "Demo".into(),
+            icon_text: "D".into(),
+            icon_color: 0,
+            icon_png_path: None,
+            bundle_id: "org.demo".into(),
+            version: "1".into(),
+            build_version: Some("100".into()),
+            new_version: None,
+            sparkle_feed: None,
+            source: AppSource::Manual,
+            arch: Arch::Universal,
+            signed_by: String::new(),
+            path: "/Applications/Demo.app".into(),
+            binary_size_bytes: 1024,
+            last_opened_days: 0,
+            last_opened_label: String::new(),
+            running: false,
+            protected: false,
+            web_app_url: None,
+            residuals: Vec::new(),
+        };
+        let target = SlimTarget::from_app(&app);
+        let original = NativeConfirmModal::for_slim(target.clone());
+        let mut reopened = NativeConfirmModal::for_slim(target.clone());
+        assert!(reopened.confirm_disabled);
+        let estimate = appcycle_core::slimmer::SlimEstimate {
+            binary_count: 1,
+            total_universal_bytes: 1024,
+            estimated_reclaim_bytes: 512,
+            blocked_reason: None,
+        };
+        assert!(!reopened.apply_slim_estimate(original.req_id, Ok(&estimate)));
+        assert!(reopened.confirm_disabled);
+        let current = reopened.req_id;
+        assert!(reopened.apply_slim_estimate(current, Ok(&estimate)));
+        assert!(!reopened.confirm_disabled);
+
+        app.path = "/Applications/Other.app".into();
+        assert!(!target.matches(&app));
+        app.path.clone_from(&target.path);
+        app.id = 99;
+        assert!(target.matches(&app));
+        app.bundle_id = "org.other".into();
+        assert!(!target.matches(&app));
+        app.bundle_id.clone_from(&target.bundle_id);
+        app.build_version = Some("101".into());
+        assert!(!target.matches(&app));
     }
 }

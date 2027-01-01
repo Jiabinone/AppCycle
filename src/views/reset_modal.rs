@@ -20,6 +20,9 @@ use gpui::{
 use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, modals as tm, pick_for};
 use crate::views::roadmap_state::ResetModalUiState;
+use crate::views::snapshot_prompt::{
+    ConfirmModalAction, NativeConfirmModal, SlimTarget, next_confirm_request_id,
+};
 use selective::{
     effective_reset_state, render_backup_toggle, render_category_row, render_preset_pills,
     reset_backup_failed_toast, reset_busy_btn, reset_done_with_backup_toast, reset_failed_toast,
@@ -28,9 +31,51 @@ use selective::{
 };
 
 fn should_disable_slim_confirm(estimate: Result<&SlimEstimate, &str>) -> bool {
-    matches!(
+    !matches!(
         estimate,
-        Ok(est) if est.blocked_reason.is_some() || est.binary_count == 0
+        Ok(est) if est.blocked_reason.is_none() && est.binary_count > 0
+    )
+}
+
+impl NativeConfirmModal {
+    pub(super) fn for_slim(target: SlimTarget) -> Self {
+        let loc = current_locale();
+        Self {
+            req_id: next_confirm_request_id(),
+            title: tm::slim_confirm_title(loc, &target.name),
+            badge_label: tm::slim_confirm_badge(loc),
+            detail: format_slim_estimate_detail(loc, &target.name, None),
+            confirm_label: tm::slim_confirm_btn(loc),
+            danger: true,
+            confirm_disabled: true,
+            action: ConfirmModalAction::UniversalSlim(target),
+            done_tx: None,
+        }
+    }
+
+    pub(super) fn apply_slim_estimate(
+        &mut self,
+        request: u64,
+        estimate: Result<&SlimEstimate, &str>,
+    ) -> bool {
+        // 同一应用关闭再打开也属于不同请求，不能让旧任务启用新弹窗的确认按钮。
+        if self.req_id != request {
+            return false;
+        }
+        let ConfirmModalAction::UniversalSlim(target) = &self.action else {
+            return false;
+        };
+        self.detail = format_slim_estimate_detail(current_locale(), &target.name, Some(estimate));
+        self.confirm_disabled = should_disable_slim_confirm(estimate);
+        true
+    }
+}
+
+fn slim_target_changed(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "应用已变化，请重新预估",
+        "App changed. Estimate again.",
     )
 }
 
@@ -172,50 +217,32 @@ impl AppCycleView {
             self.set_toast(tm::finish_active_modal_toast(loc), cx);
             return;
         }
+        let Some(app) = self
+            .apps
+            .iter()
+            .find(|a| a.id == app_id && a.path == slim_path && a.name == slim_name)
+        else {
+            self.set_toast(slim_target_changed(loc), cx);
+            return;
+        };
+        let modal = NativeConfirmModal::for_slim(SlimTarget::from_app(app));
+        let request = modal.req_id;
         self.clear_all_search_focus();
-        let slim_path_bg = slim_path.clone();
-        let slim_name_bg = slim_name.clone();
-        self.confirm_modal = Some(crate::views::snapshot_prompt::NativeConfirmModal {
-            req_id: 0,
-            title: tm::slim_confirm_title(loc, &slim_name),
-            badge_label: tm::slim_confirm_badge(loc),
-            detail: format_slim_estimate_detail(loc, &slim_name, None),
-            confirm_label: tm::slim_confirm_btn(loc),
-            danger: true,
-            confirm_disabled: false,
-            action: crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
-                app_id,
-                slim_path,
-                slim_name,
-            },
-            done_tx: None,
-        });
+        self.confirm_modal = Some(modal);
         cx.notify();
 
         cx.spawn(async move |this, cx| {
             let estimate_res = cx
                 .background_executor()
-                .spawn(async move { estimate_universal_slim(&slim_path_bg) })
+                .spawn(async move { estimate_universal_slim(&slim_path) })
                 .await;
             let _ = this.update(cx, |view, cx| {
-                let Some(modal) = view.confirm_modal.as_mut() else {
-                    return;
-                };
-                let is_same_slim_modal = matches!(
-                    modal.action,
-                    crate::views::snapshot_prompt::ConfirmModalAction::UniversalSlim {
-                        app_id: active_id,
-                        ..
-                    } if active_id == app_id
-                );
-                if !is_same_slim_modal {
-                    return;
+                let estimate = estimate_res.as_ref().map_err(String::as_str);
+                if let Some(modal) = view.confirm_modal.as_mut()
+                    && modal.apply_slim_estimate(request, estimate)
+                {
+                    cx.notify();
                 }
-                let est_ref = estimate_res.as_ref().map_err(|e| e.as_str());
-                modal.detail =
-                    format_slim_estimate_detail(current_locale(), &slim_name_bg, Some(est_ref));
-                modal.confirm_disabled = should_disable_slim_confirm(est_ref);
-                cx.notify();
             });
         })
         .detach();
@@ -223,12 +250,22 @@ impl AppCycleView {
 
     pub(crate) fn execute_universal_slim_confirmed(
         &mut self,
-        app_id: usize,
-        slim_path: String,
-        slim_name: String,
+        target: SlimTarget,
         cx: &mut Context<Self>,
     ) {
-        self.set_toast(tm::slim_running_toast(current_locale(), &slim_name), cx);
+        let loc = current_locale();
+        let eligible = self.apps.iter().any(|app| {
+            target.matches(app)
+                && app.arch == Arch::Universal
+                && !app.protected
+                && !app.is_web_app()
+        });
+        if !eligible {
+            self.set_toast(slim_target_changed(loc), cx);
+            return;
+        }
+        self.set_toast(tm::slim_running_toast(loc, &target.name), cx);
+        let slim_path = target.path.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -238,19 +275,22 @@ impl AppCycleView {
                 let loc = current_locale();
                 match res {
                     Ok(freed) => {
-                        if let Some(a) = view.apps.iter_mut().find(|a| a.id == app_id) {
+                        if let Some(a) = view.apps.iter_mut().find(|a| target.matches(a))
+                            && a.arch == Arch::Universal
+                        {
                             a.arch = Arch::Arm64;
                             a.binary_size_bytes = a.binary_size_bytes.saturating_sub(freed);
                         }
-                        view.reclaimed_total_bytes += freed;
+                        view.reclaimed_total_bytes =
+                            view.reclaimed_total_bytes.saturating_add(freed);
                         let freed_str = format_size(freed);
                         view.push_history(
                             HistoryKind::Clean,
-                            tm::slim_history_title(loc, &slim_name),
+                            tm::slim_history_title(loc, &target.name),
                             tm::slim_history_detail(loc),
                             Some(format!("-{}", freed_str)),
                         );
-                        view.set_toast(tm::slim_done_toast(loc, &slim_name, &freed_str), cx);
+                        view.set_toast(tm::slim_done_toast(loc, &target.name, &freed_str), cx);
                     }
                     Err(err) => {
                         view.set_toast(tm::slim_failed_toast(loc, &err), cx);
@@ -642,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn disables_slim_confirm_when_blocked_or_zero_binaries() {
+    fn slim_confirm_requires_a_successful_unblocked_estimate() {
         let blocked = SlimEstimate {
             binary_count: 2,
             total_universal_bytes: 200,
@@ -666,6 +706,22 @@ mod tests {
             blocked_reason: None,
         };
         assert!(!should_disable_slim_confirm(Ok(&ready)));
-        assert!(!should_disable_slim_confirm(Err("estimate failed")));
+        assert!(should_disable_slim_confirm(Err("estimate failed")));
+
+        let mut modal = NativeConfirmModal {
+            req_id: next_confirm_request_id(),
+            title: String::new(),
+            badge_label: "",
+            detail: "pending".into(),
+            confirm_label: String::new(),
+            danger: true,
+            confirm_disabled: true,
+            action: ConfirmModalAction::SyncReply(None),
+            done_tx: None,
+        };
+        let request = modal.req_id;
+        assert!(!modal.apply_slim_estimate(request, Ok(&ready)));
+        assert_eq!(modal.detail, "pending");
+        assert!(modal.confirm_disabled);
     }
 }
