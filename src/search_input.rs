@@ -442,7 +442,7 @@ impl AppCycleView {
             match key {
                 "enter" | "return" => {
                     self.clear_text_selection();
-                    self.trigger_discover_search(cx);
+                    self.submit_discover_search(cx);
                     return;
                 }
                 "escape" => {

@@ -1,15 +1,17 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
-use crate::fs_utils::home_dir;
+use crate::fs_utils::{bounded, home_dir};
+use crate::i18n::pick;
 
 const ANALYTICS_30D_URL: &str = "https://formulae.brew.sh/api/analytics/cask-install/30d.json";
 const ANALYTICS_TTL_SECS: u64 = 6 * 3600;
 const MAX_HISTORY_ITEMS: usize = 12;
+const MAX_HISTORY_BYTES: u64 = 16 * 1024;
 
 const FALLBACK_HOT: &[&str] = &["codex", "ghostty", "raycast", "ripgrep", "lazygit", "fzf"];
 
@@ -87,42 +89,105 @@ pub fn build_hot_keywords(history: &[String], trending: &[String], limit: usize)
     out
 }
 
-pub fn load_search_history() -> Vec<String> {
-    if let Ok(g) = HOT_HISTORY_CACHE.lock()
-        && let Some(cached) = &*g
-    {
-        return cached.clone();
+fn history_word(raw: &str) -> Option<String> {
+    if raw.chars().any(char::is_control) {
+        return None;
     }
-    let loaded = search_history_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-        .unwrap_or_default();
-    if let Ok(mut g) = HOT_HISTORY_CACHE.lock() {
-        *g = Some(loaded.clone());
-    }
-    loaded
+    let clean = raw.trim().to_lowercase();
+    (2..=32).contains(&clean.chars().count()).then_some(clean)
 }
 
-pub fn record_search_keyword(kw: &str) {
-    let clean = kw.trim().to_lowercase();
-    if clean.chars().count() < 2 || clean.chars().count() > 32 {
-        return;
+fn history_unavailable() -> String {
+    pick(
+        "无法更新最近搜索，请检查历史文件",
+        "Could not update recent searches. Check the history file.",
+    )
+    .into()
+}
+
+fn decode_history(raw: Option<&[u8]>) -> Result<Vec<String>, String> {
+    let Some(bytes) = raw else {
+        return Ok(Vec::new());
+    };
+    let words: Vec<String> = serde_json::from_slice(bytes).map_err(|_| history_unavailable())?;
+    if words.len() > MAX_HISTORY_ITEMS {
+        return Err(history_unavailable());
     }
-    let mut history = load_search_history();
-    history.retain(|x| x != &clean);
-    history.insert(0, clean);
-    history.truncate(MAX_HISTORY_ITEMS);
-    if let Ok(mut g) = HOT_HISTORY_CACHE.lock() {
-        *g = Some(history.clone());
-    }
-    if let Some(path) = search_history_path() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+    let mut history = Vec::new();
+    for raw in words {
+        let word = history_word(&raw).ok_or_else(history_unavailable)?;
+        if !history.contains(&word) {
+            history.push(word);
         }
-        if let Ok(json) = serde_json::to_string(&history) {
-            let _ = std::fs::write(path, json);
-        }
     }
+    Ok(history)
+}
+
+fn read_history_at(path: &Path) -> Result<Vec<String>, String> {
+    let data = bounded::read(path, MAX_HISTORY_BYTES).map_err(|_| history_unavailable())?;
+    decode_history(data.as_deref())
+}
+
+pub fn load_search_history() -> Vec<String> {
+    let mut cache = HOT_HISTORY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .get_or_insert_with(|| {
+            search_history_path()
+                .and_then(|path| read_history_at(&path).ok())
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+#[derive(Clone, Copy)]
+enum HistoryChange {
+    Remember,
+    Remove,
+}
+
+fn change_at(
+    path: &Path,
+    kw: &str,
+    action: HistoryChange,
+) -> Result<(Vec<String>, bool), String> {
+    let word = history_word(kw).ok_or_else(history_unavailable)?;
+    let before = bounded::read(path, MAX_HISTORY_BYTES).map_err(|_| history_unavailable())?;
+    let mut history = decode_history(before.as_deref())?;
+    let original_len = history.len();
+    history.retain(|entry| entry != &word);
+    match action {
+        HistoryChange::Remember => {
+            history.insert(0, word);
+            history.truncate(MAX_HISTORY_ITEMS);
+        }
+        HistoryChange::Remove if original_len == history.len() => return Ok((history, false)),
+        HistoryChange::Remove => {}
+    }
+    let data = serde_json::to_vec(&history).map_err(|_| history_unavailable())?;
+    bounded::write_if_unchanged(path, before.as_deref(), &data, MAX_HISTORY_BYTES)
+        .map_err(|_| history_unavailable())?;
+    Ok((history, true))
+}
+
+fn update_history(kw: &str, action: HistoryChange) -> Result<bool, String> {
+    let path = search_history_path().ok_or_else(history_unavailable)?;
+    // 重新读取当前文件，防止拿窗口缓存覆盖其他会话写入的词条。
+    let mut cache = HOT_HISTORY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    *cache = None;
+    let (updated, changed) = change_at(&path, kw, action)?;
+    *cache = Some(updated);
+    Ok(changed)
+}
+
+pub fn record_search_keyword(kw: &str) -> Result<(), String> {
+    if history_word(kw).is_none() {
+        return Ok(());
+    }
+    update_history(kw, HistoryChange::Remember).map(|_| ())
+}
+
+pub fn remove_search_keyword(kw: &str) -> Result<bool, String> {
+    update_history(kw, HistoryChange::Remove)
 }
 
 /// 同步拉取/读取 Homebrew 近 30 天 Cask 安装榜（应在后台线程调用，压缩后仅 ~242 KB）。
@@ -221,16 +286,94 @@ pub fn get_hot_keyword_chips(limit: usize) -> Vec<(String, bool)> {
                 .map(|r| parse_trending_casks_json(&r, 20))
                 .unwrap_or_default()
         });
+    keyword_chips(&history, &trending, limit)
+}
+
+fn keyword_chips(history: &[String], trending: &[String], limit: usize) -> Vec<(String, bool)> {
     let hist_top: Vec<String> = history
         .iter()
         .take(3)
         .map(|s| s.trim().to_lowercase())
         .collect();
-    build_hot_keywords(&history, &trending, limit)
+    build_hot_keywords(history, trending, limit)
         .into_iter()
         .map(|kw| {
             let is_hist = hist_top.contains(&kw);
             (kw, is_hist)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn recent_history_is_private_normalized_and_scoped_to_one_keyword() {
+        let dir = crate::update_verify::create_secure_temp_dir("recent").expect("dir");
+        let path = dir.join("history.json");
+        let remove = |word| change_at(&path, word, HistoryChange::Remove);
+        let add = |word| change_at(&path, word, HistoryChange::Remember);
+        assert!(!remove("zed").expect("missing").1);
+        assert!(!path.exists());
+        for term in ["  Zed  ", "终端", "Ghostty", "zED"] {
+            add(term).expect("add");
+        }
+        let all = read_history_at(&path).expect("reload");
+        assert_eq!(all, ["zed", "ghostty", "终端"]);
+        let (after, changed) = remove("GhOsTtY").expect("remove");
+        assert!(changed);
+        assert_eq!(after, ["zed", "终端"]);
+        assert_eq!(read_history_at(&path).expect("reload"), after);
+        assert!(!remove("ghostty").expect("absent").1);
+        let chips = keyword_chips(&after, &["ghostty".into()], 3);
+        assert_eq!(chips[2], ("ghostty".to_string(), false));
+        assert!(chips[0].1 && chips[1].1);
+        let mode = fs::metadata(&path).expect("file").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        for i in 0..15 {
+            change_at(&path, &format!("test-{i}"), HistoryChange::Remember).expect("more");
+        }
+        let recent = read_history_at(&path).expect("capped");
+        assert_eq!(recent.len(), MAX_HISTORY_ITEMS);
+        assert_eq!(recent.first().map(String::as_str), Some("test-14"));
+        assert_eq!(recent.last().map(String::as_str), Some("test-3"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn recent_changes_use_disk_and_do_not_clobber_unsafe_input() {
+        let dir = crate::update_verify::create_secure_temp_dir("recent-safe").expect("dir");
+        let path = dir.join("history.json");
+        let update = |target: &Path| change_at(target, "demo", HistoryChange::Remove);
+        fs::write(&path, r#"["Demo","extern","demo"]"#).expect("external");
+        assert_eq!(update(&path).expect("dedup").0, ["extern"]);
+        for raw in ["", "[\"private-word\"", r#"["malformed\nword"]"#] {
+            fs::write(&path, raw).expect("damaged");
+            let err = update(&path).expect_err("invalid");
+            assert!(!err.contains("private-word"));
+            assert!(change_at(&path, "demo", HistoryChange::Remember).is_err());
+            assert_eq!(fs::read_to_string(&path).expect("preserved"), raw);
+        }
+        fs::write(&path, r#"["demo"]"#).expect("valid");
+        let linked = dir.join("link");
+        symlink(&path, &linked).expect("link");
+        assert!(update(&linked).is_err());
+        assert_eq!(fs::read_to_string(&path).expect("preserved"), r#"["demo"]"#);
+        assert!(update(&path).expect("remove last").0.is_empty());
+        assert!(read_history_at(&path).expect("empty").is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn keyword_length_uses_characters_and_rejects_controls() {
+        assert_eq!(history_word("  DESIGN  ").as_deref(), Some("design"));
+        assert!(history_word("x").is_none());
+        assert!(history_word(&"图".repeat(32)).is_some());
+        assert!(history_word(&"图".repeat(33)).is_none());
+        assert!(history_word("tool\nname").is_none());
+        assert!(history_word("x\u{1b}y").is_none());
+    }
 }

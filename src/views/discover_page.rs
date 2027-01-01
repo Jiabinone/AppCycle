@@ -1,6 +1,7 @@
 mod batch_queue;
 mod empty_state;
 mod preview_drawer;
+mod recent;
 
 use std::collections::HashSet;
 
@@ -9,9 +10,7 @@ use appcycle_core::discover::queue::{
     install_with_status, is_batch_installable, mark_target_installed, queue_key_for_item,
 };
 use appcycle_core::discover::{DiscoverSource, count_by_source, search_discover_items};
-use appcycle_core::discover_hot::{
-    fetch_trending_casks, get_hot_keyword_chips, record_search_keyword,
-};
+use appcycle_core::discover_hot::{fetch_trending_casks, record_search_keyword};
 use appcycle_core::{HistoryKind, icon_color_for_name, icon_fallback_text};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -51,13 +50,21 @@ impl AppCycleView {
         mark_target_installed(&mut self.discover_results, key);
     }
 
+    /// 只有主动提交会写历史，换来源和后台刷新不会恢复已移除的关键词。
+    pub(crate) fn submit_discover_search(&mut self, cx: &mut Context<Self>) {
+        if self.discover_marked_range.is_some() {
+            return;
+        }
+        if let Err(err) = record_search_keyword(&self.discover_query) {
+            self.set_toast(err, cx);
+        }
+        self.trigger_discover_search(cx);
+    }
+
     pub(crate) fn trigger_discover_search(&mut self, cx: &mut Context<Self>) {
         self.discover_loading = true;
         let query = self.discover_query.clone();
         let source = self.discover_source;
-        if !query.trim().is_empty() {
-            record_search_keyword(&query);
-        }
         let installed_bids: HashSet<String> = self
             .apps
             .iter()
@@ -253,52 +260,7 @@ impl AppCycleView {
                             .child(label)
                     })),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(p.text_muted)
-                            .child(i18n::label_hot_keywords(loc)),
-                    )
-                    .children(get_hot_keyword_chips(6).into_iter().enumerate().map(
-                        |(i, (kw, is_history))| {
-                            let kw_click = kw.clone();
-                            div()
-                                .id(("discover-hot", i))
-                                .cursor_pointer()
-                                .px(px(9.0))
-                                .py(px(3.0))
-                                .rounded(px(6.0))
-                                .bg(if is_history {
-                                    p.accent_soft
-                                } else {
-                                    p.surface_elevated
-                                })
-                                .border_1()
-                                .border_color(if is_history { p.accent } else { p.border })
-                                .text_size(px(11.0))
-                                .text_color(if is_history {
-                                    p.accent_text
-                                } else {
-                                    p.text_muted
-                                })
-                                .hover(|s| s.border_color(p.accent).text_color(p.accent_text))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.discover_query = kw_click.clone();
-                                    this.discover_cursor = this.discover_query.len();
-                                    this.discover_marked_range = None;
-                                    this.discover_source = DiscoverSource::All;
-                                    this.trigger_discover_search(cx);
-                                }))
-                                .child(kw)
-                        },
-                    )),
-            );
+            .child(self.render_keyword_rows(cx));
 
         let search_row = div()
             .flex()
@@ -362,7 +324,7 @@ impl AppCycleView {
                     .text_color(rgb(0xffffff))
                     .hover(|s| s.opacity(0.9))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.trigger_discover_search(cx);
+                        this.submit_discover_search(cx);
                     }))
                     .child(i18n::btn_search(loc, self.discover_loading)),
             );
