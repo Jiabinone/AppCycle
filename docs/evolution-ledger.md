@@ -29,7 +29,8 @@
     {"id":"migration-roundtrip-01","title":"导出换机档案前核对总大小和默认应用方案","commit":"156bba7d","review":"static-8-point-review"},
     {"id":"startup-unicode-title-01","title":"启动项保留多语言服务名","commit":"6f2b9941","review":"static-8-point-review"},
     {"id":"discover-cask-dedupe-01","title":"装机队列按实际 Cask 去重","commit":"9bedddc5","review":"static-8-point-review"},
-    {"id":"rollback-metadata-binding-01","title":"将回滚记录绑定到所属快照目录","commit":"da5ba50f","review":"static-8-point-review"}
+    {"id":"rollback-metadata-binding-01","title":"将回滚记录绑定到所属快照目录","commit":"da5ba50f","review":"static-8-point-review"},
+    {"id":"cli-rollback-list-01","title":"按应用查询回滚快照并导出版本清单","commit":"17349a8f","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -69,7 +70,7 @@
     {"round":7,"items":["migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 1,
-  "pending_round_items": ["rollback-metadata-binding-01"]
+  "pending_round_items": ["rollback-metadata-binding-01","cli-rollback-list-01"]
 }
 LEDGER_STATE_END -->
 
@@ -77,7 +78,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 7 | 22 | rollback-metadata-binding-01 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 7 | 23 | rollback-metadata-binding-01、cli-rollback-list-01 | 1 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -107,6 +108,7 @@ LEDGER_STATE_END -->
 | 20 | [`startup-unicode-title-01`](specs/startup-unicode-title.md) | 启动项保留多语言服务名 | `6f2b9941` |
 | 21 | [`discover-cask-dedupe-01`](specs/discover-cask-dedupe.md) | 装机队列按实际 Cask 去重 | `9bedddc5` |
 | 22 | [`rollback-metadata-binding-01`](specs/rollback-metadata-binding.md) | 将回滚记录绑定到所属快照目录 | `da5ba50f` |
+| 23 | [`cli-rollback-list-01`](specs/cli-rollback-list.md) | 按应用查询回滚快照并导出版本清单 | `17349a8f` |
 
 ## CLOSING_CLEANUP_QUEUE
 
