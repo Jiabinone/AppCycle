@@ -173,7 +173,9 @@ pub(crate) fn validate_flags(
             continue;
         }
         if allowed_value_flags.contains(&arg) {
-            if i + 1 >= args.len() {
+            // 避免同一参数既被当成路径或名称，又被 has_flag 识别为执行或确认开关。
+            // 以双连字符开头的字面值可用 --dir=--apply 这样的显式形式传入。
+            if args.get(i + 1).is_none_or(|v| v.starts_with("--")) {
                 return Err(i18n_cli::err_flag_missing_value(arg, current_locale()));
             }
             i += 2;
@@ -551,6 +553,20 @@ mod tests {
         assert!(validate_flags(&vec_s(&["--days"]), &["--json"], &["--days"]).is_err());
         assert!(is_macos_psn_arg("-psn_0_12345"));
         assert!(!is_macos_psn_arg("--help"));
+    }
+
+    #[test]
+    fn separate_values_cannot_consume_another_long_option() {
+        let flags = ["--apply", "--yes", "--json"];
+        let values = ["--dir", "--days"];
+        for next in ["--apply", "--yes", "--json", "--days=0", "--typo", "--"] {
+            let args = vec_s(&["--dir", next]);
+            let error = validate_flags(&args, &flags, &values).expect_err("missing value");
+            assert!(error.contains("--dir"));
+        }
+        let explicit = vec_s(&["--dir=--apply", "--days", "0"]);
+        assert!(validate_flags(&explicit, &flags, &values).is_ok());
+        assert!(!has_flag(&explicit, "--apply"));
     }
 
     #[test]

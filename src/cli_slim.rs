@@ -9,7 +9,10 @@ use appcycle_core::slimmer::batch::{
 };
 use appcycle_core::{AppSettings, format_size, serialize_pretty_json};
 
-use crate::cli::{cli_println, has_flag, parse_u32_flag, print_json, validate_flags};
+use crate::cli::{
+    cli_println, find_single_value_flag, has_flag, parse_u32_flag, print_json,
+    reject_unexpected_positionals, validate_flags,
+};
 use crate::i18n::{Locale, cli as i18n_cli, current_locale, pick_for};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,105 +26,30 @@ pub(crate) struct SlimCliOptions {
     pub as_markdown: bool,
 }
 
-fn reject_unexpected_positionals(
-    args: &[String],
-    value_flags: &[&str],
-    loc: Locale,
-) -> Result<(), String> {
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        if let Some((prefix, _)) = arg.split_once('=')
-            && value_flags.contains(&prefix)
-        {
-            i += 1;
-            continue;
-        }
-        if value_flags.contains(&arg) {
-            i += 2;
-            continue;
-        }
-        if arg.starts_with('-') {
-            i += 1;
-            continue;
-        }
-        let safe = sanitize_terminal_text(arg);
-        return Err(match loc {
-            Locale::ZhHans => format!("slim 子命令不接受位置参数：{}", safe),
-            Locale::En => format!(
-                "The `slim` subcommand does not accept positional arguments: {}",
-                safe
-            ),
-        });
-    }
-    Ok(())
-}
-
-fn parse_app_query_flag(args: &[String], loc: Locale) -> Result<Option<String>, String> {
-    let mut parsed: Option<String> = None;
-    let mut i = 0;
-    while i < args.len() {
-        let cur = args[i].as_str();
-        if cur == "--app" {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| i18n_cli::err_flag_missing_value("--app", loc))?;
-            if parsed.is_some() {
-                return Err(i18n_cli::err_flag_duplicate("--app", loc));
-            }
-            let trimmed = val.trim();
-            if trimmed.is_empty() {
-                return Err(
-                    pick_for(loc, "选项 --app 不能为空", "Option --app cannot be empty")
-                        .to_string(),
-                );
-            }
-            parsed = Some(trimmed.to_string());
-            i += 2;
-            continue;
-        }
-        if let Some(raw) = cur.strip_prefix("--app=") {
-            if parsed.is_some() {
-                return Err(i18n_cli::err_flag_duplicate("--app", loc));
-            }
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return Err(
-                    pick_for(loc, "选项 --app 不能为空", "Option --app cannot be empty")
-                        .to_string(),
-                );
-            }
-            parsed = Some(trimmed.to_string());
-            i += 1;
-            continue;
-        }
-        if cur == "--min-mb" || cur == "--limit" {
-            i += 2;
-            continue;
-        }
-        i += 1;
-    }
-    Ok(parsed)
-}
-
 pub(crate) fn parse_slim_options(
     rest: &[String],
     as_json: bool,
     loc: Locale,
 ) -> Result<SlimCliOptions, String> {
-    validate_flags(
-        rest,
-        &["--apply", "--yes", "--json", "--markdown"],
-        &["--min-mb", "--app", "--limit"],
-    )?;
-    reject_unexpected_positionals(rest, &["--min-mb", "--app", "--limit"], loc)?;
+    let values = ["--min-mb", "--app", "--limit"];
+    let flags = ["--apply", "--yes", "--json", "--markdown"];
+    validate_flags(rest, &flags, &values)?;
+    reject_unexpected_positionals(rest, &values, "slim", loc)?;
 
     let min_mb = parse_u32_flag(rest, "--min-mb", 10)?;
     let limit = match parse_u32_flag(rest, "--limit", 30)? {
         0 => return Err(i18n_cli::err_limit_must_be_positive(loc).to_string()),
         n => n as usize,
     };
-    let app_query = parse_app_query_flag(rest, loc)?;
+    let app_query = match find_single_value_flag(rest, "--app", &values, loc)? {
+        Some(raw) if raw.trim().is_empty() => {
+            return Err(
+                pick_for(loc, "选项 --app 不能为空", "Option --app cannot be empty").to_string(),
+            );
+        }
+        Some(raw) => Some(raw.trim().to_string()),
+        None => None,
+    };
 
     let json_flag = as_json || has_flag(rest, "--json");
     let as_markdown = has_flag(rest, "--markdown");
@@ -375,6 +303,17 @@ mod tests {
         assert!(apply_ok.apply);
         assert!(apply_ok.yes);
         assert!(apply_ok.as_json);
+    }
+
+    #[test]
+    fn missing_app_name_cannot_count_as_confirmation() {
+        let parse = |args: &[&str]| parse_slim_options(&vec_s(args), false, Locale::ZhHans);
+        assert!(parse(&["--apply", "--app", "--yes"]).is_err());
+        assert!(parse(&["--app", "--apply", "--yes"]).is_err());
+        assert!(parse(&["--app=--yes", "--apply"]).is_err());
+        let literal = parse(&["--app=--yes"]).expect("literal name");
+        assert_eq!(literal.app_query.as_deref(), Some("--yes"));
+        assert!(!literal.yes && !literal.apply);
     }
 
     #[test]

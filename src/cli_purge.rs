@@ -376,6 +376,16 @@ mod tests {
     }
 
     #[test]
+    fn missing_purge_directory_cannot_turn_on_apply_or_confirmation() {
+        let parse = |args: &[&str]| parse_purge_options(&vec_s(args), false, Locale::En);
+        assert!(parse(&["--dir", "--apply"]).is_err());
+        assert!(parse(&["--days=0", "--apply", "--dir", "--yes"]).is_err());
+        let literal = parse(&["--dir=--apply"]).expect("literal directory");
+        assert_eq!(literal.dir.as_deref(), Some("--apply"));
+        assert!(!literal.apply && !literal.yes);
+    }
+
+    #[test]
     fn parse_purge_options_enforces_format_conflicts_and_flags() {
         assert!(parse_purge_options(&vec_s(&["--json", "--markdown"]), false, Locale::En).is_err());
         assert!(
