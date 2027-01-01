@@ -51,7 +51,8 @@
     {"id":"space-visible-selection-01","title":"空间透视批量清理只处理可见条目","commit":"45d970ae","review":"static-8-point-review"},
     {"id":"startup-bundle-path-01","title":"多语言应用路径正确识别启动项来源","commit":"606f3b26","review":"static-8-point-review"},
     {"id":"ports-batch-identity-01","title":"批量释放前复核监听进程清单","commit":"410cc13f","review":"static-8-point-review"},
-    {"id":"default-import-session-01","title":"重新导入默认应用时撤销旧方案","commit":"cac01180","review":"static-8-point-review"}
+    {"id":"default-import-session-01","title":"重新导入默认应用时撤销旧方案","commit":"cac01180","review":"static-8-point-review"},
+    {"id":"inventory-export-preserve-01","title":"同秒导出保留应用清单、启动项和运行报告","commit":"1791a785","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -64,11 +65,11 @@
     {"id":"space-visible-selection-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"startup-bundle-path-01","nav":"--nav startup","reason":"awaiting_batch"},
     {"id":"ports-batch-identity-01","nav":"--nav runtime","reason":"awaiting_batch"},
-    {"id":"default-import-session-01","nav":"--nav settings","reason":"awaiting_batch"}
+    {"id":"default-import-session-01","nav":"--nav settings","reason":"awaiting_batch"},
+    {"id":"inventory-export-preserve-01","nav":"--nav apps","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
-    {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
@@ -95,7 +96,7 @@
     {"round":14,"items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 3,
-  "pending_round_items": ["ports-batch-identity-01","default-import-session-01"]
+  "pending_round_items": ["ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01"]
 }
 LEDGER_STATE_END -->
 
@@ -103,7 +104,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 14 | 44 | ports-batch-identity-01、default-import-session-01 | 3 |
+| `auto-evolve/20270101` | `dev@0558b960` | 14 | 45 | ports-batch-identity-01、default-import-session-01、inventory-export-preserve-01 | 3 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -155,13 +156,13 @@ LEDGER_STATE_END -->
 | 42 | [`startup-bundle-path-01`](specs/startup-bundle-path.md) | 多语言应用路径正确识别启动项来源 | `606f3b26` |
 | 43 | [`ports-batch-identity-01`](specs/ports-batch-identity.md) | 批量释放前复核监听进程清单 | `410cc13f` |
 | 44 | [`default-import-session-01`](specs/default-import-session.md) | 重新导入默认应用时撤销旧方案 | `cac01180` |
+| 45 | [`inventory-export-preserve-01`](specs/inventory-export-preserve.md) | 同秒导出保留应用清单、启动项和运行报告 | `1791a785` |
 
 ## CLOSING_CLEANUP_QUEUE
 
 | 来源 | 待处理项 | 优先级 |
 | --- | --- | --- |
 | doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
-| updates-export-preserve-01 | 将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。 | 高 |
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
@@ -185,6 +186,7 @@ LEDGER_STATE_END -->
 | startup-bundle-path-01 | `--nav startup` | awaiting_batch |
 | ports-batch-identity-01 | `--nav runtime` | awaiting_batch |
 | default-import-session-01 | `--nav settings` | awaiting_batch |
+| inventory-export-preserve-01 | `--nav apps` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
