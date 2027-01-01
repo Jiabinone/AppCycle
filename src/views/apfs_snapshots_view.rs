@@ -23,9 +23,10 @@ mod retention_ui;
 
 impl AppCycleView {
     pub(crate) fn trigger_apfs_snapshots_scan(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.apfs_snapshots.loading {
+        if self.roadmap.apfs_snapshots.loading || self.roadmap.apfs_snapshots.busy {
             return;
         }
+        retention_ui::clear_confirmation();
         self.roadmap.apfs_snapshots.loading = true;
         cx.notify();
 
@@ -96,9 +97,10 @@ impl AppCycleView {
         F: FnOnce() -> Result<String, String> + Send + 'static,
         H: FnOnce(Locale, &str) -> (HistoryKind, String, String, Option<String>) + 'static,
     {
-        if self.roadmap.apfs_snapshots.busy {
+        if self.roadmap.apfs_snapshots.busy || self.roadmap.apfs_snapshots.loading {
             return;
         }
+        retention_ui::clear_confirmation();
         self.roadmap.apfs_snapshots.busy = true;
         cx.notify();
 
@@ -189,8 +191,17 @@ impl AppCycleView {
             (can_refresh, can_thin, can_export, st.loading, st.busy),
             cx,
         );
-        let retention_card = (report.is_some() && !snapshots.is_empty())
-            .then(|| self.render_apfs_retention_card(p, loc, snapshots, st.busy || st.loading, cx));
+        let retention_card = if let Some(report) = report
+            && report.available
+            && report.error.is_none()
+            && !snapshots.is_empty()
+        {
+            let disabled = !can_refresh || self.roadmap.pending_confirm.is_some();
+            Some(self.render_apfs_retention_card(p, loc, report, disabled, cx))
+        } else {
+            retention_ui::clear_confirmation();
+            None
+        };
         let list_card = self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx);
 
         div()
@@ -272,6 +283,7 @@ impl AppCycleView {
                         && !this.roadmap.apfs_snapshots.loading
                         && has_snaps
                     {
+                        retention_ui::clear_confirmation();
                         this.roadmap.pending_confirm = Some(PendingRoadmapConfirm::ApfsThin { gb });
                         cx.notify();
                     }
@@ -547,7 +559,8 @@ impl AppCycleView {
         )
         .flex_shrink_0()
         .on_click(cx.listener(move |this, _, _, cx| {
-            if !this.roadmap.apfs_snapshots.busy {
+            if !this.roadmap.apfs_snapshots.busy && !this.roadmap.apfs_snapshots.loading {
+                retention_ui::clear_confirmation();
                 this.roadmap.pending_confirm = Some(PendingRoadmapConfirm::ApfsDelete {
                     date_token: token.clone(),
                     display_time: display_time.clone(),
