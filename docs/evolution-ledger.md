@@ -11,11 +11,13 @@
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
     {"id":"updates-export-preserve-01","title":"同名更新清单保留每次导出","commit":"bdc35431","review":"static-8-point-review"},
-    {"id":"scan-bundle-arch-01","title":"首屏按实际程序头识别应用架构","commit":"9ffe4242","review":"static-8-point-review"}
+    {"id":"scan-bundle-arch-01","title":"首屏按实际程序头识别应用架构","commit":"9ffe4242","review":"static-8-point-review"},
+    {"id":"purge-source-activity-01","title":"项目清理识别未暂存的源码活动","commit":"80b986b1","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
-    {"id":"scan-bundle-arch-01","nav":"--nav apps","reason":"static_only_mode"}
+    {"id":"scan-bundle-arch-01","nav":"--nav apps","reason":"static_only_mode"},
+    {"id":"purge-source-activity-01","nav":"--nav cleanup","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -27,7 +29,7 @@
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["scan-bundle-arch-01"]
+  "pending_round_items": ["scan-bundle-arch-01","purge-source-activity-01"]
 }
 LEDGER_STATE_END -->
 
@@ -35,7 +37,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 1 | 4 | scan-bundle-arch-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 1 | 5 | scan-bundle-arch-01、purge-source-activity-01 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -47,6 +49,7 @@ LEDGER_STATE_END -->
 | 2 | [`doctor-score-floor-01`](specs/doctor-score-floor.md) | 体检支持最低健康分 | `b0de8921` |
 | 3 | [`updates-export-preserve-01`](specs/updates-export-preserve.md) | 同名更新清单保留每次导出 | `bdc35431` |
 | 4 | [`scan-bundle-arch-01`](specs/scan-bundle-arch.md) | 首屏按实际程序头识别应用架构 | `9ffe4242` |
+| 5 | [`purge-source-activity-01`](specs/purge-source-activity.md) | 项目清理识别未暂存的源码活动 | `80b986b1` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -67,6 +70,7 @@ LEDGER_STATE_END -->
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
 | scan-bundle-arch-01 | `--nav apps` | static_only_mode |
+| purge-source-activity-01 | `--nav cleanup` | static_only_mode |
 
 ## 轮次验收日志
 
