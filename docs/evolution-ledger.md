@@ -55,7 +55,8 @@
     {"id":"inventory-export-preserve-01","title":"同秒导出保留应用清单、启动项和运行报告","commit":"1791a785","review":"static-8-point-review"},
     {"id":"brew-running-source-01","title":"运行中应用不再隐藏同名 Formula 更新","commit":"b5980683","review":"static-8-point-review"},
     {"id":"migration-package-total-01","title":"换机档案拒绝溢出的工具链包数","commit":"9d03e2a8","review":"static-8-point-review"},
-    {"id":"purge-fixed-targets-01","title":"项目清理确认锁定路径和移除方式","commit":"4210cee6","review":"static-8-point-review"}
+    {"id":"purge-fixed-targets-01","title":"项目清理确认锁定路径和移除方式","commit":"4210cee6","review":"static-8-point-review"},
+    {"id":"migration-import-session-01","title":"换机导入按窗口隔离档案和待安装清单","commit":"1e0d6f06","review":"static-8-point-review","is_cleanup":true}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -72,7 +73,8 @@
     {"id":"inventory-export-preserve-01","nav":"--nav apps","reason":"awaiting_batch"},
     {"id":"brew-running-source-01","nav":"--nav updates","reason":"awaiting_batch"},
     {"id":"migration-package-total-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"purge-fixed-targets-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"purge-fixed-targets-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"migration-import-session-01","nav":"--nav settings","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
@@ -82,7 +84,6 @@
     {"id":"ports-batch-identity-01","task":"进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。","priority":"高"},
     {"id":"default-import-session-01","task":"设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。","priority":"中"},
     {"id":"brew-running-source-01","task":"Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。","priority":"高"},
-    {"id":"migration-package-total-01","task":"导入换机档案或 Brewfile 时清除上一次预览，避免新文件失败后仍能还原旧默认关联或安装旧清单。","priority":"高"},
     {"id":"purge-fixed-targets-01","task":"大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。","priority":"高"}
   ],
   "rounds": [
@@ -103,8 +104,8 @@
     {"round":15,"items":["ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01"],"review":"static-8-point-review"},
     {"round":16,"items":["brew-running-source-01","migration-package-total-01","purge-fixed-targets-01"],"review":"static-8-point-review"}
   ],
-  "cleanup_batches_done": 3,
-  "pending_round_items": []
+  "cleanup_batches_done": 4,
+  "pending_round_items": ["migration-import-session-01"]
 }
 LEDGER_STATE_END -->
 
@@ -112,7 +113,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 16 | 48 | 无 | 3 |
+| `auto-evolve/20270101` | `dev@0558b960` | 16 | 49 | migration-import-session-01 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -168,6 +169,7 @@ LEDGER_STATE_END -->
 | 46 | [`brew-running-source-01`](specs/brew-running-source.md) | 运行中应用不再隐藏同名 Formula 更新 | `b5980683` |
 | 47 | [`migration-package-total-01`](specs/migration-package-total.md) | 换机档案拒绝溢出的工具链包数 | `9d03e2a8` |
 | 48 | [`purge-fixed-targets-01`](specs/purge-fixed-targets.md) | 项目清理确认锁定路径和移除方式 | `4210cee6` |
+| 49 | [`migration-import-session-01`](specs/migration-import-session.md) | 换机导入按窗口隔离档案和待安装清单 | `1e0d6f06` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -180,7 +182,6 @@ LEDGER_STATE_END -->
 | ports-batch-identity-01 | 进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。 | 高 |
 | default-import-session-01 | 设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。 | 中 |
 | brew-running-source-01 | Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。 | 高 |
-| migration-package-total-01 | 导入换机档案或 Brewfile 时清除上一次预览，避免新文件失败后仍能还原旧默认关联或安装旧清单。 | 高 |
 | purge-fixed-targets-01 | 大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。 | 高 |
 
 ## 已剥离黑名单
@@ -201,6 +202,7 @@ LEDGER_STATE_END -->
 | brew-running-source-01 | `--nav updates` | awaiting_batch |
 | migration-package-total-01 | `--nav settings` | awaiting_batch |
 | purge-fixed-targets-01 | `--nav cleanup` | awaiting_batch |
+| migration-import-session-01 | `--nav settings` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
