@@ -186,6 +186,13 @@ impl AppCycleView {
                                         this.trigger_discover_search(cx);
                                     } else if section == NavSection::Runtime {
                                         this.refresh_runtime_now(true, cx);
+                                    } else if section == NavSection::Updates {
+                                        let before = this.updates.len();
+                                        this.prune_stale_updates();
+                                        if this.updates.len() != before {
+                                            this.persist_snapshot_cache();
+                                            this.sync_tray_status(cx);
+                                        }
                                     }
                                     cx.notify();
                                 }))

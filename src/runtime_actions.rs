@@ -555,11 +555,12 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| match res {
                 Ok(cnt) => {
                     let loc = current_locale();
+                    // 进程内存仅记入详情，避免被历史汇总计作已释放的磁盘空间。
                     view.push_history(
                         HistoryKind::Clean,
                         i18n_rt::hist_force_kill_title(loc, &name),
-                        i18n_rt::hist_force_kill_detail(loc, cnt),
-                        Some(format!("-{}", format_size(mem))),
+                        i18n_rt::hist_force_kill_detail(loc, cnt, &format_size(mem)),
+                        None,
                     );
                     view.set_toast(i18n_rt::toast_force_killed(loc, &name, cnt), cx);
                     view.refresh_runtime_now(need_ports, cx);

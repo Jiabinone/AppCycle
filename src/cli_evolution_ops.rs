@@ -530,21 +530,20 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
         .policy
         .map(|p| plan_apfs_retention(&report.snapshots, p, current_local_epoch_secs()));
     if plan.is_some()
-        && let Some(err) = report
-            .error
-            .as_deref()
-            .filter(|_| report.snapshots.is_empty() && !opts.as_json)
+        && !opts.as_json
+        && let Some(err) = &report.error
     {
         return err_exit(err);
     }
 
-    let prune_res = match (&plan, opts.apply) {
+    // JSON 仍需输出错误报告，但枚举失败时不能执行或报告一次成功的空裁剪。
+    let prune_res = match (&plan, opts.apply && report.error.is_none()) {
         (Some(p), true) if p.delete_tokens.is_empty() => Some(ApfsBatchPruneResult::default()),
         (Some(p), true) => Some(prune_apfs_snapshots_by_tokens(&p.delete_tokens)),
         _ => None,
     };
-    let prune_failed = prune_res.as_ref().is_some_and(|r| !r.failed.is_empty());
-    let has_failures = prune_failed || (plan.is_none() && report.error.is_some());
+    let has_failures =
+        report.error.is_some() || prune_res.as_ref().is_some_and(|r| !r.failed.is_empty());
 
     if opts.as_json {
         let code = match plan {
@@ -567,10 +566,10 @@ pub(crate) fn run_cli_snapshots(rest: &[String], as_json: bool) -> ExitCode {
                 None => print_json(serialize_pretty_json(&report)),
             },
         };
-        return if code != ExitCode::SUCCESS || prune_failed {
+        return if has_failures {
             ExitCode::FAILURE
         } else {
-            ExitCode::SUCCESS
+            code
         };
     }
     if opts.as_markdown {

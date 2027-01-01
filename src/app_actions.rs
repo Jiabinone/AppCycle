@@ -301,9 +301,10 @@ impl AppCycleView {
         let check_tc = self.settings.check_toolchain_updates;
         let s_writer = shared;
         cx.spawn(async move |this, cx| {
-            let (updates, mas_ok, tc_inv) = cx
+            let (updates, disk_patches, mas_ok, tc_inv) = cx
                 .background_executor()
                 .spawn(async move {
+                    let disk_patches = appcycle_core::refresh_app_versions_from_disk(&mut apps);
                     let mas_ok = appcycle_core::appstore::find_mas().is_some();
                     let tc_inv = appcycle_core::toolchain_probe::inspect_installed_toolchains();
                     let (u, _) = appcycle_core::scan_updates_for_apps_full_with_progress(
@@ -316,12 +317,18 @@ impl AppCycleView {
                             }
                         },
                     );
-                    (u, mas_ok, tc_inv)
+                    (u, disk_patches, mas_ok, tc_inv)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.mas_installed = mas_ok;
                 view.toolchain_inventory = tc_inv;
+                for (id, ver, build_ver) in disk_patches {
+                    if let Some(a) = view.apps.iter_mut().find(|a| a.id == id) {
+                        a.version = ver;
+                        a.build_version = build_ver;
+                    }
+                }
                 view.checking_updates = false;
                 view.update_check_label.clear();
                 if view.settings.offline_mode {
@@ -354,20 +361,28 @@ impl AppCycleView {
         let check_brew = self.settings.check_homebrew_updates;
         let check_tc = self.settings.check_toolchain_updates;
         cx.spawn(async move |this, cx| {
-            let (updates, _) = cx
+            let (updates, disk_patches) = cx
                 .background_executor()
                 .spawn(async move {
-                    appcycle_core::scan_updates_for_apps_full_with_progress(
+                    let disk_patches = appcycle_core::refresh_app_versions_from_disk(&mut apps);
+                    let (u, _) = appcycle_core::scan_updates_for_apps_full_with_progress(
                         apps,
                         check_brew,
                         check_tc,
                         |_, _| {},
-                    )
+                    );
+                    (u, disk_patches)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if view.settings.offline_mode || view.scanning {
                     return;
+                }
+                for (id, ver, build_ver) in disk_patches {
+                    if let Some(a) = view.apps.iter_mut().find(|a| a.id == id) {
+                        a.version = ver;
+                        a.build_version = build_ver;
+                    }
                 }
                 view.merge_updates_and_notify(updates, true, cx);
             });
@@ -546,6 +561,18 @@ impl AppCycleView {
         if self.upgrading_all {
             return;
         }
+        let before_prune = self.updates.len();
+        self.prune_stale_updates();
+        if self.updates.len() != before_prune {
+            save_snapshot_cache(&appcycle_core::SystemSnapshot {
+                apps: self.apps.clone(),
+                updates: self.updates.clone(),
+                cleanup_items: self.cleanup_items.clone(),
+                startup_items: self.startup_items.clone(),
+                fda_granted: self.fda_granted,
+            });
+            self.sync_tray_status(cx);
+        }
         let visible = self.visible_updates();
         let queue: Vec<appcycle_core::UpdateItem> = visible
             .iter()
@@ -668,12 +695,23 @@ impl AppCycleView {
                 .detach();
 
                 let s_writer = shared.clone();
+                let to_ver_expected = item.to_version.clone();
+                let app_path = this
+                    .update(cx, |view, _| {
+                        item_app_id
+                            .and_then(|aid| view.apps.iter().find(|a| a.id == aid))
+                            .map(|a| a.path.clone())
+                    })
+                    .ok()
+                    .flatten();
                 let res = cx
                     .background_executor()
                     .spawn(async move {
-                        appcycle_core::homebrew::upgrade_homebrew_package_with_progress(
+                        appcycle_core::homebrew::upgrade_homebrew_package_checked_with_progress(
                             &pkg_name,
                             is_cask,
+                            app_path.as_deref().map(std::path::Path::new),
+                            Some(&to_ver_expected),
                             |ratio, msg| {
                                 if let Ok(mut g) = s_writer.lock() {
                                     *g = (ratio, msg.to_string());

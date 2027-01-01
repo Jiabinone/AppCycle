@@ -3,7 +3,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appcycle_core::cache::save_snapshot_cache;
-use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
+use appcycle_core::homebrew::{
+    BrewUpgradeOutcome, check_disk_app_already_up_to_date, format_app_already_up_to_date,
+    upgrade_homebrew_package_checked_with_progress,
+};
 use appcycle_core::sparkle::{SnapshotPolicy, UpdateOutcome, update_with_policies};
 use appcycle_core::update_verify::UnnotarizedPolicy;
 use appcycle_core::{HistoryKind, UpdateItem, UpdateSource};
@@ -67,6 +70,16 @@ impl AppCycleView {
             .filter(|u| !self.is_update_hidden(u))
             .cloned()
             .collect()
+    }
+
+    pub(crate) fn persist_snapshot_cache(&self) {
+        save_snapshot_cache(&appcycle_core::SystemSnapshot {
+            apps: self.apps.clone(),
+            updates: self.updates.clone(),
+            cleanup_items: self.cleanup_items.clone(),
+            startup_items: self.startup_items.clone(),
+            fda_granted: self.fda_granted,
+        });
     }
 
     /// 剔除已更新到目标版本（或更高版本）的陈旧更新项，防止缓存或异步竞态导致重复提示。
@@ -216,6 +229,17 @@ impl AppCycleView {
         let target_app_path = target_app.map(|a| a.path.clone());
         let target_bundle_id = target_app.map(|a| a.bundle_id.clone());
 
+        if let Some(cur_ver) = check_disk_app_already_up_to_date(
+            target_app_path.as_deref().map(std::path::Path::new),
+            Some(&item.to_version),
+        ) {
+            self.prune_stale_updates();
+            self.persist_snapshot_cache();
+            self.set_toast(format_app_already_up_to_date(&name_copy, &cur_ver), cx);
+            self.sync_tray_status(cx);
+            return;
+        }
+
         if is_toolchain {
             self.trigger_toolchain_upgrade(ukey, pkg_name, name_copy, item.to_version, cx);
             return;
@@ -276,13 +300,7 @@ impl AppCycleView {
                                 a.build_version = bv;
                                 a.new_version = None;
                             }
-                            save_snapshot_cache(&appcycle_core::SystemSnapshot {
-                                apps: view.apps.clone(),
-                                updates: view.updates.clone(),
-                                cleanup_items: view.cleanup_items.clone(),
-                                startup_items: view.startup_items.clone(),
-                                fda_granted: view.fda_granted,
-                            });
+                            view.persist_snapshot_cache();
                             view.push_history(
                                 HistoryKind::Update,
                                 i18n::history_upgrade_ver(loc, &nm, &to_ver_expected),
@@ -417,13 +435,7 @@ impl AppCycleView {
                                 }
                                 a.new_version = None;
                             }
-                            save_snapshot_cache(&appcycle_core::SystemSnapshot {
-                                apps: view.apps.clone(),
-                                updates: view.updates.clone(),
-                                cleanup_items: view.cleanup_items.clone(),
-                                startup_items: view.startup_items.clone(),
-                                fda_granted: view.fda_granted,
-                            });
+                            view.persist_snapshot_cache();
                             view.push_history(
                                 HistoryKind::Update,
                                 i18n::history_auto_update_title(loc, &nm, &new_version),
@@ -483,12 +495,19 @@ impl AppCycleView {
         .detach();
 
         let s_writer = shared;
+        let to_ver_expected = item.to_version;
         let task = cx.background_executor().spawn(async move {
-            upgrade_homebrew_package_with_progress(&pkg_name, is_cask, |ratio, msg| {
-                if let Ok(mut g) = s_writer.lock() {
-                    *g = (ratio, msg.to_string());
-                }
-            })
+            upgrade_homebrew_package_checked_with_progress(
+                &pkg_name,
+                is_cask,
+                target_app_path.as_deref().map(std::path::Path::new),
+                Some(&to_ver_expected),
+                |ratio, msg| {
+                    if let Ok(mut g) = s_writer.lock() {
+                        *g = (ratio, msg.to_string());
+                    }
+                },
+            )
         });
         cx.spawn(async move |this, cx| {
             let res = task.await;
@@ -496,7 +515,7 @@ impl AppCycleView {
                 let loc = current_locale();
                 view.active_updates.remove(&ukey_done);
                 match res {
-                    Ok(msg) => {
+                    Ok(outcome) => {
                         view.updates.retain(|u| u.stable_key() != ukey_done);
                         if let Some(aid) = item_app_id
                             && let Some(a) = view.apps.iter_mut().find(|a| a.id == aid)
@@ -511,23 +530,35 @@ impl AppCycleView {
                             }
                             a.new_version = None;
                         }
-                        save_snapshot_cache(&appcycle_core::SystemSnapshot {
-                            apps: view.apps.clone(),
-                            updates: view.updates.clone(),
-                            cleanup_items: view.cleanup_items.clone(),
-                            startup_items: view.startup_items.clone(),
-                            fda_granted: view.fda_granted,
-                        });
-                        view.push_history(
-                            HistoryKind::Update,
-                            i18n::history_upgrade_pkg(loc, &pkg_label),
-                            i18n::history_source_homebrew(loc).into(),
-                            None,
-                        );
-                        view.set_toast(msg, cx);
+                        view.persist_snapshot_cache();
+                        match outcome {
+                            BrewUpgradeOutcome::Upgraded(msg) => {
+                                view.push_history(
+                                    HistoryKind::Update,
+                                    i18n::history_upgrade_pkg(loc, &pkg_label),
+                                    i18n::history_source_homebrew(loc).into(),
+                                    None,
+                                );
+                                view.set_toast(msg, cx);
+                            }
+                            BrewUpgradeOutcome::AlreadyUpToDate {
+                                current_version, ..
+                            } => {
+                                view.set_toast(
+                                    format_app_already_up_to_date(&pkg_label, &current_version),
+                                    cx,
+                                );
+                            }
+                        }
                         view.sync_tray_status(cx);
                     }
                     Err(err) => {
+                        let before = view.updates.len();
+                        view.prune_stale_updates();
+                        if view.updates.len() != before {
+                            view.persist_snapshot_cache();
+                            view.sync_tray_status(cx);
+                        }
                         view.set_toast(i18n::toast_upgrade_failed(loc, &err), cx);
                     }
                 }
@@ -668,13 +699,7 @@ impl AppCycleView {
                         Ok(_) => {
                             succeeded.push(pkg_label.clone());
                             view.updates.retain(|u| u.stable_key() != ukey);
-                            save_snapshot_cache(&appcycle_core::SystemSnapshot {
-                                apps: view.apps.clone(),
-                                updates: view.updates.clone(),
-                                cleanup_items: view.cleanup_items.clone(),
-                                startup_items: view.startup_items.clone(),
-                                fda_granted: view.fda_granted,
-                            });
+                            view.persist_snapshot_cache();
                             view.sync_tray_status(cx);
                         }
                         Err(err) => failed.push((pkg_label.clone(), err)),

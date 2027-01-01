@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
 import type { Dictionary } from '../i18n/types';
 import { SITE } from '../data/site';
+import { useCopyFeedback } from '../useCopyFeedback';
 
 interface CliSectionProps {
   t: Dictionary;
@@ -10,7 +11,7 @@ interface CliSectionProps {
 export function CliSection({ t }: CliSectionProps) {
   const [category, setCategory] = useState<'all' | 'inspect' | 'runtime' | 'clean' | 'migrate'>('all');
   const [selectedCmd, setSelectedCmd] = useState(t.cliSection.commands[0].command);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedText, copy } = useCopyFeedback();
 
   const visibleCommands =
     category === 'all'
@@ -21,16 +22,6 @@ export function CliSection({ t }: CliSectionProps) {
     visibleCommands.find((c) => c.command === selectedCmd) ??
     t.cliSection.commands.find((c) => c.command === selectedCmd) ??
     visibleCommands[0];
-
-  const handleCopy = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   return (
     <section id="cli" className="border-t border-white/[0.06] bg-[#08090a] py-24 lg:py-32">
@@ -45,12 +36,12 @@ export function CliSection({ t }: CliSectionProps) {
 
           <button
             type="button"
-            onClick={() => handleCopy(SITE.commands.cliSymlink, 'symlink')}
+            onClick={() => copy(SITE.commands.cliSymlink)}
             className="inline-flex h-10 shrink-0 items-center gap-2 rounded-md border border-white/[0.1] bg-[#0e0f11] px-3.5 font-mono text-[12px] text-white/80 transition-colors hover:border-white/[0.2] hover:text-white"
           >
             <Terminal className="h-3.5 w-3.5 text-[#8a8f98]" />
             <span className="truncate max-w-[260px] sm:max-w-none">ln -sf .../AppCycle /opt/homebrew/bin/appcycle</span>
-            {copiedKey === 'symlink' ? (
+            {copiedText === SITE.commands.cliSymlink ? (
               <Check className="h-3.5 w-3.5 text-[#22c55e]" />
             ) : (
               <Copy className="h-3.5 w-3.5 text-[#8a8f98]" />
@@ -124,10 +115,10 @@ export function CliSection({ t }: CliSectionProps) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleCopy(activeCommand.command, 'cmd')}
+                  onClick={() => copy(activeCommand.command)}
                   className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 font-mono text-[11.5px] text-white/80 hover:bg-white/[0.08]"
                 >
-                  {copiedKey === 'cmd' ? (
+                  {copiedText === activeCommand.command ? (
                     <>
                       <Check className="h-3 w-3 text-[#22c55e]" />
                       <span>{t.cliSection.copiedLabel}</span>
@@ -146,9 +137,15 @@ export function CliSection({ t }: CliSectionProps) {
                   <span className="select-none text-[#8a8f98]">$</span>
                   <span className="break-all">{activeCommand.command}</span>
                 </div>
-                <div className="mt-4 space-y-1 text-[#8a8f98]">
+                <div
+                  key={activeCommand.command}
+                  role="group"
+                  aria-label={activeCommand.command}
+                  tabIndex={0}
+                  className="mt-4 space-y-1 overflow-x-auto text-[#8a8f98]"
+                >
                   {activeCommand.sampleOutput.map((line) => (
-                    <div key={line} className="overflow-x-auto whitespace-pre text-[12.5px]">
+                    <div key={line} className="whitespace-pre text-[12.5px]">
                       {line}
                     </div>
                   ))}

@@ -45,8 +45,8 @@ export function RuntimeTheater({ t, onZoomImage }: RuntimeTheaterProps) {
                       {step.title}
                     </div>
                     <p
-                      className={`mt-1.5 text-[13.5px] leading-[1.6] ${
-                        active ? 'text-[#a1a7b0]' : 'text-[#737882]'
+                      className={`mt-1.5 text-sm leading-[1.65] ${
+                        active ? 'text-white/85' : 'text-white/75'
                       }`}
                     >
                       {step.description}

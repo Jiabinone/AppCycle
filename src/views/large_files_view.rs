@@ -118,7 +118,10 @@ impl AppCycleView {
     }
 
     pub(crate) fn trigger_large_files_scan(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.large_files.loading {
+        // 扫描范围变化后，旧报告不能再用于导出或勾选删除。
+        self.roadmap.large_files.report = None;
+        if self.roadmap.large_files.loading || self.roadmap.large_files.removing {
+            cx.notify();
             return;
         }
         let min_mb = self.effective_large_file_min_mb();
@@ -128,17 +131,25 @@ impl AppCycleView {
         cx.notify();
 
         cx.spawn(async move |this, cx| {
-            let res = cx
+            let (custom_root, res) = cx
                 .background_executor()
                 .spawn(async move {
-                    match custom_root.as_deref() {
+                    let result = match custom_root.as_deref() {
                         Some(raw) => scan_large_files_in_custom_dir(&expand_home(raw), min_mb, 200),
                         None => Ok(scan_large_files(min_mb, 200)),
-                    }
+                    };
+                    (custom_root, result)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.large_files.loading = false;
+                // 扫描期间的多次切换合并为一次，只发布与当前条件匹配的结果。
+                if view.effective_large_file_min_mb() != min_mb
+                    || view.roadmap.large_files.custom_root != custom_root
+                {
+                    view.trigger_large_files_scan(cx);
+                    return;
+                }
                 match res {
                     Ok(report) => {
                         let valid: HashSet<&str> =
@@ -158,6 +169,8 @@ impl AppCycleView {
                     }
                     Err(err) => {
                         view.roadmap.large_files.custom_root = None;
+                        view.roadmap.large_files.scanned_once = false;
+                        view.roadmap.large_files.selected_paths.clear();
                         view.set_toast(err, cx);
                     }
                 }

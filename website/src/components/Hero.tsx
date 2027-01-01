@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Download, Github, Maximize2 } from 'lucide-react';
 import type { Dictionary, HeroTabId } from '../i18n/types';
 import { SITE, assetUrl } from '../data/site';
+import { useCopyFeedback } from '../useCopyFeedback';
 
 interface HeroProps {
   t: Dictionary;
@@ -10,21 +11,12 @@ interface HeroProps {
 
 export function Hero({ t, onZoomImage }: HeroProps) {
   const [activeTab, setActiveTab] = useState<HeroTabId>('apps');
-  const [copied, setCopied] = useState(false);
+  const { copiedText, copy } = useCopyFeedback(2200);
+  const copied = copiedText === SITE.commands.homebrewOneLine;
 
   const currentTab = t.hero.tabs.find((item) => item.id === activeTab) ?? t.hero.tabs[0];
   const currentImg = assetUrl(currentTab.image);
   const popoverImg = assetUrl('screenshots/tray-popover.jpg');
-
-  const handleCopyBrew = async () => {
-    try {
-      await navigator.clipboard.writeText(SITE.commands.homebrewOneLine);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      // Ignore clipboard rejection
-    }
-  };
 
   return (
     <section className="relative overflow-hidden bg-[#08090a] pb-16 pt-28 sm:pt-36 lg:pb-24">
@@ -79,7 +71,7 @@ export function Hero({ t, onZoomImage }: HeroProps) {
           <div className="rise-2 mt-4 flex justify-center">
             <button
               type="button"
-              onClick={handleCopyBrew}
+              onClick={() => copy(SITE.commands.homebrewOneLine)}
               className="inline-flex items-center gap-2 rounded-md px-2.5 py-1 text-[12.5px] text-[#8a8f98] transition-colors hover:text-white"
             >
               <span className="font-mono">{copied ? t.hero.copied : t.hero.brewHint}</span>

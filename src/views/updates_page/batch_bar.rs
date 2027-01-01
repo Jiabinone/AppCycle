@@ -5,8 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use appcycle_core::cache::save_snapshot_cache;
-use appcycle_core::homebrew::upgrade_homebrew_package_with_progress;
+use appcycle_core::homebrew::upgrade_homebrew_package_checked_with_progress;
 use appcycle_core::i18n::{Locale, pick_for};
 use appcycle_core::updates_report::plan::{
     build_selective_upgrade_plan, collect_safe_selectable_keys, filter_running_updates,
@@ -14,7 +13,7 @@ use appcycle_core::updates_report::plan::{
     format_selective_start_toast, format_skip_running_pill_label, format_skipped_notice,
     update_selection_key,
 };
-use appcycle_core::{AppEntry, HistoryKind, SystemSnapshot, UpdateItem, UpdateSource};
+use appcycle_core::{AppEntry, HistoryKind, UpdateItem, UpdateSource};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString,
@@ -117,11 +116,8 @@ async fn run_single_selective_item(
     let ukey = item.stable_key();
     let pkg_label = item.name.clone();
     if item.source == UpdateSource::Homebrew {
-        let pkg_name = item
-            .package_name
-            .clone()
-            .unwrap_or_else(|| item.name.clone());
-        let is_cask = item.is_cask;
+        let pkg_name = item.package_name.unwrap_or_else(|| item.name.clone());
+        let (is_cask, to_ver) = (item.is_cask, item.to_version);
         let prep = pick_for(
             current_locale(),
             "准备 Homebrew 升级…",
@@ -129,6 +125,14 @@ async fn run_single_selective_item(
         );
         let shared = Arc::new(Mutex::new((0.05f32, prep.to_string())));
         let done_flag = Arc::new(AtomicBool::new(false));
+        let app_path = this
+            .update(cx, |v, _| {
+                item.app_id
+                    .and_then(|id| v.apps.iter().find(|a| a.id == id))
+                    .map(|a| a.path.clone())
+            })
+            .ok()
+            .flatten();
         let (s_poll, d_poll, ukey_poll, label_poll, this_poll) =
             (shared.clone(), done_flag.clone(), ukey, pkg_label, this);
         cx.spawn(async move |cx| {
@@ -172,11 +176,17 @@ async fn run_single_selective_item(
         let res = cx
             .background_executor()
             .spawn(async move {
-                upgrade_homebrew_package_with_progress(&pkg_name, is_cask, |ratio, msg| {
-                    if let Ok(mut g) = s_writer.lock() {
-                        *g = (ratio, msg.to_string());
-                    }
-                })
+                upgrade_homebrew_package_checked_with_progress(
+                    &pkg_name,
+                    is_cask,
+                    app_path.as_deref().map(Path::new),
+                    Some(&to_ver),
+                    |ratio, msg| {
+                        if let Ok(mut g) = s_writer.lock() {
+                            *g = (ratio, msg.to_string());
+                        }
+                    },
+                )
             })
             .await;
         done_flag.store(true, Ordering::Relaxed);
@@ -243,13 +253,7 @@ fn record_selective_step(
                 }
                 a.new_version = None;
             }
-            save_snapshot_cache(&SystemSnapshot {
-                apps: view.apps.clone(),
-                updates: view.updates.clone(),
-                cleanup_items: view.cleanup_items.clone(),
-                startup_items: view.startup_items.clone(),
-                fda_granted: view.fda_granted,
-            });
+            view.persist_snapshot_cache();
             view.sync_tray_status(cx);
         }
         Err(err) => failed.push((step.label.to_string(), err)),

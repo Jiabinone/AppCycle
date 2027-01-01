@@ -347,11 +347,11 @@ pub fn hist_force_kill_title(loc: Locale, name: &str) -> String {
     }
 }
 
-pub fn hist_force_kill_detail(loc: Locale, cnt: usize) -> String {
+pub fn hist_force_kill_detail(loc: Locale, cnt: usize, size: &str) -> String {
     match loc {
-        Locale::ZhHans => format!("共终止 {} 个家族进程", cnt),
+        Locale::ZhHans => format!("终止 {cnt} 个进程，进程家族原占用内存 {size}"),
         Locale::En => format!(
-            "Terminated {} {} in family",
+            "Terminated {} {} · Process family used {size} of memory",
             cnt,
             en_plural(cnt, "process", "processes")
         ),

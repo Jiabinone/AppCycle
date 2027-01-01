@@ -242,6 +242,11 @@ pub(crate) fn print_json(res: Result<String, String>) -> ExitCode {
     }
 }
 
+fn validate_json_only(args: &[String], subcommand: &str) -> Result<(), String> {
+    validate_flags(args, &["--json"], &[])?;
+    reject_unexpected_positionals(args, &[], subcommand, current_locale())
+}
+
 /// 若命令行传入了无头 CLI 子命令，则直接执行并返回退出码；否则返回 `None` 启动 GUI。
 pub fn try_run_cli() -> Option<ExitCode> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -270,7 +275,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             Some(ExitCode::SUCCESS)
         }
         "scan" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
+            if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
                 return Some(ExitCode::FAILURE);
             }
@@ -297,7 +302,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         }
         "updates" => Some(cli_updates::run_cli_updates(rest, as_json)),
         "adopt" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
+            if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
                 return Some(ExitCode::FAILURE);
             }
@@ -363,7 +368,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
         }
         "brew" => Some(cli_brew::run_cli_brew(rest, as_json)),
         "extensions" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
+            if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
                 return Some(ExitCode::FAILURE);
             }
@@ -432,7 +437,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
         }
         "rollbacks" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
+            if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
                 return Some(ExitCode::FAILURE);
             }
@@ -456,7 +461,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             Some(ExitCode::SUCCESS)
         }
         "defaults" => {
-            if let Err(e) = validate_flags(rest, &["--json"], &[]) {
+            if let Err(e) = validate_json_only(rest, first) {
                 eprintln!("{}", e);
                 return Some(ExitCode::FAILURE);
             }
@@ -543,6 +548,14 @@ mod tests {
         assert!(validate_flags(&vec_s(&["--days"]), &["--json"], &["--days"]).is_err());
         assert!(is_macos_psn_arg("-psn_0_12345"));
         assert!(!is_macos_psn_arg("--help"));
+    }
+
+    #[test]
+    fn json_only_commands_reject_unexpected_targets() {
+        assert!(validate_json_only(&[], "scan").is_ok());
+        assert!(validate_json_only(&vec_s(&["--json"]), "scan").is_ok());
+        assert!(validate_json_only(&vec_s(&["/tmp", "--json"]), "scan").is_err());
+        assert!(validate_json_only(&vec_s(&["--json", "Demo"]), "rollbacks").is_err());
     }
 
     #[test]

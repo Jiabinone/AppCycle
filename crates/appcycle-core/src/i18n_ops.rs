@@ -157,6 +157,13 @@ pub(crate) fn brew_upgrade_done(pkg: &str) -> String {
     }
 }
 
+pub(crate) fn app_already_up_to_date(name: &str, ver: &str) -> String {
+    match current_locale() {
+        Locale::ZhHans => format!("{} 已是最新版本（{}），已自动同步更新状态", name, ver),
+        Locale::En => format!("{} is already up to date ({}); status synced", name, ver),
+    }
+}
+
 pub(crate) fn sparkle_confirmed_no_snapshot(name: &str) -> String {
     match current_locale() {
         Locale::ZhHans => format!("{name} 已确认本次无快照更新"),

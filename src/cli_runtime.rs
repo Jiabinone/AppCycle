@@ -8,7 +8,10 @@ use appcycle_core::proc_ffi::query_pid_live_identity;
 use appcycle_core::runtime::{format_runtime_markdown, sample_runtime_once};
 use appcycle_core::{AppSettings, format_size, scan_fast, serialize_pretty_json};
 
-use crate::cli::{cli_println, has_flag, parse_u32_flag, print_json, validate_flags};
+use crate::cli::{
+    cli_println, has_flag, parse_u32_flag, print_json, reject_unexpected_positionals,
+    validate_flags,
+};
 use crate::i18n::{Locale, cli as i18n_cli, current_locale};
 
 #[path = "cli_runtime_ext.rs"]
@@ -60,6 +63,7 @@ pub(crate) fn parse_ps_options(
         ],
         &["--limit"],
     )?;
+    reject_unexpected_positionals(rest, &["--limit"], "ps", loc)?;
     let limit = match parse_u32_flag(rest, "--limit", 25)? {
         0 => return Err(i18n_cli::err_limit_must_be_positive(loc).to_string()),
         n => n as usize,
@@ -245,6 +249,14 @@ mod tests {
     fn cli_ps_rejects_zero_limit_and_unknown_flags() {
         assert_eq!(run_cli_ps(&s(&["--limit", "0"]), false), ExitCode::FAILURE);
         assert_eq!(run_cli_ps(&s(&["--bogus"]), false), ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn cli_ps_rejects_stray_targets_after_limit() {
+        assert!(parse_ps_options(&s(&["1234"]), false, Locale::En).is_err());
+        assert!(parse_ps_options(&s(&["--limit", "5", "1234"]), false, Locale::En).is_err());
+        assert!(parse_ps_options(&s(&["--limit=5", "1234"]), false, Locale::ZhHans).is_err());
+        assert!(parse_ps_options(&s(&["--limit=5", "--cpu"]), false, Locale::En).is_ok());
     }
 
     #[test]

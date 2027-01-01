@@ -80,15 +80,7 @@ fn parse_snapshot_date_parts(token: &str) -> Option<(u32, u32, u32, u32, u32, u3
 
 /// 严格校验快照时间令牌：仅允许 17 字符 ASCII `YYYY-MM-DD-HHMMSS`。
 pub fn is_valid_snapshot_date(token: &str) -> bool {
-    let Some((year, month, day, hour, minute, second)) = parse_snapshot_date_parts(token) else {
-        return false;
-    };
-    (2000..=2199).contains(&year)
-        && (1..=12).contains(&month)
-        && (1..=31).contains(&day)
-        && hour <= 23
-        && minute <= 59
-        && second <= 59
+    snapshot_token_epoch_secs(token).is_some()
 }
 
 /// 将合法的 `YYYY-MM-DD-HHMMSS` 格式化为可读时间 `YYYY-MM-DD HH:MM:SS`。
@@ -115,25 +107,14 @@ fn is_safe_snapshot_line(line: &str) -> bool {
 /// 将 `YYYY-MM-DD-HHMMSS` 转为近似 Unix 秒级时间戳，用于计算快照相对年龄标签。
 fn snapshot_token_epoch_secs(token: &str) -> Option<u64> {
     let (year, month, day, hour, minute, second) = parse_snapshot_date_parts(token)?;
-    if !is_valid_snapshot_date(token) {
+    if !(2000..=2199).contains(&year) || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
-    let y = i64::from(year) - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let mp = if month > 2 {
-        u64::from(month - 3)
-    } else {
-        u64::from(month + 9)
-    };
-    let doy = (153 * mp + 2) / 5 + u64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe as i64 - 719_468;
-    if days < 0 {
-        return None;
-    }
+    // 与日期解析共用公历校验，避免无效月末被折算到下个月参与保留策略。
+    let days = crate::release_date::days_from_civil(i64::from(year), month, day)?;
     Some(
-        (days as u64)
+        u64::try_from(days)
+            .ok()?
             .saturating_mul(86_400)
             .saturating_add(u64::from(hour) * 3600)
             .saturating_add(u64::from(minute) * 60)
@@ -545,6 +526,8 @@ mod tests {
         for ok in [
             "2026-12-30-141522",
             "2000-01-01-000000",
+            "2000-02-29-235959",
+            "2024-02-29-120000",
             "2199-12-31-235959",
             "2026-04-12-093015",
         ] {
@@ -564,6 +547,10 @@ mod tests {
             "2026-00-10-120000",
             "2026-13-10-120000",
             "2026-04-00-120000",
+            "2026-04-31-120000",
+            "2026-02-29-120000",
+            "2100-02-29-120000",
+            "2024-02-30-120000",
             "2026-04-32-120000",
             "2026-04-12-240000",
             "2026-04-12-126000",

@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::history::{history_path, parse_reclaimed_bytes_from_delta, save_history_to_path};
+use crate::history::{
+    MAX_HISTORY_ENTRIES, history_path, parse_reclaimed_bytes_from_delta, save_history_to_path,
+};
 use crate::i18n::current_locale;
 use crate::i18n_core;
 use crate::models::{HistoryEntry, HistoryKind};
@@ -214,7 +216,8 @@ pub fn plan_history_retention(
     entries: &[HistoryEntry],
     keep_latest: usize,
 ) -> HistoryRetentionPlan {
-    let kept_count = entries.len().min(keep_latest);
+    // 与 save_history_to_path 的持久化上限一致，避免回传磁盘上不存在的记录。
+    let kept_count = entries.len().min(keep_latest).min(MAX_HISTORY_ENTRIES);
     let pruned_count = entries.len().saturating_sub(kept_count);
     HistoryRetentionPlan {
         keep_latest,
@@ -482,6 +485,15 @@ mod tests {
 
         let dir = temp_dir("prune");
         let path = dir.join("history.json");
+        let many = vec![entries[0].clone(); MAX_HISTORY_ENTRIES + 1];
+        let capped = prune_history_keep_latest_at(&path, &many, many.len()).expect("cap history");
+        assert_eq!(capped.kept_count, MAX_HISTORY_ENTRIES);
+        assert_eq!(capped.pruned_count, 1);
+        assert_eq!(
+            capped.kept_entries.len(),
+            load_history_from_path(&path).len()
+        );
+
         let plan = prune_history_keep_latest_at(&path, &entries, 2).expect("prune atomically");
         assert_eq!(plan.keep_latest, 2);
         assert_eq!(plan.kept_count, 2);

@@ -178,7 +178,9 @@ fn open_or_toggle_tray_popover_inner(cx: &mut App, from_tray_left_click: bool) {
     if let Some(ent) = state.main_entity.borrow().clone() {
         ent.update(cx, |view, cx| view.refresh_runtime_now(false, cx));
     }
-    if let Some(pop) = state.popover_window.borrow().as_ref().cloned() {
+    // 先释放 RefCell 的只读借用，复用失败时才能清空失效句柄。
+    let existing_popover = state.popover_window.borrow().as_ref().cloned();
+    if let Some(pop) = existing_popover {
         let ok = pop
             .update(cx, |view, window, cx| {
                 view.reset_focus(window, cx);
@@ -254,7 +256,8 @@ pub(crate) fn open_or_focus_main_window(
     }
     let state = cx.global::<GlobalTrayState>().clone();
 
-    if let Some(handle) = state.main_window.borrow().as_ref().cloned() {
+    let existing_window = state.main_window.borrow().as_ref().cloned();
+    if let Some(handle) = existing_window {
         let updated = handle.update(cx, |view, window, cx| {
             if let Some(nav) = nav_override {
                 view.nav = nav;

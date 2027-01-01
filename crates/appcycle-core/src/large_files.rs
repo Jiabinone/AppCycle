@@ -65,17 +65,19 @@ const BUNDLE_EXTENSIONS: &[&str] = &[
     ".aplibrary",
 ];
 
-fn is_inside_opaque_bundle(path: &Path) -> bool {
-    path.parent().is_some_and(|parent| {
-        parent.ancestors().any(|anc| {
-            anc.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|name| {
-                    let lower = name.to_ascii_lowercase();
-                    BUNDLE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
-                })
-        })
+fn is_opaque_bundle_or_descendant(path: &Path) -> bool {
+    path.ancestors().any(|anc| {
+        anc.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| {
+                let lower = name.to_ascii_lowercase();
+                BUNDLE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+            })
     })
+}
+
+fn is_inside_opaque_bundle(path: &Path) -> bool {
+    path.parent().is_some_and(is_opaque_bundle_or_descendant)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +266,13 @@ pub fn scan_large_files_in_roots(
         if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
             continue;
         }
+        // 根目录不经过子目录过滤，需单独排除图库、应用包及其内部目录。
+        let Ok(canon_root) = root.canonicalize() else {
+            continue;
+        };
+        if is_opaque_bundle_or_descendant(&canon_root) {
+            continue;
+        }
 
         let walker = WalkDir::new(root)
             .follow_links(false)
@@ -403,7 +412,7 @@ pub fn scan_large_files_in_custom_dir(
     })?;
     if is_space_protected_path(dir)
         || is_space_protected_path(&canon)
-        || is_inside_opaque_bundle(&canon)
+        || is_opaque_bundle_or_descendant(&canon)
     {
         return Err(err(
             "受保护的系统或敏感隐私目录，拒绝扫描",
@@ -745,6 +754,12 @@ mod tests {
         let scan = scan_large_files_in_roots(std::slice::from_ref(&root), 4_096, 50);
         assert_eq!(scan.items.len(), 1);
         assert_eq!(scan.items[0].name, "normal_clip.mov");
+
+        let library = root.join("Photos Library.photoslibrary");
+        assert!(scan_large_files_in_custom_dir(&library, 0, 50).is_err());
+        assert!(scan_large_files_in_custom_dir(&library.join("originals"), 0, 50).is_err());
+        let direct = scan_large_files_in_roots(&[library], 0, 50);
+        assert!(direct.items.is_empty());
 
         let rm = remove_large_files(
             &[sqlite.to_string_lossy().to_string()],

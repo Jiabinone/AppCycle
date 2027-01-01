@@ -128,11 +128,11 @@ fn format_batch_kill_toast(out: &BatchKillOutcome, loc: Locale) -> String {
     }
     match loc {
         Locale::ZhHans => format!(
-            "已安全终结 {} 项卸载残留（释放 {}）· 跳过 {} · 失败 {}",
+            "已终止 {} 项卸载残留（原占用内存 {}）· 跳过 {} · 失败 {}",
             out.killed, reclaimed, out.skipped, out.failed
         ),
         Locale::En => format!(
-            "Ended {} leftover processes ({} freed) · Skipped {} · Failed {}",
+            "Ended {} leftover processes ({} of memory) · Skipped {} · Failed {}",
             out.killed, reclaimed, out.skipped, out.failed
         ),
     }
@@ -284,9 +284,8 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| {
                 set_batch_running(false);
                 let loc = current_locale();
+                let message = format_batch_kill_toast(&outcome, loc);
                 if outcome.killed > 0 {
-                    let delta = (outcome.reclaimed_bytes > 0)
-                        .then(|| format!("-{}", format_size(outcome.reclaimed_bytes)));
                     view.push_history(
                         HistoryKind::Clean,
                         pick_for(
@@ -295,11 +294,11 @@ impl AppCycleView {
                             "Batch Clean Uninstall Leftover Processes",
                         )
                         .into(),
-                        format_batch_kill_toast(&outcome, loc),
-                        delta,
+                        message.clone(),
+                        None,
                     );
                 }
-                view.set_toast(format_batch_kill_toast(&outcome, loc), cx);
+                view.set_toast(message, cx);
                 view.refresh_runtime_now(false, cx);
             });
         })

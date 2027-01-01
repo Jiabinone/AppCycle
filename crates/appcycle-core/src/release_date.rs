@@ -31,8 +31,9 @@ fn days_in_month(year: i64, month: u32) -> u32 {
 }
 
 /// Howard Hinnant 公历转自 1970-01-01 起的天数。
-fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
-    if !(1..=12).contains(&month) {
+pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
+    // 先限制外部传入的年份，避免在校验时间戳之前就溢出。
+    if !(0..=9999).contains(&year) || !(1..=12).contains(&month) {
         return None;
     }
     let max_d = days_in_month(year, month);
@@ -86,6 +87,10 @@ fn parse_tz_offset_hhmm(raw: &str) -> Option<i64> {
         _ => return None,
     };
     let rest = &s[1..];
+    // 固定字节切片前排除多字节字符和字段内的额外正负号。
+    if !rest.bytes().all(|b| b.is_ascii_digit() || b == b':') {
+        return None;
+    }
     let (h_str, m_str) = if let Some((h, m)) = rest.split_once(':') {
         (h, m)
     } else if rest.len() == 4 {
@@ -575,6 +580,9 @@ mod tests {
         assert!(parse_release_timestamp("not-a-date").is_none());
         assert!(parse_release_timestamp("2026-02-30").is_none());
         assert!(parse_release_timestamp("1995-01-01T00:00:00Z").is_none());
+        assert!(parse_release_timestamp("2026-12-30T15:37:24+中0").is_none());
+        assert!(parse_release_timestamp("31 Dec 9223372036854775807 04:13:09 GMT").is_none());
+        assert!(parse_tz_offset_hhmm("+08:-01").is_none());
     }
 
     #[test]

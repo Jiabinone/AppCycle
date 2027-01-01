@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ChevronDown, Copy, Download } from 'lucide-react';
 import type { Dictionary } from '../i18n/types';
 import { SITE } from '../data/site';
+import { useCopyFeedback } from '../useCopyFeedback';
 
 interface InstallAndFaqProps {
   t: Dictionary;
@@ -11,18 +12,11 @@ type InstallTab = 'homebrew' | 'release' | 'source';
 
 export function InstallAndFaq({ t }: InstallAndFaqProps) {
   const [tab, setTab] = useState<InstallTab>('homebrew');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { copiedText, copy } = useCopyFeedback();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const handleCopy = async (text: string, id: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
+  const brewCopied = copiedText === SITE.commands.homebrew;
+  const sourceCopied = copiedText === SITE.commands.sourceBuild;
 
   return (
     <>
@@ -68,18 +62,21 @@ export function InstallAndFaq({ t }: InstallAndFaqProps) {
                       <span className="font-mono text-[12px] text-[#8a8f98]">Homebrew Tap</span>
                       <button
                         type="button"
-                        onClick={() => handleCopy(SITE.commands.homebrew, 'brew')}
+                        onClick={() => copy(SITE.commands.homebrew)}
                         className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.1] px-2.5 text-[12px] text-white/80 hover:bg-white/[0.06]"
                       >
-                        {copiedId === 'brew' ? (
+                        {brewCopied ? (
                           <Check className="h-3.5 w-3.5 text-[#22c55e]" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
-                        <span>{copiedId === 'brew' ? t.cliSection.copiedLabel : t.cliSection.copyLabel}</span>
+                        <span>{brewCopied ? t.cliSection.copiedLabel : t.cliSection.copyLabel}</span>
                       </button>
                     </div>
-                    <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.85] text-white/90">
+                    <pre
+                      tabIndex={0}
+                      className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.85] text-white/90 focus-visible:-outline-offset-2"
+                    >
                       {SITE.commands.homebrew}
                     </pre>
                   </div>
@@ -122,18 +119,21 @@ export function InstallAndFaq({ t }: InstallAndFaqProps) {
                       <span className="font-mono text-[12px] text-[#8a8f98]">Source Build</span>
                       <button
                         type="button"
-                        onClick={() => handleCopy(SITE.commands.sourceBuild, 'src')}
+                        onClick={() => copy(SITE.commands.sourceBuild)}
                         className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.1] px-2.5 text-[12px] text-white/80 hover:bg-white/[0.06]"
                       >
-                        {copiedId === 'src' ? (
+                        {sourceCopied ? (
                           <Check className="h-3.5 w-3.5 text-[#22c55e]" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
-                        <span>{copiedId === 'src' ? t.cliSection.copiedLabel : t.cliSection.copyLabel}</span>
+                        <span>{sourceCopied ? t.cliSection.copiedLabel : t.cliSection.copyLabel}</span>
                       </button>
                     </div>
-                    <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.85] text-white/90">
+                    <pre
+                      tabIndex={0}
+                      className="overflow-x-auto p-4 font-mono text-[13px] leading-[1.85] text-white/90 focus-visible:-outline-offset-2"
+                    >
                       {SITE.commands.sourceBuild}
                     </pre>
                   </div>
@@ -180,7 +180,10 @@ export function InstallAndFaq({ t }: InstallAndFaqProps) {
                           ))}
                         </div>
                         {faq.codeBlock && (
-                          <pre className="mt-4 overflow-x-auto rounded-lg border border-white/[0.07] bg-[#0e0f11] p-4 font-mono text-[12px] leading-[1.75] text-white/80">
+                          <pre
+                            tabIndex={0}
+                            className="mt-4 overflow-x-auto rounded-lg border border-white/[0.07] bg-[#0e0f11] p-4 font-mono text-[12px] leading-[1.75] text-white/80"
+                          >
                             {faq.codeBlock}
                           </pre>
                         )}

@@ -120,6 +120,30 @@ pub fn export_settings_profile_to_downloads(settings: &AppSettings) -> Result<Pa
     export_settings_profile_to_dir(settings, &downloads)
 }
 
+fn validate_settings_fields(
+    fields: &serde_json::Map<String, serde_json::Value>,
+    loc: Locale,
+) -> Result<(), String> {
+    // AppSettings 会为缺失字段补默认值，先确认导入内容至少包含一项已知设置。
+    let known = serde_json::to_value(AppSettings::default()).map_err(|e| {
+        i18n_core::fmt1(
+            loc,
+            "无法读取支持的配置字段：",
+            "Failed to read supported settings fields: ",
+            e,
+        )
+    })?;
+    if fields.keys().any(|key| known.get(key.as_str()).is_some()) {
+        return Ok(());
+    }
+    Err(pick_for(
+        loc,
+        "文件中没有可识别的 AppCycle 设置",
+        "No recognized AppCycle settings found in this file",
+    )
+    .into())
+}
+
 /// 解析配置档案 JSON（兼容版本化归档与裸 `AppSettings`）并执行安全清洗。
 pub fn parse_and_sanitize_settings_profile(
     raw: &str,
@@ -176,14 +200,15 @@ pub fn parse_and_sanitize_settings_profile(
                 ),
             });
         }
-        if !obj.get("settings").is_some_and(|s| s.is_object()) {
+        let Some(fields) = obj.get("settings").and_then(|s| s.as_object()) else {
             return Err(pick_for(
                 loc,
                 "配置档案缺少有效的 settings 对象",
                 "Settings profile is missing a valid settings object",
             )
             .into());
-        }
+        };
+        validate_settings_fields(fields, loc)?;
         let archive: SettingsProfileArchive = serde_json::from_value(value).map_err(|e| {
             i18n_core::fmt1(
                 loc,
@@ -194,6 +219,7 @@ pub fn parse_and_sanitize_settings_profile(
         })?;
         (archive.schema_version, archive.settings)
     } else {
+        validate_settings_fields(obj, loc)?;
         let bare: AppSettings = serde_json::from_value(value).map_err(|e| {
             i18n_core::fmt1(
                 loc,
@@ -602,6 +628,22 @@ mod tests {
         assert!(parse_and_sanitize_settings_profile("").is_err());
         assert!(parse_and_sanitize_settings_profile("{broken json").is_err());
         assert!(parse_and_sanitize_settings_profile("[1, 2, 3]").is_err());
+    }
+
+    #[test]
+    fn rejects_unrelated_json_but_accepts_partial_settings() {
+        for raw in [
+            "{}",
+            r#"{"slots":[]}"#,
+            r#"{"settings":{"dark_mode":false}}"#,
+            r#"{"schema_version":1,"settings":{}}"#,
+            r#"{"schema_version":1,"settings":{"unknown":true}}"#,
+        ] {
+            assert!(parse_and_sanitize_settings_profile(raw).is_err(), "{raw}");
+        }
+        let raw = r#"{"dark_mode":false,"unknown":true}"#;
+        let parsed = parse_and_sanitize_settings_profile(raw).expect("partial settings");
+        assert!(!parsed.settings.dark_mode);
     }
 
     #[test]

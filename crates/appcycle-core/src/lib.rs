@@ -24,6 +24,7 @@ pub mod extensions_clean;
 pub mod fs_utils;
 pub mod history;
 pub mod homebrew;
+mod homebrew_upgrade;
 pub mod i18n;
 pub(crate) mod i18n_core;
 pub(crate) mod i18n_err;
@@ -160,6 +161,28 @@ pub fn scan_local_full(settings: &AppSettings) -> SystemSnapshot {
     scan_local_full_with_progress(settings, |_, _, _| {})
 }
 
+/// 快速回读磁盘 `.app/Contents/Info.plist` 实况版本，刷新缓存中因应用内自更新而过期的版本号。
+/// 返回发生变化的 `(app_id, version, build_version)` 列表，便于界面层同步回写。
+pub fn refresh_app_versions_from_disk(
+    apps: &mut [AppEntry],
+) -> Vec<(usize, String, Option<String>)> {
+    let mut patches = Vec::new();
+    for app in apps.iter_mut() {
+        if app.path.is_empty() {
+            continue;
+        }
+        if let Some((ver, build_ver)) =
+            update_verify::read_app_version_info(std::path::Path::new(&app.path))
+            && (app.version != ver || app.build_version != build_ver)
+        {
+            app.version = ver.clone();
+            app.build_version = build_ver.clone();
+            patches.push((app.id, ver, build_ver));
+        }
+    }
+    patches
+}
+
 /// 阶段 3：独立后台并发网络更新检测（含可选的多语言开发工具链更新通道）。
 pub fn scan_updates_for_apps_full_with_progress<F>(
     mut apps: Vec<AppEntry>,
@@ -190,7 +213,8 @@ where
         ),
     );
 
-    // 更新检测仅需元数据，先剥离庞大的 residuals 列表，避免无谓堆克隆
+    // 更新检测仅需元数据，先剥离庞大的 residuals 列表并回读磁盘实况版本，消除应用内自更造成的陈旧误报
+    let _ = refresh_app_versions_from_disk(&mut apps);
     for app in &mut apps {
         app.residuals.clear();
         app.residuals.shrink_to_fit();

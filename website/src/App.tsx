@@ -15,14 +15,18 @@ import { ClosingCta } from './components/ClosingCta';
 import { Footer } from './components/Footer';
 import { Lightbox } from './components/Lightbox';
 
+const LOCALE_KEY = 'appcycle-locale';
+
 function getInitialLocale(): Locale {
   if (typeof window === 'undefined') return 'zh';
   const params = new URLSearchParams(window.location.search);
   const queryLang = params.get('lang');
   if (queryLang === 'en' || queryLang === 'zh') return queryLang;
-  const saved = window.localStorage.getItem('appcycle-locale');
-  if (saved === 'en' || saved === 'zh') return saved;
-  return 'zh';
+  try {
+    return window.localStorage.getItem(LOCALE_KEY) === 'en' ? 'en' : 'zh';
+  } catch {
+    return 'zh';
+  }
 }
 
 export function App() {
@@ -38,7 +42,11 @@ export function App() {
     if (descMeta) {
       descMeta.setAttribute('content', t.meta.description);
     }
-    window.localStorage.setItem('appcycle-locale', locale);
+    try {
+      window.localStorage.setItem(LOCALE_KEY, locale);
+    } catch {
+      // 存储受限时仍允许在当前页面切换语言。
+    }
   }, [locale, t.meta.description, t.meta.title]);
 
   const toggleLocale = () => {

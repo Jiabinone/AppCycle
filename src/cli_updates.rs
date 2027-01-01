@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use appcycle_core::homebrew::upgrade_homebrew_package;
+use appcycle_core::homebrew::{BrewUpgradeOutcome, upgrade_homebrew_package_checked};
 use appcycle_core::models::{AppEntry, UpdateItem, UpdateSource};
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::toolchain::upgrade_toolchain_item_to;
@@ -201,7 +201,10 @@ pub(crate) fn plan_cli_updates_apply(
     plan
 }
 
-fn execute_cli_updates_apply(plan: &CliUpdatesApplyPlan) -> CliUpdatesApplyReport {
+fn execute_cli_updates_apply(
+    plan: &CliUpdatesApplyPlan,
+    apps: &[AppEntry],
+) -> CliUpdatesApplyReport {
     let mut report = CliUpdatesApplyReport {
         attempted: plan.runnable.len(),
         skipped_running: plan.skipped_running.clone(),
@@ -215,8 +218,18 @@ fn execute_cli_updates_apply(plan: &CliUpdatesApplyPlan) -> CliUpdatesApplyRepor
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or(item.name.as_str());
+        let app_path = item
+            .app_id
+            .and_then(|aid| apps.iter().find(|a| a.id == aid))
+            .map(|a| std::path::Path::new(a.path.as_str()));
         let res = match item.source {
-            UpdateSource::Homebrew => upgrade_homebrew_package(pkg, item.is_cask),
+            UpdateSource::Homebrew => upgrade_homebrew_package_checked(
+                pkg,
+                item.is_cask,
+                app_path,
+                Some(&item.to_version),
+            )
+            .map(BrewUpgradeOutcome::into_message),
             UpdateSource::Toolchain => upgrade_toolchain_item_to(pkg, Some(&item.to_version)),
             UpdateSource::AppStore | UpdateSource::Sparkle | UpdateSource::All => continue,
         };
@@ -407,7 +420,7 @@ pub(crate) fn run_cli_updates(rest: &[String], as_json: bool) -> ExitCode {
             false,
         );
         let plan = plan_cli_updates_apply(&cands, &snap.apps, opts.skip_running);
-        let report = execute_cli_updates_apply(&plan);
+        let report = execute_cli_updates_apply(&plan, &snap.apps);
         if opts.as_json {
             let failed = report.failed;
             let code = print_json(format_apply_report_json(&report));

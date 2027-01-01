@@ -338,6 +338,7 @@ mod tests {
             make_snap("2026-06-20-100000"),
             make_snap("bad-token;rm -rf /"),
             make_snap("2026-99-99-999999"),
+            make_snap("2026-06-31-100000"),
             make_snap("2026-06-19-100000"),
         ];
         let plan = plan_apfs_retention(&mixed, ApfsRetentionPolicy::KeepLatest(1), now);
