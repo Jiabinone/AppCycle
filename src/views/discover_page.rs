@@ -5,10 +5,10 @@ mod preview_drawer;
 use std::collections::HashSet;
 
 use appcycle_core::brew_api::refresh_brew_catalog_caches;
-use appcycle_core::discover::queue::{is_batch_installable, queue_key_for_item};
-use appcycle_core::discover::{
-    DiscoverSource, count_by_source, install_discover_item, search_discover_items,
+use appcycle_core::discover::queue::{
+    install_with_status, is_batch_installable, mark_target_installed, queue_key_for_item,
 };
+use appcycle_core::discover::{DiscoverSource, count_by_source, search_discover_items};
 use appcycle_core::discover_hot::{
     fetch_trending_casks, get_hot_keyword_chips, record_search_keyword,
 };
@@ -20,7 +20,7 @@ use gpui::{
 };
 
 use crate::app_view::AppCycleView;
-use crate::i18n::{current_locale, updates as i18n};
+use crate::i18n::{current_locale, pick_for, updates as i18n};
 use crate::search_ime::ActiveTextSlot;
 use crate::text_input_ui::TextSurfaceConfig;
 use crate::ui::{app_icon_badge, badge, card, checkbox, section_header};
@@ -35,6 +35,22 @@ fn format_stars(n: u64) -> String {
 }
 
 impl AppCycleView {
+    fn discover_queue_contains(&self, key: &str) -> bool {
+        self.roadmap
+            .discover_queue
+            .entries
+            .iter()
+            .any(|entry| entry.key == key)
+    }
+
+    fn finish_discover_install(&mut self, key: &str) {
+        self.roadmap
+            .discover_queue
+            .entries
+            .retain(|entry| entry.key != key);
+        mark_target_installed(&mut self.discover_results, key);
+    }
+
     pub(crate) fn trigger_discover_search(&mut self, cx: &mut Context<Self>) {
         self.discover_loading = true;
         let query = self.discover_query.clone();
@@ -416,21 +432,15 @@ impl AppCycleView {
                     )
                     .children(self.discover_results.iter().enumerate().map(|(idx, item)| {
                         let key = queue_key_for_item(item);
-                        let key_done = key.clone();
                         let item_bg = item.clone();
                         let item_toggle = item.clone();
                         let name_bg = item.name.clone();
                         let homepage = item.homepage.clone();
                         let installing = self.discover_installing.contains(&key);
                         let can_queue = is_batch_installable(item);
-                        let queued = can_queue
-                            && self
-                                .roadmap
-                                .discover_queue
-                                .entries
-                                .iter()
-                                .any(|e| e.key == key);
+                        let queued = can_queue && self.discover_queue_contains(&key);
                         let queue_locked = self.roadmap.discover_queue.running;
+                        let waiting = queued && queue_locked && !installing;
                         let (icon_bg, src_badge_bg, src_badge_fg) = match item.source {
                             DiscoverSource::Cask => (icon_color_for_name(&item.name), p.accent_soft, p.accent_text),
                             DiscoverSource::Formula => (0x059669, p.success_soft, p.success),
@@ -510,13 +520,6 @@ impl AppCycleView {
                                                             p.track,
                                                             p.text_subtle,
                                                         ))
-                                                    })
-                                                    .when(item.installed, |d| {
-                                                        d.child(badge(
-                                                            i18n::badge_installed(loc),
-                                                            p.success_soft,
-                                                            p.success,
-                                                        ))
                                                     }),
                                             )
                                             .child(
@@ -561,7 +564,12 @@ impl AppCycleView {
                                         )
                                     })
                                     .child(self.render_discover_inspect_button(idx, item, cx))
-                                    .child(if item.installed {
+                                    .child(if item.installed || waiting {
+                                        let label = if waiting {
+                                            pick_for(loc, "排队中", "Queued")
+                                        } else {
+                                            i18n::badge_installed(loc)
+                                        };
                                         div()
                                             .px(px(12.0))
                                             .py(px(5.0))
@@ -569,7 +577,7 @@ impl AppCycleView {
                                             .bg(p.track)
                                             .text_size(px(11.0))
                                             .text_color(p.text_subtle)
-                                            .child(i18n::badge_installed(loc))
+                                            .child(label)
                                             .into_any_element()
                                     } else {
                                         div()
@@ -602,7 +610,10 @@ impl AppCycleView {
                                                     this.copy_homebrew_install_cmd(true, cx);
                                                     return;
                                                 }
-                                                if this.discover_installing.contains(&key) {
+                                                if this.discover_installing.contains(&key)
+                                                    || (this.roadmap.discover_queue.running
+                                                        && this.discover_queue_contains(&key))
+                                                {
                                                     return;
                                                 }
                                                 this.discover_installing.insert(key.clone());
@@ -614,40 +625,24 @@ impl AppCycleView {
                                                     cx,
                                                 );
                                                 let item_run = item_bg.clone();
-                                                let item_id_done = item_bg.id.clone();
-                                                let item_src_done = item_bg.source;
-                                                let k_done = key_done.clone();
+                                                let k_done = key.clone();
                                                 let nm = name_bg.clone();
                                                 cx.spawn(async move |this, cx| {
                                                     let res = cx
                                                         .background_executor()
                                                         .spawn(async move {
-                                                            install_discover_item(&item_run)
+                                                            install_with_status(&item_run)
                                                         })
                                                         .await;
                                                     let _ = this.update(cx, |view, cx| {
                                                         let loc = current_locale();
                                                         view.discover_installing.remove(&k_done);
                                                         match res {
-                                                            Ok(msg) => {
-                                                                view.roadmap
-                                                                    .discover_queue
-                                                                    .entries
-                                                                    .retain(|e| e.key != k_done);
-                                                                if matches!(
-                                                                    item_src_done,
-                                                                    DiscoverSource::Cask
-                                                                        | DiscoverSource::Formula
-                                                                ) && let Some(it) = view
-                                                                    .discover_results
-                                                                    .iter_mut()
-                                                                    .find(|r| {
-                                                                        r.id == item_id_done
-                                                                            && r.source
-                                                                                == item_src_done
-                                                                    })
-                                                                {
-                                                                    it.installed = true;
+                                                            Ok((msg, installed)) => {
+                                                                if installed {
+                                                                    view.finish_discover_install(
+                                                                        &k_done,
+                                                                    );
                                                                 }
                                                                 view.push_history(
                                                                     HistoryKind::Install,

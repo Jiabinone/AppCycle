@@ -6,7 +6,6 @@ use appcycle_core::discover::preview::{
     DiscoverInstallPreview, build_base_install_preview, fetch_discover_install_preview,
     format_discover_preview_markdown, resolve_brew_target,
 };
-use appcycle_core::discover::queue::queue_key_for_item;
 use appcycle_core::process::copy_to_clipboard;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -34,6 +33,14 @@ fn with_preview_state<R>(f: impl FnOnce(&mut DiscoverPreviewUiState) -> R) -> R 
     let lock = PREVIEW_UI_STATE.get_or_init(|| Mutex::new(DiscoverPreviewUiState::default()));
     let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut guard)
+}
+
+// 同一安装目标可能有不同来源、别名和版本，抽屉仍需独立展开与缓存。
+fn preview_item_key(item: &DiscoverItem) -> String {
+    format!(
+        "{:?}:{:?}:{:?}:{:?}:{:?}",
+        item.source, item.id, item.name, item.version, item.badge
+    )
 }
 
 pub(super) fn preview_cache_key(item_key: &str, loc: Locale, offline: bool) -> String {
@@ -211,7 +218,7 @@ impl AppCycleView {
     }
 
     pub(super) fn toggle_discover_preview(&mut self, item: &DiscoverItem, cx: &mut Context<Self>) {
-        let item_key = queue_key_for_item(item);
+        let item_key = preview_item_key(item);
         let (loc, offline) = (current_locale(), self.settings.offline_mode);
         let ck = preview_cache_key(&item_key, loc, offline);
 
@@ -267,7 +274,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (p, loc) = (self.p(), current_locale());
-        let item_key = queue_key_for_item(item);
+        let item_key = preview_item_key(item);
         let expanded = with_preview_state(|st| st.expanded_key.as_deref() == Some(&item_key));
         let label = if expanded {
             pick_for(loc, "收起", "Hide")
@@ -289,7 +296,7 @@ impl AppCycleView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (p, loc) = (self.p(), current_locale());
-        let item_key = queue_key_for_item(item);
+        let item_key = preview_item_key(item);
         let ck = preview_cache_key(&item_key, loc, self.settings.offline_mode);
         let (is_expanded, is_loading, cached) = with_preview_state(|st| {
             (
@@ -445,6 +452,25 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_rows_are_distinct_even_when_the_install_target_is_shared() {
+        use appcycle_core::discover::DiscoverSource;
+
+        let mut item = DiscoverItem {
+            id: "demo".into(),
+            source: DiscoverSource::Cask,
+            name: "Demo".into(),
+            ..Default::default()
+        };
+        let official = preview_item_key(&item);
+        item.source = DiscoverSource::Custom;
+        item.badge = Some("cask: demo".into());
+        let custom = preview_item_key(&item);
+        assert_ne!(official, custom);
+        item.name = "Custom title".into();
+        assert_ne!(custom, preview_item_key(&item));
+    }
 
     #[test]
     fn preview_cache_key_isolates_item_locale_and_offline() {

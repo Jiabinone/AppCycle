@@ -175,6 +175,24 @@ impl AppCycleView {
         if self.roadmap.discover_queue.running || self.roadmap.discover_queue.entries.is_empty() {
             return;
         }
+        // 单项安装尚未结束时，不允许批量任务再次调度同一目标。
+        if self
+            .roadmap
+            .discover_queue
+            .entries
+            .iter()
+            .any(|entry| self.discover_installing.contains(&entry.key))
+        {
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "请等待当前安装完成",
+                    "Wait for the current install to finish.",
+                ),
+                cx,
+            );
+            return;
+        }
         let summary = summarize_discover_queue(&self.roadmap.discover_queue.entries);
         if !self.is_brew_installed() && summary.formula_count > 0 {
             self.copy_homebrew_install_cmd(true, cx);
@@ -227,17 +245,7 @@ impl AppCycleView {
                     match res {
                         Ok(msg) => {
                             ok_count += 1;
-                            view.roadmap
-                                .discover_queue
-                                .entries
-                                .retain(|e| e.key != entry_key);
-                            if let Some(it) = view
-                                .discover_results
-                                .iter_mut()
-                                .find(|r| queue_key_for_item(r) == entry_key)
-                            {
-                                it.installed = true;
-                            }
+                            view.finish_discover_install(&entry_key);
                             view.push_history(
                                 HistoryKind::Install,
                                 i18n::history_fetch_title(loc, &entry_name),
@@ -512,6 +520,23 @@ mod tests {
         assert!(toggle_queue_entry(&mut entries, &a));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].id, "ripgrep");
+    }
+
+    #[test]
+    fn toggling_an_alias_removes_the_same_cask_and_keeps_the_formula() {
+        let mut entries = Vec::new();
+        let cask = sample_item(DiscoverSource::Cask, "demo", "Demo");
+        let mut alias = sample_item(DiscoverSource::Custom, "my-demo", "My Demo");
+        alias.badge = Some("cask: demo".into());
+        let formula = sample_item(DiscoverSource::Formula, "demo", "Demo CLI");
+        assert!(toggle_queue_entry(&mut entries, &alias));
+        assert!(toggle_queue_entry(&mut entries, &formula));
+        assert!(toggle_queue_entry(&mut entries, &cask));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].source, DiscoverSource::Formula);
+        assert!(toggle_queue_entry(&mut entries, &cask));
+        assert!(toggle_queue_entry(&mut entries, &alias));
+        assert_eq!(entries.len(), 1);
     }
 
     #[test]

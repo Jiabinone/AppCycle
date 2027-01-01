@@ -70,9 +70,39 @@ pub fn is_batch_installable(item: &DiscoverItem) -> bool {
     }
 }
 
-/// 生成与卡片渲染一致的队列唯一键 `"{:?}:{}"`。
+/// 自定义源与官方目录指向同一个 Cask 时共享队列和安装状态。
 pub fn queue_key_for_item(item: &DiscoverItem) -> String {
+    if let Some(token) = extract_custom_cask_token(item) {
+        return format!("Cask:{token}");
+    }
     format!("{:?}:{}", item.source, item.id)
+}
+
+/// 同次搜索中可能有多张卡片指向同一个安装目标。
+pub fn mark_target_installed(items: &mut [DiscoverItem], key: &str) {
+    for item in items {
+        if is_batch_installable(item) && queue_key_for_item(item) == key {
+            item.installed = true;
+        }
+    }
+}
+
+fn installed_after_success(item: &DiscoverItem, on_disk: impl FnOnce(&str) -> bool) -> bool {
+    let token = match item.source {
+        DiscoverSource::Formula => return true,
+        DiscoverSource::Cask => Some(item.id.as_str()),
+        DiscoverSource::Custom => extract_custom_cask_token(item),
+        DiscoverSource::GitHub | DiscoverSource::All => None,
+    };
+    // 没有 Homebrew 时，打开下载页也会返回成功，不能据此宣称已安装。
+    token.is_some_and(|t| item.download_url.is_none() || on_disk(t))
+}
+
+/// 单项获取保留原有提示，并单独返回是否应同步已安装状态。
+pub fn install_with_status(item: &DiscoverItem) -> Result<(String, bool), String> {
+    let message = super::install_discover_item(item)?;
+    let installed = installed_after_success(item, crate::brew_api::is_cask_installed_on_disk);
+    Ok((message, installed))
 }
 
 /// 从可批量安装的 `DiscoverItem` 构造队列条目；不满足条件返回 `None`。
@@ -294,13 +324,46 @@ mod tests {
         custom.badge = Some("cask: ghostty".into());
 
         let entry = queue_entry_from_item(&custom).expect("custom cask should enqueue");
-        assert_eq!(entry.key, "Custom:Ghostty");
+        assert_eq!(entry.key, "Cask:ghostty");
         assert_eq!(entry.cask_token.as_deref(), Some("ghostty"));
 
         let restored = entry_to_discover_item(&entry);
         assert_eq!(restored.source, DiscoverSource::Custom);
         assert_eq!(restored.id, "ghostty");
         assert_eq!(restored.badge.as_deref(), Some("cask: ghostty"));
+    }
+
+    #[test]
+    fn cask_aliases_share_install_status_but_not_other_types_or_invalid_sources() {
+        let cask = make_item(DiscoverSource::Cask, "demo", false);
+        let mut alias = make_item(DiscoverSource::Custom, "My Demo", false);
+        alias.badge = Some("cask: demo".into());
+        let mut invalid = make_item(DiscoverSource::Custom, "demo", false);
+        invalid.badge = Some("cask: ../demo".into());
+        let formula = make_item(DiscoverSource::Formula, "demo", false);
+        let url = make_item(DiscoverSource::Custom, "demo", false);
+        let key = queue_key_for_item(&cask);
+        assert_eq!(key, queue_key_for_item(&alias));
+        assert_ne!(key, queue_key_for_item(&formula));
+        assert_ne!(key, queue_key_for_item(&invalid));
+        assert!(queue_entry_from_item(&invalid).is_none());
+        let mut items = [cask, alias, invalid, formula, url];
+        mark_target_installed(&mut items, &key);
+        assert!(items[0].installed && items[1].installed);
+        assert!(items[2..].iter().all(|item| !item.installed));
+        assert_eq!(queue_key_for_item(&items[1]), key);
+    }
+
+    #[test]
+    fn opening_a_download_page_does_not_confirm_an_install() {
+        let mut item = make_item(DiscoverSource::Custom, "alias", false);
+        item.download_url = Some("https://example.invalid/app".into());
+        assert!(!installed_after_success(&item, |_| true));
+        item.badge = Some("cask: demo".into());
+        assert!(!installed_after_success(&item, |_| false));
+        assert!(installed_after_success(&item, |token| token == "demo"));
+        item.download_url = None;
+        assert!(installed_after_success(&item, |_| false));
     }
 
     #[test]
