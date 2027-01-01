@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::doctor::memory_pressure_label_for;
-use crate::fs_utils::{home_dir, now_timestamp_label, shorten_home, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, home_dir, now_timestamp_label, shorten_home, write_inventory_report,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::plist_safe::sanitize_terminal_text;
 use crate::runtime::{AppFamilyUsage, OrphanProcessItem, OrphanProcessKind, RuntimeSnapshot};
@@ -384,63 +386,24 @@ struct RuntimeExportPayload<'a> {
     snapshot: &'a RuntimeSnapshot,
 }
 
-fn ensure_export_dir(dir: &Path, loc: Locale) -> Result<(), String> {
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-        return Ok(());
-    }
-    std::fs::create_dir_all(dir).map_err(|e| {
-        format!(
-            "{}: {}",
-            pick_for(loc, "创建导出目录失败", "Failed to create export directory"),
-            e
-        )
-    })?;
-    let meta = std::fs::symlink_metadata(dir).map_err(|e| {
-        format!(
-            "{}: {}",
-            pick_for(
-                loc,
-                "校验导出目录失败",
-                "Failed to inspect export directory"
-            ),
-            e
-        )
-    })?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(pick_for(
-            loc,
-            "导出目录无效或为符号链接",
-            "Export directory is invalid or a symbolic link",
-        )
-        .into());
-    }
-    Ok(())
-}
-
-/// 将当前运行态快照与汇总以格式化 JSON 原子写入指定目录（`0o600` 权限，拒绝符号链接）。
-pub fn export_runtime_json_to_dir(snap: &RuntimeSnapshot, dir: &Path) -> Result<PathBuf, String> {
-    let loc = current_locale();
-    ensure_export_dir(dir, loc)?;
+fn export_runtime_json_to_dir_at(
+    snap: &RuntimeSnapshot,
+    dir: &Path,
+    stamp: &str,
+) -> Result<PathBuf, String> {
     let payload = RuntimeExportPayload {
         generated_at: now_timestamp_label(),
         summary: summarize_runtime_snapshot(snap),
         snapshot: snap,
     };
     let json = crate::serialize_pretty_json(&payload)?;
-    let path = dir.join(format!(
-        "AppCycle-Runtime-{}.json",
-        crate::fs_utils::compact_local_timestamp_now()
-    ));
-    write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-Runtime-{stamp}");
+    write_inventory_report(dir, &stem, "json", json.as_bytes(), current_locale())
+}
+
+/// 将当前运行态快照与汇总以格式化 JSON 原子写入指定目录，保留同秒生成的报告。
+pub fn export_runtime_json_to_dir(snap: &RuntimeSnapshot, dir: &Path) -> Result<PathBuf, String> {
+    export_runtime_json_to_dir_at(snap, dir, &compact_local_timestamp_now())
 }
 
 /// 将当前运行态快照以格式化 JSON 原子写入 `~/Downloads/AppCycle-Runtime-<YYYYMMDD-HHMMSS>.json`（`0o600` 权限）。
@@ -762,6 +725,21 @@ mod tests {
         assert_eq!(parsed.summary.family_count, 1);
         assert_eq!(parsed.summary.total_processes, 180);
         assert_eq!(parsed.snapshot.families[0].display_name, "Finder");
+
+        let stamp = "20000101-120000";
+        let save = |s: &RuntimeSnapshot| {
+            export_runtime_json_to_dir_at(s, &export_dir, stamp).expect("export")
+        };
+        let first = save(&snap);
+        let other = RuntimeSnapshot::default();
+        let second = save(&other);
+        let expected = export_dir.join("AppCycle-Runtime-20000101-120000-2.json");
+        assert_eq!(second, expected);
+        for (report, count) in [(first, 180), (second, 0)] {
+            let data = std::fs::read(report).expect("read");
+            let parsed: RuntimeExportReport = serde_json::from_slice(&data).expect("parse");
+            assert_eq!(parsed.summary.total_processes, count);
+        }
 
         #[cfg(unix)]
         {

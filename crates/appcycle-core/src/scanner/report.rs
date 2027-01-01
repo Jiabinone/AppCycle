@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
+use crate::fs_utils::{
+    compact_local_timestamp_now, home_dir, now_timestamp_label, write_inventory_report,
+};
 use crate::i18n::{Locale, pick_for};
 use crate::models::{AppEntry, Arch, deduped_total_bytes, format_size};
-use crate::release_date::local_utc_offset_secs;
 use crate::security_profile::AppSecurityProfile;
 
 fn escape_md_cell(raw: &str) -> String {
@@ -176,83 +176,15 @@ pub fn format_apps_inventory_csv(apps: &[&AppEntry], loc: Locale) -> String {
     out
 }
 
-fn compact_local_timestamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = secs.saturating_add(local_utc_offset_secs());
-    let days = local.div_euclid(86_400);
-    let sec_of_day = local.rem_euclid(86_400) as u32;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let year = y + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
-}
-
 fn export_apps_inventory_csv_to_dir_at(
     apps: &[&AppEntry],
     dir: &Path,
     loc: Locale,
     stamp: &str,
 ) -> Result<PathBuf, String> {
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-    } else {
-        std::fs::create_dir_all(dir).map_err(|e| {
-            format!(
-                "{}: {}",
-                pick_for(loc, "创建导出目录失败", "Failed to create export directory"),
-                e
-            )
-        })?;
-        let meta = std::fs::symlink_metadata(dir).map_err(|e| {
-            format!(
-                "{}: {}",
-                pick_for(
-                    loc,
-                    "校验导出目录失败",
-                    "Failed to inspect export directory"
-                ),
-                e
-            )
-        })?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(pick_for(
-                loc,
-                "导出目录无效或为符号链接",
-                "Export directory is invalid or a symbolic link",
-            )
-            .into());
-        }
-    }
-
     let csv = format_apps_inventory_csv(apps, loc);
-    let path = dir.join(format!("AppCycle-Apps-{stamp}.csv"));
-    write_file_atomic_nofollow(&path, csv.as_bytes(), 0o600)?;
-    Ok(path)
+    let stem = format!("AppCycle-Apps-{stamp}");
+    write_inventory_report(dir, &stem, "csv", csv.as_bytes(), loc)
 }
 
 /// 将当前应用列表以 RFC 4180 CSV 原子写入指定目录（Unix `0o600` 权限，拒绝符号链接）。
@@ -261,7 +193,7 @@ pub fn export_apps_inventory_csv_to_dir(
     dir: &Path,
     loc: Locale,
 ) -> Result<PathBuf, String> {
-    let stamp = compact_local_timestamp();
+    let stamp = compact_local_timestamp_now();
     export_apps_inventory_csv_to_dir_at(apps, dir, loc, &stamp)
 }
 
@@ -673,6 +605,17 @@ mod tests {
 
         let content = std::fs::read_to_string(&out_path).unwrap();
         assert!(content.contains("Sample App,1.2.3,com.example.sample"));
+
+        let stamp = "20000101-120000";
+        let first = export_apps_inventory_csv_to_dir_at(&[&app], &export_dir, Locale::En, stamp)
+            .expect("full report");
+        let second = export_apps_inventory_csv_to_dir_at(&[], &export_dir, Locale::En, stamp)
+            .expect("empty report");
+        let expected = export_dir.join("AppCycle-Apps-20000101-120000-2.csv");
+        assert_eq!(second, expected);
+        assert_eq!(std::fs::read_to_string(first).expect("first"), content);
+        let empty = std::fs::read_to_string(second).expect("second");
+        assert_eq!(empty.lines().count(), 1);
 
         // 拒绝符号链接目录
         let sym_dir = base.join("sym_dir");

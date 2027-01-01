@@ -447,6 +447,46 @@ pub fn write_file_atomic_nofollow(path: &Path, bytes: &[u8], mode: u32) -> Resul
     })
 }
 
+/// 应用、启动项与运行清单沿用首选路径拒绝链接的约定，普通重名交给独占发布处理。
+pub(crate) fn write_inventory_report(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+    loc: crate::i18n::Locale,
+) -> Result<PathBuf, String> {
+    use crate::i18n::pick_for;
+
+    if std::fs::symlink_metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            crate::i18n_core::fmt1(
+                loc,
+                "创建导出目录失败：",
+                "Failed to create export directory: ",
+                e,
+            )
+        })?;
+    }
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
+        return Err(pick_for(
+            loc,
+            "导出目录无效或为符号链接",
+            "Export directory is invalid or a symbolic link",
+        )
+        .into());
+    }
+    let preferred = dir.join(format!("{stem}.{ext}"));
+    if std::fs::symlink_metadata(&preferred).is_ok_and(|meta| !meta.is_file()) {
+        return Err(pick_for(
+            loc,
+            "导出目标不是普通文件或为符号链接",
+            "Export target is not a regular file or is a symbolic link",
+        )
+        .into());
+    }
+    write_unique_export(dir, stem, ext, bytes)
+}
+
 /// 原子发布私有报告。硬链接只创建新目录项，重名时不会替换其他导出或符号链接。
 pub(crate) fn write_unique_export(
     dir: &Path,
@@ -660,6 +700,41 @@ mod tests {
         assert_eq!(fs::read_link(link).expect("still a link"), original);
         assert_eq!(fs::read_dir(&dir).expect("entries").count(), 4);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn inventory_reports_keep_each_writer_and_reject_primary_links() {
+        use crate::i18n::Locale;
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::sync::Barrier;
+
+        let base = crate::update_verify::create_secure_temp_dir("inventory").expect("dir");
+        let dir = base.join("reports");
+        let barrier = Barrier::new(2);
+        let save = |data: &[u8]| {
+            barrier.wait();
+            write_inventory_report(&dir, "startup", "md", data, Locale::En).expect("report")
+        };
+        let (one, two) = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| save(b"one"));
+            let two = save(b"two");
+            (writer.join().expect("join"), two)
+        });
+        assert_ne!(one, two);
+        assert!(dir.join("startup.md").is_file());
+        assert!(dir.join("startup-2.md").is_file());
+        for path in [&one, &two] {
+            let mode = fs::metadata(path).expect("metadata").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        symlink(&one, dir.join("apps.csv")).expect("link");
+        assert!(write_inventory_report(&dir, "apps", "csv", b"new", Locale::En).is_err());
+        assert!(!dir.join("apps-2.csv").exists());
+        assert_eq!(fs::read(one).expect("one"), b"one");
+        assert_eq!(fs::read(two).expect("two"), b"two");
+        assert_eq!(fs::read_dir(&dir).expect("entries").count(), 3);
+        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
