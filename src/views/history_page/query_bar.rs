@@ -153,6 +153,7 @@ fn execute_keep_latest(
     match prune_history_keep_latest(&view.history, keep_latest) {
         Ok(plan) => {
             view.history = plan.kept_entries;
+            view.history_limited = false;
             view.set_toast(
                 match loc {
                     Locale::ZhHans => format!(
@@ -216,6 +217,7 @@ pub(super) fn render_clear_history_button(
                 match clear_history() {
                     Ok(()) => {
                         this.history.clear();
+                        this.history_limited = false;
                         this.set_toast(
                             pick_for(loc, "已清空操作记录", "Activity history cleared"),
                             cx,

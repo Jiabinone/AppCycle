@@ -43,7 +43,8 @@ fn append_at(
     save_history_to_path(path, entries)
 }
 
-pub fn record_history_entry(entries: &mut Vec<HistoryEntry>, entry: HistoryEntry) {
+/// 返回该条操作是否保存到磁盘。失败时仍保留窗口内的记录。
+pub fn record_history_entry(entries: &mut Vec<HistoryEntry>, entry: HistoryEntry) -> bool {
     if append_at(history_path().as_deref(), entries, entry).is_err() {
         crate::console_log::append_console_log(
             "History",
@@ -54,7 +55,9 @@ pub fn record_history_entry(entries: &mut Vec<HistoryEntry>, entry: HistoryEntry
             ),
             true,
         );
+        return false;
     }
+    true
 }
 
 #[cfg(test)]

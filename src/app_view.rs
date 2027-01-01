@@ -8,7 +8,7 @@ use appcycle_core::autostart::is_login_autostart_enabled;
 use appcycle_core::cache::load_snapshot_cache;
 use appcycle_core::discover::{DiscoverItem, DiscoverSource};
 use appcycle_core::fs_utils::{VolumeSpace, root_volume_space};
-use appcycle_core::history::{load_history, record_history_entry};
+use appcycle_core::history::record_history_entry;
 use appcycle_core::watcher::{AppRemovalEvent, snapshot_app_paths};
 use appcycle_core::{
     AppEntry, AppSettings, Arch, CleanupItem, CleanupKind, HistoryEntry, HistoryKind, StartupItem,
@@ -155,6 +155,7 @@ pub struct AppCycleView {
     pub(crate) sudo_touch_id_enabled: bool,
     pub(crate) toggling_sudo_touch_id: bool,
     pub(crate) history: Vec<HistoryEntry>,
+    pub(crate) history_limited: bool,
     pub(crate) history_filter: Option<HistoryKind>,
     pub(crate) modal: Option<UninstallModal>,
     pub(crate) toast: Option<String>,
@@ -209,10 +210,7 @@ impl AppCycleView {
             .any(|p| std::path::Path::new(p).is_file());
         let init_selected = init_apps.first().map(|a| a.id);
 
-        let initial_history: Vec<HistoryEntry> = load_history()
-            .into_iter()
-            .filter(|e| !e.title.starts_with("刷新本机快照") && e.title != "AppCycle Core 已启动")
-            .collect();
+        let (initial_history, history_limited) = Self::load_window_history();
         let init_runtime = crate::runtime_actions::RuntimeUiState::new(&init_apps, &init_startup);
         let mut view = Self {
             focus_handle: cx.focus_handle(),
@@ -286,6 +284,7 @@ impl AppCycleView {
             sudo_touch_id_enabled: appcycle_core::brew_askpass::is_sudo_touch_id_enabled(),
             toggling_sudo_touch_id: false,
             history: initial_history,
+            history_limited,
             history_filter: None,
             modal: None,
             toast: None,
@@ -501,7 +500,7 @@ impl AppCycleView {
         detail: String,
         delta: Option<String>,
     ) {
-        record_history_entry(
+        self.history_limited = !record_history_entry(
             &mut self.history,
             HistoryEntry {
                 kind,

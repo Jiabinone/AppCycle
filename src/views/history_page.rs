@@ -3,7 +3,7 @@ use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::history::query::filter_history_entries;
 use appcycle_core::history::{
     export_history_report_to_downloads, format_history_entry_summary_for, format_history_markdown,
-    summarize_history,
+    load_history_checked, summarize_history,
 };
 use appcycle_core::i18n_refresh::relocalize_timestamp_label;
 use appcycle_core::{HistoryEntry, HistoryKind, format_size};
@@ -68,7 +68,45 @@ fn format_copy_error(loc: Locale, err: &str) -> String {
     }
 }
 
+fn history_status(loc: Locale, limited: bool, empty: bool) -> &'static str {
+    if !limited {
+        pick_for(
+            loc,
+            "记录升级、卸载和清理等操作，不含常规扫描",
+            "Updates, uninstalls and cleanups are recorded. Routine scans are excluded.",
+        )
+    } else if empty {
+        pick_for(
+            loc,
+            "无法读取已有记录，原文件已保留",
+            "Saved history is unavailable. The original file is unchanged.",
+        )
+    } else {
+        pick_for(
+            loc,
+            "新增记录仅保存在本窗口，关闭前请先导出",
+            "New changes are only in this window. Export them before closing.",
+        )
+    }
+}
+
 impl AppCycleView {
+    pub(crate) fn load_window_history() -> (Vec<HistoryEntry>, bool) {
+        match load_history_checked() {
+            Ok(mut entries) => {
+                entries.retain(|e| {
+                    !e.title.starts_with("刷新本机快照") && e.title != "AppCycle Core 已启动"
+                });
+                (entries, false)
+            }
+            Err(_) => {
+                let message = history_status(current_locale(), true, true);
+                appcycle_core::console_log::append_console_log("History", message, true);
+                (Vec::new(), true)
+            }
+        }
+    }
+
     pub(crate) fn render_history_sub_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loc = current_locale();
         let p = self.p();
@@ -336,12 +374,7 @@ impl AppCycleView {
             .gap(px(14.0))
             .child(section_header(
                 pick_for(loc, "操作记录", "Activity History"),
-                pick_for(
-                    loc,
-                    "仅记录升级、卸载、清理等真实变更，自动过滤常规扫描噪音",
-                    "Records real changes such as updates, uninstalls, and cleanups — routine scans are excluded",
-                )
-                .into(),
+                history_status(loc, self.history_limited, self.history.is_empty()).into(),
                 header_actions,
                 p,
             ))
@@ -422,12 +455,24 @@ impl AppCycleView {
                                             .flex()
                                             .justify_center()
                                             .text_size(px(13.0))
-                                            .text_color(p.text_subtle)
-                                            .child(pick_for(
-                                                loc,
-                                                "暂无真实变更记录 · 升级、卸载或清理后会自动记入",
-                                                "No recorded changes yet · Updates, uninstalls, and cleanups appear here",
-                                            )),
+                                            .text_color(if self.history_limited {
+                                                p.warning
+                                            } else {
+                                                p.text_subtle
+                                            })
+                                            .child(if self.history_limited {
+                                                pick_for(
+                                                    loc,
+                                                    "请检查历史文件的格式、大小和读取权限",
+                                                    "Check the history file format, size and read access.",
+                                                )
+                                            } else {
+                                                pick_for(
+                                                    loc,
+                                                    "暂无操作记录",
+                                                    "No recorded changes yet",
+                                                )
+                                            }),
                                     )
                                 } else {
                                     d.child(
@@ -633,6 +678,21 @@ mod tests {
             detail: "detail".to_string(),
             timestamp: "2026-12-31 12:00".to_string(),
             delta_label: None,
+        }
+    }
+
+    #[test]
+    fn history_status_distinguishes_read_failure_and_session_only_changes() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let unavailable = history_status(loc, true, true);
+            let memory = history_status(loc, true, false);
+            assert_ne!(unavailable, memory);
+            assert!(unavailable.contains(pick_for(loc, "无法读取", "unavailable")));
+            assert!(memory.contains(pick_for(loc, "本窗口", "this window")));
+            assert_eq!(
+                history_status(loc, false, true),
+                history_status(loc, false, false)
+            );
         }
     }
 
