@@ -128,10 +128,24 @@ pub fn parse_github_repo_input(input: &str) -> Option<(String, String)> {
 
 fn is_excluded_asset_name(lower: &str) -> bool {
     const EXCLUDED_SUFFIXES: &str = ".sha256,.sha512,.sha1,.md5,.sig,.asc,.blockmap,.minisig,.sbom,.exe,.msi,.msix,.appx,.appimage,.deb,.rpm,.snap,.flatpak,.apk,.ipa";
-    if EXCLUDED_SUFFIXES.split(',').any(|suf| lower.ends_with(suf)) {
+    let stem = [".tar.gz", ".tgz", ".zip", ".dmg", ".pkg"]
+        .into_iter()
+        .find_map(|ext| lower.strip_suffix(ext))
+        .unwrap_or(lower);
+    if EXCLUDED_SUFFIXES.split(',').any(|suf| stem.ends_with(suf)) {
         return true;
     }
-    const EXCLUDED_KEYWORDS: &str = ".sha256.,.sha512.,.sig.,.asc.,.blockmap.,linux,ubuntu,debian,fedora,freebsd,openbsd,netbsd,windows,win32,win64,-win-,_win_,-win.,_win.,android";
+    // win 必须出现在独立平台标记中，否则 Darwin 和 Darwin64 也会被排除。
+    if lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|s| {
+        matches!(
+            s,
+            "win" | "winx64" | "winx86" | "winarm64" | "win10" | "win11" | "ios" | "tvos"
+        ) || s.starts_with("win32")
+            || s.starts_with("win64")
+    }) {
+        return true;
+    }
+    const EXCLUDED_KEYWORDS: &str = ".sha256.,.sha512.,.sig.,.asc.,.blockmap.,linux,ubuntu,debian,fedora,freebsd,openbsd,netbsd,windows,android";
     EXCLUDED_KEYWORDS.split(',').any(|kw| lower.contains(kw))
 }
 
@@ -160,13 +174,14 @@ fn has_macos_marker(lower: &str) -> bool {
 }
 
 /// 从 Release 资产列表优选最适配本机架构的 macOS 安装包。
-pub fn select_best_macos_asset<'a>(
-    assets: &'a [GitHubReleaseAsset],
+pub fn select_best_macos_asset(
+    assets: &[GitHubReleaseAsset],
     host_is_arm64: bool,
-) -> Option<&'a GitHubReleaseAsset> {
-    let mut best: Option<((u8, u8, u8), usize, &'a GitHubReleaseAsset)> = None;
+) -> Option<&GitHubReleaseAsset> {
+    let mut best = None;
+    let mut best_rank = (0, 0, 0);
 
-    for (idx, asset) in assets.iter().enumerate() {
+    for asset in assets {
         if validate_https_probe_url(&asset.browser_download_url).is_err() {
             continue;
         }
@@ -183,52 +198,39 @@ pub fn select_best_macos_asset<'a>(
             || lower.contains("apple-silicon")
             || lower.contains("apple_silicon");
         let is_x64 = lower.contains("x86_64")
+            || lower.contains("x86-64")
             || lower.contains("x64")
             || lower.contains("amd64")
-            || lower.contains("intel");
-        let is_universal =
-            lower.contains("universal") || lower.contains("all-arch") || lower.contains("fat");
+            || lower
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|s| s == "intel");
+        let is_universal = (is_arm64 && is_x64)
+            || lower.contains("universal")
+            || lower.contains("all-arch")
+            || lower.split(['.', '_', '-']).any(|s| s == "fat");
         let is_mac = has_macos_marker(&lower);
-
-        let arch_score: u8 = if host_is_arm64 {
-            if is_arm64 {
-                40
-            } else if is_universal {
-                35
-            } else if !is_x64 && is_mac {
-                25
-            } else if !is_x64 {
-                15
-            } else {
-                5
-            }
+        if !host_is_arm64 && is_arm64 && !is_universal {
+            continue;
+        }
+        let native = if host_is_arm64 { is_arm64 } else { is_x64 };
+        let arch_score = if is_universal {
+            3
+        } else if native {
+            4
         } else if is_x64 {
-            40
-        } else if is_universal {
-            35
-        } else if !is_arm64 && is_mac {
-            25
-        } else if !is_arm64 {
-            15
+            0
+        } else if is_mac {
+            2
         } else {
             1
         };
-
-        let os_score = u8::from(is_mac);
-        let rank = (arch_score, os_score, ext_score);
-
-        let replace = match best {
-            None => true,
-            Some((best_rank, best_idx, _)) => {
-                rank > best_rank || (rank == best_rank && idx < best_idx)
-            }
-        };
-        if replace {
-            best = Some((rank, idx, asset));
+        let rank = (arch_score, u8::from(is_mac), ext_score);
+        if rank > best_rank {
+            best_rank = rank;
+            best = Some(asset);
         }
     }
-
-    best.map(|(_, _, asset)| asset)
+    best
 }
 
 fn summarize_release_body(body: Option<&str>) -> String {
@@ -310,7 +312,7 @@ pub fn parse_github_release_json(
 
     let (download_url, asset_name) = match chosen {
         Some(asset) => (
-            asset.browser_download_url.clone(),
+            asset.browser_download_url.trim().to_owned(),
             Some(sanitize_terminal_text(&asset.name)),
         ),
         None => (fallback_url, None),

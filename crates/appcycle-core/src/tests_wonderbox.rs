@@ -624,9 +624,14 @@ fn test_discover_github_and_asset_picker() {
             {"name": "app-arm64.dmg", "browser_download_url": "https://x/arm64.dmg"}
         ]
     }"#;
-    let (tag, url) = discover::pick_best_macos_asset(rel_json).unwrap();
+    let (tag, url) = discover::pick_best_macos_asset(rel_json).expect("native installer");
     assert_eq!(tag, "v1.2.3");
-    assert_eq!(url, "https://x/arm64.dmg");
+    let expected = if cfg!(target_arch = "aarch64") {
+        "https://x/arm64.dmg"
+    } else {
+        "https://x/intel.dmg"
+    };
+    assert_eq!(url, expected);
 }
 
 #[test]

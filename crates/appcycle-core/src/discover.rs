@@ -106,13 +106,7 @@ struct GhRelease {
     #[serde(default)]
     tag_name: String,
     #[serde(default)]
-    assets: Vec<GhAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
+    assets: Vec<custom_health::GitHubReleaseAsset>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -418,42 +412,19 @@ pub fn search_github_repos(query: &str, limit: usize) -> Vec<DiscoverItem> {
     parse_github_search_json(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// 从 GitHub Release 资产列表挑选最适合本机 macOS 的安装包（优先 arm64 `.dmg` / `.zip`）。
+/// 与自定义源共用平台和架构选择器，普通发现仅直接打开 DMG、PKG 和 ZIP。
 pub fn pick_best_macos_asset(assets_json: &str) -> Option<(String, String)> {
-    let rel: GhRelease = serde_json::from_str(assets_json).ok()?;
-    let mut best: Option<(u8, String)> = None;
-    for asset in rel.assets {
-        let lower = asset.name.to_lowercase();
-        let is_dmg = lower.ends_with(".dmg");
-        let is_zip = lower.ends_with(".zip");
-        let is_pkg = lower.ends_with(".pkg");
-        if !is_dmg && !is_zip && !is_pkg {
-            continue;
-        }
-        let mut score: u8 = if is_dmg {
-            30
-        } else if is_pkg {
-            25
-        } else {
-            15
-        };
-        if lower.contains("arm64") || lower.contains("aarch64") || lower.contains("apple-silicon") {
-            score += 40;
-        } else if lower.contains("universal") {
-            score += 30;
-        } else if lower.contains("x86_64") || lower.contains("intel") || lower.contains("amd64") {
-            score += 5;
-        } else if lower.contains("mac") || lower.contains("darwin") || lower.contains("osx") {
-            score += 20;
-        }
-        if lower.contains("win") || lower.contains("linux") || lower.contains("ubuntu") {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(s, _)| score > *s) {
-            best = Some((score, asset.browser_download_url));
-        }
-    }
-    best.map(|(_, url)| (rel.tag_name, url))
+    pick_asset_for_arch(assets_json, cfg!(target_arch = "aarch64"))
+}
+
+fn pick_asset_for_arch(raw: &str, arm: bool) -> Option<(String, String)> {
+    let mut rel: GhRelease = serde_json::from_str(raw).ok()?;
+    rel.assets.retain(|asset| {
+        let name = asset.name.trim().to_ascii_lowercase();
+        name.ends_with(".dmg") || name.ends_with(".pkg") || name.ends_with(".zip")
+    });
+    let best = custom_health::select_best_macos_asset(&rel.assets, arm)?;
+    Some((rel.tag_name, best.browser_download_url.trim().to_owned()))
 }
 
 /// 校验 GitHub 仓库全名 `owner/repo` 格式，防止 URL 路径穿越或查询参数注入。
@@ -660,6 +631,78 @@ pub fn install_discover_item(item: &DiscoverItem) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(names: &[&str]) -> String {
+        let assets: Vec<_> = names
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name,
+                    "browser_download_url": format!("https://example.invalid/{name}"),
+                })
+            })
+            .collect();
+        serde_json::json!({"tag_name":"v1", "assets":assets}).to_string()
+    }
+
+    #[test]
+    fn discover_and_prefill_agree_on_darwin_assets_for_each_architecture() {
+        let raw = release(&[
+            "win-x64.zip",
+            "demo.win.arm64.zip",
+            "demo-linux-arm64.zip",
+            "demo-Darwin-aarch64.zip",
+            "demo-darwin-x86_64.pkg",
+            "demo-macos-universal.dmg",
+        ]);
+        for (arm, best) in [
+            (true, "demo-Darwin-aarch64.zip"),
+            (false, "demo-darwin-x86_64.pkg"),
+        ] {
+            let (tag, url) = pick_asset_for_arch(&raw, arm).expect("native build");
+            assert_eq!(tag, "v1");
+            assert_eq!(url, format!("https://example.invalid/{best}"));
+            let prefill = custom_health::parse_github_release_json(&raw, "a", "b", None, arm)
+                .expect("prefill");
+            assert_eq!(prefill.download_url, url);
+        }
+        let darwin = release(&["Darwin64.dmg", "demo-darwin.pkg"]);
+        let (_, url) = pick_best_macos_asset(&darwin).expect("Darwin");
+        assert!(url.ends_with("Darwin64.dmg"));
+    }
+
+    #[test]
+    fn discovery_respects_formats_platforms_and_stable_ties() {
+        let raw = release(&[
+            "darwin-arm64.tar.gz",
+            "first-darwin.zip",
+            "second-darwin.zip",
+        ]);
+        let (_, url) = pick_asset_for_arch(&raw, true).expect("zip");
+        assert_eq!(url, "https://example.invalid/first-darwin.zip");
+        for name in [
+            "win-x64.zip",
+            "app-win_arm64.zip",
+            "demo.windows.zip",
+            "tool-win64.zip",
+            "app-win32.zip",
+            "demo-linux-arm64.zip",
+            "app-darwin.sig.zip",
+            "tool.exe.zip",
+            "tool-macos.minisig.zip",
+            "app-darwin.dmg.sha256",
+            "app-darwin.tgz",
+        ] {
+            assert!(pick_best_macos_asset(&release(&[name])).is_none(), "{name}");
+        }
+        let invalid = release(&["tool-macos.dmg"]).replace("https://", "http://");
+        assert!(pick_best_macos_asset(&invalid).is_none());
+        for name in ["tool-arm64.pkg", "IntelliJ-Darwin-arm64.dmg"] {
+            let arm_only = release(&[name]);
+            assert!(pick_asset_for_arch(&arm_only, false).is_none());
+            assert!(pick_asset_for_arch(&arm_only, true).is_some());
+        }
+    }
 
     #[test]
     fn formula_install_id_validation_and_guard() {
