@@ -61,7 +61,9 @@ pub(super) fn load_record(
         || !real_directory(&declared_bundle)
         || app.extension().and_then(|ext| ext.to_str()) != Some("app")
         || !original.is_absolute()
-        || original.components().any(|part| part == Component::ParentDir)
+        || original
+            .components()
+            .any(|part| part == Component::ParentDir)
         || app.file_name() != original.file_name()
     {
         return Err(invalid_record());
@@ -150,7 +152,9 @@ mod tests {
         }
 
         let mut invalid = first.clone();
-        invalid.snapshot_app_path.clone_from(&other.snapshot_app_path);
+        invalid
+            .snapshot_app_path
+            .clone_from(&other.snapshot_app_path);
         write_record(&dir, &invalid);
         assert!(load_record(&root, &dir).is_err());
         assert!(checked_paths_at(&root, &invalid).is_err());

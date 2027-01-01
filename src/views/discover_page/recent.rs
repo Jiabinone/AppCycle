@@ -34,17 +34,12 @@ impl AppCycleView {
             } else {
                 i18n::label_hot_keywords(loc).trim_end_matches(':')
             };
-            let mut row = div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(6.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(p.text_muted)
-                        .child(label),
-                );
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6.0)).child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.text_muted)
+                    .child(label),
+            );
             for (i, (word, _)) in group.iter().enumerate() {
                 row = row.child(self.keyword_chip(i, word, recent, cx));
             }

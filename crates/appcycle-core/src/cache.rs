@@ -115,7 +115,10 @@ mod tests {
         let limit = bytes.len() as u64;
         assert!(read_snapshot(&path, limit).is_none());
         assert!(write_snapshot(&path, &data, limit));
-        let mode = std::fs::metadata(&path).expect("cache").permissions().mode();
+        let mode = std::fs::metadata(&path)
+            .expect("cache")
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
         assert!(read_snapshot(&path, limit).expect("load").fda_granted);
         assert!(read_snapshot(&path, limit - 1).is_none());
@@ -126,7 +129,11 @@ mod tests {
         std::fs::write(&path, b"{").expect("truncated");
         assert!(read_snapshot(&path, limit).is_none());
         assert!(write_snapshot(&path, &larger, limit + 1));
-        assert!(!read_snapshot(&path, limit + 1).expect("repaired").fda_granted);
+        assert!(
+            !read_snapshot(&path, limit + 1)
+                .expect("repaired")
+                .fda_granted
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -202,34 +202,38 @@ impl AppCycleView {
                                             .child(
                                                 div()
                                                     .id(("cs-paste", i))
-                                            .cursor_pointer()
-                                            .text_size(px(10.0))
-                                            .text_color(p.accent_text)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                if let Some(clip) = Self::read_clipboard_text(cx)
-                                                    && let Some(f) = this
-                                                        .custom_source_modal
-                                                        .as_mut()
-                                                        .and_then(|m| m.form.as_mut())
-                                                {
-                                                    f.set_active_field(field);
-                                                    let cleaned =
-                                                        clip.trim().replace(['\r', '\n'], " ");
-                                                    let cur = f.cursor;
-                                                    let t = f.active_text_mut();
-                                                    let c = clamp_char_boundary(t, cur);
-                                                    t.insert_str(c, &cleaned);
-                                                    f.cursor = c + cleaned.len();
-                                                    this.clear_text_selection();
-                                                    this.focus_handle.focus(window, cx);
-                                                    window.notify_text_input_changed(
-                                                        &this.focus_handle,
-                                                    );
-                                                    cx.notify();
-                                                }
-                                            }))
-                                            .child(pick_for(loc, "粘贴", "Paste")),
-                                    )
+                                                    .cursor_pointer()
+                                                    .text_size(px(10.0))
+                                                    .text_color(p.accent_text)
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            if let Some(clip) =
+                                                                Self::read_clipboard_text(cx)
+                                                                && let Some(f) = this
+                                                                    .custom_source_modal
+                                                                    .as_mut()
+                                                                    .and_then(|m| m.form.as_mut())
+                                                            {
+                                                                f.set_active_field(field);
+                                                                let cleaned = clip
+                                                                    .trim()
+                                                                    .replace(['\r', '\n'], " ");
+                                                                let cur = f.cursor;
+                                                                let t = f.active_text_mut();
+                                                                let c = clamp_char_boundary(t, cur);
+                                                                t.insert_str(c, &cleaned);
+                                                                f.cursor = c + cleaned.len();
+                                                                this.clear_text_selection();
+                                                                this.focus_handle.focus(window, cx);
+                                                                window.notify_text_input_changed(
+                                                                    &this.focus_handle,
+                                                                );
+                                                                cx.notify();
+                                                            }
+                                                        },
+                                                    ))
+                                                    .child(pick_for(loc, "粘贴", "Paste")),
+                                            ),
                                     ),
                             )
                             .child(

@@ -676,9 +676,12 @@ impl AppCycleView {
                             .text_color(p.text)
                             .child(i18n::startup_delete_title(loc, &display_name)),
                     )
-                    .child(div().text_size(px(12.0)).text_color(p.text_muted).child(
-                        i18n::startup_delete_desc(loc, is_system, use_trash),
-                    ))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(p.text_muted)
+                            .child(i18n::startup_delete_desc(loc, is_system, use_trash)),
+                    )
                     .child(
                         div()
                             .p(px(10.0))

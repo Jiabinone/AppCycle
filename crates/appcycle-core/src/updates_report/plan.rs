@@ -536,7 +536,13 @@ mod tests {
 
     #[test]
     fn skip_running_keeps_formula_even_when_a_cask_has_the_same_name() {
-        let apps = [make_app(7, "Demo", "org.demo.app", AppSource::Homebrew, true)];
+        let apps = [make_app(
+            7,
+            "Demo",
+            "org.demo.app",
+            AppSource::Homebrew,
+            true,
+        )];
         let cask = make_update(1, None, "Demo", Some("demo"), UpdateSource::Homebrew, "2");
         let mut formula = cask.clone();
         formula.id = 2;

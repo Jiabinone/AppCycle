@@ -96,7 +96,13 @@ mod tests {
             for other in ["org.example.istanbul 同步", "org.example.New", "", " "] {
                 assert!(verify_label(&original, other, loc).is_err());
             }
-            for invalid in ["", " ", "org.test\nagent", "com.Apple.test", " com.apple.test"] {
+            for invalid in [
+                "",
+                " ",
+                "org.test\nagent",
+                "com.Apple.test",
+                " com.apple.test",
+            ] {
                 assert!(verify_label(&config(invalid), invalid, loc).is_err());
             }
             assert!(verify_label(&Dictionary::new(), label, loc).is_err());

@@ -270,56 +270,55 @@ impl AppCycleView {
                 "Manage sources and JSON backups",
             )
         };
-        let header =
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(px(15.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(if let Some(f) = &state.form {
-                                    if f.editing_index.is_some() {
-                                        pick_for(loc, "编辑自定义源条目", "Edit Custom Source")
-                                    } else {
-                                        pick_for(loc, "新增自定义源条目", "Add Custom Source")
-                                    }
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(if let Some(f) = &state.form {
+                                if f.editing_index.is_some() {
+                                    pick_for(loc, "编辑自定义源条目", "Edit Custom Source")
                                 } else {
-                                    pick_for(loc, "管理自定义源", "Manage Custom Sources")
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(p.text_muted)
-                                .child(subtitle),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("cs-modal-close")
-                        .cursor_pointer()
-                        .px(px(8.0))
-                        .py(px(3.0))
-                        .rounded(px(6.0))
-                        .text_size(px(14.0))
-                        .text_color(p.text_subtle)
-                        .hover(|s| s.bg(p.surface_hover).text_color(p.text))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            health::clear_custom_health_cache();
-                            this.custom_source_modal = None;
-                            cx.notify();
-                        }))
-                        .child("×"),
-                );
+                                    pick_for(loc, "新增自定义源条目", "Add Custom Source")
+                                }
+                            } else {
+                                pick_for(loc, "管理自定义源", "Manage Custom Sources")
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted)
+                            .child(subtitle),
+                    ),
+            )
+            .child(
+                div()
+                    .id("cs-modal-close")
+                    .cursor_pointer()
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .text_size(px(14.0))
+                    .text_color(p.text_subtle)
+                    .hover(|s| s.bg(p.surface_hover).text_color(p.text))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        health::clear_custom_health_cache();
+                        this.custom_source_modal = None;
+                        cx.notify();
+                    }))
+                    .child("×"),
+            );
 
         let body: AnyElement = if let Some(error) = state.read_error {
             div()

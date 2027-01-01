@@ -7,8 +7,8 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
 use rustix::io::Errno;
 
 use super::{
-    CustomSourceEntry, custom_sources_path, default_custom_source_entries, merge_custom_sources_json,
-    validate_custom_source_entry,
+    CustomSourceEntry, custom_sources_path, default_custom_source_entries,
+    merge_custom_sources_json, validate_custom_source_entry,
 };
 use crate::fs_utils::{create_private_file_once, write_file_atomic_nofollow};
 use crate::i18n::{Locale, current_locale, pick};
@@ -226,7 +226,11 @@ impl CustomSourceSnapshot {
 
     pub fn import_from(&self, path: &Path) -> Result<(Self, usize), String> {
         let raw = read_source(path)?.ok_or_else(|| {
-            pick("未找到要导入的自定义源文件", "Custom sources file not found").to_string()
+            pick(
+                "未找到要导入的自定义源文件",
+                "Custom sources file not found",
+            )
+            .to_string()
         })?;
         let (merged, count) = merge_custom_sources_json(self, &raw)?;
         if count == 0 {

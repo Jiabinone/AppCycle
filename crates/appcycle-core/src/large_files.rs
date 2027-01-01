@@ -188,7 +188,9 @@ fn personal_scan_root(dir: &Path, canon: &Path, home: &Path) -> bool {
     if !home.is_absolute()
         || dir.parent() != Some(home)
         || !DEFAULT_ROOT_NAMES.contains(&name)
-        || dir.components().any(|c| c == std::path::Component::ParentDir)
+        || dir
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
         || is_protected_system_location(home)
         || is_protected_system_location(dir)
         || is_protected_system_location(canon)
@@ -363,7 +365,10 @@ fn scan_with_identities(
             let Some(abs_path) = path.to_str() else {
                 continue;
             };
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(abs_path);
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(abs_path);
 
             let item = LargeFileItem {
                 id: 0,

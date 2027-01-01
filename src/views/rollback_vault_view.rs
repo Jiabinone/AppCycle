@@ -498,10 +498,16 @@ impl AppCycleView {
             "仅保留已装应用的最新快照",
             "Keep only the newest snapshot per installed app.",
         );
-        let refresh = toolbar_btn("btn-vault-refresh", refresh_lbl.into(), can_refresh, false, p)
-            .when(can_refresh, |el| {
-                el.on_click(cx.listener(|this, _, _, cx| this.trigger_load_rollback_vault(cx)))
-            });
+        let refresh = toolbar_btn(
+            "btn-vault-refresh",
+            refresh_lbl.into(),
+            can_refresh,
+            false,
+            p,
+        )
+        .when(can_refresh, |el| {
+            el.on_click(cx.listener(|this, _, _, cx| this.trigger_load_rollback_vault(cx)))
+        });
         let prune = toolbar_btn("btn-vault-prune", prune_lbl, can_prune, true, p)
             .when(can_prune, |el| {
                 el.on_click(cx.listener(|this, _, _, cx| this.request_rollback_prune(cx)))

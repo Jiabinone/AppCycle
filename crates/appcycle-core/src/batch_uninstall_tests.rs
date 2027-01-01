@@ -91,7 +91,10 @@ fn partial_completion_keeps_failed_targets_selected_after_renumbering() {
     apps.reverse();
     apps[0].id = 1;
     apps[1].id = 2;
-    assert!(plan.same_targets(&build_bulk_uninstall_plan(&apps, &selected.current_ids(&apps))));
+    assert!(plan.same_targets(&build_bulk_uninstall_plan(
+        &apps,
+        &selected.current_ids(&apps)
+    )));
     let summary = BulkUninstallSummary {
         removed_app_ids: vec![1],
         removed_paths: vec!["/Applications/A.app".into()],
@@ -120,7 +123,8 @@ fn duplicate_scan_ids_and_changed_removal_targets_are_rejected() {
     a.running = true;
     assert!(!initial.same_targets(&build(&a)));
     a.running = false;
-    a.residuals.push(res(1, "~/Library/Caches/com.example.demo", 2));
+    a.residuals
+        .push(res(1, "~/Library/Caches/com.example.demo", 2));
     assert!(!initial.same_targets(&build(&a)));
     a.residuals.clear();
     a.bundle_id.push_str(".replacement");
@@ -149,7 +153,10 @@ fn bundle_preflight_rejects_a_replacement_or_link_without_removing_it() {
     assert!(!matches_installed_bundle(path, ""));
     let alias = base.join("Alias.app");
     std::os::unix::fs::symlink(&target, &alias).expect("alias");
-    assert!(!matches_installed_bundle(alias.to_str().expect("alias path"), "org.demo"));
+    assert!(!matches_installed_bundle(
+        alias.to_str().expect("alias path"),
+        "org.demo"
+    ));
     write_info(&target, "org.other");
     assert!(!matches_installed_bundle(path, "org.demo"));
     assert!(target.is_dir());
@@ -226,7 +233,11 @@ fn residual_cleanup_waits_for_every_owner_but_not_unrelated_apps() {
     let mut b = app(2, "Beta", "/Applications/Beta.app");
     let c = app(3, "Gamma", "/Applications/Gamma.app");
     a.residuals = vec![res(1, shared, 300), res(2, private_a, 200)];
-    b.residuals = vec![res(3, shared, 300), res(4, shared, 300), res(5, private_b, 400)];
+    b.residuals = vec![
+        res(3, shared, 300),
+        res(4, shared, 300),
+        res(5, private_b, 400),
+    ];
     let apps = [a, b, c];
     let selected = HashSet::from([1, 2, 3]);
     let plan = build_bulk_uninstall_plan(&apps, &selected);

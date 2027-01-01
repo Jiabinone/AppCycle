@@ -100,62 +100,65 @@ impl AppCycleView {
                 Some(actions),
                 p,
             ))
-            .when_some(self.runtime.pending_unresponsive.clone(), |d, (fkey, nm)| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .px(px(14.0))
-                        .py(px(9.0))
-                        .rounded(px(10.0))
-                        .bg(p.danger_soft)
-                        .border_1()
-                        .border_color(p.danger)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(p.text)
-                                .child(i18n_rt::unresponsive_banner(loc, &nm)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .id("btn-force-unresponsive")
-                                        .cursor_pointer()
-                                        .px(px(10.0))
-                                        .py(px(4.0))
-                                        .rounded(px(6.0))
-                                        .bg(p.danger)
-                                        .text_size(px(11.0))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(0xffffff))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.action_force_kill_family(fkey.clone(), cx);
-                                        }))
-                                        .child(pick_for(loc, "强制终止", "Force Quit")),
-                                )
-                                .child(
-                                    div()
-                                        .id("btn-dismiss-unresponsive")
-                                        .cursor_pointer()
-                                        .text_size(px(11.0))
-                                        .text_color(p.text_muted)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.runtime.pending_unresponsive = None;
-                                            cx.notify();
-                                        }))
-                                        .child(pick_for(loc, "忽略", "Dismiss")),
-                                ),
-                        ),
-                )
-            })
+            .when_some(
+                self.runtime.pending_unresponsive.clone(),
+                |d, (fkey, nm)| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(14.0))
+                            .py(px(9.0))
+                            .rounded(px(10.0))
+                            .bg(p.danger_soft)
+                            .border_1()
+                            .border_color(p.danger)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(p.text)
+                                    .child(i18n_rt::unresponsive_banner(loc, &nm)),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .id("btn-force-unresponsive")
+                                            .cursor_pointer()
+                                            .px(px(10.0))
+                                            .py(px(4.0))
+                                            .rounded(px(6.0))
+                                            .bg(p.danger)
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(rgb(0xffffff))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.action_force_kill_family(fkey.clone(), cx);
+                                            }))
+                                            .child(pick_for(loc, "强制终止", "Force Quit")),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("btn-dismiss-unresponsive")
+                                            .cursor_pointer()
+                                            .text_size(px(11.0))
+                                            .text_color(p.text_muted)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.runtime.pending_unresponsive = None;
+                                                cx.notify();
+                                            }))
+                                            .child(pick_for(loc, "忽略", "Dismiss")),
+                                    ),
+                            ),
+                    )
+                },
+            )
             // 顶部三联实时态势卡
             .child(self.render_runtime_overview_cards(mem, cx))
             // 二级 Tab 栏 + 排序切换
@@ -234,9 +237,11 @@ impl AppCycleView {
                     .gap(px(6.0))
                     .text_size(px(10.0))
                     .text_color(p.text_subtle)
-                    .children(breakdown.into_iter().map(|text| {
-                        div().flex_shrink_0().whitespace_nowrap().child(text)
-                    })),
+                    .children(
+                        breakdown
+                            .into_iter()
+                            .map(|text| div().flex_shrink_0().whitespace_nowrap().child(text)),
+                    ),
             )
             .child(telemetry_sparkline::render_mem_sparkline_footer(p, loc));
 
@@ -283,15 +288,9 @@ impl AppCycleView {
                     ),
             )
             .child(progress_bar(mem.swap_ratio(), swap_color, p, 5.0))
-            .child(
-                div()
-                    .text_size(px(10.0))
-                    .text_color(p.text_subtle)
-                    .child(i18n_rt::card_swap_detail(
-                        loc,
-                        &format_size(mem.cached_files_bytes),
-                    )),
-            )
+            .child(div().text_size(px(10.0)).text_color(p.text_subtle).child(
+                i18n_rt::card_swap_detail(loc, &format_size(mem.cached_files_bytes)),
+            ))
             .child(telemetry_sparkline::render_swap_sparkline_footer(p, loc));
 
         let reg_frozen = appcycle_core::runtime::registered_frozen_count();

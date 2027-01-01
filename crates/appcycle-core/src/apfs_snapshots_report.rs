@@ -230,7 +230,12 @@ mod tests {
     fn capacity_and_snapshot_availability_are_independent() {
         for (loc, unknown, zero, empty) in [
             (Locale::ZhHans, "未知", "快照总数：0 个", "当前未检测到"),
-            (Locale::En, "Unavailable", "Total Snapshots: 0", "No local APFS"),
+            (
+                Locale::En,
+                "Unavailable",
+                "Total Snapshots: 0",
+                "No local APFS",
+            ),
         ] {
             let mut report = sample_report(Vec::new());
             report.volume_available_bytes = 0;

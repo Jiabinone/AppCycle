@@ -126,8 +126,10 @@ pub fn compute_storage_forecast(
     let free_delta =
         i128::from(newest.volume_available_bytes) - i128::from(oldest.volume_available_bytes);
     report.daily_free_delta_bytes = daily_rate_bytes(free_delta, span_secs);
-    (report.estimated_days_to_full, report.severity) =
-        compute_eta_and_severity(report.daily_free_delta_bytes, report.current_available_bytes);
+    (report.estimated_days_to_full, report.severity) = compute_eta_and_severity(
+        report.daily_free_delta_bytes,
+        report.current_available_bytes,
+    );
 
     let diff = diff_storage_snapshots(oldest, newest);
     let mut top_growing_apps: Vec<AppGrowthVelocity> = diff

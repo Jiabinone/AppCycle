@@ -125,7 +125,8 @@ mod tests {
 
     #[test]
     fn verifies_local_unix_socket_peer_uid_pid_and_ancestry() {
-        let dir = crate::update_verify::create_secure_temp_dir("appcycle-peer-test").unwrap();
+        // 短前缀避免 macOS 默认长 TMPDIR 叠加后超出 Unix socket SUN_LEN (104 字节) 限制
+        let dir = crate::update_verify::create_secure_temp_dir("ac-peer").unwrap();
         let sock = dir.join("p.sock");
         let listener = UnixListener::bind(&sock).unwrap();
         let client = UnixStream::connect(&sock).unwrap();

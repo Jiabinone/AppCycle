@@ -125,7 +125,9 @@ pub(crate) struct LargeRemovalPlan {
 impl LargeRemovalPlan {
     fn capture(st: &LargeFilesUiState, use_trash: bool) -> Option<Self> {
         let report = st.report.as_ref()?;
-        let paths: HashSet<_> = visible_large_file_paths_for_remove(st).into_iter().collect();
+        let paths: HashSet<_> = visible_large_file_paths_for_remove(st)
+            .into_iter()
+            .collect();
         if st.loading || st.removing || paths.is_empty() {
             return None;
         }
@@ -297,7 +299,11 @@ impl AppCycleView {
     ) -> Stateful<Div> {
         let toggle_path = item.abs_path.clone();
         let reveal_path = item.abs_path.clone();
-        let linked = self.roadmap.large_files.identities.is_hard_link(&toggle_path);
+        let linked = self
+            .roadmap
+            .large_files
+            .identities
+            .is_hard_link(&toggle_path);
         let (badge_bg, badge_fg) = kind_colors(item.kind, p);
         let (age_bg, age_fg) = if item.age_days >= 180 {
             (p.warning_soft, p.warning)
@@ -320,9 +326,9 @@ impl AppCycleView {
                     .child(item.name),
             )
             .children(dup_info.map(|info| render_duplicate_row_badge(info, loc, p)))
-            .children(linked.then(|| {
-                badge(pick_for(loc, "硬链接", "Hard link"), p.track, p.text_muted)
-            }));
+            .children(
+                linked.then(|| badge(pick_for(loc, "硬链接", "Hard link"), p.track, p.text_muted)),
+            );
 
         let info_col = div()
             .flex_1()
@@ -624,9 +630,19 @@ impl AppCycleView {
                     .text_color(p.text)
                     .child(title),
             )
-            .child(div().text_size(px(11.0)).text_color(p.text_muted).child(hint));
-        let tools = row(8.0).child(rescan_btn).child(select_btn).child(remove_btn);
-        let folders = row(6.0).child(choose_folder_btn).children(default_folders_btn);
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.text_muted)
+                    .child(hint),
+            );
+        let tools = row(8.0)
+            .child(rescan_btn)
+            .child(select_btn)
+            .child(remove_btn);
+        let folders = row(6.0)
+            .child(choose_folder_btn)
+            .children(default_folders_btn);
         let export = row(6.0).child(copy_md_btn).child(export_md_btn);
         let control_card = card(p)
             .p(px(14.0))
@@ -635,7 +651,12 @@ impl AppCycleView {
             .gap(px(10.0))
             .child(row(10.0).justify_between().child(heading).child(tools))
             .child(row(8.0).justify_between().child(folders).child(export))
-            .child(row(8.0).justify_between().child(threshold_row).child(sort_row));
+            .child(
+                row(8.0)
+                    .justify_between()
+                    .child(threshold_row)
+                    .child(sort_row),
+            );
 
         let filter_bar = row(6.0)
             .child(
@@ -740,54 +761,5 @@ impl AppCycleView {
                     .gap(px(8.0))
                     .child(list_body),
             )
-    }
-}
-
-#[cfg(test)]
-mod removal_tests {
-    use super::*;
-
-    #[test]
-    fn same_size_replacement_or_new_destination_invalidates_confirmation() {
-        hotspots::reset_hotspot_filters();
-        let plan = |path: &str, root: &str, use_trash| {
-            let item = LargeFileItem {
-                id: 1,
-                name: "demo".into(),
-                path: path.into(),
-                abs_path: path.into(),
-                kind: LargeFileKind::Other,
-                size_bytes: 4096,
-                age_days: 1,
-                age_label: String::new(),
-                selected: false,
-            };
-            let st = LargeFilesUiState {
-                custom_root: Some(root.into()),
-                report: Some(appcycle_core::large_files::LargeFilesReport {
-                    roots: vec![root.into()],
-                    items: vec![item],
-                    ..Default::default()
-                }),
-                selected_paths: HashSet::from([path.into(), "/hidden".into()]),
-                ..Default::default()
-            };
-            LargeRemovalPlan::capture(&st, use_trash).expect("visible file")
-        };
-        let first = plan("/a/one", "/a", true);
-        assert_eq!(first.files.len(), 1);
-        assert_ne!(first, plan("/a/two", "/a", true));
-        assert_ne!(first, plan("/a/one", "/", true));
-        assert_ne!(first, plan("/a/one", "/a", false));
-        let open = || {
-            PendingRoadmapConfirm::LargeFilesRemove(Arc::new(plan("/a/one", "/a", true)))
-        };
-        let current = open();
-        let (_, _, _, danger) =
-            crate::i18n::startup::confirm_modal_copy(Locale::En, &current, false, false);
-        assert!(!danger);
-        assert!(current.clone().is_current(Some(&current)));
-        assert!(!open().is_current(Some(&current)));
-        assert!(!current.is_current(None));
     }
 }

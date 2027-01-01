@@ -553,8 +553,8 @@ mod tests {
         let link = dir.join("AppCycle-StorageTrend-20261231-210000-3.json");
         let missing = dir.join("absent");
         std::os::unix::fs::symlink(&missing, &link).expect("dangling");
-        let fourth = export_storage_diff_json_to_dir_at(&diff, &dir, "20261231-210000")
-            .expect("skip link");
+        let fourth =
+            export_storage_diff_json_to_dir_at(&diff, &dir, "20261231-210000").expect("skip link");
         assert_eq!(
             fourth,
             dir.join("AppCycle-StorageTrend-20261231-210000-4.json")

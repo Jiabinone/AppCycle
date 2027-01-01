@@ -241,7 +241,10 @@ mod tests {
         let ui = format_visible_markdown(&report, &report.items, &ids, Locale::En);
         assert_eq!(ui, cli);
         assert!(cli.contains("Hard links count once"));
-        assert!(cli.contains(&format!("Total physical size: {}", crate::format_size(bytes * 2))));
+        assert!(cli.contains(&format!(
+            "Total physical size: {}",
+            crate::format_size(bytes * 2)
+        )));
         assert!(cli.contains("alias.zip") && cli.contains("one.zip"));
         let linked: Vec<_> = report
             .items

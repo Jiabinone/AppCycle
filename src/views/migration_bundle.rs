@@ -412,11 +412,7 @@ impl AppCycleView {
                                 .text_size(px(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
-                                .child(pick_for(
-                                    loc,
-                                    "换机档案对比",
-                                    "Bundle Summary",
-                                )),
+                                .child(pick_for(loc, "换机档案对比", "Bundle Summary")),
                         )
                         .child(
                             div()
@@ -537,9 +533,11 @@ impl AppCycleView {
                                 false,
                                 p,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy_bundle_runbook_action(id, cx);
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.copy_bundle_runbook_action(id, cx);
+                                },
+                            )),
                         ),
                 )
                 .into_any_element(),

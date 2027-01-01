@@ -13,7 +13,11 @@ use crate::i18n::{batch_progress, current_locale, pick_for, updates as i18n};
 use crate::ui::{app_icon, badge, card, progress_bar};
 
 impl AppCycleView {
-    pub(crate) fn render_batch_upgrade_banner(&self, ratio: f32, label: String) -> impl IntoElement {
+    pub(crate) fn render_batch_upgrade_banner(
+        &self,
+        ratio: f32,
+        label: String,
+    ) -> impl IntoElement {
         let p = self.p();
         let progress = batch_progress(current_locale(), ratio);
         card(p)

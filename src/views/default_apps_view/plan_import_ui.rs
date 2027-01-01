@@ -235,9 +235,11 @@ impl AppCycleView {
                 .await;
             let updated = this.update(cx, |view, cx| {
                 let preview = match outcome {
-                    Some((source, Ok(export))) => {
-                        Some(ImportPreview::new(source, export, &view.roadmap.default_apps))
-                    }
+                    Some((source, Ok(export))) => Some(ImportPreview::new(
+                        source,
+                        export,
+                        &view.roadmap.default_apps,
+                    )),
                     Some((_, Err(err))) => {
                         view.set_toast(err, cx);
                         None

@@ -133,7 +133,11 @@ impl BulkUninstallPlan {
     pub fn removed_selection(&self, summary: &BulkUninstallSummary) -> BulkAppSelection {
         let mut removed = BulkAppSelection::default();
         for (id, path) in summary.removed_app_ids.iter().zip(&summary.removed_paths) {
-            if let Some(item) = self.items.iter().find(|i| i.app_id == *id && i.path == *path) {
+            if let Some(item) = self
+                .items
+                .iter()
+                .find(|i| i.app_id == *id && i.path == *path)
+            {
                 removed.0.insert(path.clone(), item.bundle_id.clone());
             }
         }

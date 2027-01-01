@@ -136,9 +136,8 @@ pub(crate) fn remove_if_unchanged(path: &Path, previous: &[u8]) -> Result<(), St
     if current.as_deref() != Some(previous) {
         return Err(changed());
     }
-    unlinkat(&dir, name, AtFlags::empty()).map_err(|e| {
-        crate::i18n_err::err_colon("删除文件失败", "Failed to remove file", e)
-    })
+    unlinkat(&dir, name, AtFlags::empty())
+        .map_err(|e| crate::i18n_err::err_colon("删除文件失败", "Failed to remove file", e))
 }
 
 #[cfg(test)]

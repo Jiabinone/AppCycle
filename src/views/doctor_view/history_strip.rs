@@ -38,7 +38,10 @@ impl HistoryCache {
     fn keep_temporary(&mut self, report: &DoctorReport) {
         self.unsaved = true;
         self.entries.push(DoctorHistoryEntry::from_report(report));
-        let overflow = self.entries.len().saturating_sub(MAX_DOCTOR_HISTORY_ENTRIES);
+        let overflow = self
+            .entries
+            .len()
+            .saturating_sub(MAX_DOCTOR_HISTORY_ENTRIES);
         self.entries.drain(..overflow);
     }
 
@@ -487,8 +490,18 @@ mod tests {
             cache.keep_temporary(&report);
         }
         assert_eq!(cache.entries.len(), MAX_DOCTOR_HISTORY_ENTRIES);
-        assert!(cache.warning(Locale::En).expect("label").contains("not saved"));
-        assert!(cache.warning(Locale::ZhHans).expect("提示").contains("未保存"));
+        assert!(
+            cache
+                .warning(Locale::En)
+                .expect("label")
+                .contains("not saved")
+        );
+        assert!(
+            cache
+                .warning(Locale::ZhHans)
+                .expect("提示")
+                .contains("未保存")
+        );
         let repaired = HistoryCache::from_load(Ok(cache.entries));
         assert!(repaired.warning(Locale::En).is_none());
     }

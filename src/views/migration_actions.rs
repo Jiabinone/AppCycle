@@ -543,7 +543,8 @@ mod tests {
         let first = st.begin_import().expect("first");
         assert!(st.finish_import(first));
         st.import.bundle = Some(analyze_bundle_import_with_context(&bundle, &[], &[], &[]));
-        let entries = parse_brewfile("brew \"demo\"\ntap \"third/party\"\ncask \"third/party/gui\"");
+        let entries =
+            parse_brewfile("brew \"demo\"\ntap \"third/party\"\ncask \"third/party/gui\"");
         st.set_imported_entries("before.json".into(), entries.clone(), false);
         assert!(st.accepts_import(first));
         assert_eq!(st.selected_indices, std::collections::HashSet::from([0]));

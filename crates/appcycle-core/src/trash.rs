@@ -634,7 +634,12 @@ mod tests {
 
     #[test]
     fn system_tree_protection_is_independent_of_personal_folders() {
-        for path in ["/", "/USERS/", "/System/Documents", "/private/VAR/db/Desktop"] {
+        for path in [
+            "/",
+            "/USERS/",
+            "/System/Documents",
+            "/private/VAR/db/Desktop",
+        ] {
             assert!(is_protected_system_location(Path::new(path)));
             assert!(is_protected_normalized(Path::new(path)));
         }

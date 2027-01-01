@@ -21,10 +21,7 @@ use crate::views::roadmap_state::PendingRoadmapConfirm;
 #[path = "apfs_snapshots_view/retention_ui.rs"]
 mod retention_ui;
 
-fn snapshot_metrics(
-    report: Option<&ApfsSnapshotsReport>,
-    loc: Locale,
-) -> (String, String, String) {
+fn snapshot_metrics(report: Option<&ApfsSnapshotsReport>, loc: Locale) -> (String, String, String) {
     let Some(report) = report else {
         return ("—".into(), "—".into(), "—".into());
     };

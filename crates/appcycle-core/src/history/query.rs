@@ -309,10 +309,21 @@ mod tests {
             mk_entry(HistoryKind::Install, "Paper Tools", "Today", Some("-2 MB")),
             mk_entry(HistoryKind::Config, "Paper Tools", "Today", Some("-0 B")),
             first,
-            mk_entry(HistoryKind::Config, "Paper Tools", "Yesterday", Some("-5 MB")),
+            mk_entry(
+                HistoryKind::Config,
+                "Paper Tools",
+                "Yesterday",
+                Some("-5 MB"),
+            ),
         ];
         let matches = |term: &str, limit| {
-            search_history(entries.clone(), term, Some(HistoryKind::Config), true, limit)
+            search_history(
+                entries.clone(),
+                term,
+                Some(HistoryKind::Config),
+                true,
+                limit,
+            )
         };
         let recent = matches("  PAPER tools ", 1);
         assert_eq!(recent.len(), 1);

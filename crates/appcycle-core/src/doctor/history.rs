@@ -61,7 +61,10 @@ impl DoctorHistoryEntry {
     }
 
     fn measured_snapshots(&self) -> bool {
-        !self.finding_ids.iter().any(|id| id == SNAPSHOTS_UNAVAILABLE)
+        !self
+            .finding_ids
+            .iter()
+            .any(|id| id == SNAPSHOTS_UNAVAILABLE)
     }
 
     pub fn has_partial_results(&self) -> bool {

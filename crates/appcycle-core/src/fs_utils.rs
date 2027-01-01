@@ -707,7 +707,10 @@ mod tests {
         });
         let mut paths = [first.clone(), second.clone()];
         paths.sort();
-        assert_eq!(paths, [dir.join("report-3.json"), dir.join("report-4.json")]);
+        assert_eq!(
+            paths,
+            [dir.join("report-3.json"), dir.join("report-4.json")]
+        );
         for path in [&first, &second] {
             let mode = fs::metadata(path).expect("metadata").permissions().mode();
             assert_eq!(mode & 0o777, 0o600);

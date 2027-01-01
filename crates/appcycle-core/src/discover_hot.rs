@@ -156,11 +156,7 @@ enum HistoryChange {
     Remove,
 }
 
-fn change_at(
-    path: &Path,
-    kw: &str,
-    action: HistoryChange,
-) -> Result<(Vec<String>, bool), String> {
+fn change_at(path: &Path, kw: &str, action: HistoryChange) -> Result<(Vec<String>, bool), String> {
     let word = history_word(kw).ok_or_else(history_unavailable)?;
     let before = bounded::read(path, MAX_HISTORY_BYTES).map_err(|_| history_unavailable())?;
     let mut history = decode_history(before.as_deref())?;

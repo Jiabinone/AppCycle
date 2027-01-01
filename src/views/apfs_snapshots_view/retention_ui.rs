@@ -211,7 +211,10 @@ fn format_prune_toast(loc: Locale, res: &ApfsBatchPruneResult, keep_count: usize
             res.deleted,
             res.failed.len()
         ),
-        Locale::En => format!("Pruned {removed}, {} failed ({first_err})", res.failed.len()),
+        Locale::En => format!(
+            "Pruned {removed}, {} failed ({first_err})",
+            res.failed.len()
+        ),
     }
 }
 
@@ -604,17 +607,21 @@ mod tests {
     const NOW: u64 = 1_704_153_600; // 2024-01-02 00:00:00，本地民用时间基准
 
     fn report() -> ApfsSnapshotsReport {
-        let snapshots = ["2024-01-02-000000", "2024-01-01-000000", "2023-12-30-220000"]
-            .into_iter()
-            .map(|date| ApfsSnapshot {
-                id: format!("com.apple.TimeMachine.{date}.local"),
-                date_token: date.into(),
-                display_time: date.into(),
-                age_label: String::new(),
-                volume: "/".into(),
-                source: "Time Machine".into(),
-            })
-            .collect();
+        let snapshots = [
+            "2024-01-02-000000",
+            "2024-01-01-000000",
+            "2023-12-30-220000",
+        ]
+        .into_iter()
+        .map(|date| ApfsSnapshot {
+            id: format!("com.apple.TimeMachine.{date}.local"),
+            date_token: date.into(),
+            display_time: date.into(),
+            age_label: String::new(),
+            volume: "/".into(),
+            source: "Time Machine".into(),
+        })
+        .collect();
         ApfsSnapshotsReport {
             volume: "/".into(),
             available: true,

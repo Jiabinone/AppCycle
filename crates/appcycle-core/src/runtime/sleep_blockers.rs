@@ -490,7 +490,10 @@ pub fn format_sleep_blockers_markdown(snap: &SleepBlockersSnapshot, loc: Locale)
     for item in &snap.items {
         let mut reason_buf = item.reason.clone();
         if let Some(cpid) = item.created_for_pid {
-            let tag = format!(" [{}{cpid}]", pick_for(loc, "代持 PID ", "Created for PID: "));
+            let tag = format!(
+                " [{}{cpid}]",
+                pick_for(loc, "代持 PID ", "Created for PID: ")
+            );
             reason_buf.push_str(&tag);
         }
         if let Some(ref det) = item.details {
@@ -637,7 +640,10 @@ Kernel Assertions: none
         assert_eq!(worker.details.as_deref(), Some("archive [A]"));
         assert_eq!(worker.duration_secs, 7263);
         assert_eq!(worker.reason, "Save [3] (phase): [0x005] 00:00:10 Backup");
-        assert_eq!(snap.items[1].process_name, "Notifier (Mac): [123] (QA): [Stable]");
+        assert_eq!(
+            snap.items[1].process_name,
+            "Notifier (Mac): [123] (QA): [Stable]"
+        );
         assert_eq!(snap.items[1].reason, "Show [ready]");
         assert!(snap.items[1].details.is_none());
         assert_eq!(snap.items[1].created_for_pid, None);

@@ -310,7 +310,13 @@ mod tests {
     fn ps_search_accepts_one_nonempty_value_with_existing_filters() {
         for loc in [Locale::ZhHans, Locale::En] {
             let opts = parse_ps_options(
-                &s(&["--search", " helper 进程 ", "--cpu", "--limit=1", "--orphans"]),
+                &s(&[
+                    "--search",
+                    " helper 进程 ",
+                    "--cpu",
+                    "--limit=1",
+                    "--orphans",
+                ]),
                 false,
                 loc,
             )
@@ -318,7 +324,12 @@ mod tests {
             assert_eq!(opts.search, "helper 进程");
             assert!(opts.only_orphans && opts.sort_cpu && opts.limit == 1);
             let sleep = parse_ps_options(
-                &s(&["--sleep-blockers", "--actionable", "--search=sync", "--json"]),
+                &s(&[
+                    "--sleep-blockers",
+                    "--actionable",
+                    "--search=sync",
+                    "--json",
+                ]),
                 false,
                 loc,
             )

@@ -203,9 +203,9 @@ fn group_release_targets<'a>(
             ports,
         };
         if target.has_valid_identity()
-            && group.iter().all(|pt| {
-                pt.exe_path == first.exe_path && pt.process_name == first.process_name
-            })
+            && group
+                .iter()
+                .all(|pt| pt.exe_path == first.exe_path && pt.process_name == first.process_name)
         {
             plan.targets.push(target);
         } else {
@@ -375,7 +375,15 @@ mod tests {
         let mut unknown = mk(5);
         unknown.start_tvsec = 0;
         let items = [
-            mk(0), mk(1), empty, mk(3), conflict, mk(4), protected, unknown, mk(6),
+            mk(0),
+            mk(1),
+            empty,
+            mk(3),
+            conflict,
+            mk(4),
+            protected,
+            unknown,
+            mk(6),
         ];
         let refs: Vec<_> = items.iter().collect();
         let plan = plan_batch_release(&refs);

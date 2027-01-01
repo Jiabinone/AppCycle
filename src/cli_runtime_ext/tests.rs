@@ -218,7 +218,10 @@ fn batch_skips_invalid_identities_and_marks_partial_failure() {
     });
     assert_eq!(invoked, [202]);
     assert_eq!(items.len(), 2);
-    assert_eq!(batch_exit_code(&items, ExitCode::SUCCESS), ExitCode::FAILURE);
+    assert_eq!(
+        batch_exit_code(&items, ExitCode::SUCCESS),
+        ExitCode::FAILURE
+    );
     let json = format_batch_release_json(&items).expect("batch output");
     assert!(json.contains("Skipped") && json.contains("\"released\": false"));
     assert!(json.contains("\"pid\": 202") && !json.contains("\"pid\": 303"));

@@ -571,8 +571,8 @@ impl AppCycleView {
             );
             return;
         }
-        let valid = BULK_STATE
-            .with(|s| request.matches(&s.borrow(), &self.apps, self.settings.use_trash));
+        let valid =
+            BULK_STATE.with(|s| request.matches(&s.borrow(), &self.apps, self.settings.use_trash));
         if !valid {
             dismiss_bulk_confirm_if_idle();
             prune_bulk_selection(&self.apps);

@@ -430,12 +430,11 @@ impl AppCycleView {
         let (title, desc, action_label, danger) =
             i18n::confirm_modal_copy(loc, &confirm, use_trash, unlocked);
         let paths: Vec<_> = match &confirm {
-            PendingRoadmapConfirm::PurgeClean { plan } => {
-                plan.targets
-                    .iter()
-                    .map(|i| i.artifact_path.as_str())
-                    .collect()
-            }
+            PendingRoadmapConfirm::PurgeClean { plan } => plan
+                .targets
+                .iter()
+                .map(|i| i.artifact_path.as_str())
+                .collect(),
             PendingRoadmapConfirm::LargeFilesRemove(plan) => {
                 plan.files.keys().map(String::as_str).collect()
             }

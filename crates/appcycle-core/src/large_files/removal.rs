@@ -313,14 +313,12 @@ mod tests {
         let second = root.join("other.bin");
         fs::write(&path, b"first").expect("write");
         fs::write(&second, vec![0u8; 32 * 1024]).expect("larger");
-        let (report, identities) =
-            scan_large_files_for_removal(Some(&root), 0, 2).expect("scan");
+        let (report, identities) = scan_large_files_for_removal(Some(&root), 0, 2).expect("scan");
         assert_eq!(report.items.len(), 2);
         let roots = [root.canonicalize().expect("canonical root")];
         let raw = path.to_str().expect("path");
-        let check = |index: &LargeFileIdentities| {
-            checked_target(raw, &roots, Some(index), Locale::En)
-        };
+        let check =
+            |index: &LargeFileIdentities| checked_target(raw, &roots, Some(index), Locale::En);
         assert!(check(&identities).is_ok());
         assert!(check(&LargeFileIdentities::default()).is_err());
         let replacement = root.join("replacement.bin");

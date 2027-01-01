@@ -64,11 +64,8 @@ fn private_parent(path: &Path, uid: u32) -> Option<File> {
 
 // 日志在写入时会被替换，不能仅锁旧文件。固定的锁文件随句柄释放，不删除重建。
 fn lock_journal(dir: &File, uid: u32) -> Option<File> {
-    let flags = OFlags::RDWR
-        | OFlags::CREATE
-        | OFlags::CLOEXEC
-        | OFlags::NOFOLLOW
-        | OFlags::NONBLOCK;
+    let flags =
+        OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let mode = Mode::RUSR | Mode::WUSR;
     let lock = File::from(openat(dir, ".frozen_pids.lock", flags, mode).ok()?);
     let meta = lock.metadata().ok()?;
@@ -136,8 +133,7 @@ pub(super) fn consume(path: &Path, uid: u32, mut resume: impl FnMut(u32, u64) ->
         return 0;
     };
     let mut raw = String::with_capacity(before.len() as usize);
-    if (&file).take(LIMIT + 1).read_to_string(&mut raw).is_err()
-        || raw.len() as u64 != before.len()
+    if (&file).take(LIMIT + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 != before.len()
     {
         return 0;
     }

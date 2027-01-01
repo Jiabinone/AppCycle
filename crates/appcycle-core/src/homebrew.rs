@@ -237,15 +237,16 @@ pub(crate) fn parse_brew_percent(line: &str) -> Option<f32> {
 fn next_brew_progress(current: f32, line: &str, loc: Locale) -> Option<(f32, String)> {
     let (ratio, label) = if line.contains("successfully upgraded") {
         // 日志早于命令退出，只有调用方核对退出状态和跳过标记后才能报完成。
-        (0.98, pick_for(loc, "正在确认升级结果…", "Finalizing upgrade…"))
+        (
+            0.98,
+            pick_for(loc, "正在确认升级结果…", "Finalizing upgrade…"),
+        )
     } else if line.contains("Purging") || line.contains("Cleaning") {
         (
             0.95,
             pick_for(loc, "正在清理旧版本…", "Cleaning up old versions…"),
         )
-    } else if line.contains("Moving App")
-        || line.contains("Backing Up")
-        || line.contains("Linking")
+    } else if line.contains("Moving App") || line.contains("Backing Up") || line.contains("Linking")
     {
         (0.88, pick_for(loc, "正在更新文件…", "Updating files…"))
     } else if line.contains("with `sudo`")

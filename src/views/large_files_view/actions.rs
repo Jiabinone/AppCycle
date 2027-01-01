@@ -354,15 +354,67 @@ mod tests {
         st.selected_paths.insert(dl_dup_stale.abs_path.clone());
         st.selected_paths.insert(dl_unique_stale.abs_path.clone());
         for _ in 0..2 {
-            assert_eq!(apply_select_redundant_duplicates(&mut st), Some((1, 1, 800)));
+            assert_eq!(
+                apply_select_redundant_duplicates(&mut st),
+                Some((1, 1, 800))
+            );
             assert_eq!(st.selected_paths.len(), 2);
             assert!(!st.selected_paths.contains(&dl_dup_stale.abs_path));
             assert!(st.selected_paths.contains(&dl_unique_stale.abs_path));
             assert_eq!(
                 visible_large_file_paths_for_remove(&st),
-                [mv_dup_stale.abs_path.clone()]
+                std::slice::from_ref(&mv_dup_stale.abs_path)
             );
         }
         reset_hotspot_filters();
+    }
+
+    #[test]
+    fn same_size_replacement_or_new_destination_invalidates_confirmation() {
+        use std::collections::HashSet;
+        use std::sync::Arc;
+
+        use crate::i18n::Locale;
+        use crate::views::large_files_view::LargeRemovalPlan;
+        use crate::views::roadmap_state::PendingRoadmapConfirm;
+
+        reset_hotspot_filters();
+        let plan = |path: &str, root: &str, use_trash| {
+            let item = LargeFileItem {
+                id: 1,
+                name: "demo".into(),
+                path: path.into(),
+                abs_path: path.into(),
+                kind: LargeFileKind::Other,
+                size_bytes: 4096,
+                age_days: 1,
+                age_label: String::new(),
+                selected: false,
+            };
+            let st = LargeFilesUiState {
+                custom_root: Some(root.into()),
+                report: Some(LargeFilesReport {
+                    roots: vec![root.into()],
+                    items: vec![item],
+                    ..Default::default()
+                }),
+                selected_paths: HashSet::from([path.into(), "/hidden".into()]),
+                ..Default::default()
+            };
+            LargeRemovalPlan::capture(&st, use_trash).expect("visible file")
+        };
+        let first = plan("/a/one", "/a", true);
+        assert_eq!(first.files.len(), 1);
+        assert_ne!(first, plan("/a/two", "/a", true));
+        assert_ne!(first, plan("/a/one", "/", true));
+        assert_ne!(first, plan("/a/one", "/a", false));
+        let open = || PendingRoadmapConfirm::LargeFilesRemove(Arc::new(plan("/a/one", "/a", true)));
+        let current = open();
+        let (_, _, _, danger) =
+            crate::i18n::startup::confirm_modal_copy(Locale::En, &current, false, false);
+        assert!(!danger);
+        assert!(current.clone().is_current(Some(&current)));
+        assert!(!open().is_current(Some(&current)));
+        assert!(!current.is_current(None));
     }
 }

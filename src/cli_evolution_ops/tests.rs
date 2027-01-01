@@ -66,9 +66,7 @@ fn parse_options_validates_large_files_and_snapshots_flags() {
     ] {
         assert!(parse_lf(bad, false).is_err(), "{bad}");
     }
-    assert!(
-        parse_large_files_options(&["--dir".into(), "  ".into()], false, Locale::En).is_err()
-    );
+    assert!(parse_large_files_options(&["--dir".into(), "  ".into()], false, Locale::En).is_err());
 
     let dry = parse_snap("--create --prune-keep 3 --markdown", false).expect("dry");
     assert!(dry.create && !dry.apply && dry.as_markdown);

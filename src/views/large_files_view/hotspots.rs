@@ -299,7 +299,15 @@ pub(super) fn render_folder_hotspots_bar(
     for (idx, spot) in hotspots.into_iter().enumerate() {
         let is_selected = selected_folder == Some(spot.folder_path.as_str());
         let shared = state.identities.counted_elsewhere(items, &spot);
-        cards.push(render_hotspot_card(idx, spot, is_selected, shared, loc, p, cx));
+        cards.push(render_hotspot_card(
+            idx,
+            spot,
+            is_selected,
+            shared,
+            loc,
+            p,
+            cx,
+        ));
     }
 
     Some(
@@ -327,13 +335,16 @@ pub(super) fn render_folder_hotspots_bar(
                                 p.accent_soft,
                                 p.accent_text,
                             ))
-                            .child(div().text_size(px(11.0)).text_color(p.text_muted).child(
-                                pick_for(
-                                    loc,
-                                    "点击目录筛选",
-                                    "Select a folder to filter",
-                                ),
-                            )),
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(p.text_muted)
+                                    .child(pick_for(
+                                        loc,
+                                        "点击目录筛选",
+                                        "Select a folder to filter",
+                                    )),
+                            ),
                     )
                     .children(reset_btn),
             )

@@ -105,7 +105,12 @@ impl AppCycleView {
                         .justify_between()
                         .text_size(px(11.0))
                         .child(div().text_color(p.accent_text).child(msg.clone()))
-                        .child(div().flex_shrink_0().text_color(p.text_muted).child(progress)),
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(p.text_muted)
+                                .child(progress),
+                        ),
                 )
                 .child(progress_bar(*ratio, p.accent, p, 4.0))
                 .into_any_element(),

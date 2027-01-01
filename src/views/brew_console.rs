@@ -29,8 +29,18 @@ fn toast_has_failure(lower: &str) -> bool {
         || lower.starts_with("invalid ")
         || lower.contains("格式无效")
         || [
-            "错误", "拒绝", "无法", "已中止", "error", "denied", "rejected", "blocked",
-            "aborted", "cannot ", "unable ", "could not ",
+            "错误",
+            "拒绝",
+            "无法",
+            "已中止",
+            "error",
+            "denied",
+            "rejected",
+            "blocked",
+            "aborted",
+            "cannot ",
+            "unable ",
+            "could not ",
         ]
         .iter()
         .any(|word| lower.contains(*word))

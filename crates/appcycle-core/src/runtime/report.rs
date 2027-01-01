@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::doctor::memory_pressure_label_for;
 use crate::fs_utils::{
-    compact_local_timestamp_now, home_dir, now_timestamp_label, shorten_home, write_inventory_report,
+    compact_local_timestamp_now, home_dir, now_timestamp_label, shorten_home,
+    write_inventory_report,
 };
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::plist_safe::sanitize_terminal_text;

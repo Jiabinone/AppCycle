@@ -628,8 +628,14 @@ mod tests {
         assert_eq!(scoped.len(), 1);
         assert_eq!(scoped[0].group_id, 7);
         assert_eq!(scoped[0].keep_path, keep.abs_path);
-        assert_eq!(scoped[0].paths, [keep.abs_path.clone(), old.abs_path.clone()]);
-        assert_eq!(scoped[0].redundant_paths, [old.abs_path.clone()]);
+        assert_eq!(
+            scoped[0].paths,
+            [keep.abs_path.clone(), old.abs_path.clone()]
+        );
+        assert_eq!(
+            scoped[0].redundant_paths,
+            std::slice::from_ref(&old.abs_path)
+        );
         assert_eq!(scoped[0].reclaimable_bytes, 70);
         let all = [keep, old, hidden];
         assert_eq!(visible_duplicate_groups(&groups, &all), groups);

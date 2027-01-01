@@ -335,7 +335,10 @@ impl AppCycleView {
         let started = with_state(|st| {
             if st.deleting
                 || request.plan.targets.is_empty()
-                || !st.pending.as_ref().is_some_and(|p| Arc::ptr_eq(p, &request))
+                || !st
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| Arc::ptr_eq(p, &request))
             {
                 return false;
             }
@@ -446,7 +449,11 @@ impl AppCycleView {
         let p = self.p();
         let use_trash = self.settings.use_trash;
         let action = if use_trash { p.accent } else { p.danger };
-        let tint = if use_trash { p.accent_soft } else { p.danger_soft };
+        let tint = if use_trash {
+            p.accent_soft
+        } else {
+            p.danger_soft
+        };
         let request = SpaceBatchRequest::new(snap, &selected_snapshot, filter, use_trash);
         let selected_count = request.plan.targets.len();
         let selected_bytes = request.plan.total_bytes;
@@ -669,10 +676,7 @@ impl AppCycleView {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(0xffffff))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.trigger_space_batch_delete(
-                                                confirmed.clone(),
-                                                cx,
-                                            );
+                                            this.trigger_space_batch_delete(confirmed.clone(), cx);
                                         }))
                                         .child(i18n::btn_confirm_clean(loc, use_trash)),
                                 ),

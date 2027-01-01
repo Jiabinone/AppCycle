@@ -195,11 +195,7 @@ impl SpaceLensUiState {
         start.then_some(self.request_id)
     }
 
-    pub(super) fn finish_scan(
-        &mut self,
-        id: u64,
-        result: Result<SpaceSnapshot, String>,
-    ) -> bool {
+    pub(super) fn finish_scan(&mut self, id: u64, result: Result<SpaceSnapshot, String>) -> bool {
         self.loading = false;
         if id != self.request_id {
             return false;
@@ -215,9 +211,9 @@ impl SpaceLensUiState {
     }
 
     pub(super) fn current_snapshot(&self) -> Option<&SpaceSnapshot> {
-        self.snapshot.as_ref().filter(|s| {
-            !self.loading && self.error.is_none() && self.current_root == s.root_path
-        })
+        self.snapshot
+            .as_ref()
+            .filter(|s| !self.loading && self.error.is_none() && self.current_root == s.root_path)
     }
 
     pub(super) fn may_refresh_after_delete(&self, root: &str) -> bool {
@@ -311,10 +307,7 @@ pub(crate) struct ResetModalUiState {
 pub(crate) struct RollbackPruneSelection(Arc<[RollbackSnapshot]>);
 
 impl RollbackPruneSelection {
-    pub(super) fn new(
-        snapshots: &[RollbackSnapshot],
-        installed: &HashSet<String>,
-    ) -> Option<Self> {
+    pub(super) fn new(snapshots: &[RollbackSnapshot], installed: &HashSet<String>) -> Option<Self> {
         let targets = select_prunable_rollbacks(snapshots, installed, 1);
         (!targets.is_empty()).then(|| Self(targets.into()))
     }

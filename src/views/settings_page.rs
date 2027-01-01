@@ -1,5 +1,5 @@
-use appcycle_core::icon::clear_icon_cache;
 use appcycle_core::AppSettings;
+use appcycle_core::icon::clear_icon_cache;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -336,51 +336,45 @@ impl AppCycleView {
                                                 .child(i18n_set::auto_check_desc(loc)),
                                         ),
                                 )
-                                .child(
-                                    div().flex().items_center().gap(px(6.0)).children(
-                                        [0u64, 2, 6, 24].into_iter().map(|hrs| {
-                                            let active = s.auto_check_updates_hours == hrs;
-                                            let label = i18n_set::auto_check_option(loc, hrs);
-                                            div()
-                                                .id(("auto-upd-hrs", hrs))
-                                                .cursor_pointer()
-                                                .px(px(9.0))
-                                                .py(px(4.0))
-                                                .rounded(px(999.0))
-                                                .bg(if active {
-                                                    p.accent_soft
-                                                } else {
-                                                    p.surface_elevated
-                                                })
-                                                .border_1()
-                                                .border_color(if active {
-                                                    p.accent
-                                                } else {
-                                                    p.border
-                                                })
-                                                .text_size(px(11.0))
-                                                .text_color(if active {
-                                                    p.accent_text
-                                                } else {
-                                                    p.text_muted
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.settings.auto_check_updates_hours = hrs;
-                                                    if !this.save_settings(cx) {
-                                                        return;
-                                                    }
-                                                    this.set_toast(
-                                                        i18n_set::auto_check_toast(
-                                                            crate::i18n::current_locale(),
-                                                            hrs,
-                                                        ),
-                                                        cx,
-                                                    );
-                                                }))
-                                                .child(label)
-                                        }),
-                                    ),
-                                )
+                                .child(div().flex().items_center().gap(px(6.0)).children(
+                                    [0u64, 2, 6, 24].into_iter().map(|hrs| {
+                                        let active = s.auto_check_updates_hours == hrs;
+                                        let label = i18n_set::auto_check_option(loc, hrs);
+                                        div()
+                                            .id(("auto-upd-hrs", hrs))
+                                            .cursor_pointer()
+                                            .px(px(9.0))
+                                            .py(px(4.0))
+                                            .rounded(px(999.0))
+                                            .bg(if active {
+                                                p.accent_soft
+                                            } else {
+                                                p.surface_elevated
+                                            })
+                                            .border_1()
+                                            .border_color(if active { p.accent } else { p.border })
+                                            .text_size(px(11.0))
+                                            .text_color(if active {
+                                                p.accent_text
+                                            } else {
+                                                p.text_muted
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.settings.auto_check_updates_hours = hrs;
+                                                if !this.save_settings(cx) {
+                                                    return;
+                                                }
+                                                this.set_toast(
+                                                    i18n_set::auto_check_toast(
+                                                        crate::i18n::current_locale(),
+                                                        hrs,
+                                                    ),
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(label)
+                                    }),
+                                ))
                                 .into_any_element(),
                             self.setting_toggle_row(
                                 "set-notify-updates",
