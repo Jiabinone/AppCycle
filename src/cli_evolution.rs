@@ -3,50 +3,24 @@
 use std::process::ExitCode;
 
 use appcycle_core::plist_safe::sanitize_terminal_text;
-use appcycle_core::security_audit::{detect_duplicate_apps, run_security_audit};
+use appcycle_core::scanner::scan_installed_apps_with_progress;
+use appcycle_core::security_audit::{
+    AuditRiskLevel, SecurityAuditReport, detect_duplicate_apps, run_security_audit,
+};
 use appcycle_core::storage_trend::{
     build_current_baseline, diff_storage_snapshots, format_elapsed_for, format_signed_bytes,
     load_baselines_checked, record_manual_baseline,
 };
 use appcycle_core::{AppSettings, format_size, scan_local_full, serialize_pretty_json};
 
-use crate::cli::{cli_println, has_flag, print_json, validate_flags};
+use crate::cli::{
+    cli_println, find_single_value_flag as find_flag_raw_value, has_flag, print_json,
+    validate_flags,
+};
 use crate::i18n::{Locale, current_locale, pick_for};
 
 #[path = "cli_evolution_ops.rs"]
 mod cli_evolution_ops;
-
-pub(super) fn find_flag_raw_value<'a>(
-    args: &'a [String],
-    flag: &str,
-    value_flags: &[&str],
-    loc: Locale,
-) -> Result<Option<&'a str>, String> {
-    let eq_prefix = format!("{flag}=");
-    let (mut found, mut i) = (None, 0);
-    while i < args.len() {
-        let cur = args[i].as_str();
-        if cur == flag {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| crate::i18n::cli::err_flag_missing_value(flag, loc))?;
-            if found.is_some() {
-                return Err(crate::i18n::cli::err_flag_duplicate(flag, loc));
-            }
-            found = Some(val.as_str());
-            i += 2;
-        } else if let Some(raw) = cur.strip_prefix(&eq_prefix) {
-            if found.is_some() {
-                return Err(crate::i18n::cli::err_flag_duplicate(flag, loc));
-            }
-            found = Some(raw);
-            i += 1;
-        } else {
-            i += if value_flags.contains(&cur) { 2 } else { 1 };
-        }
-    }
-    Ok(found)
-}
 
 pub(super) fn reject_unexpected_positionals(
     args: &[String],
@@ -195,24 +169,80 @@ pub(crate) fn run_cli_trend(rest: &[String], as_json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `appcycle audit [--duplicates-only] [--include-system] [--json]`
-pub(crate) fn run_cli_audit(rest: &[String], as_json: bool) -> ExitCode {
-    if let Err(e) = validate_flags(
-        rest,
-        &["--duplicates-only", "--include-system", "--json"],
-        &[],
-    )
-    .and_then(|()| reject_unexpected_positionals(rest, &[]))
-    {
-        eprintln!("{e}");
-        return ExitCode::FAILURE;
-    }
-    let settings = AppSettings::load();
-    let snap = scan_local_full(&settings);
-    let loc = current_locale();
+#[derive(Clone, Copy, Debug)]
+struct AuditOptions {
+    duplicates_only: bool,
+    include_system: bool,
+    fail_on: Option<AuditRiskLevel>,
+}
 
-    if has_flag(rest, "--duplicates-only") {
-        let dupes = detect_duplicate_apps(&snap.apps);
+impl AuditOptions {
+    fn scan_system_apps(self, saved: bool) -> bool {
+        self.include_system || saved
+    }
+}
+
+fn parse_audit_options(rest: &[String], loc: Locale) -> Result<AuditOptions, String> {
+    let flags = ["--duplicates-only", "--include-system", "--json"];
+    let values = ["--fail-on"];
+    validate_flags(rest, &flags, &values)?;
+    reject_unexpected_positionals(rest, &values)?;
+    let duplicates_only = has_flag(rest, "--duplicates-only");
+    let value = find_flag_raw_value(rest, "--fail-on", &values, loc)?;
+    let fail_on = match value.map(str::trim) {
+        None => None,
+        Some("high") => Some(AuditRiskLevel::High),
+        Some("attention") => Some(AuditRiskLevel::Attention),
+        Some(_) => {
+            return Err(pick_for(
+                loc,
+                "--fail-on 仅支持 high 或 attention",
+                "--fail-on expects high or attention",
+            )
+            .into());
+        }
+    };
+    if duplicates_only && fail_on.is_some() {
+        return Err(pick_for(
+            loc,
+            "--duplicates-only 不评估风险，无法与 --fail-on 同用",
+            "--duplicates-only does not assess risk and cannot be used with --fail-on",
+        )
+        .into());
+    }
+    Ok(AuditOptions {
+        duplicates_only,
+        include_system: has_flag(rest, "--include-system"),
+        fail_on,
+    })
+}
+
+fn audit_exit(output: ExitCode, matches: usize) -> ExitCode {
+    if output == ExitCode::SUCCESS && matches > 0 {
+        ExitCode::FAILURE
+    } else {
+        output
+    }
+}
+
+pub(crate) fn run_cli_audit(rest: &[String], as_json: bool) -> ExitCode {
+    let loc = current_locale();
+    let opts = match parse_audit_options(rest, loc) {
+        Ok(opts) => opts,
+        Err(err) => {
+            eprintln!("{err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let settings = AppSettings::load();
+    let apps = scan_installed_apps_with_progress(
+        opts.scan_system_apps(settings.scan_system_apps),
+        settings.deep_pro_mode,
+        |_, _, _| {},
+    );
+
+    if opts.duplicates_only {
+        let dupes = detect_duplicate_apps(&apps);
         if as_json {
             return print_json(serialize_pretty_json(&dupes));
         }
@@ -253,11 +283,25 @@ pub(crate) fn run_cli_audit(rest: &[String], as_json: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let include_sys = has_flag(rest, "--include-system");
-    let report = run_security_audit(&snap.apps, include_sys);
-    if as_json {
-        return print_json(serialize_pretty_json(&report));
-    }
+    let report = run_security_audit(&apps, opts.include_system);
+    let matches = opts
+        .fail_on
+        .map_or(0, |level| report.count_at_or_above(level));
+    // 输出函数可能因下游管道关闭提前结束，仍须返回已确定的风险状态。
+    let output = if as_json {
+        print_json(serialize_pretty_json(&report))
+    } else {
+        print_audit_text(&report, opts.fail_on, matches, loc)
+    };
+    audit_exit(output, matches)
+}
+
+fn print_audit_text(
+    report: &SecurityAuditReport,
+    threshold: Option<AuditRiskLevel>,
+    matches: usize,
+    loc: Locale,
+) -> ExitCode {
     cli_println!(
         "{}",
         match loc {
@@ -281,7 +325,18 @@ pub(crate) fn run_cli_audit(rest: &[String], as_json: bool) -> ExitCode {
             ),
         }
     );
-    for item in report.items.iter().take(20) {
+    let limit = if let Some(level) = threshold {
+        let label = level.label_for(loc);
+        let summary = match loc {
+            Locale::ZhHans => format!("{label}及以上共 {matches} 项"),
+            Locale::En => format!("{matches} at or above {label}"),
+        };
+        cli_println!("{summary}");
+        report.items.len()
+    } else {
+        20
+    };
+    for item in report.items.iter().take(limit) {
         cli_println!(
             "  - [{}] {} ({}) · {}",
             item.risk_level.label_for(loc),
@@ -300,6 +355,46 @@ mod tests {
 
     fn vec_s(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn audit_threshold_is_checked_before_scanning_and_preserves_saved_scope() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let plain = parse_audit_options(&[], loc).expect("defaults");
+            assert_eq!(plain.fail_on, None);
+            assert!(!plain.scan_system_apps(false));
+            assert!(plain.scan_system_apps(true));
+            let high = parse_audit_options(
+                &vec_s(&["--fail-on", "high", "--include-system", "--json"]),
+                loc,
+            )
+            .expect("explicit system scan");
+            assert!(high.scan_system_apps(false) && high.include_system);
+            assert_eq!(high.fail_on, Some(AuditRiskLevel::High));
+            let attention = parse_audit_options(&vec_s(&["--fail-on=attention"]), loc)
+                .expect("attention threshold");
+            assert_eq!(attention.fail_on, Some(AuditRiskLevel::Attention));
+            assert!(crate::cli::help_text(loc).contains("--fail-on <high|attention>"));
+            for args in [
+                vec_s(&["--fail-on", "clean"]),
+                vec_s(&["--fail-on=unknown"]),
+                vec_s(&["--fail-on="]),
+                vec_s(&["--fail-on", "--json"]),
+                vec_s(&["--fail-on=attention", "--fail-on", "high"]),
+                vec_s(&["--fail-on=high", "--duplicates-only"]),
+                vec_s(&["--fail-on=high", "extra"]),
+            ] {
+                assert!(parse_audit_options(&args, loc).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn audit_exit_keeps_output_errors_and_threshold_failures() {
+        assert_eq!(audit_exit(ExitCode::SUCCESS, 0), ExitCode::SUCCESS);
+        assert_eq!(audit_exit(ExitCode::SUCCESS, 1), ExitCode::FAILURE);
+        assert_eq!(audit_exit(ExitCode::FAILURE, 0), ExitCode::FAILURE);
+        assert_eq!(audit_exit(ExitCode::from(3u8), 2), ExitCode::from(3u8));
     }
 
     #[test]

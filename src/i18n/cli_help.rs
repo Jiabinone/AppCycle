@@ -44,8 +44,9 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
   appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
                                      列出、创建 APFS 本地快照，或按保留策略预演与安全批量裁剪
   appcycle trend [--record] [--json] 对比历史磁盘空间增长趋势或记录当前基线
-  appcycle audit [--duplicates-only] [--include-system] [--json]
+  appcycle audit [--duplicates-only | --fail-on <high|attention>] [--include-system] [--json]
                                      审计全机应用签名、公证、隐私权限与重复安装副本
+                                     --fail-on high 遇高风险返回非零，attention 遇需关注或高风险返回非零
   appcycle doctor [--json | --markdown] [--strict] [--fail-on-warning] [--min-score N]
                                      全机体检，--strict 遇严重项返回非零，--fail-on-warning 遇警告或严重项返回非零
                                      --min-score N 指定最低健康分（0–100），低于 N 时返回非零
@@ -101,8 +102,9 @@ Usage:
   appcycle snapshots [--create] [--prune-keep N | --prune-older-days N] [--apply --yes] [--json | --markdown]
                                      List/create local APFS snapshots, or dry-run and safely prune by retention policy
   appcycle trend [--record] [--json] Compare storage growth against baseline or record a baseline
-  appcycle audit [--duplicates-only] [--include-system] [--json]
+  appcycle audit [--duplicates-only | --fail-on <high|attention>] [--include-system] [--json]
                                      Audit app signatures, notarization, entitlements, and duplicate installs
+                                     --fail-on high fails on High Risk. Use attention to include Attention findings.
   appcycle doctor [--json | --markdown] [--strict] [--fail-on-warning] [--min-score N]
                                      Run system checks. --strict fails on critical findings, --fail-on-warning on warnings or worse
                                      --min-score N sets the minimum health score (0–100) and fails for scores below N

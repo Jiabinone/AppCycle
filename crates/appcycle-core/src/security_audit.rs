@@ -125,6 +125,17 @@ pub struct SecurityAuditReport {
     pub duplicates: Vec<DuplicateAppGroup>,
 }
 
+impl SecurityAuditReport {
+    /// 即使调用方只展示部分记录，风险阈值也按完整审计结果判断。
+    pub fn count_at_or_above(&self, threshold: AuditRiskLevel) -> usize {
+        let rank = risk_rank(threshold);
+        self.items
+            .iter()
+            .filter(|item| risk_rank(item.risk_level) >= rank)
+            .count()
+    }
+}
+
 fn normalize_app_path(path: &str) -> String {
     path.trim().trim_end_matches('/').to_lowercase()
 }
@@ -558,9 +569,31 @@ mod tests {
             vec![(3, Hi), (2, Hi), (5, At), (4, At), (1, Cl), (6, Cl)]
         );
         assert!(r.items[1].unsigned_or_adhoc);
+        assert_eq!(r.count_at_or_above(Hi), 2);
+        assert_eq!(r.count_at_or_above(At), 4);
+        assert_eq!(r.count_at_or_above(Cl), r.audited_apps);
         assert_eq!(r.capability_buckets[0].capability, "Camera");
         assert_eq!(r.capability_buckets[0].app_ids, vec![3, 4, 5]);
         assert_eq!(r.capability_buckets[1].capability, "Accessibility");
+    }
+
+    #[test]
+    fn risk_threshold_checks_the_entire_report_even_if_unsorted() {
+        use AuditRiskLevel::{Attention, High};
+
+        let mut report = SecurityAuditReport::default();
+        assert_eq!(report.count_at_or_above(Attention), 0);
+        let apps = [mk(1, "org.clean", "/A/Clean.app", AppSource::Manual, 100)];
+        let clean = build_security_audit_report(&apps, &[(1, pf("org.clean"))], Locale::En);
+        report.items = vec![clean.items[0].clone(); 22];
+        report.audited_apps = report.items.len();
+        assert_eq!(report.count_at_or_above(Attention), 0);
+        report.items[20].risk_level = Attention;
+        assert_eq!(report.count_at_or_above(Attention), 1);
+        assert_eq!(report.count_at_or_above(High), 0);
+        report.items[21].risk_level = High;
+        assert_eq!(report.count_at_or_above(Attention), 2);
+        assert_eq!(report.count_at_or_above(High), 1);
     }
 
     #[test]
