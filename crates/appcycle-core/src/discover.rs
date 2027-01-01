@@ -1,6 +1,12 @@
 pub mod custom_health;
+mod json_picker;
 pub mod preview;
 pub mod queue;
+
+pub use json_picker::{
+    pick_export_json_path, pick_export_json_with_prompt, pick_import_json_path,
+    pick_import_json_with_prompt,
+};
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -9,7 +15,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use crate::brew_api::{is_valid_cask_token, load_or_fetch_cached_json_array, search_casks};
-use crate::fs_utils::{escape_applescript_string, home_dir};
+use crate::fs_utils::home_dir;
 use crate::homebrew::find_brew;
 use crate::i18n_err::err_cn_colon;
 
@@ -353,43 +359,6 @@ pub fn export_custom_sources_to_file(path: &Path) -> Result<usize, String> {
         .map_err(|e| crate::i18n_verify::disc_io("ser_exp", e))?;
     std::fs::write(path, json).map_err(|e| crate::i18n_verify::disc_io("write_exp", e))?;
     Ok(entries.len())
-}
-
-pub fn pick_import_json_path() -> Option<PathBuf> {
-    pick_import_json_with_prompt(crate::i18n::pick(
-        "选择要导入的自定义源 JSON 文件",
-        "Choose custom sources JSON file to import",
-    ))
-}
-
-pub fn pick_import_json_with_prompt(prompt: &str) -> Option<PathBuf> {
-    let script = format!(
-        r#"POSIX path of (choose file of type {{"json", "public.json"}} with prompt "{}")"#,
-        escape_applescript_string(prompt)
-    );
-    pick_json_file(&script)
-}
-
-pub fn pick_export_json_path(default_name: &str) -> Option<PathBuf> {
-    let escaped = escape_applescript_string(default_name);
-    let prompt = crate::i18n::pick("导出自定义源 JSON", "Export custom sources JSON");
-    let script = format!(
-        r#"POSIX path of (choose file name default name "{}" with prompt "{}")"#,
-        escaped, prompt
-    );
-    pick_json_file(&script)
-}
-
-fn pick_json_file(script: &str) -> Option<PathBuf> {
-    let out = Command::new("/usr/bin/osascript")
-        .args(["-e", script])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!p.is_empty()).then(|| PathBuf::from(p))
 }
 
 pub fn load_custom_sources(query: &str) -> Vec<DiscoverItem> {

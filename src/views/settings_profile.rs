@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use appcycle_core::autostart::set_login_autostart;
-use appcycle_core::discover::{pick_export_json_path, pick_import_json_path};
+use appcycle_core::discover::{pick_export_json_with_prompt, pick_import_json_with_prompt};
 use appcycle_core::fs_utils::{compact_local_timestamp_now, shorten_home};
 use appcycle_core::settings::profile::{
     SETTINGS_PROFILE_SCHEMA_VERSION, SettingsProfileImportResult, export_settings_profile_to_path,
@@ -19,16 +19,26 @@ use crate::i18n::{Locale, current_locale, pick_for};
 use crate::theme::ThemeMode;
 use crate::ui::{badge, card};
 
+fn import_prompt(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "选择要导入的 AppCycle 配置备份（JSON）",
+        "Choose an AppCycle settings backup (JSON) to import",
+    )
+}
+
+fn export_prompt(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "保存 AppCycle 配置备份（JSON）",
+        "Save an AppCycle settings backup (JSON)",
+    )
+}
+
 fn profile_summary_text(ignored_count: usize, purge_count: usize, loc: Locale) -> String {
     match loc {
-        Locale::ZhHans => format!(
-            "当前档案：{} 条忽略规则 · {} 个代码构建目录 · Schema v{}",
-            ignored_count, purge_count, SETTINGS_PROFILE_SCHEMA_VERSION
-        ),
-        Locale::En => format!(
-            "Current profile: {} ignore rules · {} purge roots · Schema v{}",
-            ignored_count, purge_count, SETTINGS_PROFILE_SCHEMA_VERSION
-        ),
+        Locale::ZhHans => format!("{ignored_count} 条忽略规则 · {purge_count} 个自选目录"),
+        Locale::En => format!("Ignore rules {ignored_count} · Custom folders {purge_count}"),
     }
 }
 
@@ -91,8 +101,8 @@ impl AppCycleView {
                                     .text_color(p.text)
                                     .child(pick_for(
                                         loc,
-                                        "配置档案备份与恢复",
-                                        "Settings Profile Backup & Restore",
+                                        "AppCycle 配置备份",
+                                        "AppCycle Settings Backup",
                                     )),
                             )
                             .child(badge(
@@ -107,8 +117,8 @@ impl AppCycleView {
                             .text_color(p.text_muted)
                             .child(pick_for(
                                 loc,
-                                "一键导出或导入扫描范围、清理策略、构建目录、快捷键与更新忽略规则。",
-                                "Export or import scan scopes, cleanup policies, purge roots, shortcuts, and ignore rules.",
+                                "包含扫描、清理和快捷键设置",
+                                "Includes scan, cleanup, and shortcut settings",
                             )),
                     )
                     .child(
@@ -141,6 +151,7 @@ impl AppCycleView {
                             .text_color(p.accent_text)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let snapshot = this.settings.clone();
+                                let prompt = export_prompt(current_locale());
                                 let default_name = format!(
                                     "AppCycle-Settings-{}.json",
                                     compact_local_timestamp_now()
@@ -149,7 +160,10 @@ impl AppCycleView {
                                     let res = cx
                                         .background_executor()
                                         .spawn(async move {
-                                            let path = pick_export_json_path(&default_name)?;
+                                            let path = pick_export_json_with_prompt(
+                                                &default_name,
+                                                prompt,
+                                            )?;
                                             Some(export_settings_profile_to_path(&snapshot, &path))
                                         })
                                         .await;
@@ -192,11 +206,12 @@ impl AppCycleView {
                             .text_color(p.text)
                             .hover(|s| s.bg(p.surface_hover))
                             .on_click(cx.listener(|_this, _, _, cx| {
+                                let prompt = import_prompt(current_locale());
                                 cx.spawn(async move |this, cx| {
                                     let res = cx
                                         .background_executor()
                                         .spawn(async move {
-                                            let path = pick_import_json_path()?;
+                                            let path = pick_import_json_with_prompt(prompt)?;
                                             Some((
                                                 path.clone(),
                                                 import_settings_profile_from_path(&path),
@@ -260,7 +275,7 @@ impl AppCycleView {
                                     Err(err) => this.set_toast(err, cx),
                                 }
                             }))
-                            .child(pick_for(loc, "打开配置目录", "Reveal Config")),
+                            .child(pick_for(loc, "定位配置", "Reveal Config")),
                     ),
             )
     }
@@ -312,6 +327,18 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_dialogs_name_the_right_json_document() {
+        for (loc, purpose) in [(Locale::ZhHans, "配置"), (Locale::En, "settings")] {
+            for prompt in [import_prompt(loc), export_prompt(loc)] {
+                assert!(prompt.contains("AppCycle") && prompt.contains(purpose));
+                assert!(prompt.contains("JSON"));
+                assert!(!prompt.contains("自定义源") && !prompt.contains("custom sources"));
+            }
+            assert_ne!(import_prompt(loc), export_prompt(loc));
+        }
+    }
 
     #[test]
     fn settings_profile_toasts_and_summary_cover_both_locales() {
