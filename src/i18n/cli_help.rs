@@ -22,7 +22,8 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      多维筛选盘点已安装应用，或深度检视单个应用元数据与安全配置
   appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
                                      Homebrew 全景盘点、环境诊断、服务清单、包详情、清理预演与 Brewfile 导出
-  appcycle extensions [--json]       列出系统扩展、App 插件与浏览器扩展
+  appcycle extensions [--orphans] [--search <query>] [--json | --markdown]
+                                     查询扩展与插件，--orphans 仅看未匹配宿主的项目。支持 system: 和 removable: 前缀
   appcycle space [PATH] [--top-files N] [--json | --markdown]
                                      查看目录占用（默认 ~），或列出目录树中物理占用最大的 N 个文件（1–100）
   appcycle rollbacks [--json]        列出所有 APFS 更新前快照
@@ -75,7 +76,8 @@ Usage:
                                      Filter/inventory installed apps, or deep-inspect app metadata and security
   appcycle brew [inventory | doctor [--strict] | services [--running | --stopped] | info <pkg> | cleanup [--dry-run] | autoremove | brewfile] [--json | --markdown]
                                      Homebrew inventory, doctor diagnostics, services, package info, cleanup/dry-run, and Brewfile
-  appcycle extensions [--json]       List system extensions, app plugins, and browser extensions
+  appcycle extensions [--orphans] [--search <query>] [--json | --markdown]
+                                     Search extensions and plugins. --orphans shows items without a matched host. Use system: or removable: to narrow results.
   appcycle space [PATH] [--top-files N] [--json | --markdown]
                                      Show directory usage (default ~) or the N largest files by allocated size in its tree (1–100)
   appcycle rollbacks [--json]        List all APFS pre-update snapshots

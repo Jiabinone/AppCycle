@@ -4,7 +4,6 @@ use std::process::ExitCode;
 
 use appcycle_core::adopt::find_adoptable_casks;
 use appcycle_core::default_apps::scan_default_app_slots;
-use appcycle_core::extensions::scan_all_extensions;
 use appcycle_core::homebrew::export_apps_json;
 use appcycle_core::icon::run_isolated_icon_extract_worker;
 use appcycle_core::migration::build_migration_preview;
@@ -24,6 +23,8 @@ mod cli_brew;
 mod cli_clean;
 #[path = "cli_doctor.rs"]
 mod cli_doctor;
+#[path = "cli_extensions.rs"]
+mod cli_extensions;
 #[path = "cli_history.rs"]
 mod cli_history;
 #[path = "cli_purge.rs"]
@@ -372,31 +373,7 @@ pub fn try_run_cli() -> Option<ExitCode> {
             }
         }
         "brew" => Some(cli_brew::run_cli_brew(rest, as_json)),
-        "extensions" => {
-            if let Err(e) = validate_json_only(rest, first) {
-                eprintln!("{}", e);
-                return Some(ExitCode::FAILURE);
-            }
-            let settings = AppSettings::load();
-            let snap = scan_local_full(&settings);
-            let exts = scan_all_extensions(&snap.apps);
-            if as_json {
-                return Some(print_json(serialize_pretty_json(&exts)));
-            }
-            cli_some_println!(
-                "{}",
-                i18n_cli::extensions_found_header(exts.len(), current_locale())
-            );
-            for e in exts.iter().take(40) {
-                cli_some_println!(
-                    "  - [{}] {} ({})",
-                    e.kind.label(),
-                    sanitize_terminal_text(&e.name),
-                    sanitize_terminal_text(&e.identifier)
-                );
-            }
-            Some(ExitCode::SUCCESS)
-        }
+        "extensions" => Some(cli_extensions::run_cli_extensions(rest)),
         "space" => Some(cli_space::run_cli_space(rest)),
         "rollbacks" => {
             if let Err(e) = validate_json_only(rest, first) {
@@ -571,6 +548,7 @@ mod tests {
             assert!(en.contains(cmd), "en help missing {}", cmd);
         }
         for flag in [
+            "extensions [--orphans] [--search <query>]",
             "--reclaimed",
             "--top-files N",
             "--source <all|homebrew|appstore|sparkle|toolchain>",
