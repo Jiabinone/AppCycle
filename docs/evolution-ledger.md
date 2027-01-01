@@ -58,7 +58,8 @@
     {"id":"purge-fixed-targets-01","title":"项目清理确认锁定路径和移除方式","commit":"4210cee6","review":"static-8-point-review"},
     {"id":"migration-import-session-01","title":"换机导入按窗口隔离档案和待安装清单","commit":"1e0d6f06","review":"static-8-point-review","is_cleanup":true},
     {"id":"brew-progress-order-01","title":"升级进度不被迟到的下载日志打断","commit":"0bc3ff1a","review":"static-8-point-review"},
-    {"id":"duplicate-file-identity-01","title":"重复文件比对跳过扫描后被替换的文件","commit":"f70830f9","review":"static-8-point-review"}
+    {"id":"duplicate-file-identity-01","title":"重复文件比对跳过扫描后被替换的文件","commit":"f70830f9","review":"static-8-point-review"},
+    {"id":"doctor-storage-unknown-01","title":"健康体检区分未读取磁盘和真实满盘","commit":"2bfe1c83","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -69,16 +70,17 @@
   ],
   "ui_qa_deferred": [
     {"id":"brew-progress-order-01","nav":"--nav updates","reason":"awaiting_batch"},
-    {"id":"duplicate-file-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"duplicate-file-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"doctor-storage-unknown-01","nav":"--nav settings","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
-    {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"ports-batch-identity-01","task":"进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。","priority":"高"},
     {"id":"default-import-session-01","task":"设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。","priority":"中"},
     {"id":"purge-fixed-targets-01","task":"大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。","priority":"高"},
-    {"id":"brew-progress-order-01","task":"接管流程中同样存在安装阶段后收到下载日志导致进度区间无效的问题，需保护接管和完成状态。","priority":"高"}
+    {"id":"brew-progress-order-01","task":"接管流程中同样存在安装阶段后收到下载日志导致进度区间无效的问题，需保护接管和完成状态。","priority":"高"},
+    {"id":"doctor-storage-unknown-01","task":"体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -100,7 +102,7 @@
     {"round":17,"items":["migration-import-session-01","brew-progress-order-01","duplicate-file-identity-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 4,
-  "pending_round_items": []
+  "pending_round_items": ["doctor-storage-unknown-01"]
 }
 LEDGER_STATE_END -->
 
@@ -108,7 +110,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 17 | 51 | 无 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 17 | 52 | doctor-storage-unknown-01 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -167,18 +169,19 @@ LEDGER_STATE_END -->
 | 49 | [`migration-import-session-01`](specs/migration-import-session.md) | 换机导入按窗口隔离档案和待安装清单 | `1e0d6f06` |
 | 50 | [`brew-progress-order-01`](specs/brew-progress-order.md) | 升级进度不被迟到的下载日志打断 | `0bc3ff1a` |
 | 51 | [`duplicate-file-identity-01`](specs/duplicate-file-identity.md) | 重复文件比对跳过扫描后被替换的文件 | `f70830f9` |
+| 52 | [`doctor-storage-unknown-01`](specs/doctor-storage-unknown.md) | 健康体检区分未读取磁盘和真实满盘 | `2bfe1c83` |
 
 ## CLOSING_CLEANUP_QUEUE
 
 | 来源 | 待处理项 | 优先级 |
 | --- | --- | --- |
-| doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 | ports-batch-identity-01 | 进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。 | 高 |
 | default-import-session-01 | 设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。 | 中 |
 | purge-fixed-targets-01 | 大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。 | 高 |
 | brew-progress-order-01 | 接管流程中同样存在安装阶段后收到下载日志导致进度区间无效的问题，需保护接管和完成状态。 | 高 |
+| doctor-storage-unknown-01 | 体检报告在 APFS 快照查询失败时仍统计为 0 项，需区分不可用与确定为空，并保持历史兼容。 | 中 |
 
 ## 已剥离黑名单
 
@@ -191,6 +194,7 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | brew-progress-order-01 | `--nav updates` | awaiting_batch |
 | duplicate-file-identity-01 | `--nav cleanup` | awaiting_batch |
+| doctor-storage-unknown-01 | `--nav settings` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
