@@ -76,6 +76,24 @@ pub struct BatchReleasePlan {
     pub skipped: Vec<BatchPortTarget>,
 }
 
+impl BatchReleasePlan {
+    /// 单行操作与批量按钮使用同一次筛选生成的有序清单。
+    pub fn permits(&self, item: &ListeningPortItem) -> bool {
+        let key = (item.pid, item.start_tvsec);
+        !item.is_protected
+            && self
+                .targets
+                .binary_search_by_key(&key, |t| (t.pid, t.start_tvsec))
+                .ok()
+                .and_then(|i| self.targets.get(i))
+                .is_some_and(|t| {
+                    t.exe_path == item.exe_path
+                        && t.process_name == item.process_name
+                        && t.ports.binary_search(&item.port).is_ok()
+                })
+    }
+}
+
 /// 根据监听绑定地址判断暴露面等级（大小写、空白、IPv6 方括号及 `%zone` 容错）。
 pub fn classify_port_exposure(bind_addr: &str) -> PortExposure {
     let trimmed = bind_addr.trim();
@@ -364,6 +382,15 @@ mod tests {
         assert_eq!(plan.targets.len(), 1);
         assert_eq!(plan.targets[0].pid, 6);
         assert_eq!(plan.skipped.len(), 5);
+        for item in &items {
+            assert_eq!(plan.permits(item), item.pid == 6);
+        }
+        let mut replacement = mk(6);
+        replacement.port = 8080;
+        assert!(!plan.permits(&replacement));
+        replacement.port = 3000;
+        replacement.start_tvsec += 1;
+        assert!(!plan.permits(&replacement));
         assert_eq!(summarize_port_exposures(&items).releasable_process_count, 1);
         assert_eq!(select_batch_release_targets(&refs), plan.targets);
     }

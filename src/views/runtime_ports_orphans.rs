@@ -10,7 +10,7 @@ use std::path::Path;
 use appcycle_core::fs_utils::{home_dir, shorten_home};
 use appcycle_core::process::copy_to_clipboard;
 use appcycle_core::runtime::orphans_audit::filter_orphan_processes;
-use appcycle_core::runtime::ports_exposure::select_batch_release_targets;
+use appcycle_core::runtime::ports_exposure::plan_batch_release;
 use appcycle_core::runtime::{
     ListeningPortItem, OrphanProcessItem, OrphanProcessKind, format_port_endpoint,
 };
@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use crate::app_view::{AppCycleView, NavSection};
-use crate::i18n::{current_locale, runtime as i18n_rt};
+use crate::i18n::{current_locale, pick_for, runtime as i18n_rt};
 use crate::runtime_actions::{PortCategoryFilter, SingleKillFollowUp, SingleProcTarget};
 use crate::ui::{app_icon, badge, card};
 use crate::views::roadmap_state::CleanupSubTab;
@@ -370,7 +370,7 @@ impl AppCycleView {
         let p = self.p();
         let cat = self.runtime.port_filter;
         let list = self.filtered_listening_port_refs();
-        let batch_targets = select_batch_release_targets(&list);
+        let plan = plan_batch_release(&list);
 
         let chips = [
             PortCategoryFilter::All,
@@ -442,7 +442,7 @@ impl AppCycleView {
                                     .gap(px(6.0))
                                     .child(self.render_ports_export_actions(!list.is_empty(), cx))
                                     .child(
-                                        self.render_ports_batch_release_button(&batch_targets, cx),
+                                        self.render_ports_batch_release_button(&plan.targets, cx),
                                     ),
                             ),
                     )
@@ -470,8 +470,7 @@ impl AppCycleView {
                     })
                     .children(
                         list.into_iter()
-                            .enumerate()
-                            .map(|(idx, pt)| self.render_port_row(idx, pt, cx)),
+                            .map(|pt| self.render_port_row(pt, plan.permits(pt), cx)),
                     ),
             )
             .child(
@@ -490,8 +489,8 @@ impl AppCycleView {
 
     fn render_port_row(
         &self,
-        _idx: usize,
         pt: &ListeningPortItem,
+        can_release: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let loc = current_locale();
@@ -676,7 +675,15 @@ impl AppCycleView {
                                 .child(i18n_rt::btn_open_dir(loc)),
                         )
                     })
-                    .when(!pt.is_protected, |d| {
+                    .when(!can_release, |d| {
+                        let label = if pt.is_protected {
+                            pick_for(loc, "受保护", "Protected")
+                        } else {
+                            pick_for(loc, "身份未核实", "Unverified")
+                        };
+                        d.child(badge(label, p.track, p.text_muted))
+                    })
+                    .when(can_release, |d| {
                         d.child(
                             div()
                                 .id(("port-release", pid_port_id))
