@@ -31,7 +31,8 @@
     {"id":"discover-cask-dedupe-01","title":"装机队列按实际 Cask 去重","commit":"9bedddc5","review":"static-8-point-review"},
     {"id":"rollback-metadata-binding-01","title":"将回滚记录绑定到所属快照目录","commit":"da5ba50f","review":"static-8-point-review"},
     {"id":"cli-rollback-list-01","title":"按应用查询回滚快照并导出版本清单","commit":"17349a8f","review":"static-8-point-review"},
-    {"id":"large-files-filter-limit-01","title":"大文件按类型和陈旧天数筛选后再截断","commit":"b62b7d5f","review":"static-8-point-review"}
+    {"id":"large-files-filter-limit-01","title":"大文件按类型和陈旧天数筛选后再截断","commit":"b62b7d5f","review":"static-8-point-review"},
+    {"id":"rollback-confirm-targets-01","title":"批量清理只处理已确认的快照集合","commit":"d36aa158","review":"static-8-point-review","is_cleanup":true}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -47,13 +48,13 @@
     {"id":"migration-roundtrip-01","nav":"--nav settings","reason":"static_only_mode"},
     {"id":"startup-unicode-title-01","nav":"--nav startup","reason":"static_only_mode"},
     {"id":"discover-cask-dedupe-01","nav":"--nav discover","reason":"static_only_mode"},
-    {"id":"rollback-metadata-binding-01","nav":"--nav history","reason":"static_only_mode"}
+    {"id":"rollback-metadata-binding-01","nav":"--nav history","reason":"static_only_mode"},
+    {"id":"rollback-confirm-targets-01","nav":"--nav history","reason":"static_only_mode"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"updates-export-preserve-01","task":"将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。","priority":"高"},
-    {"id":"rollback-inventory-guard-01","task":"回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。","priority":"高"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
     {"id":"apfs-clock-guard-01","task":"快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
@@ -71,8 +72,8 @@
     {"round":7,"items":["migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01"],"review":"static-8-point-review"},
     {"round":8,"items":["rollback-metadata-binding-01","cli-rollback-list-01","large-files-filter-limit-01"],"review":"static-8-point-review"}
   ],
-  "cleanup_batches_done": 1,
-  "pending_round_items": []
+  "cleanup_batches_done": 2,
+  "pending_round_items": ["rollback-confirm-targets-01"]
 }
 LEDGER_STATE_END -->
 
@@ -80,7 +81,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 8 | 24 | 无 | 1 |
+| `auto-evolve/20270101` | `dev@0558b960` | 8 | 25 | rollback-confirm-targets-01 | 2 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -112,6 +113,7 @@ LEDGER_STATE_END -->
 | 22 | [`rollback-metadata-binding-01`](specs/rollback-metadata-binding.md) | 将回滚记录绑定到所属快照目录 | `da5ba50f` |
 | 23 | [`cli-rollback-list-01`](specs/cli-rollback-list.md) | 按应用查询回滚快照并导出版本清单 | `17349a8f` |
 | 24 | [`large-files-filter-limit-01`](specs/large-files-filter-limit.md) | 大文件按类型和陈旧天数筛选后再截断 | `b62b7d5f` |
+| 25 | [`rollback-confirm-targets-01`](specs/rollback-confirm-targets.md) | 批量清理只处理已确认的快照集合 | `d36aa158` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -120,7 +122,6 @@ LEDGER_STATE_END -->
 | ports-release-scope-01 | 统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。 | 高 |
 | doctor-score-floor-01 | 体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。 | 中 |
 | updates-export-preserve-01 | 将应用 CSV、启动项与运行报告的固定秒级文件名迁入并发防覆盖写入。 | 高 |
-| rollback-inventory-guard-01 | 回滚清理确认需核对快照身份，避免确认期间扫描已结束、目标集合却发生变化。 | 高 |
 | linked-file-savings-01 | 大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。 | 中 |
 | apfs-clock-guard-01 | 快照时间晚于本机时钟时显示明确的双语日期异常标签，并为 799 行的 CLI 模块分离测试。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
@@ -150,6 +151,7 @@ LEDGER_STATE_END -->
 | startup-unicode-title-01 | `--nav startup` | static_only_mode |
 | discover-cask-dedupe-01 | `--nav discover` | static_only_mode |
 | rollback-metadata-binding-01 | `--nav history` | static_only_mode |
+| rollback-confirm-targets-01 | `--nav history` | static_only_mode |
 
 ## 轮次验收日志
 
