@@ -1,4 +1,5 @@
 pub mod audit;
+mod identity;
 pub mod logs;
 
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ use crate::i18n::{current_locale, pick_for};
 use crate::i18n_core;
 use crate::models::{StartupItem, StartupScope};
 use crate::trash::remove_item;
+use identity::checked_plist;
 
 /// 校验 launchd label 合法性（防止注入或以 `-` 开头被误当成命令参数）。
 pub fn is_valid_launchd_label(label: &str) -> bool {
@@ -52,15 +54,6 @@ fn ensure_root_owned_daemons_dir() -> Result<(), String> {
         .into());
     }
     Ok(())
-}
-
-fn read_plist_real_label(path: &Path) -> Option<String> {
-    let dict = crate::plist_safe::read_plist_dict_safe(path)?;
-    dict.get("Label")?
-        .as_string()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
 }
 
 /// 强白名单校验：仅允许操作 `~/Library/LaunchAgents/` 或 `/Library/LaunchDaemons/` 下的常规 `.plist` 文件，
@@ -415,52 +408,11 @@ pub fn binary_is_missing(program: &str) -> bool {
 
 /// 移除自启动配置文件（先尝试 `launchctl unload`，再移入废纸篓或永久删除）。
 pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Result<(), String> {
-    let loc = current_locale();
-    if label.to_lowercase().starts_with("com.apple.") {
-        return Err(pick_for(
-            loc,
-            "系统核心服务受白名单保护，禁止移除",
-            "Core system services are protected and cannot be removed",
-        )
-        .into());
-    }
     let path = expand_home(path_str);
-    if !is_allowed_startup_plist(&path) {
-        return Err(i18n_core::fmt1(
-            loc,
-            "不允许操作非白名单自启动路径：",
-            "Startup path is not in the allowlist: ",
-            path.display(),
-        ));
-    }
-    ensure_regular_startup_plist(&path)?;
-    let Some(effective_label) = read_plist_real_label(&path) else {
-        return Err(pick_for(
-            loc,
-            "无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）",
-            "Cannot parse real Label from plist; operation rejected (fail-closed)",
-        )
-        .into());
-    };
-    if effective_label.to_lowercase().starts_with("com.apple.") {
-        return Err(pick_for(
-            loc,
-            "目标 plist 属于 Apple 系统核心服务，禁止移除",
-            "Target plist belongs to an Apple system service and cannot be removed",
-        )
-        .into());
-    }
-    if path.to_string_lossy().starts_with("/Library/") {
-        if !is_valid_launchd_label(&effective_label) {
-            return Err(pick_for(
-                loc,
-                "非法的 LaunchDaemon Label，拒绝提权操作",
-                "Invalid LaunchDaemon label; privileged operation rejected",
-            )
-            .into());
-        }
+    checked_plist(&path, label)?;
+    if path.starts_with("/Library") {
         ensure_root_owned_daemons_dir()?;
-        crate::admin_session::session_remove_system_daemons(&[(path, effective_label)])?;
+        crate::admin_session::session_remove_system_daemons(&[(path, label.to_owned())])?;
         return Ok(());
     }
 
@@ -468,6 +420,8 @@ pub fn remove_startup_item(path_str: &str, label: &str, use_trash: bool) -> Resu
         .args(["unload", "-w"])
         .arg(&path)
         .output();
+    // 等待 launchctl 期间配置可能已经被其他服务替换。
+    checked_plist(&path, label)?;
     remove_item(&path.to_string_lossy(), use_trash)
 }
 
@@ -480,7 +434,7 @@ pub fn remove_startup_items_batch(
     use_trash: bool,
 ) -> Result<(usize, Vec<String>), String> {
     let loc = current_locale();
-    let mut user_targets: Vec<PathBuf> = Vec::new();
+    let mut user_targets = Vec::new();
     let mut sys_targets: Vec<(PathBuf, String)> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
@@ -495,64 +449,24 @@ pub fn remove_startup_items_batch(
             continue;
         }
         let path = expand_home(path_str);
-        if !is_allowed_startup_plist(&path) {
-            errors.push(i18n_core::batch_skip_line(
-                path_str,
-                "非白名单路径，已跳过",
-                "path not in allowlist, skipped",
-                loc,
-            ));
+        if let Err(err) = checked_plist(&path, label) {
+            errors.push(format!("{label}: {err}"));
             continue;
         }
-        if let Err(e) = ensure_regular_startup_plist(&path) {
-            errors.push(format!("{}: {}", label, e));
-            continue;
-        }
-        let Some(effective_label) = read_plist_real_label(&path) else {
-            errors.push(i18n_core::batch_skip_line(
-                label,
-                "无法解析真实 Label，已拒绝",
-                "unable to parse real Label, rejected",
-                loc,
-            ));
-            continue;
-        };
-        if effective_label.to_lowercase().starts_with("com.apple.") {
-            errors.push(i18n_core::batch_skip_line(
-                &effective_label,
-                "Apple 系统服务，已跳过",
-                "Apple system service, skipped",
-                loc,
-            ));
-            continue;
-        }
-        if path.to_string_lossy().starts_with("/Library/") {
-            if !is_valid_launchd_label(&effective_label) {
-                errors.push(i18n_core::batch_skip_line(
-                    &effective_label,
-                    "非法 Label，已跳过",
-                    "invalid Label, skipped",
-                    loc,
-                ));
-                continue;
-            }
-            sys_targets.push((path, effective_label));
+        if path.starts_with("/Library") {
+            sys_targets.push((path, label.clone()));
         } else {
-            user_targets.push(path);
+            user_targets.push((path_str, label));
         }
     }
 
     let mut removed = 0usize;
 
     // 1. 先免密处理所有用户级 LaunchAgent
-    for path in user_targets {
-        let _ = Command::new("/bin/launchctl")
-            .args(["unload", "-w"])
-            .arg(&path)
-            .output();
-        match remove_item(&path.to_string_lossy(), use_trash) {
+    for (path_str, label) in user_targets {
+        match remove_startup_item(path_str, label, use_trash) {
             Ok(()) => removed += 1,
-            Err(e) => errors.push(format!("{}: {}", path.display(), e)),
+            Err(err) => errors.push(format!("{label}: {err}")),
         }
     }
 
@@ -568,71 +482,46 @@ pub fn remove_startup_items_batch(
 /// 真实启用/禁用用户级 LaunchAgent（通过 `launchctl` + plist `Disabled` 字段）。
 pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<(), String> {
     let loc = current_locale();
-    if label.to_lowercase().starts_with("com.apple.") {
-        return Err(pick_for(
-            loc,
-            "系统核心服务受白名单保护，禁止操作",
-            "Core system services are protected and cannot be modified",
-        )
-        .into());
-    }
     let path = expand_home(path_str);
-    if !is_allowed_startup_plist(&path) {
-        return Err(i18n_core::fmt1(
-            loc,
-            "不允许操作非白名单自启动路径：",
-            "Startup path is not in the allowlist: ",
-            path.display(),
-        ));
-    }
-    ensure_regular_startup_plist(&path)?;
-    let Some(effective_label) = read_plist_real_label(&path) else {
-        return Err(pick_for(
-            loc,
-            "无法解析 plist 中的真实 Label，已拒绝操作（fail-closed）",
-            "Cannot parse real Label from plist; operation rejected (fail-closed)",
-        )
-        .into());
-    };
-    if effective_label.to_lowercase().starts_with("com.apple.") {
-        return Err(pick_for(
-            loc,
-            "目标 plist 属于 Apple 系统核心服务，禁止操作",
-            "Target plist belongs to an Apple system service and cannot be modified",
-        )
-        .into());
-    }
-    if path.to_string_lossy().starts_with("/Library/") {
-        if !is_valid_launchd_label(&effective_label) {
-            return Err(pick_for(
-                loc,
-                "非法的 LaunchDaemon Label，拒绝提权操作",
-                "Invalid LaunchDaemon label; privileged operation rejected",
-            )
-            .into());
-        }
+    let original = checked_plist(&path, label)?;
+    if path.starts_with("/Library") {
         ensure_root_owned_daemons_dir()?;
-        return crate::admin_session::session_toggle_system_daemon(&path, &effective_label, enable);
+        return crate::admin_session::session_toggle_system_daemon(&path, label, enable);
     }
 
-    // 更新 plist 的 Disabled 字段
-    let mut val = crate::plist_safe::read_plist_value_safe(&path)?;
-    if let Some(dict) = val.as_dictionary_mut() {
-        dict.insert("Disabled".to_string(), Value::Boolean(!enable));
-        if enable {
-            dict.insert("RunAtLoad".to_string(), Value::Boolean(true));
-        }
+    let mut dict = original.clone();
+    dict.insert("Disabled".to_string(), Value::Boolean(!enable));
+    if enable {
+        dict.insert("RunAtLoad".to_string(), Value::Boolean(true));
     }
     let mut xml_buf = Vec::new();
-    val.to_writer_xml(&mut xml_buf).map_err(|e| {
-        i18n_core::fmt1(loc, "序列化 plist 失败: ", "Failed to serialize plist: ", e)
-    })?;
+    Value::Dictionary(dict)
+        .to_writer_xml(&mut xml_buf)
+        .map_err(|e| {
+            i18n_core::fmt1(loc, "序列化 plist 失败: ", "Failed to serialize plist: ", e)
+        })?;
+    if xml_buf.len() as u64 > crate::plist_safe::MAX_PLIST_BYTES {
+        return Err(pick_for(
+            loc,
+            "更新后的启动配置过大，已保留原文件",
+            "The updated configuration is too large. The original file was kept.",
+        )
+        .into());
+    }
+    if checked_plist(&path, label)? != original {
+        return Err(pick_for(
+            loc,
+            "启动配置已变，请刷新后重试",
+            "Startup configuration changed. Refresh and try again.",
+        )
+        .into());
+    }
     crate::fs_utils::write_file_atomic_nofollow(&path, &xml_buf, 0o644)
         .map_err(|e| i18n_core::fmt1(loc, "写入 plist 失败: ", "Failed to write plist: ", e))?;
 
     // 同步更新 gui/<uid> 覆盖表（现代 macOS 优先参考 launchctl print-disabled 覆盖表）
     if let Some(uid) = current_uid_string() {
-        let domain_target = format!("gui/{}/{}", uid, effective_label);
+        let domain_target = format!("gui/{uid}/{label}");
         let sub = if enable { "enable" } else { "disable" };
         let _ = Command::new("/bin/launchctl")
             .args([sub, &domain_target])
@@ -640,6 +529,7 @@ pub fn toggle_startup_item(path_str: &str, label: &str, enable: bool) -> Result<
     }
 
     // 调用 launchctl load / unload 立即生效
+    checked_plist(&path, label)?;
     let action = if enable { "load" } else { "unload" };
     let out = Command::new("/bin/launchctl")
         .args([action, "-w"])
