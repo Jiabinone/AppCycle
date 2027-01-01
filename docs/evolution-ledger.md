@@ -39,7 +39,8 @@
     {"id":"forecast-volume-validity-01","title":"满盘预测区分容量缺失与真实零余量","commit":"902e31ce","review":"static-8-point-review"},
     {"id":"cli-process-search-01","title":"终端按名称、PID 和路径查询进程","commit":"936623fd","review":"static-8-point-review"},
     {"id":"purge-scan-scope-01","title":"项目清理只展示当前目录和闲置阈值的扫描结果","commit":"3f805cf3","review":"static-8-point-review"},
-    {"id":"sleep-blocker-names-01","title":"保留带括号的休眠阻止进程","commit":"00eccebf","review":"static-8-point-review"}
+    {"id":"sleep-blocker-names-01","title":"保留带括号的休眠阻止进程","commit":"00eccebf","review":"static-8-point-review"},
+    {"id":"large-duplicates-scope-01","title":"重复文件勾选和释放量遵守当前筛选","commit":"4cbfb8e8","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -50,7 +51,8 @@
     {"id":"startup-selection-identity-01","nav":"--nav startup","reason":"awaiting_batch"},
     {"id":"forecast-volume-validity-01","nav":"--nav history","reason":"awaiting_batch"},
     {"id":"purge-scan-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"sleep-blocker-names-01","nav":"--nav runtime","reason":"awaiting_batch"}
+    {"id":"sleep-blocker-names-01","nav":"--nav runtime","reason":"awaiting_batch"},
+    {"id":"large-duplicates-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -79,7 +81,7 @@
     {"round":10,"items":["startup-selection-identity-01","forecast-volume-validity-01","cli-process-search-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 2,
-  "pending_round_items": ["purge-scan-scope-01","sleep-blocker-names-01"]
+  "pending_round_items": ["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"]
 }
 LEDGER_STATE_END -->
 
@@ -87,7 +89,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 10 | 32 | purge-scan-scope-01、sleep-blocker-names-01 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 10 | 33 | purge-scan-scope-01、sleep-blocker-names-01、large-duplicates-scope-01 | 2 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -127,6 +129,7 @@ LEDGER_STATE_END -->
 | 30 | [`cli-process-search-01`](specs/cli-process-search.md) | 终端按名称、PID 和路径查询进程 | `936623fd` |
 | 31 | [`purge-scan-scope-01`](specs/purge-scan-scope.md) | 项目清理只展示当前目录和闲置阈值的扫描结果 | `3f805cf3` |
 | 32 | [`sleep-blocker-names-01`](specs/sleep-blocker-names.md) | 保留带括号的休眠阻止进程 | `00eccebf` |
+| 33 | [`large-duplicates-scope-01`](specs/large-duplicates-scope.md) | 重复文件勾选和释放量遵守当前筛选 | `4cbfb8e8` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -158,6 +161,7 @@ LEDGER_STATE_END -->
 | forecast-volume-validity-01 | `--nav history` | awaiting_batch |
 | purge-scan-scope-01 | `--nav cleanup` | awaiting_batch |
 | sleep-blocker-names-01 | `--nav runtime` | awaiting_batch |
+| large-duplicates-scope-01 | `--nav cleanup` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
