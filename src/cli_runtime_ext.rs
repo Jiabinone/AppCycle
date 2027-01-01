@@ -527,7 +527,8 @@ pub(crate) fn format_sleep_blockers_text(
         };
         let mut reason = sanitize_terminal_text(&item.reason);
         if let Some(cpid) = item.created_for_pid {
-            let _ = write!(reason, " [Created for PID: {cpid}]");
+            let label = pick_for(loc, "代持 PID ", "Created for PID: ");
+            let _ = write!(reason, " [{label}{cpid}]");
         }
         if let Some(ref det) = item.details {
             let _ = write!(reason, " — {}", sanitize_terminal_text(det));
@@ -774,6 +775,7 @@ mod tests {
         assert!(
             zh.contains("8888")
                 && zh.contains("caffeinate")
+                && zh.contains("代持 PID 777")
                 && zh.contains("可治理")
                 && zh.contains("显示 1/2 条")
         );

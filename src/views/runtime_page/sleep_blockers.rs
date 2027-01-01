@@ -75,7 +75,7 @@ fn format_item_meta(item: &SleepBlockerItem, loc: Locale) -> Option<String> {
         });
     }
     if let Some(ref det) = item.details {
-        parts.push(format!("Details: {}", det));
+        parts.push(format!("{}{det}", pick_for(loc, "详情：", "Details: ")));
     }
     if parts.is_empty() {
         None
@@ -98,18 +98,23 @@ fn category_badge_colors(cat: SleepBlockerCategory, p: Palette) -> (gpui::Rgba, 
 fn format_blocker_banner_text(snap: &SleepBlockersSnapshot, loc: Locale) -> String {
     match loc {
         Locale::ZhHans => format!(
-            "检测到活跃休眠拦截：系统休眠 {} · 空闲休眠 {} · 阻止亮屏 {}（共 {} 条断言）",
+            "检测到活跃休眠拦截：系统休眠 {} · 空闲休眠 {} · 阻止息屏 {}（共 {} 条断言）",
             snap.prevent_system_sleep_count,
             snap.prevent_user_idle_system_sleep_count,
             snap.prevent_user_idle_display_sleep_count,
             snap.items.len()
         ),
         Locale::En => format!(
-            "Active sleep blockers: SystemSleep {} · IdleSystem {} · DisplaySleep {} ({} assertions)",
+            "Active sleep blockers: SystemSleep {} · IdleSystem {} · DisplaySleep {} ({} {})",
             snap.prevent_system_sleep_count,
             snap.prevent_user_idle_system_sleep_count,
             snap.prevent_user_idle_display_sleep_count,
-            snap.items.len()
+            snap.items.len(),
+            if snap.items.len() == 1 {
+                "assertion"
+            } else {
+                "assertions"
+            }
         ),
     }
 }
@@ -729,10 +734,11 @@ mod tests {
         };
         let meta_zh = format_item_meta(&item, Locale::ZhHans).unwrap();
         assert!(meta_zh.contains("代持 PID 87528"));
-        assert!(meta_zh.contains("Details: caffeinate asserting"));
+        assert!(meta_zh.contains("详情：caffeinate asserting"));
 
         let meta_en = format_item_meta(&item, Locale::En).unwrap();
         assert!(meta_en.contains("Created for PID: 87528"));
+        assert!(meta_en.contains("Details: caffeinate asserting"));
 
         let snap = SleepBlockersSnapshot {
             system_sleep_blocked: true,
@@ -744,6 +750,7 @@ mod tests {
         };
         let banner_en = format_blocker_banner_text(&snap, Locale::En);
         assert!(banner_en.contains("SystemSleep 1"));
-        assert!(banner_en.contains("1 assertions"));
+        assert!(banner_en.contains("1 assertion)"));
+        assert!(format_blocker_banner_text(&snap, Locale::ZhHans).contains("阻止息屏"));
     }
 }

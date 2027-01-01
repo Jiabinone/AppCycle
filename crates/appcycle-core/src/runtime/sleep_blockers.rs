@@ -98,7 +98,7 @@ impl SleepBlockerFilter {
         match self {
             Self::All => pick_for(loc, "全部", "All"),
             Self::SystemSleep => pick_for(loc, "阻止系统休眠", "System Sleep"),
-            Self::DisplaySleep => pick_for(loc, "阻止亮屏", "Display Sleep"),
+            Self::DisplaySleep => SleepBlockerCategory::DisplaySleep.label_for(loc),
             Self::Actionable => pick_for(loc, "可治理", "Actionable"),
         }
     }
@@ -441,7 +441,7 @@ pub fn format_sleep_blockers_markdown(snap: &SleepBlockersSnapshot, loc: Locale)
         snap.prevent_system_sleep_count,
         pick_for(loc, "阻止空闲休眠", "PreventUserIdleSystemSleep"),
         snap.prevent_user_idle_system_sleep_count,
-        pick_for(loc, "阻止亮屏", "PreventUserIdleDisplaySleep"),
+        pick_for(loc, "阻止息屏", "PreventUserIdleDisplaySleep"),
         snap.prevent_user_idle_display_sleep_count,
     );
     let _ = writeln!(
@@ -490,7 +490,7 @@ pub fn format_sleep_blockers_markdown(snap: &SleepBlockersSnapshot, loc: Locale)
     for item in &snap.items {
         let mut reason_buf = item.reason.clone();
         if let Some(cpid) = item.created_for_pid {
-            let tag = format!(" [Created for PID: {}]", cpid);
+            let tag = format!(" [{}{cpid}]", pick_for(loc, "代持 PID ", "Created for PID: "));
             reason_buf.push_str(&tag);
         }
         if let Some(ref det) = item.details {
@@ -723,6 +723,11 @@ Kernel Assertions: none
         snap.items[0].reason = "bad | pipe\nline2".to_string();
         let md_zh = format_sleep_blockers_markdown(&snap, Locale::ZhHans);
         assert!(md_zh.contains("休眠拦截"));
+        assert!(md_zh.contains("阻止息屏") && md_zh.contains("代持 PID 87528"));
+        assert_eq!(
+            SleepBlockerFilter::DisplaySleep.label_for(Locale::ZhHans),
+            "阻止息屏"
+        );
         assert!(md_zh.contains("| PID |"));
         assert!(md_zh.contains(r"bad \| pipe line2"));
 

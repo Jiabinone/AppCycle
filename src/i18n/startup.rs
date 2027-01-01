@@ -483,9 +483,7 @@ pub fn batch_bar_summary(
         Locale::ZhHans if sel_count > 0 => {
             format!("已选 {sel_count} 项用户级 Agent（免密码直接移除）")
         }
-        Locale::ZhHans => {
-            format!("检测到 {missing_count} 项失效自启动配置，可多选后一次授权批量移除")
-        }
+        Locale::ZhHans => format!("可移除 {missing_count} 项失效配置"),
         Locale::En if sel_count > 0 && sys_count > 0 && admin_unlocked => format!(
             "{sel_count} selected ({sys_count} system {} · active 5-min session, no password needed)",
             plural_en(sys_count, "daemon", "daemons")
@@ -499,7 +497,7 @@ pub fn batch_bar_summary(
             plural_en(sel_count, "agent", "agents")
         ),
         Locale::En => format!(
-            "{missing_count} broken startup {} detected — select to batch remove",
+            "{missing_count} broken startup {} can be removed",
             plural_en(missing_count, "item", "items")
         ),
     }
@@ -507,7 +505,7 @@ pub fn batch_bar_summary(
 
 pub fn batch_btn_select_missing(loc: Locale, count: usize) -> String {
     match loc {
-        Locale::ZhHans => format!("选中全部失效项 ({count})"),
+        Locale::ZhHans => format!("勾选失效 ({count})"),
         Locale::En => format!("Select Broken ({count})"),
     }
 }
@@ -783,5 +781,17 @@ pub fn confirm_modal_copy(
             pick_for(loc, "指纹/密码确认并重置 BTM", "Authenticate & Reset BTM"),
             true,
         ),
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    #[test]
+    fn missing_summary_counts_removable_items_only() {
+        let summary = |loc| batch_bar_summary(loc, 0, 0, 1, false);
+        assert_eq!(summary(Locale::ZhHans), "可移除 1 项失效配置");
+        assert!(summary(Locale::En).contains("item can be removed"));
     }
 }
