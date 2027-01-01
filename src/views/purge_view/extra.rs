@@ -102,6 +102,9 @@ fn extra_action_btn(
 
 impl AppCycleView {
     pub(super) fn select_stale_purge_action(&mut self, cx: &mut Context<Self>) {
+        if self.current_purge_roots(cx).is_none() {
+            return;
+        }
         let loc = current_locale();
         let (matched_count, matched_bytes) = select_stale_purge_artifacts(
             &mut self.roadmap.purge.items,
@@ -135,7 +138,9 @@ impl AppCycleView {
 
     pub(super) fn copy_purge_report_action(&mut self, cx: &mut Context<Self>) {
         let loc = current_locale();
-        let roots = self.effective_purge_roots();
+        let Some(roots) = self.current_purge_roots(cx) else {
+            return;
+        };
         let visible =
             filter_purge_artifacts(&self.roadmap.purge.items, self.roadmap.purge.kind_filter);
         let md = format_purge_markdown(&visible, &roots, loc);
@@ -159,7 +164,9 @@ impl AppCycleView {
     }
 
     pub(super) fn export_purge_json_action(&mut self, cx: &mut Context<Self>) {
-        let roots = self.effective_purge_roots();
+        let Some(roots) = self.current_purge_roots(cx) else {
+            return;
+        };
         let visible =
             filter_purge_artifacts(&self.roadmap.purge.items, self.roadmap.purge.kind_filter);
         cx.spawn(async move |this, cx| {

@@ -1,11 +1,12 @@
 #[path = "purge_view/extra.rs"]
 mod extra;
+#[path = "purge_view/scan.rs"]
+mod scan;
 
 use appcycle_core::fs_utils::shorten_home;
 use appcycle_core::project_purge::{
     PurgeArtifact, PurgeArtifactKind, clean_purge_artifacts, default_purge_roots,
-    filter_purge_artifacts, group_purge_artifacts, pick_directory_path, scan_project_artifacts,
-    summarize_purge_by_kind,
+    filter_purge_artifacts, group_purge_artifacts, pick_directory_path, summarize_purge_by_kind,
 };
 use appcycle_core::trash::reveal_in_finder;
 use appcycle_core::{HistoryKind, format_size};
@@ -171,31 +172,6 @@ impl AppCycleView {
         }
     }
 
-    pub(crate) fn trigger_purge_scan(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.purge.loading {
-            return;
-        }
-        let roots = self.effective_purge_roots();
-        let days = self.roadmap.purge.min_inactive_days;
-        self.roadmap.purge.loading = true;
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            let items = cx
-                .background_executor()
-                .spawn(async move { scan_project_artifacts(&roots, days) })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                reconcile_purge_kind_filter(&mut view.roadmap.purge.kind_filter, &items);
-                view.roadmap.purge.items = items;
-                view.roadmap.purge.loading = false;
-                view.roadmap.purge.scanned_once = true;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub(crate) fn add_purge_root_action(&mut self, cx: &mut Context<Self>) {
         let prompt = i18n::purge_pick_dir_prompt(current_locale());
         cx.spawn(async move |this, cx| {
@@ -223,9 +199,9 @@ impl AppCycleView {
     }
 
     pub(crate) fn execute_purge_clean(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.purge.cleaning {
+        let Some(roots) = self.current_purge_roots(cx) else {
             return;
-        }
+        };
         let targets: Vec<_> = self
             .roadmap
             .purge
@@ -238,7 +214,6 @@ impl AppCycleView {
             self.set_toast(i18n::purge_toast_select_first(current_locale()), cx);
             return;
         }
-        let roots = self.effective_purge_roots();
         let use_trash = self.settings.use_trash;
         self.roadmap.purge.cleaning = true;
         cx.notify();
@@ -288,19 +263,29 @@ impl AppCycleView {
         let p = self.p();
         let st = &self.roadmap.purge;
         let roots = self.effective_purge_roots();
-        let filtered_items = filter_purge_artifacts(&st.items, st.kind_filter);
+        let ready = st.ready_for(&roots);
+        if st.scanned_once && !st.loading && !st.cleaning && !ready {
+            self.refresh_changed_purge_scope(cx);
+        }
+        let items = if ready { st.items.as_slice() } else { &[] };
+        let filtered_items = filter_purge_artifacts(items, st.kind_filter);
         let mut groups = group_purge_artifacts(&filtered_items);
         extra::apply_purge_sort(&mut groups);
-        let kind_summaries = summarize_purge_by_kind(&st.items);
-        let selected_count = st.items.iter().filter(|i| i.selected).count();
-        let selected_bytes: u64 = st
-            .items
+        let kind_summaries = summarize_purge_by_kind(items);
+        let selected_count = items.iter().filter(|i| i.selected).count();
+        let selected_bytes = items
             .iter()
             .filter(|i| i.selected)
-            .map(|i| i.size_bytes)
-            .sum();
-        let total_bytes: u64 = st.items.iter().map(|i| i.size_bytes).sum();
-        let extra_toolbar = self.render_purge_extra_toolbar(cx);
+            .fold(0u64, |sum, item| sum.saturating_add(item.size_bytes));
+        let total_bytes = items
+            .iter()
+            .fold(0u64, |sum, item| sum.saturating_add(item.size_bytes));
+        let title = if ready {
+            i18n::purge_header_title(loc, items.len(), &format_size(total_bytes))
+        } else {
+            i18n::subtab_purge(loc).to_string()
+        };
+        let extra_toolbar = ready.then(|| self.render_purge_extra_toolbar(cx));
 
         let day_pill = |days: u32, label: &'static str| {
             pill_shell(
@@ -328,6 +313,9 @@ impl AppCycleView {
                 .text_size(px(11.0))
                 .text_color(p.text)
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.current_purge_roots(cx).is_none() {
+                        return;
+                    }
                     set_visible_purge_selected(
                         &mut this.roadmap.purge.items,
                         this.roadmap.purge.kind_filter,
@@ -356,11 +344,7 @@ impl AppCycleView {
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(i18n::purge_header_title(
-                                        loc,
-                                        st.items.len(),
-                                        &format_size(total_bytes),
-                                    )),
+                                    .child(title),
                             )
                             .child(
                                 div()
@@ -413,7 +397,10 @@ impl AppCycleView {
                                         rgb(0xffffff)
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        if selected_count == 0 || this.roadmap.purge.cleaning {
+                                        if this.current_purge_roots(cx).is_none() {
+                                            return;
+                                        }
+                                        if selected_count == 0 {
                                             this.set_toast(
                                                 i18n::purge_toast_select_first(current_locale()),
                                                 cx,
@@ -516,10 +503,10 @@ impl AppCycleView {
                             .child(day_pill(30, i18n::purge_day_pill(loc, 30))),
                     ),
             )
-            .child(extra_toolbar);
+            .children(extra_toolbar);
 
-        if !st.items.is_empty() {
-            let all_label = format!("{} ({})", pick_for(loc, "全部", "All"), st.items.len());
+        if !items.is_empty() {
+            let all_label = format!("{} ({})", pick_for(loc, "全部", "All"), items.len());
             control_card = control_card.child(
                 div()
                     .flex()
@@ -590,10 +577,12 @@ impl AppCycleView {
                     .flex_col()
                     .gap(px(10.0))
                     .children(if st.loading || groups.is_empty() {
-                        let msg = if st.loading {
+                        let msg = if st.cleaning {
+                            pick_for(loc, "正在清理项目产物…", "Cleaning build artifacts…")
+                        } else if st.loading || (st.scanned_once && !ready) {
                             i18n::purge_loading(loc)
                         } else {
-                            i18n::purge_empty(loc, st.scanned_once)
+                            i18n::purge_empty(loc, ready)
                         };
                         vec![
                             card(p)
@@ -649,6 +638,7 @@ impl AppCycleView {
                                     .children(grp.items.into_iter().map(|item| {
                                         let id = item.id;
                                         let path_rev = item.artifact_path.clone();
+                                        let path_select = item.artifact_path.clone();
                                         div()
                                             .id(("purge-item", id))
                                             .cursor_pointer()
@@ -660,12 +650,15 @@ impl AppCycleView {
                                             .items_center()
                                             .justify_between()
                                             .on_click(cx.listener(move |this, _, _, cx| {
+                                                if this.current_purge_roots(cx).is_none() {
+                                                    return;
+                                                }
                                                 if let Some(slot) = this
                                                     .roadmap
                                                     .purge
                                                     .items
                                                     .iter_mut()
-                                                    .find(|x| x.id == id)
+                                                    .find(|x| x.artifact_path == path_select)
                                                 {
                                                     slot.selected = !slot.selected;
                                                     cx.notify();

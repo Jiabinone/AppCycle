@@ -158,12 +158,19 @@ pub(crate) struct BrewHubUiState {
 }
 
 #[derive(Clone, Debug, Default)]
+pub(crate) struct PurgeScanScope {
+    pub(crate) roots: Vec<String>,
+    pub(crate) days: u32,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct PurgeUiState {
     pub(crate) loading: bool,
     pub(crate) cleaning: bool,
     pub(crate) min_inactive_days: u32,
     pub(crate) kind_filter: Option<PurgeArtifactKind>,
     pub(crate) items: Vec<PurgeArtifact>,
+    pub(crate) completed_scope: PurgeScanScope,
     pub(crate) scanned_once: bool,
 }
 
@@ -465,6 +472,11 @@ impl PendingRoadmapConfirm {
                 pending,
                 Some(Self::StartupBatchRemove(current))
                     if Arc::ptr_eq(&plan.targets, &current.targets)
+            ),
+            Self::PurgeClean { count, total_bytes } => matches!(
+                pending,
+                Some(Self::PurgeClean { count: n, total_bytes: size })
+                    if count == n && total_bytes == size
             ),
             _ => true,
         }
