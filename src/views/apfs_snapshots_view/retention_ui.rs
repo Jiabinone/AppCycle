@@ -116,6 +116,10 @@ pub(super) fn clear_confirmation() {
     with_retention_state(RetentionUiState::clear);
 }
 
+pub(super) fn reviewing_dates() -> bool {
+    with_retention_state(|state| state.pending.is_some())
+}
+
 fn stale_notice(loc: Locale) -> &'static str {
     pick_for(
         loc,
@@ -301,10 +305,10 @@ impl AppCycleView {
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
-                            .child(pick_for(loc, "智能保留裁剪", "Smart Retention Prune")),
+                            .child(pick_for(loc, "快照保留策略", "Snapshot Retention")),
                     )
                     .child(badge(
-                        pick_for(loc, "始终保底最新 1 份", "Always keeps latest 1"),
+                        pick_for(loc, "保留最新一份", "Newest snapshot protected"),
                         p.success_soft,
                         p.success,
                     )),
@@ -403,13 +407,21 @@ impl AppCycleView {
 
         let confirm_bar = pending.map(|request| {
             let cancel = request.clone();
-            let dates = request
-                .plan
-                .delete_tokens
-                .iter()
-                .filter_map(|token| format_snapshot_date(token))
-                .collect::<Vec<_>>()
-                .join("    ·    ");
+            let dates = div().flex().flex_wrap().gap(px(6.0)).children(
+                request.plan.delete_tokens.iter().filter_map(|token| {
+                    let date = format_snapshot_date(token)?;
+                    Some(
+                        div()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .rounded(px(5.0))
+                            .bg(p.surface)
+                            .child(date),
+                    )
+                }),
+            );
             let cancel_btn = retention_btn(
                 "btn-apfs-retention-cancel",
                 pick_for(loc, "取消", "Cancel").to_string(),
@@ -463,7 +475,7 @@ impl AppCycleView {
                         .child(
                             div()
                                 .id("apfs-confirm-dates")
-                                .max_h(px(54.0))
+                                .max_h(px(100.0))
                                 .overflow_y_scroll()
                                 .text_size(px(11.0))
                                 .text_color(p.text)

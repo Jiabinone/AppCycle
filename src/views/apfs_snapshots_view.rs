@@ -203,7 +203,8 @@ impl AppCycleView {
             retention_ui::clear_confirmation();
             None
         };
-        let list_card = (st.loading || listed.is_some())
+        // 确认阶段将剩余空间留给具体日期，避免把下方列表压到只剩标题。
+        let list_card = (!retention_ui::reviewing_dates() && (st.loading || listed.is_some()))
             .then(|| self.render_apfs_list_card(p, loc, st.loading, st.busy, snapshots, cx));
 
         div()
