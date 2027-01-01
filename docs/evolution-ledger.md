@@ -56,7 +56,8 @@
     {"id":"brew-running-source-01","title":"运行中应用不再隐藏同名 Formula 更新","commit":"b5980683","review":"static-8-point-review"},
     {"id":"migration-package-total-01","title":"换机档案拒绝溢出的工具链包数","commit":"9d03e2a8","review":"static-8-point-review"},
     {"id":"purge-fixed-targets-01","title":"项目清理确认锁定路径和移除方式","commit":"4210cee6","review":"static-8-point-review"},
-    {"id":"migration-import-session-01","title":"换机导入按窗口隔离档案和待安装清单","commit":"1e0d6f06","review":"static-8-point-review","is_cleanup":true}
+    {"id":"migration-import-session-01","title":"换机导入按窗口隔离档案和待安装清单","commit":"1e0d6f06","review":"static-8-point-review","is_cleanup":true},
+    {"id":"brew-progress-order-01","title":"升级进度不被迟到的下载日志打断","commit":"0bc3ff1a","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -65,7 +66,9 @@
     {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]},
     {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]}
   ],
-  "ui_qa_deferred": [],
+  "ui_qa_deferred": [
+    {"id":"brew-progress-order-01","nav":"--nav updates","reason":"awaiting_batch"}
+  ],
   "closing_cleanup_queue": [
     {"id":"doctor-score-floor-01","task":"体检终端在磁盘总量不可用时区分未知与真实 0.0% 可用空间。","priority":"中"},
     {"id":"linked-file-savings-01","task":"大文件采样与字节比对打开文件时拒绝替换后的链接、特殊文件，复核身份与长度。","priority":"中"},
@@ -73,8 +76,8 @@
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"ports-batch-identity-01","task":"进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。","priority":"高"},
     {"id":"default-import-session-01","task":"设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。","priority":"中"},
-    {"id":"brew-running-source-01","task":"Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。","priority":"高"},
-    {"id":"purge-fixed-targets-01","task":"大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。","priority":"高"}
+    {"id":"purge-fixed-targets-01","task":"大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。","priority":"高"},
+    {"id":"brew-progress-order-01","task":"接管流程中同样存在安装阶段后收到下载日志导致进度区间无效的问题，需保护接管和完成状态。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -95,7 +98,7 @@
     {"round":16,"items":["brew-running-source-01","migration-package-total-01","purge-fixed-targets-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 4,
-  "pending_round_items": ["migration-import-session-01"]
+  "pending_round_items": ["migration-import-session-01","brew-progress-order-01"]
 }
 LEDGER_STATE_END -->
 
@@ -103,7 +106,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 16 | 49 | migration-import-session-01 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 16 | 50 | migration-import-session-01、brew-progress-order-01 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -160,6 +163,7 @@ LEDGER_STATE_END -->
 | 47 | [`migration-package-total-01`](specs/migration-package-total.md) | 换机档案拒绝溢出的工具链包数 | `9d03e2a8` |
 | 48 | [`purge-fixed-targets-01`](specs/purge-fixed-targets.md) | 项目清理确认锁定路径和移除方式 | `4210cee6` |
 | 49 | [`migration-import-session-01`](specs/migration-import-session.md) | 换机导入按窗口隔离档案和待安装清单 | `1e0d6f06` |
+| 50 | [`brew-progress-order-01`](specs/brew-progress-order.md) | 升级进度不被迟到的下载日志打断 | `0bc3ff1a` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -171,8 +175,8 @@ LEDGER_STATE_END -->
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 | ports-batch-identity-01 | 进程操作在最终复核时对照实时可执行路径，避免同秒复用或更换程序后沿用原确认。 | 高 |
 | default-import-session-01 | 设置配置的导入与导出仍复用自定义源提示，拆出 JSON 选择逻辑并按文件用途传入中英文提示。 | 中 |
-| brew-running-source-01 | Homebrew 升级进入安装阶段后又出现下载百分比时，clamp 下界可能超过上界，需保证乱序进度不触发异常。 | 高 |
 | purge-fixed-targets-01 | 大文件移除也须冻结可见路径、用户目录和移除方式，拒绝换项及关闭后残留的确认回调。 | 高 |
+| brew-progress-order-01 | 接管流程中同样存在安装阶段后收到下载日志导致进度区间无效的问题，需保护接管和完成状态。 | 高 |
 
 ## 已剥离黑名单
 
@@ -183,6 +187,7 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
+| brew-progress-order-01 | `--nav updates` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
