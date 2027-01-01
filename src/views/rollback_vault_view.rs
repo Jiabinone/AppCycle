@@ -40,11 +40,22 @@ fn snap_word(n: usize) -> &'static str {
     if n == 1 { "snapshot" } else { "snapshots" }
 }
 
-pub(crate) fn installed_bundle_ids_from_apps(apps: &[AppEntry]) -> HashSet<String> {
+fn vault_inventory(apps: &[AppEntry], scanning: bool) -> HashSet<String> {
+    if scanning {
+        return HashSet::new();
+    }
     apps.iter()
         .map(|a| a.bundle_id.trim().to_ascii_lowercase())
         .filter(|id| !id.is_empty())
         .collect()
+}
+
+fn inventory_hint(loc: Locale, scanning: bool) -> &'static str {
+    if scanning {
+        pick_for(loc, "正在扫描应用…", "Scanning apps…")
+    } else {
+        pick_for(loc, "请先扫描应用", "Scan apps first")
+    }
 }
 
 pub(crate) fn sync_cached_rollbacks_map(
@@ -248,7 +259,13 @@ impl AppCycleView {
             return;
         }
         let loc = current_locale();
-        let installed = installed_bundle_ids_from_apps(&self.apps);
+        // 确认弹窗打开后可能又开始了扫描，执行前重新判断。
+        let scanning = self.loading || self.scanning;
+        let installed = vault_inventory(&self.apps, scanning);
+        if installed.is_empty() {
+            self.set_toast(inventory_hint(loc, scanning), cx);
+            return;
+        }
         let targets =
             select_prunable_rollbacks(&self.roadmap.rollback_vault.snapshots, &installed, 1);
         if targets.is_empty() {
@@ -394,7 +411,8 @@ impl AppCycleView {
                 .child(self.render_reset_backups_vault_body(cx))
                 .into_any_element();
         }
-        let installed = installed_bundle_ids_from_apps(&self.apps);
+        let scanning = self.loading || self.scanning;
+        let installed = vault_inventory(&self.apps, scanning);
         let summary = summarize_rollback_vault(&st.snapshots, &installed);
         let ordered = sorted_snapshots_desc(&st.snapshots);
         let (can_refresh, can_prune) = (
@@ -413,29 +431,24 @@ impl AppCycleView {
                 }
             ),
         };
-        let prunable_sub = match loc {
-            Locale::ZhHans => format!(
-                "{} 份可清理 · {} 份孤儿快照",
-                summary.prunable_count, summary.orphan_count
-            ),
-            Locale::En => format!(
-                "{} prunable · {} orphan",
-                summary.prunable_count, summary.orphan_count
-            ),
+        let (prunable_value, prunable_sub, color) = if installed.is_empty() {
+            let hint = inventory_hint(loc, scanning);
+            ("—".to_string(), hint.to_string(), p.text_muted)
+        } else {
+            let (count, orphans) = (summary.prunable_count, summary.orphan_count);
+            let sub = match loc {
+                Locale::ZhHans => format!("可清理 {count} · 孤儿快照 {orphans}"),
+                Locale::En => format!("{count} prunable · {orphans} orphan"),
+            };
+            let color = if count > 0 { p.warning } else { p.success };
+            (format_size(summary.prunable_bytes), sub, color)
         };
         let refresh_lbl = if st.loading {
             pick_for(loc, "刷新中…", "Refreshing…")
         } else {
             pick_for(loc, "刷新", "Refresh")
         };
-        let prune_lbl = if summary.prunable_count > 0 {
-            match loc {
-                Locale::ZhHans => format!("清理冗余快照 ({})", summary.prunable_count),
-                Locale::En => format!("Prune Older ({})", summary.prunable_count),
-            }
-        } else {
-            pick_for(loc, "清理冗余快照", "Prune Older").into()
-        };
+        let prune_lbl = pick_for(loc, "批量清理", "Prune").to_string();
         let (p_cnt, p_bytes) = (summary.prunable_count, summary.prunable_bytes);
 
         let stats = hstack(10.0)
@@ -460,13 +473,9 @@ impl AppCycleView {
             ))
             .child(stat_tile(
                 pick_for(loc, "可清理冗余空间", "Prunable Space"),
-                format_size(summary.prunable_bytes),
+                prunable_value,
                 prunable_sub,
-                if summary.prunable_count > 0 {
-                    p.warning
-                } else {
-                    p.success
-                },
+                color,
                 p,
             ));
 
@@ -697,14 +706,27 @@ mod tests {
 
     #[test]
     fn installed_bundle_ids_normalizes_and_skips_empty() {
-        let ids = installed_bundle_ids_from_apps(&[
+        let apps = [
             mk_app(" Com.Example.Alpha "),
             mk_app(""),
             mk_app("   "),
             mk_app("com.example.beta"),
-        ]);
+        ];
+        assert!(vault_inventory(&apps, true).is_empty());
+        let ids = vault_inventory(&apps, false);
         assert_eq!(ids.len(), 2);
         assert!(ids.contains("com.example.alpha") && ids.contains("com.example.beta"));
+    }
+
+    #[test]
+    fn cached_apps_cannot_enable_pruning_during_a_scan() {
+        let apps = [mk_app("com.installed")];
+        let snaps = [mk_snap("old", "com.missing", 10)];
+        let pending = vault_inventory(&apps, true);
+        assert_eq!(summarize_rollback_vault(&snaps, &pending).prunable_count, 0);
+        assert!(select_prunable_rollbacks(&snaps, &pending, 1).is_empty());
+        let ready = vault_inventory(&apps, false);
+        assert_eq!(select_prunable_rollbacks(&snaps, &ready, 1).len(), 1);
     }
 
     #[test]

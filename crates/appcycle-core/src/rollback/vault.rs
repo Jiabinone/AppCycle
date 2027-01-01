@@ -36,12 +36,18 @@ fn build_lower_installed_set(installed_bundle_ids: &HashSet<String>) -> HashSet<
 
 pub fn is_orphan_rollback(snap: &RollbackSnapshot, installed_bundle_ids: &HashSet<String>) -> bool {
     let target = snap.bundle_id.trim();
-    if target.is_empty() {
-        return true;
+    let mut known = false;
+    for id in installed_bundle_ids {
+        let id = id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if id.eq_ignore_ascii_case(target) {
+            return false;
+        }
+        known = true;
     }
-    !installed_bundle_ids
-        .iter()
-        .any(|id| id.trim().eq_ignore_ascii_case(target))
+    known
 }
 
 pub fn select_prunable_rollbacks(
@@ -50,6 +56,10 @@ pub fn select_prunable_rollbacks(
     keep_latest_per_app: usize,
 ) -> Vec<RollbackSnapshot> {
     let lower_installed = build_lower_installed_set(installed_bundle_ids);
+    // 空清单可能源于扫描尚未完成，不能据此推断所有应用都已卸载。
+    if lower_installed.is_empty() {
+        return Vec::new();
+    }
     let mut grouped: HashMap<String, Vec<RollbackSnapshot>> = HashMap::new();
     for snap in snapshots {
         grouped
@@ -65,7 +75,7 @@ pub fn select_prunable_rollbacks(
                 .cmp(&Reverse(b.created_ts))
                 .then_with(|| b.id.cmp(&a.id))
         });
-        let is_orphan = bid_lower.is_empty() || !lower_installed.contains(&bid_lower);
+        let is_orphan = !lower_installed.contains(&bid_lower);
         if is_orphan {
             prunable.extend(list);
         } else if keep_latest_per_app < list.len() {
@@ -99,7 +109,7 @@ pub fn summarize_rollback_vault(
         .iter()
         .filter(|s| {
             let key = normalized_bundle_id(&s.bundle_id);
-            key.is_empty() || !lower_installed.contains(&key)
+            !lower_installed.is_empty() && !lower_installed.contains(&key)
         })
         .count();
     let prunable = select_prunable_rollbacks(snapshots, installed_bundle_ids, 1);
@@ -165,6 +175,25 @@ mod tests {
             created_label: "2026-12-31 12:00".to_string(),
             size_bytes,
             cdhash: Some("deadbeef01234567".to_string()),
+        }
+    }
+
+    #[test]
+    fn missing_inventory_keeps_all_versions_without_flagging_orphans() {
+        let snaps = [
+            mk_snap("a", "Demo", "com.demo", "1", 10, 100),
+            mk_snap("b", "Demo", "com.demo", "2", 20, 200),
+        ];
+        for installed in [HashSet::new(), HashSet::from([String::new(), "  ".into()])] {
+            assert!(!is_orphan_rollback(&snaps[0], &installed));
+            assert!(select_prunable_rollbacks(&snaps, &installed, 1).is_empty());
+            let summary = summarize_rollback_vault(&snaps, &installed);
+            assert_eq!(summary.total_snapshots, 2);
+            assert_eq!(summary.app_count, 1);
+            assert_eq!(summary.total_bytes, 300);
+            assert_eq!(summary.orphan_count, 0);
+            assert_eq!(summary.prunable_count, 0);
+            assert_eq!(summary.prunable_bytes, 0);
         }
     }
 
