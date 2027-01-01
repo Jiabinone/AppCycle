@@ -202,14 +202,32 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         });
     }
 
-    for slot in &export.slots {
-        if slot.id.trim().is_empty() {
+    let (declared, actual) = (export.slot_count, export.slots.len());
+    if declared != actual {
+        return Err(match loc {
+            Locale::ZhHans => format!("方案应有 {declared} 项，实际有 {actual} 项"),
+            Locale::En => format!("Expected {declared} entries in the plan, found {actual}"),
+        });
+    }
+
+    // 在外部文件入口拦截重复关联，避免差异预览静默采用第一项。
+    let mut seen = HashSet::new();
+    for (index, slot) in export.slots.iter().enumerate() {
+        let id = slot.id.trim();
+        if id.is_empty() {
             return Err(pick_for(
                 loc,
-                "默认应用方案包含空 slot.id 条目",
-                "Default apps plan contains an entry with an empty slot.id",
+                "方案中有一项缺少类型标识",
+                "An entry in the plan has no type identifier",
             )
             .into());
+        }
+        if !seen.insert(id) {
+            let row = index + 1;
+            return Err(match loc {
+                Locale::ZhHans => format!("方案第 {row} 项的类型重复，请检查文件"),
+                Locale::En => format!("Entry {row} repeats a type. Check the plan."),
+            });
         }
         if let Some(bid) = slot.current_bundle_id.as_deref()
             && !is_valid_bundle_id(bid)
@@ -500,6 +518,37 @@ mod tests {
         assert!(load_default_apps_export_file(Path::new("../escape.json")).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_import_rejects_mismatched_counts_and_duplicate_associations() {
+        let dir = temp_test_dir("integrity");
+        let path = dir.join("plan.json");
+        let load = |plan: &DefaultAppsExport| {
+            let data = serde_json::to_vec(plan).expect("encode");
+            std::fs::write(&path, data).expect("write fixture");
+            load_default_apps_export_file(&path)
+        };
+        let mut plan = DefaultAppsExport {
+            exported_at: "2027-01-01 10:00:00".into(),
+            slot_count: 2,
+            slots: vec![
+                mk_slot("json", "public.json", Some(("dev.zed.Zed", "Zed")), &[]),
+                mk_slot("future", "public.future", None, &[]),
+            ],
+        };
+        assert_eq!(load(&plan).expect("unknown type allowed"), plan);
+        for count in [1, 3] {
+            plan.slot_count = count;
+            assert!(load(&plan).is_err());
+        }
+        plan.slot_count = 2;
+        plan.slots[1] = plan.slots[0].clone();
+        assert!(load(&plan).is_err());
+        plan.slots[1].id = " json ".into();
+        plan.slots[1].current_bundle_id = Some("com.apple.TextEdit".into());
+        assert!(load(&plan).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
