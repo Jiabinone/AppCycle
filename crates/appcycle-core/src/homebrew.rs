@@ -3,6 +3,7 @@ use std::process::Command;
 use serde::Deserialize;
 
 use crate::brew_askpass::{BrewAskpassGuard, apply_brew_sudo_askpass};
+use crate::i18n::{Locale, current_locale, pick_for};
 use crate::models::{AppEntry, UpdateItem, UpdateSource, icon_color_for_name, icon_fallback_text};
 
 pub use crate::homebrew_upgrade::{
@@ -232,6 +233,55 @@ pub(crate) fn parse_brew_percent(line: &str) -> Option<f32> {
     None
 }
 
+/// 两条输出流可能乱序到达。进度和说明只一起前进，迟到的原始行仍进控制台。
+fn next_brew_progress(current: f32, line: &str, loc: Locale) -> Option<(f32, String)> {
+    let (ratio, label) = if line.contains("successfully upgraded") {
+        (1.0, pick_for(loc, "升级完成", "Upgrade complete"))
+    } else if line.contains("Purging") || line.contains("Cleaning") {
+        (
+            0.95,
+            pick_for(loc, "正在清理旧版本…", "Cleaning up old versions…"),
+        )
+    } else if line.contains("Moving App")
+        || line.contains("Backing Up")
+        || line.contains("Linking")
+    {
+        (0.88, pick_for(loc, "正在更新文件…", "Updating files…"))
+    } else if line.contains("with `sudo`")
+        || line.contains("Running installer")
+        || line.contains("Uninstalling packages")
+    {
+        (
+            0.80,
+            pick_for(
+                loc,
+                "等待管理员授权或系统安装器…",
+                "Waiting for approval or the system installer…",
+            ),
+        )
+    } else if line.contains("Installing")
+        || (line.contains("Upgrading") && !line.contains("outdated"))
+    {
+        (0.76, pick_for(loc, "正在安装…", "Installing…"))
+    } else if let Some(pct) = parse_brew_percent(line) {
+        let ratio = (0.20 + 0.52 * pct).min(0.72);
+        return (ratio > current).then(|| {
+            let label = pick_for(loc, "下载中", "Downloading");
+            (ratio, format!("{label} {}%", (pct * 100.0).round() as u32))
+        });
+    } else if line.contains("Downloading") || line.contains("Fetching") {
+        (0.18, pick_for(loc, "准备下载…", "Preparing download…"))
+    } else if line.contains("Updating Homebrew") {
+        (
+            0.10,
+            pick_for(loc, "正在刷新 Homebrew 索引…", "Updating Homebrew index…"),
+        )
+    } else {
+        return None;
+    };
+    (ratio > current).then(|| (ratio, label.to_string()))
+}
+
 pub fn strip_ansi(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -419,57 +469,10 @@ where
                             &line,
                             is_stderr,
                         );
-                        if let Ok(mut st) = state.lock() {
-                            if let Some(pct) = parse_brew_percent(&line) {
-                                st.0 = (0.20 + 0.52 * pct).clamp(st.0, 0.72);
-                                st.1 = format!(
-                                    "{} {}%",
-                                    crate::i18n::pick("下载中", "Downloading"),
-                                    (pct * 100.0).round() as u32
-                                );
-                            } else if line.contains("with `sudo`")
-                                || line.contains("Running installer")
-                                || line.contains("Uninstalling packages")
-                            {
-                                st.0 = st.0.max(0.80);
-                                st.1 = crate::i18n::pick(
-                                    "等待管理员密码授权或执行系统安装器…",
-                                    "Waiting for admin password or running system installer…",
-                                )
-                                .into();
-                            } else if line.contains("Updating Homebrew") {
-                                st.0 = st.0.max(0.10);
-                                st.1 = crate::i18n::pick(
-                                    "正在刷新 Homebrew 索引…",
-                                    "Updating Homebrew index…",
-                                )
-                                .into();
-                            } else if line.contains("Downloading") || line.contains("Fetching") {
-                                st.0 = st.0.max(0.18);
-                                st.1 = line.chars().take(48).collect();
-                            } else if line.contains("Installing Cask")
-                                || line.contains("Upgrading")
-                                || line.contains("Installing")
-                            {
-                                st.0 = st.0.max(0.76);
-                                st.1 = line.chars().take(48).collect();
-                            } else if line.contains("Moving App")
-                                || line.contains("Backing Up")
-                                || line.contains("Linking")
-                            {
-                                st.0 = st.0.max(0.88);
-                                st.1 = line.chars().take(48).collect();
-                            } else if line.contains("Purging") || line.contains("Cleaning") {
-                                st.0 = st.0.max(0.95);
-                                st.1 = crate::i18n::pick(
-                                    "正在清理旧版本残留…",
-                                    "Cleaning up old version files…",
-                                )
-                                .into();
-                            } else if line.contains("successfully upgraded") {
-                                st.0 = 1.0;
-                                st.1 = crate::i18n::pick("升级完成", "Upgrade complete").into();
-                            }
+                        if let Ok(mut st) = state.lock()
+                            && let Some(next) = next_brew_progress(st.0, &line, current_locale())
+                        {
+                            *st = next;
                         }
                     } else {
                         cur.push(ch);
@@ -567,6 +570,56 @@ pub fn export_brewfile_preview(apps: &[AppEntry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_logs_cannot_overwrite_a_later_upgrade_stage() {
+        for (loc, completed) in [(Locale::En, "Upgrade complete"), (Locale::ZhHans, "升级完成")] {
+            let mut ratio = 0.08;
+            for line in [
+                "Updating Homebrew",
+                "Fetching demo",
+                "### 42.5%",
+                "100%",
+                "Installing Cask demo",
+                "Running installer",
+                "Moving App",
+                "Cleaning old versions",
+                "demo successfully upgraded",
+            ] {
+                let (next, label) = next_brew_progress(ratio, line, loc).expect("new stage");
+                assert!(next > ratio && next <= 1.0);
+                assert!(!label.is_empty());
+                if line.contains("42.5%") {
+                    assert!(label.contains("43%"));
+                    assert!(next_brew_progress(next, "12%", loc).is_none());
+                }
+                if next > 0.72 {
+                    for late in ["1%", "100%", "Updating Homebrew", "Downloading demo"] {
+                        assert!(next_brew_progress(next, late, loc).is_none());
+                    }
+                }
+                if next == 1.0 {
+                    assert_eq!(label, completed);
+                }
+                ratio = next;
+            }
+            assert_eq!(ratio, 1.0);
+            assert!(next_brew_progress(ratio, "Purging old files", loc).is_none());
+        }
+    }
+
+    #[test]
+    fn invalid_percentages_and_repeated_progress_do_not_change_the_display() {
+        let next = |current, line| next_brew_progress(current, line, Locale::En);
+        for line in ["", "NaN%", "-1%", "101%", "inf%", "no percentage"] {
+            assert!(next(0.08, line).is_none());
+        }
+        assert!(next(0.08, "Upgrading 1 outdated package").is_none());
+        let (half, label) = next(0.08, "### 50%").expect("halfway");
+        assert_eq!(label, "Downloading 50%");
+        assert!(next(half, "50%").is_none());
+        assert!(next(0.76, "Installing demo 20%").is_none());
+    }
 
     #[test]
     fn single_upgrade_disambiguates_formula_and_cask() {
