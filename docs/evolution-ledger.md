@@ -67,7 +67,8 @@
     {"id":"settings-file-purpose-01","title":"导入导出配置时显示正确文件用途","commit":"27fe612c","review":"static-8-point-review"},
     {"id":"doctor-apfs-unavailable-01","title":"体检明确标出快照列表未读取","commit":"1555ad40","review":"static-8-point-review"},
     {"id":"custom-source-preserve-01","title":"自定义软件源损坏时保护原文件","commit":"24ca6996","review":"static-8-point-review"},
-    {"id":"frozen-journal-read-01","title":"冻结恢复只读取可信的本地记录","commit":"4143dc0a","review":"static-8-point-review"}
+    {"id":"frozen-journal-read-01","title":"冻结恢复只读取可信的本地记录","commit":"4143dc0a","review":"static-8-point-review"},
+    {"id":"custom-source-identity-01","title":"自定义源变更后拒绝按旧列表写入","commit":"e5563fdd","review":"static-8-point-review","is_cleanup":true}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -77,14 +78,16 @@
     {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]},
     {"batch":4,"checked_at":"2027-01-01T13:21:20Z","revision":"3e178a10","review":"local-macos-ui","verdict":"pass_after_fixes","items":["brew-progress-order-01","duplicate-file-identity-01","doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01","runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01","doctor-apfs-unavailable-01","custom-source-preserve-01"],"fixes":["60f7e0b3","06258a25","72febd5a","33b5cf4b","80bfebc8","0f419d69","13be7ae2","ed563ffc","d9d983f1","72f70bbd","3e178a10"]}
   ],
-  "ui_qa_deferred": [],
+  "ui_qa_deferred": [
+    {"id":"custom-source-identity-01","nav":"--nav discover","reason":"awaiting_batch"}
+  ],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
-    {"id":"custom-source-preserve-01","task":"自定义源编辑与删除仍按旧列表索引，需复核条目身份和并发修改，避免同位置替换后误写。","priority":"高"},
     {"id":"duplicate-file-identity-01","task":"将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。","priority":"中"},
     {"id":"large-remove-confirm-01","task":"手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。","priority":"中"},
-    {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"}
+    {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
+    {"id":"custom-source-identity-01","task":"换机档案导出未区分自定义源损坏与空列表，合并也未绑定预览后配置。复用有界读取和原文比对。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -108,8 +111,8 @@
     {"round":19,"items":["runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01"],"review":"static-8-point-review"},
     {"round":20,"items":["doctor-apfs-unavailable-01","custom-source-preserve-01","frozen-journal-read-01"],"review":"static-8-point-review"}
   ],
-  "cleanup_batches_done": 4,
-  "pending_round_items": []
+  "cleanup_batches_done": 5,
+  "pending_round_items": ["custom-source-identity-01"]
 }
 LEDGER_STATE_END -->
 
@@ -117,7 +120,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 20 | 60 | 无 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 20 | 61 | custom-source-identity-01 | 5 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -185,6 +188,7 @@ LEDGER_STATE_END -->
 | 58 | [`doctor-apfs-unavailable-01`](specs/doctor-apfs-unavailable.md) | 体检明确标出快照列表未读取 | `1555ad40` |
 | 59 | [`custom-source-preserve-01`](specs/custom-source-preserve.md) | 自定义软件源损坏时保护原文件 | `24ca6996` |
 | 60 | [`frozen-journal-read-01`](specs/frozen-journal-read.md) | 冻结恢复只读取可信的本地记录 | `4143dc0a` |
+| 61 | [`custom-source-identity-01`](specs/custom-source-identity.md) | 自定义源变更后拒绝按旧列表写入 | `e5563fdd` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -192,10 +196,10 @@ LEDGER_STATE_END -->
 | --- | --- | --- |
 | apfs-clock-guard-01 | 拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。 | 中 |
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
-| custom-source-preserve-01 | 自定义源编辑与删除仍按旧列表索引，需复核条目身份和并发修改，避免同位置替换后误写。 | 高 |
 | duplicate-file-identity-01 | 将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。 | 中 |
 | large-remove-confirm-01 | 手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。 | 中 |
 | frozen-journal-read-01 | 冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。 | 中 |
+| custom-source-identity-01 | 换机档案导出未区分自定义源损坏与空列表，合并也未绑定预览后配置。复用有界读取和原文比对。 | 中 |
 
 ## 已剥离黑名单
 
@@ -206,6 +210,7 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
+| custom-source-identity-01 | `--nav discover` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
