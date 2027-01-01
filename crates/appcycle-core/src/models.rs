@@ -552,29 +552,25 @@ pub struct StartupItem {
 impl StartupItem {
     /// 提取人类可读标题，如 `homebrew.mxcl.aria2` -> `aria2`、`sh.brew.redis` -> `redis`。
     pub fn display_name(&self) -> String {
-        let lower = self.name.to_lowercase();
-        if let Some(rest) = lower.strip_prefix("homebrew.mxcl.")
-            && !rest.is_empty()
-        {
-            return self.name[self.name.len() - rest.len()..].to_string();
-        }
-        if let Some(rest) = lower.strip_prefix("sh.brew.")
-            && !rest.is_empty()
-        {
-            return self.name[self.name.len() - rest.len()..].to_string();
-        }
-        if let Some(rest) = lower.strip_prefix("jetbrains.")
-            && !rest.is_empty()
-        {
-            let tail = &self.name[self.name.len() - rest.len()..];
-            return format!("JetBrains {}", tail);
+        // Unicode 大小写转换可能改变字节数，按固定前缀在原字符串上安全切分。
+        for (prefix, label) in [
+            ("homebrew.mxcl.", ""),
+            ("sh.brew.", ""),
+            ("jetbrains.", "JetBrains "),
+        ] {
+            if let Some((head, tail)) = self.name.split_at_checked(prefix.len())
+                && head.eq_ignore_ascii_case(prefix)
+                && !tail.is_empty()
+            {
+                return format!("{label}{tail}");
+            }
         }
         self.name.clone()
     }
 
     /// 识别常见后台服务来源标签。
     pub fn source_badge(&self) -> Option<&'static str> {
-        let lower = self.name.to_lowercase();
+        let lower = self.name.to_ascii_lowercase();
         if lower.starts_with("homebrew.") || lower.starts_with("sh.brew.") {
             Some("Homebrew")
         } else if lower.starts_with("jetbrains.") {
@@ -588,7 +584,7 @@ impl StartupItem {
 
     /// 返回无应用图标时的兜底色块徽标（2 字符缩写 + 十六进制色值）。
     pub fn icon_style(&self) -> (String, u32) {
-        let lower = self.name.to_lowercase();
+        let lower = self.name.to_ascii_lowercase();
         if lower.starts_with("homebrew.") || lower.starts_with("sh.brew.") {
             ("HB".to_string(), 0xd97706)
         } else if lower.starts_with("jetbrains.") {

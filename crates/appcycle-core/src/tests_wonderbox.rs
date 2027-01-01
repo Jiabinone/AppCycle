@@ -410,6 +410,23 @@ fn test_startup_display_name_and_badges() {
     assert_eq!(jb.source_badge(), Some("JetBrains"));
     assert_eq!(jb.icon_style().0, "JB");
 
+    // İ 转为小写时会多出组合字符，后缀必须来自原标签。
+    let suffix = format!("{}-后台", "İ".repeat(24));
+    for prefix in ["Homebrew.MXCL.", "SH.Brew."] {
+        let raw = format!("{prefix}{suffix}");
+        let service = make(&raw, None);
+        assert_eq!(service.display_name(), suffix);
+        assert_eq!(service.source_badge(), Some("Homebrew"));
+        assert_eq!(service.icon_style().0, "HB");
+        assert_eq!(service.name, raw);
+    }
+    let ide = make("JETBRAINS.İdea中文版", None);
+    assert_eq!(ide.display_name(), "JetBrains İdea中文版");
+    assert_eq!(ide.icon_style().0, "JB");
+    for raw in ["sh.brew.", "jetbrains.", "homebrew.mxcl.", "应用.İ", ""] {
+        assert_eq!(make(raw, None).display_name(), raw);
+    }
+
     let app = make(
         "com.taobao.desktop",
         Some("/Applications/淘宝桌面版.app/Contents/MacOS/淘宝桌面版"),
