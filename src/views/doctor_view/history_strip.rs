@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use appcycle_core::doctor::{
     DoctorFindingSummary, DoctorGrade, DoctorHistoryDiff, DoctorHistoryEntry, DoctorReport,
     MAX_DOCTOR_HISTORY_ENTRIES, clear_doctor_history, latest_diff_from_history,
-    load_doctor_history, record_doctor_history,
+    load_doctor_history_checked, record_doctor_history,
 };
 use appcycle_core::models::format_size;
 use appcycle_core::plist_safe::sanitize_terminal_text;
@@ -21,43 +21,79 @@ use crate::ui::{badge, card};
 const MAX_TREND_BARS: usize = 14;
 const MIN_DISK_DELTA_BYTES: u64 = 10 * 1024 * 1024;
 
-static HISTORY_CACHE: OnceLock<Mutex<Option<Vec<DoctorHistoryEntry>>>> = OnceLock::new();
+#[derive(Clone, Default)]
+struct HistoryCache {
+    entries: Vec<DoctorHistoryEntry>,
+    unsaved: bool,
+}
 
-fn lock_history_cache() -> MutexGuard<'static, Option<Vec<DoctorHistoryEntry>>> {
+impl HistoryCache {
+    fn from_load(result: Result<Vec<DoctorHistoryEntry>, String>) -> Self {
+        Self {
+            unsaved: result.is_err(),
+            entries: result.unwrap_or_default(),
+        }
+    }
+
+    fn keep_temporary(&mut self, report: &DoctorReport) {
+        self.unsaved = true;
+        self.entries.push(DoctorHistoryEntry::from_report(report));
+        let overflow = self.entries.len().saturating_sub(MAX_DOCTOR_HISTORY_ENTRIES);
+        self.entries.drain(..overflow);
+    }
+
+    fn warning(&self, loc: Locale) -> Option<&'static str> {
+        if !self.unsaved {
+            return None;
+        }
+        Some(if self.entries.is_empty() {
+            pick_for(
+                loc,
+                "无法读取体检历史，原文件已保留",
+                "Could not read history. File unchanged.",
+            )
+        } else {
+            pick_for(
+                loc,
+                "本次未保存，仅本次会话可见",
+                "Checkup not saved. This session only.",
+            )
+        })
+    }
+}
+
+static HISTORY_CACHE: OnceLock<Mutex<Option<HistoryCache>>> = OnceLock::new();
+
+fn lock_history_cache() -> MutexGuard<'static, Option<HistoryCache>> {
     HISTORY_CACHE
         .get_or_init(|| Mutex::new(None))
         .lock()
         .unwrap_or_else(|e| e.into_inner())
 }
 
-fn cached_doctor_history() -> Vec<DoctorHistoryEntry> {
-    let mut guard = lock_history_cache();
-    if let Some(entries) = guard.as_ref() {
-        return entries.clone();
-    }
-    let loaded = load_doctor_history();
-    *guard = Some(loaded.clone());
-    loaded
+fn load_cache() -> HistoryCache {
+    HistoryCache::from_load(load_doctor_history_checked())
+}
+
+fn cached_doctor_history() -> HistoryCache {
+    lock_history_cache().get_or_insert_with(load_cache).clone()
 }
 
 pub(super) fn record_and_cache_doctor_run(report: &DoctorReport) {
-    let updated = match record_doctor_history(report) {
-        Ok(entries) => entries,
-        Err(_) => {
-            let mut entries = cached_doctor_history();
-            entries.push(DoctorHistoryEntry::from_report(report));
-            if entries.len() > MAX_DOCTOR_HISTORY_ENTRIES {
-                entries.drain(..entries.len() - MAX_DOCTOR_HISTORY_ENTRIES);
-            }
-            entries
-        }
-    };
-    *lock_history_cache() = Some(updated);
+    let mut guard = lock_history_cache();
+    match record_doctor_history(report) {
+        Ok(entries) => *guard = Some(HistoryCache::from_load(Ok(entries))),
+        Err(_) => guard.get_or_insert_with(load_cache).keep_temporary(report),
+    }
 }
 
 fn clear_and_uncache_doctor_history() -> Result<(), String> {
+    let mut guard = lock_history_cache();
+    if let Some(message) = guard.as_ref().and_then(|c| c.warning(current_locale())) {
+        return Err(message.into());
+    }
     clear_doctor_history()?;
-    *lock_history_cache() = Some(Vec::new());
+    *guard = Some(HistoryCache::default());
     Ok(())
 }
 
@@ -327,9 +363,14 @@ impl AppCycleView {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let entries = cached_doctor_history();
+        let cache = cached_doctor_history();
+        let warning = cache.warning(loc);
+        let entries = cache.entries;
         if entries.is_empty() {
-            return div().into_any_element();
+            return match warning {
+                Some(note) => badge(note, p.warning_soft, p.warning).into_any_element(),
+                None => div().into_any_element(),
+            };
         }
         let slice = recent_history_slice(&entries, MAX_TREND_BARS);
         let subtitle = trend_range_subtitle(slice, loc);
@@ -375,10 +416,23 @@ impl AppCycleView {
                     )
                     .child(txt(10.5, p.text_muted, subtitle).truncate()),
             )
-            .child(clear_btn);
+            .child(match warning {
+                Some(note) => badge(note, p.warning_soft, p.warning).into_any_element(),
+                None => clear_btn.into_any_element(),
+            });
 
         let footer = match latest_diff_from_history(&entries) {
             Some(diff) => render_diff_box(&diff, loc, p),
+            None if warning.is_some() => txt(
+                11.0,
+                p.text_muted,
+                pick_for(
+                    loc,
+                    "请检查历史文件格式、大小和权限",
+                    "Check the history file format, size and permissions.",
+                ),
+            )
+            .into_any_element(),
             None => txt(
                 11.0,
                 p.text_subtle,
@@ -413,6 +467,25 @@ mod tests {
             id: id.into(),
             title: title.into(),
         }
+    }
+
+    #[test]
+    fn failed_write_labels_the_session_and_does_not_invent_a_saved_baseline() {
+        let mut cache = HistoryCache::from_load(Err("unreadable".into()));
+        assert!(cache.entries.is_empty());
+        assert!(cache.warning(Locale::En).is_some());
+        let report = appcycle_core::doctor::evaluate_doctor_report(
+            &appcycle_core::doctor::DoctorInput::default(),
+            Locale::En,
+        );
+        for _ in 0..=MAX_DOCTOR_HISTORY_ENTRIES {
+            cache.keep_temporary(&report);
+        }
+        assert_eq!(cache.entries.len(), MAX_DOCTOR_HISTORY_ENTRIES);
+        assert!(cache.warning(Locale::En).expect("label").contains("not saved"));
+        assert!(cache.warning(Locale::ZhHans).expect("提示").contains("未保存"));
+        let repaired = HistoryCache::from_load(Ok(cache.entries));
+        assert!(repaired.warning(Locale::En).is_none());
     }
 
     #[test]

@@ -1,19 +1,20 @@
 //! 全机健康体检历史记录持久化与前后差分引擎（与 GPUI 解耦）。
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use super::{DoctorGrade, DoctorReport, DoctorSeverity, SNAPSHOTS_UNAVAILABLE};
-use crate::fs_utils::{home_dir, now_timestamp_label, write_file_atomic_nofollow};
+use crate::fs_utils::{bounded, home_dir, now_timestamp_label};
 use crate::i18n::{current_locale, pick_for};
 use crate::i18n_core;
 
 pub const MAX_DOCTOR_HISTORY_ENTRIES: usize = 30;
 const MAX_HISTORY_FILE_BYTES: u64 = 4 * 1024 * 1024;
+static HISTORY_WRITER: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoctorHistoryEntry {
@@ -113,24 +114,40 @@ pub fn doctor_history_path() -> Option<PathBuf> {
     Some(home_dir()?.join("Library/Application Support/AppCycle/doctor-history.json"))
 }
 
-/// 从指定路径读取体检历史（缺失、软链、超大或损坏 JSON 时安全返回空列表）。
-pub fn load_doctor_history_at(path: &Path) -> Vec<DoctorHistoryEntry> {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return Vec::new();
+fn invalid_history() -> String {
+    pick_for(
+        current_locale(),
+        "无法读取体检历史，请检查文件格式、大小与权限",
+        "Could not read checkup history. Check the file format, size and permissions.",
+    )
+    .into()
+}
+
+fn history_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    bounded::read(path, MAX_HISTORY_FILE_BYTES).map_err(|_| invalid_history())
+}
+
+fn decode_entries(raw: Option<&[u8]>) -> Result<Vec<DoctorHistoryEntry>, String> {
+    let Some(bytes) = raw else {
+        return Ok(Vec::new());
     };
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_HISTORY_FILE_BYTES {
-        return Vec::new();
+    let mut entries: Vec<DoctorHistoryEntry> =
+        serde_json::from_slice(bytes).map_err(|_| invalid_history())?;
+    if entries.len() > MAX_DOCTOR_HISTORY_ENTRIES {
+        entries.drain(..entries.len() - MAX_DOCTOR_HISTORY_ENTRIES);
     }
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Vec<DoctorHistoryEntry>>(&raw).ok())
+    Ok(entries)
+}
+
+pub fn load_doctor_history_at(path: &Path) -> Vec<DoctorHistoryEntry> {
+    history_bytes(path)
+        .and_then(|bytes| decode_entries(bytes.as_deref()))
         .unwrap_or_default()
 }
 
-pub fn load_doctor_history() -> Vec<DoctorHistoryEntry> {
-    doctor_history_path()
-        .map(|p| load_doctor_history_at(&p))
-        .unwrap_or_default()
+pub fn load_doctor_history_checked() -> Result<Vec<DoctorHistoryEntry>, String> {
+    let path = doctor_history_path().ok_or_else(|| i18n_core::err_no_home_dir(current_locale()))?;
+    decode_entries(history_bytes(&path)?.as_deref())
 }
 
 /// 追加单次体检结果并以 `0o600` 原子落盘，超出上限时裁剪最旧记录。
@@ -139,41 +156,9 @@ pub fn record_doctor_history_at(
     report: &DoctorReport,
 ) -> Result<Vec<DoctorHistoryEntry>, String> {
     let loc = current_locale();
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && meta.file_type().is_symlink()
-    {
-        return Err(pick_for(
-            loc,
-            "拒绝写入符号链接历史文件",
-            "Refusing to write symlinked history file",
-        )
-        .into());
-    }
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        if let Ok(meta) = std::fs::symlink_metadata(parent) {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
-                return Err(pick_for(
-                    loc,
-                    "体检历史目录无效或为符号链接",
-                    "Doctor history directory is invalid or a symbolic link",
-                )
-                .into());
-            }
-        } else {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                i18n_core::fmt1(
-                    loc,
-                    "创建体检历史目录失败：",
-                    "Failed to create doctor history directory: ",
-                    e,
-                )
-            })?;
-        }
-    }
-
-    let mut entries = load_doctor_history_at(path);
+    let _guard = HISTORY_WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let original = history_bytes(path)?;
+    let mut entries = decode_entries(original.as_deref())?;
     entries.push(DoctorHistoryEntry::from_report(report));
     if entries.len() > MAX_DOCTOR_HISTORY_ENTRIES {
         entries.drain(..entries.len() - MAX_DOCTOR_HISTORY_ENTRIES);
@@ -186,7 +171,12 @@ pub fn record_doctor_history_at(
             e,
         )
     })?;
-    write_file_atomic_nofollow(path, json.as_bytes(), 0o600)?;
+    bounded::write_if_unchanged(
+        path,
+        original.as_deref(),
+        json.as_bytes(),
+        MAX_HISTORY_FILE_BYTES,
+    )?;
     Ok(entries)
 }
 
@@ -196,36 +186,12 @@ pub fn record_doctor_history(report: &DoctorReport) -> Result<Vec<DoctorHistoryE
 }
 
 pub fn clear_doctor_history_at(path: &Path) -> Result<(), String> {
-    let loc = current_locale();
-    match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(i18n_core::fmt1(
-            loc,
-            "读取体检历史状态失败：",
-            "Failed to inspect doctor history file: ",
-            e,
-        )),
-        Ok(meta) if meta.file_type().is_symlink() => Err(pick_for(
-            loc,
-            "拒绝删除符号链接历史文件",
-            "Refusing to remove symlinked history file",
-        )
-        .into()),
-        Ok(meta) if !meta.is_file() => Err(pick_for(
-            loc,
-            "体检历史路径不是常规文件",
-            "Doctor history path is not a regular file",
-        )
-        .into()),
-        Ok(_) => std::fs::remove_file(path).map_err(|e| {
-            i18n_core::fmt1(
-                loc,
-                "清空体检历史失败：",
-                "Failed to clear doctor history: ",
-                e,
-            )
-        }),
-    }
+    let _guard = HISTORY_WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(original) = history_bytes(path)? else {
+        return Ok(());
+    };
+    decode_entries(Some(&original))?;
+    bounded::remove_if_unchanged(path, &original)
 }
 
 pub fn clear_doctor_history() -> Result<(), String> {
@@ -449,6 +415,40 @@ mod tests {
         assert!(load_doctor_history_at(&link).is_empty());
         assert!(record_doctor_history_at(&link, &report(90, 100, "t", vec![])).is_err());
         assert!(clear_doctor_history_at(&link).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_append_does_not_replace_damaged_or_excessive_history() {
+        let dir = crate::update_verify::create_secure_temp_dir("doctor-guard").expect("dir");
+        let file = dir.join("history.json");
+        let run = report(90, 40, "now", vec![]);
+        for raw in ["", "nul", "[{\"timestamp_label\":\"sensitive\""] {
+            std::fs::write(&file, raw).expect("seed");
+            let err = record_doctor_history_at(&file, &run).expect_err("invalid");
+            assert!(!err.contains("sensitive"));
+            assert_eq!(std::fs::read_to_string(&file).expect("kept"), raw);
+        }
+        std::fs::File::create(&file)
+            .expect("file")
+            .set_len(MAX_HISTORY_FILE_BYTES + 1)
+            .expect("size");
+        assert!(record_doctor_history_at(&file, &run).is_err());
+        let len = std::fs::metadata(&file).expect("kept").len();
+        assert_eq!(len, MAX_HISTORY_FILE_BYTES + 1);
+        std::fs::write(&file, "[]").expect("repair");
+        let saved = record_doctor_history_at(&file, &run).expect("saved");
+        assert_eq!(saved.len(), 1);
+        let before = std::fs::read(&file).expect("saved");
+        let huge = report(90, 40, &"x".repeat(MAX_HISTORY_FILE_BYTES as usize), vec![]);
+        assert!(record_doctor_history_at(&file, &huge).is_err());
+        assert_eq!(std::fs::read(&file).expect("kept"), before);
+        let alias = dir.join("link");
+        std::os::unix::fs::symlink(&dir, &alias).expect("parent link");
+        let linked = alias.join("history.json");
+        assert!(clear_doctor_history_at(&linked).is_err());
+        assert!(record_doctor_history_at(&linked, &run).is_err());
+        assert_eq!(std::fs::read(&file).expect("original"), before);
         let _ = std::fs::remove_dir_all(dir);
     }
 
