@@ -73,25 +73,17 @@
   "ui_qa_batches": [
     {"batch":1,"checked_at":"2027-01-01T08:18:17Z","revision":"f08cd7ce","review":"local-macos-ui","verdict":"pass_after_fixes","items":["scan-bundle-arch-01","purge-source-activity-01","rollback-inventory-guard-01","linked-file-savings-01","apfs-clock-guard-01","slim-confirm-identity-01","defaults-plan-integrity-01","home-path-boundary-01","brew-update-identity-01","migration-roundtrip-01","startup-unicode-title-01","discover-cask-dedupe-01","rollback-metadata-binding-01","rollback-confirm-targets-01"],"fixes":["16543991","dd62e4ee","f08cd7ce"]},
     {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]},
-    {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]}
+    {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]},
+    {"batch":4,"checked_at":"2027-01-01T13:21:20Z","revision":"3e178a10","review":"local-macos-ui","verdict":"pass_after_fixes","items":["brew-progress-order-01","duplicate-file-identity-01","doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01","runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01","doctor-apfs-unavailable-01","custom-source-preserve-01"],"fixes":["60f7e0b3","06258a25","72febd5a","33b5cf4b","80bfebc8","0f419d69","13be7ae2","ed563ffc","d9d983f1","72f70bbd","3e178a10"]}
   ],
-  "ui_qa_deferred": [
-    {"id":"brew-progress-order-01","nav":"--nav updates","reason":"awaiting_batch"},
-    {"id":"duplicate-file-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"doctor-storage-unknown-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"adopt-progress-order-01","nav":"--nav apps","reason":"awaiting_batch"},
-    {"id":"large-remove-confirm-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"runtime-executable-recheck-01","nav":"--nav runtime","reason":"awaiting_batch"},
-    {"id":"large-remove-identity-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"settings-file-purpose-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"doctor-apfs-unavailable-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"custom-source-preserve-01","nav":"--nav discover","reason":"awaiting_batch"}
-  ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [
     {"id":"apfs-clock-guard-01","task":"拆出接近 800 行的 CLI 快照测试。未来时间的双语标签已通过实机复验。","priority":"中"},
     {"id":"trend-store-preserve-01","task":"收敛历史与趋势文件的有界读取，保持各自上限和双语错误。","priority":"中"},
     {"id":"runtime-executable-recheck-01","task":"冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。","priority":"中"},
-    {"id":"custom-source-preserve-01","task":"自定义源编辑与删除仍按旧列表索引，需复核条目身份和并发修改，避免同位置替换后误写。","priority":"高"}
+    {"id":"custom-source-preserve-01","task":"自定义源编辑与删除仍按旧列表索引，需复核条目身份和并发修改，避免同位置替换后误写。","priority":"高"},
+    {"id":"duplicate-file-identity-01","task":"将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。","priority":"中"},
+    {"id":"large-remove-confirm-01","task":"手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。","priority":"中"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -199,6 +191,8 @@ LEDGER_STATE_END -->
 | trend-store-preserve-01 | 收敛历史与趋势文件的有界读取，保持各自上限和双语错误。 | 中 |
 | runtime-executable-recheck-01 | 冻结恢复记录目前先查路径后整文件读取，改为不跟随链接的限量读取并复核文件身份，拒绝异常数据。 | 中 |
 | custom-source-preserve-01 | 自定义源编辑与删除仍按旧列表索引，需复核条目身份和并发修改，避免同位置替换后误写。 | 高 |
+| duplicate-file-identity-01 | 将硬链接占用去重同步到目录热点、Markdown 和筛选合计，保留独立路径且不泄露设备号。 | 中 |
+| large-remove-confirm-01 | 手选文稿目录会触发整目录删除保护，默认扫描却能读该目录。分离只读扫描根与移除保护。 | 中 |
 
 ## 已剥离黑名单
 
@@ -209,16 +203,6 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| brew-progress-order-01 | `--nav updates` | awaiting_batch |
-| duplicate-file-identity-01 | `--nav cleanup` | awaiting_batch |
-| doctor-storage-unknown-01 | `--nav settings` | awaiting_batch |
-| adopt-progress-order-01 | `--nav apps` | awaiting_batch |
-| large-remove-confirm-01 | `--nav cleanup` | awaiting_batch |
-| runtime-executable-recheck-01 | `--nav runtime` | awaiting_batch |
-| large-remove-identity-01 | `--nav cleanup` | awaiting_batch |
-| settings-file-purpose-01 | `--nav settings` | awaiting_batch |
-| doctor-apfs-unavailable-01 | `--nav settings` | awaiting_batch |
-| custom-source-preserve-01 | `--nav discover` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
@@ -280,6 +264,23 @@ LEDGER_STATE_END -->
 | `migration-package-total-01` | `settings` | 导入显示 2 类工具链共 8 项。切到工具链总数溢出的档案时，中英文均提示超限，旧摘要与安装入口消失。 |
 | `purge-fixed-targets-01` | `cleanup` | 两处临时项目共 14 MB。打开弹窗后改变模拟移除方式，弹窗保留原方式，取消后文件仍在。移除最后自选目录提示恢复自动发现，复验三条路径共 18 MB。 |
 | `migration-import-session-01` | `settings` | 档案与 Brewfile 共用读取状态。人为延迟 5 秒后关闭重开，晚到结果没有回写。第三方条目未自动勾选，选择错误文件后待安装清单消失。 |
+
+### 第 4 批 · 2027-01-01 · 10 项通过
+
+按每满 10 项的要求暂停开发，实机编译并打开 macOS 离线调试包。六页覆盖中文深色与英文浅色。隔离副本仅在自身窗口投递 GPUI 点选和滚动，使用合成队列、端口、体检指标及临时文件，走实际解析、扫描、只读移除前核验和渲染路径。文件选择在系统调用前截取参数并模拟取消或提供临时导出位置。没有发出进程信号、执行安装、实际移除或应用配置。修复后复验，归档 53 张窗口截图并清理验收副本。已从仓库重新构建并启动正常包，调试二进制和包内程序均未检出临时目录标记。仅本地人工审图，未外发，未运行测试、Lint 或格式化。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `brew-progress-order-01` | `updates` | 两项队列中下载 50%、本项 46%、整体 23% 各自标注。安装阶段保持 76%，晚到的 99% 下载日志不覆盖，成功日志只到 98% 确认中。 |
+| `duplicate-file-identity-01` | `cleanup` | 两份 52 MB 普通副本只勾选旧份。两条 51 MB 硬链接均列出，单选、双选和确认均计 51 MB，四项由 206 MB 修正为 155 MB。采样及逐块比对时分别替换等长文件，两次均排除，稳定后重扫恢复。 |
+| `doctor-storage-unknown-01` | `settings` | 容量未知不展示虚假百分比，标为部分结果。满盘仍显示 0 B、0.0%、严重告警和原有扣分。 |
+| `adopt-progress-order-01` | `apps` | 在应用列表、详情和两项队列中核对 50% 下载、48% 本项和 24% 总进度。登记后 82% 不倒退，98% 只提示确认中，英文窄列徽标不再裁切。 |
+| `large-remove-confirm-01` | `cleanup` | 四个完整路径与合计一致，取消不移除，重扫撤销确认。英文红色永久删除警示仅预览并取消。 |
+| `runtime-executable-recheck-01` | `runtime` | 以同名不同路径触发真实拒绝判断，中英文窗口均显示红色中止提示。十项失败与零失败提示也能区分，未发送信号。 |
+| `large-remove-identity-01` | `cleanup` | 移除前只读核验由通过变为拒绝同名、同长度和修改时间的替换文件。重扫仅取消已替换一项，三条未变路径仍选中。 |
+| `settings-file-purpose-01` | `settings` | 从设置页滚动到配置备份，点选导入、导出，在系统对话框前核对双语提示、JSON 限制及文件名，模拟取消。 |
+| `doctor-apfs-unavailable-01` | `settings` | 未读快照显示未知、提示和部分结果，确认 0 项时显示零，9 项时显示警告并扣 10 分。 |
+| `custom-source-preserve-01` | `discover` | 截断时原 JSON 保留，只有定位、重试和关闭。修复后重试显示空列表，有效样本导出 JSON 权限为 0600。离线时检测按钮停用，不再标成失效。 |
 
 ## 轮次验收日志
 
