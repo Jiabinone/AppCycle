@@ -82,7 +82,8 @@
     {"id":"discover-trending-cache-01","title":"发现页保留离线热搜并限制刷新数据大小","commit":"ec0a0f58","review":"static-8-point-review"},
     {"id":"history-trend-bounded-01","title":"统一操作历史和空间趋势的受限读取","commit":"f2c004aa","review":"static-8-point-review","is_cleanup":true},
     {"id":"storage-exports-preserve-01","title":"同名空间报告并发导出不覆盖","commit":"690bd6af","review":"static-8-point-review"},
-    {"id":"cli-history-search-01","title":"按应用名或操作详情查询历史","commit":"950b81b0","review":"static-8-point-review"}
+    {"id":"cli-history-search-01","title":"按应用名或操作详情查询历史","commit":"950b81b0","review":"static-8-point-review"},
+    {"id":"trend-write-guard-01","title":"保存或删除趋势基线前复核磁盘内容","commit":"b5aa1c46","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -96,13 +97,14 @@
   "ui_qa_deferred": [
     {"id":"settings-file-preserve-01","nav":"--nav settings","reason":"awaiting_batch"},
     {"id":"discover-trending-cache-01","nav":"--nav discover","reason":"awaiting_batch"},
-    {"id":"storage-exports-preserve-01","nav":"--nav cleanup","reason":"awaiting_batch"}
+    {"id":"storage-exports-preserve-01","nav":"--nav cleanup","reason":"awaiting_batch"},
+    {"id":"trend-write-guard-01","nav":"--nav history","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"frozen-journal-read-01","task":"冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。","priority":"中"},
     {"id":"apfs-capacity-status-01","task":"大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。","priority":"低"},
     {"id":"settings-file-preserve-01","task":"单次 GUI 启动覆盖项在后续保存其他设置时可能一并写回。分离窗口覆盖值和磁盘偏好，保留重新读取时的参数语义。","priority":"中"},
-    {"id":"history-trend-bounded-01","task":"趋势写入和清空仍直接原子覆盖。保留读到的版本，避免清空损坏文件、基线删除时静默忽略错误或覆盖其他会话刚追加的记录。","priority":"高"}
+    {"id":"trend-write-guard-01","task":"清空基线弹窗仍只携带数量，需在收官核对打开时的全量清单和本次确认身份，避免自动刷新改变范围。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -132,7 +134,7 @@
     {"round":25,"items":["history-trend-bounded-01","storage-exports-preserve-01","cli-history-search-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 6,
-  "pending_round_items": []
+  "pending_round_items": ["trend-write-guard-01"]
 }
 LEDGER_STATE_END -->
 
@@ -140,7 +142,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 25 | 75 | 无 | 6 |
+| `auto-evolve/20270101` | `dev@0558b960` | 25 | 76 | trend-write-guard-01 | 6 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -223,6 +225,7 @@ LEDGER_STATE_END -->
 | 73 | [`history-trend-bounded-01`](specs/history-trend-bounded.md) | 统一操作历史和空间趋势的受限读取 | `f2c004aa` |
 | 74 | [`storage-exports-preserve-01`](specs/storage-exports-preserve.md) | 同名空间报告并发导出不覆盖 | `690bd6af` |
 | 75 | [`cli-history-search-01`](specs/cli-history-search.md) | 按应用名或操作详情查询历史 | `950b81b0` |
+| 76 | [`trend-write-guard-01`](specs/trend-write-guard.md) | 保存或删除趋势基线前复核磁盘内容 | `b5aa1c46` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -231,7 +234,7 @@ LEDGER_STATE_END -->
 | frozen-journal-read-01 | 冻结注册表并发写入与恢复清理需要共用互斥，缩小最后一次身份核验与清除之间的竞争窗口。 | 中 |
 | apfs-capacity-status-01 | 大文件命令行重复组摘要固定使用复数，旧断言要求 1 groups。按真实数量修正，并同步快照操作结果中的英文单复数。 | 低 |
 | settings-file-preserve-01 | 单次 GUI 启动覆盖项在后续保存其他设置时可能一并写回。分离窗口覆盖值和磁盘偏好，保留重新读取时的参数语义。 | 中 |
-| history-trend-bounded-01 | 趋势写入和清空仍直接原子覆盖。保留读到的版本，避免清空损坏文件、基线删除时静默忽略错误或覆盖其他会话刚追加的记录。 | 高 |
+| trend-write-guard-01 | 清空基线弹窗仍只携带数量，需在收官核对打开时的全量清单和本次确认身份，避免自动刷新改变范围。 | 高 |
 
 ## 已剥离黑名单
 
@@ -245,6 +248,7 @@ LEDGER_STATE_END -->
 | settings-file-preserve-01 | `--nav settings` | awaiting_batch |
 | discover-trending-cache-01 | `--nav discover` | awaiting_batch |
 | storage-exports-preserve-01 | `--nav cleanup` | awaiting_batch |
+| trend-write-guard-01 | `--nav history` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
