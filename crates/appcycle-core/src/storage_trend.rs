@@ -19,6 +19,7 @@ pub use forecast::*;
 
 pub const MAX_STORAGE_BASELINES: usize = 30;
 pub const DEFAULT_AUTO_RECORD_INTERVAL_SECS: u64 = 6 * 3600;
+const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStoragePoint {
@@ -330,22 +331,79 @@ pub fn trend_store_path() -> Option<PathBuf> {
     Some(home_dir()?.join("Library/Application Support/com.appcycle.desktop/storage_trend.json"))
 }
 
-pub fn load_baselines_from(path: &Path) -> Vec<StorageBaseline> {
-    const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return Vec::new();
+fn store_read_error(error: impl std::fmt::Display) -> String {
+    crate::i18n_err::err_colon("读取基线失败", "Failed to read baselines", error)
+}
+
+fn store_limit_error() -> String {
+    crate::i18n::pick(
+        "空间趋势文件超过 16 MiB 上限",
+        "Storage trend file exceeds the 16 MiB limit",
+    )
+    .into()
+}
+
+/// 只有目录或文件尚不存在时才能从空列表起步，避免自动记录覆盖异常数据。
+fn read_baselines(path: &Path) -> Result<Vec<StorageBaseline>, String> {
+    use std::io::Read;
+
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
+    use rustix::io::Errno;
+
+    let invalid = crate::i18n::pick(
+        "空间趋势文件必须是普通文件",
+        "Storage trend data must be a regular file",
+    );
+    let Some(name) = path.file_name() else {
+        return Err(invalid.into());
     };
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_STORE_BYTES {
-        return Vec::new();
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let dir = match open(parent, flags | OFlags::DIRECTORY, Mode::empty()) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT) => return Ok(Vec::new()),
+        Err(e) => return Err(store_read_error(e)),
+    };
+    let info = match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(info) => info,
+        Err(Errno::NOENT) => return Ok(Vec::new()),
+        Err(e) => return Err(store_read_error(e)),
+    };
+    if !FileType::from_raw_mode(info.st_mode).is_file() {
+        return Err(invalid.into());
     }
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let Ok(mut baselines) = serde_json::from_str::<Vec<StorageBaseline>>(&raw) else {
-        return Vec::new();
-    };
+    let fd = openat(&dir, name, flags, Mode::empty()).map_err(store_read_error)?;
+    let file = std::fs::File::from(fd);
+    let meta = file.metadata().map_err(store_read_error)?;
+    if !meta.is_file() {
+        return Err(invalid.into());
+    }
+    if meta.len() > MAX_STORE_BYTES {
+        return Err(store_limit_error());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_STORE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(store_read_error)?;
+    if bytes.len() as u64 > MAX_STORE_BYTES {
+        return Err(store_limit_error());
+    }
+    let mut baselines: Vec<StorageBaseline> =
+        serde_json::from_slice(&bytes).map_err(store_read_error)?;
     sort_newest_first(&mut baselines);
-    baselines
+    Ok(baselines)
+}
+
+pub fn load_baselines_from(path: &Path) -> Vec<StorageBaseline> {
+    read_baselines(path).unwrap_or_default()
+}
+
+/// 自动化查询需要区分首次使用与读取失败。
+pub fn load_baselines_checked() -> Result<Vec<StorageBaseline>, String> {
+    read_baselines(&require_store_path()?)
 }
 
 pub fn save_baselines_to(path: &Path, baselines: &[StorageBaseline]) -> Result<(), String> {
@@ -369,6 +427,9 @@ pub fn save_baselines_to(path: &Path, baselines: &[StorageBaseline]) -> Result<(
         "Failed to serialize baselines: ",
     );
     let json = serde_json::to_string_pretty(&sorted).map_err(|e| format!("{}{}", pfx, e))?;
+    if json.len() as u64 > MAX_STORE_BYTES {
+        return Err(store_limit_error());
+    }
     write_file_atomic_nofollow(path, json.as_bytes(), 0o600)
 }
 
@@ -377,7 +438,7 @@ pub fn record_baseline_at(
     baseline: StorageBaseline,
     min_interval_secs: u64,
 ) -> Result<bool, String> {
-    let mut existing = load_baselines_from(path);
+    let mut existing = read_baselines(path)?;
     if min_interval_secs > 0
         && let Some(latest) = existing.first()
         && baseline.epoch_secs < latest.epoch_secs.saturating_add(min_interval_secs)
@@ -394,7 +455,7 @@ pub(crate) fn require_store_path() -> Result<PathBuf, String> {
     trend_store_path().ok_or_else(|| {
         pick_for(
             current_locale(),
-            "无法定位用户主目录以保存存储基线",
+            "无法定位存储基线所在的用户主目录",
             "Unable to locate home directory for storage baselines",
         )
         .to_string()
@@ -622,6 +683,50 @@ mod tests {
             assert_eq!(format_elapsed_for(secs, Locale::ZhHans), zh);
             assert_eq!(format_elapsed_for(secs, Locale::En), en);
         }
+    }
+
+    #[test]
+    fn recording_preserves_an_unreadable_or_invalid_baseline_store() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let dir = crate::update_verify::create_secure_temp_dir("trend-store").expect("dir");
+        let path = dir.join("trend.json");
+        let snap = mk_base(100, GB, MB, 0, Vec::new());
+        assert!(read_baselines(&path).expect("first use").is_empty());
+        fs::write(&path, "{bad json").expect("corrupt");
+        for interval in [0, DEFAULT_AUTO_RECORD_INTERVAL_SECS] {
+            assert!(record_baseline_at(&path, snap.clone(), interval).is_err());
+            assert_eq!(fs::read(&path).expect("preserved"), b"{bad json");
+        }
+        assert!(record_baseline_at(&dir, snap.clone(), 0).is_err());
+        let link = dir.join("link.json");
+        fs::write(&path, "[]").expect("valid");
+        symlink(&path, &link).expect("symlink");
+        assert!(read_baselines(&link).is_err());
+        assert!(record_baseline_at(&link, snap.clone(), 0).is_err());
+        assert_eq!(fs::read(&path).expect("link target"), b"[]");
+
+        fs::File::create(&path)
+            .expect("create")
+            .set_len(MAX_STORE_BYTES + 1)
+            .expect("oversized store");
+        assert!(record_baseline_at(&path, snap, 0).is_err());
+        let len = fs::metadata(&path).expect("preserved").len();
+        assert_eq!(len, MAX_STORE_BYTES + 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn oversized_new_baseline_cannot_replace_a_readable_store() {
+        let path = temp_store_path("oversized");
+        let first = mk_base(100, GB, MB, 0, Vec::new());
+        save_baselines_to(&path, std::slice::from_ref(&first)).expect("save");
+        let mut next = mk_base(200, GB, MB, 0, Vec::new());
+        next.timestamp_label = "x".repeat(MAX_STORE_BYTES as usize);
+        assert!(record_baseline_at(&path, next, 0).is_err());
+        assert_eq!(read_baselines(&path).expect("original"), vec![first]);
+        let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
     }
 
     #[test]

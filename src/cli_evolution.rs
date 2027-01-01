@@ -6,7 +6,7 @@ use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::security_audit::{detect_duplicate_apps, run_security_audit};
 use appcycle_core::storage_trend::{
     build_current_baseline, diff_storage_snapshots, format_elapsed_for, format_signed_bytes,
-    load_baselines, record_manual_baseline,
+    load_baselines_checked, record_manual_baseline,
 };
 use appcycle_core::{AppSettings, format_size, scan_local_full, serialize_pretty_json};
 
@@ -131,7 +131,13 @@ pub(crate) fn run_cli_trend(rest: &[String], as_json: bool) -> ExitCode {
         }
     }
 
-    let baselines = load_baselines();
+    let baselines = match load_baselines_checked() {
+        Ok(baselines) => baselines,
+        Err(e) => {
+            eprintln!("{}", sanitize_terminal_text(&e));
+            return ExitCode::FAILURE;
+        }
+    };
     let Some(base) = baselines.first() else {
         if as_json {
             cli_println!("{{\n  \"has_baseline\": false,\n  \"diff\": null\n}}");
@@ -159,12 +165,12 @@ pub(crate) fn run_cli_trend(rest: &[String], as_json: bool) -> ExitCode {
         match loc {
             Locale::ZhHans => format!(
                 "空间趋势对比（基线 {} · 间隔 {}）",
-                diff.baseline_label,
+                sanitize_terminal_text(&diff.baseline_label),
                 format_elapsed_for(diff.elapsed_secs, loc)
             ),
             Locale::En => format!(
                 "Storage Trend (baseline {} · {})",
-                diff.baseline_label,
+                sanitize_terminal_text(&diff.baseline_label),
                 format_elapsed_for(diff.elapsed_secs, loc)
             ),
         }
