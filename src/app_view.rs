@@ -174,6 +174,8 @@ impl AppCycleView {
         if let Some(opts) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
             opts.apply_to_settings(&mut settings);
         }
+        // 后台目录查询早于首次保存，必须先应用 --no-scan 的会话级离线设置。
+        settings.sync_offline_checks();
         crate::i18n::sync_locale(settings.language);
         settings.launch_at_login = is_login_autostart_enabled();
         let initial_theme = if settings.dark_mode {

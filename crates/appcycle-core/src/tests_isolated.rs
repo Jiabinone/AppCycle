@@ -39,7 +39,15 @@ fn offline_scans_and_cached_search() {
         use std::os::unix::fs::PermissionsExt;
         let mut settings = AppSettings::load();
         assert!(!settings.offline_mode);
+        assert!(!crate::settings::offline_checks());
         settings.offline_mode = true;
+        settings.sync_offline_checks();
+        assert!(crate::settings::offline_checks());
+        assert!(!AppSettings::settings_path().unwrap().exists());
+        assert!(!AppSettings::load().offline_mode);
+        assert!(brew_api::refresh_brew_catalog_caches().is_err());
+        assert!(discover::search_formulae("fixture", 2).is_empty());
+        assert!(!home.join("Library/Caches/com.appcycle.desktop").exists());
         let path = settings.save().unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,

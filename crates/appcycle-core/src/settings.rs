@@ -186,6 +186,11 @@ impl AppSettings {
         }
     }
 
+    /// 将本次会话的联网策略同步给后台任务，不写入用户偏好。
+    pub fn sync_offline_checks(&self) {
+        OFFLINE_CHECKS.store(self.offline_mode, Ordering::Release);
+    }
+
     pub fn save(&self) -> Result<PathBuf, String> {
         let loc = current_locale();
         let path = Self::settings_path().ok_or_else(|| i18n_core::err_no_home_dir(loc))?;
@@ -203,7 +208,7 @@ impl AppSettings {
             i18n_core::fmt1(loc, "序列化设置失败: ", "Failed to serialize settings: ", e)
         })?;
         write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-        OFFLINE_CHECKS.store(self.offline_mode, Ordering::Release);
+        self.sync_offline_checks();
         Ok(path)
     }
 }
