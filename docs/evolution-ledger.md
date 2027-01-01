@@ -15,7 +15,8 @@
     {"id":"purge-source-activity-01","title":"项目清理识别未暂存的源码活动","commit":"80b986b1","review":"static-8-point-review"},
     {"id":"cli-history-01","title":"终端按操作与释放空间查询历史","commit":"c485273d","review":"static-8-point-review"},
     {"id":"rollback-inventory-guard-01","title":"应用清单不可用时保护回滚快照","commit":"1d4fbcee","review":"static-8-point-review"},
-    {"id":"linked-file-savings-01","title":"排除仍被硬链接引用的重复清理候选","commit":"d8017682","review":"static-8-point-review"}
+    {"id":"linked-file-savings-01","title":"排除仍被硬链接引用的重复清理候选","commit":"d8017682","review":"static-8-point-review"},
+    {"id":"cli-value-boundary-01","title":"阻止缺失参数值误触发执行选项","commit":"ee0d1024","review":"static-8-point-review"}
   ],
   "blacklist": [],
   "ui_qa_deferred": [
@@ -37,7 +38,7 @@
     {"round":2,"items":["scan-bundle-arch-01","purge-source-activity-01","cli-history-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 0,
-  "pending_round_items": ["rollback-inventory-guard-01","linked-file-savings-01"]
+  "pending_round_items": ["rollback-inventory-guard-01","linked-file-savings-01","cli-value-boundary-01"]
 }
 LEDGER_STATE_END -->
 
@@ -45,7 +46,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 2 | 8 | rollback-inventory-guard-01、linked-file-savings-01 | 0 |
+| `auto-evolve/20270101` | `dev@0558b960` | 2 | 9 | rollback-inventory-guard-01、linked-file-savings-01、cli-value-boundary-01 | 0 |
 
 仅做静态自审，未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -61,6 +62,7 @@ LEDGER_STATE_END -->
 | 6 | [`cli-history-01`](specs/cli-history.md) | 终端按操作与释放空间查询历史 | `c485273d` |
 | 7 | [`rollback-inventory-guard-01`](specs/rollback-inventory-guard.md) | 应用清单不可用时保护回滚快照 | `1d4fbcee` |
 | 8 | [`linked-file-savings-01`](specs/linked-file-savings.md) | 排除仍被硬链接引用的重复清理候选 | `d8017682` |
+| 9 | [`cli-value-boundary-01`](specs/cli-value-boundary.md) | 阻止缺失参数值误触发执行选项 | `ee0d1024` |
 
 ## CLOSING_CLEANUP_QUEUE
 
