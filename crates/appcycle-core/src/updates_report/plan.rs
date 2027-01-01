@@ -15,14 +15,14 @@ pub struct SelectiveUpgradePlan {
 
 /// 生成跨列表刷新与版本变更保持安全的勾选唯一键。
 pub fn update_selection_key(item: &UpdateItem) -> String {
-    let target = item
-        .package_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| item.name.trim())
-        .to_lowercase();
-    format!("{:?}:{}@{}", item.source, target, item.to_version.trim())
+    // 其他来源在包名为空白时仍按应用名称勾选，进度键保留原格式。
+    let blank = matches!(item.package_name.as_deref(), Some(pkg) if pkg.trim().is_empty());
+    let key = if item.source != UpdateSource::Homebrew && blank {
+        format!("{:?}:{}", item.source, item.name.trim().to_lowercase())
+    } else {
+        item.stable_key()
+    };
+    format!("{key}@{}", item.to_version.trim())
 }
 
 fn source_matches(update_source: UpdateSource, app_source: AppSource) -> bool {
@@ -416,10 +416,34 @@ mod tests {
             "1.81.0",
         );
 
-        assert_eq!(update_selection_key(&a), "Homebrew:ghostty@1.2.0");
+        assert_eq!(update_selection_key(&a), "Homebrew:cask:ghostty@1.2.0");
         assert_eq!(update_selection_key(&a), update_selection_key(&b));
         assert_ne!(update_selection_key(&a), update_selection_key(&c));
         assert_eq!(update_selection_key(&d), "Sparkle:raycast@1.81.0");
+    }
+
+    #[test]
+    fn same_name_cask_and_formula_are_independently_selectable() {
+        let source = UpdateSource::Homebrew;
+        let cask = make_update(1, None, "Demo", Some("demo"), source, "2");
+        let mut formula = cask.clone();
+        formula.id = 2;
+        formula.is_cask = false;
+        assert_eq!(cask.stable_key(), "Homebrew:cask:demo");
+        assert_eq!(formula.stable_key(), "Homebrew:formula:demo");
+        let items = [cask, formula];
+        let keys = collect_safe_selectable_keys(&items, &[], false);
+        assert_eq!(keys.len(), 2);
+        for item in &items {
+            let selected = HashSet::from([update_selection_key(item)]);
+            let plan = build_selective_upgrade_plan(&items, &selected, &[], false);
+            assert_eq!(plan.total_runnable, 1);
+            assert_eq!(plan.brew_items[0].is_cask, item.is_cask);
+        }
+        let mut changed = items[1].clone();
+        changed.to_version = "3".into();
+        assert_eq!(changed.stable_key(), items[1].stable_key());
+        assert!(!keys.contains(&update_selection_key(&changed)));
     }
 
     #[test]
@@ -680,12 +704,8 @@ mod tests {
             "1.9.0",
         )];
 
-        let empty_items_plan = build_selective_upgrade_plan(
-            &[],
-            &HashSet::from(["Homebrew:orbstack@1.9.0".into()]),
-            &apps,
-            true,
-        );
+        let selected = HashSet::from([update_selection_key(&items[0])]);
+        let empty_items_plan = build_selective_upgrade_plan(&[], &selected, &apps, true);
         assert_eq!(empty_items_plan.total_runnable, 0);
         assert!(empty_items_plan.brew_items.is_empty());
         assert!(empty_items_plan.toolchain_items.is_empty());

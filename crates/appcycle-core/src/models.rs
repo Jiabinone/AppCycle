@@ -467,13 +467,19 @@ impl UpdateItem {
 
     /// 跨扫描周期保持不变的稳定唯一标识，防止后台重扫重置 id 导致正在升级的进度条丢失或错位。
     pub fn stable_key(&self) -> String {
-        let pkg = self
-            .package_name
-            .as_deref()
-            .unwrap_or(&self.name)
-            .trim()
-            .to_lowercase();
-        format!("{:?}:{}", self.source, pkg)
+        let package = self.package_name.as_deref().unwrap_or(&self.name);
+        let pkg = package.trim().to_lowercase();
+        if self.source == UpdateSource::Homebrew {
+            // Cask 与 Formula 可以同名，进度、忽略规则和批量选择都要区分包类型。
+            let kind = if self.is_cask { "cask" } else { "formula" };
+            let target = if pkg.is_empty() {
+                self.name.trim().to_lowercase()
+            } else {
+                pkg
+            };
+            return format!("Homebrew:{kind}:{target}");
+        }
+        format!("{:?}:{pkg}", self.source)
     }
 }
 

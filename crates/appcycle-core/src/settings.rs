@@ -106,20 +106,31 @@ impl Default for AppSettings {
     }
 }
 
+/// 旧版只保存 `Homebrew:<包名>`。读取时保留其匹配范围，写入和解除仍按原键操作。
+fn matches_update_rule(key: &str, matches: impl Fn(&str) -> bool) -> bool {
+    let normalized = key.trim().to_lowercase();
+    if matches(&normalized) {
+        return true;
+    }
+    normalized
+        .strip_prefix("homebrew:cask:")
+        .or_else(|| normalized.strip_prefix("homebrew:formula:"))
+        .is_some_and(|package| matches(&format!("homebrew:{package}")))
+}
+
 impl AppSettings {
     pub fn is_app_ignored(&self, key: &str) -> bool {
-        let k = key.trim().to_lowercase();
-        self.ignored_update_apps.iter().any(|i| i == &k)
+        matches_update_rule(key, |k| self.ignored_update_apps.iter().any(|i| i == k))
     }
 
     pub fn is_update_ignored(&self, key: &str, to_version: &str) -> bool {
-        let k = key.trim().to_lowercase();
-        if self.ignored_update_apps.iter().any(|i| i == &k) {
-            return true;
-        }
-        self.skipped_versions
-            .get(&k)
-            .is_some_and(|v| v.trim() == to_version.trim())
+        matches_update_rule(key, |k| {
+            self.ignored_update_apps.iter().any(|i| i == k)
+                || self
+                    .skipped_versions
+                    .get(k)
+                    .is_some_and(|v| v.trim() == to_version.trim())
+        })
     }
 
     pub fn ignore_app(&mut self, key: &str) {
@@ -200,6 +211,32 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_brew_rules_are_independent_and_old_rules_keep_their_scope() {
+        let mut settings = AppSettings::default();
+        let (cask, formula) = ("Homebrew:cask:demo", "Homebrew:formula:demo");
+        settings.skip_version("Homebrew:Demo", "2");
+        for key in [cask, formula] {
+            assert!(settings.is_update_ignored(key, "2"));
+            assert!(!settings.is_update_ignored(key, "3"));
+        }
+        assert!(!settings.is_update_ignored("Sparkle:demo", "2"));
+        settings.ignore_app("homebrew:demo");
+        assert!(settings.is_app_ignored(cask));
+        assert!(settings.is_update_ignored(formula, "3"));
+        assert_eq!(settings.ignored_count(), 1);
+        settings.unignore_key("homebrew:demo");
+        assert!(!settings.is_update_ignored(cask, "2"));
+        assert!(!settings.is_update_ignored(formula, "2"));
+
+        settings.ignore_app(cask);
+        assert!(!settings.is_app_ignored(formula));
+        settings.skip_version(formula, "3");
+        assert!(settings.is_update_ignored(formula, "3"));
+        assert!(!settings.is_update_ignored(formula, "4"));
+        assert!(settings.is_update_ignored(cask, "4"));
+    }
 
     #[test]
     fn clear_all_ignored_clears_forever_and_skipped_rules_and_returns_count() {
