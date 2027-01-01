@@ -625,10 +625,10 @@ pub fn mig_import_summary(loc: Locale, total: usize, missing: usize, selected: u
             "共解析 {} 项（缺失 {} 项，已选 {} 项）",
             total, missing, selected
         ),
-        Locale::En => format!(
-            "Parsed {} items ({} missing, {} selected)",
-            total, missing, selected
-        ),
+        Locale::En => {
+            let noun = if total == 1 { "item" } else { "items" };
+            format!("Parsed {total} {noun} ({missing} missing, {selected} selected)")
+        }
     }
 }
 
@@ -676,14 +676,17 @@ pub fn toast_mig_loaded(
     let installed = total.saturating_sub(missing);
     if is_json {
         if installable_missing > 0 {
+            let noun = if installable_missing == 1 {
+                "Cask"
+            } else {
+                "Casks"
+            };
             match loc {
                 Locale::ZhHans => format!(
-                    "已载入 JSON 清单（共 {} 款，已装 {} 款，缺失 {} 款；{} 款按名推断的 Cask 请核对后手动勾选）",
-                    total, installed, missing, installable_missing
+                    "已载入 JSON 清单，共 {total} 款，已装 {installed} 款，缺失 {missing} 款。请先核对 {installable_missing} 款推断的 Cask。"
                 ),
                 Locale::En => format!(
-                    "Loaded JSON list ({} total, {} installed, {} missing; review {} inferred Casks before selecting)",
-                    total, installed, missing, installable_missing
+                    "Loaded JSON list ({total} total, {installed} installed, {missing} missing). Review {installable_missing} inferred {noun} before selecting."
                 ),
             }
         } else {
@@ -698,22 +701,21 @@ pub fn toast_mig_loaded(
                 ),
             }
         }
-    } else if skipped_tp > 0 {
-        match loc {
-            Locale::ZhHans => format!(
-                "已载入 Brewfile，自动勾选 {} 项官方缺失软件（{} 项第三方 Tap 未默认勾选）",
-                sel, skipped_tp
-            ),
-            Locale::En => format!(
-                "Loaded Brewfile, auto-selected {} official missing items ({} third-party taps unchecked)",
-                sel, skipped_tp
-            ),
-        }
     } else {
-        match loc {
-            Locale::ZhHans => format!("已载入 Brewfile，自动勾选 {} 项缺失软件", sel),
-            Locale::En => format!("Loaded Brewfile, auto-selected {} missing items", sel),
+        let mut message = match loc {
+            Locale::ZhHans => format!("已载入 Brewfile，自动勾选 {sel} 项缺失软件"),
+            Locale::En => format!("Loaded Brewfile · {sel} selected automatically"),
+        };
+        if skipped_tp > 0 {
+            let noun = if skipped_tp == 1 { "entry" } else { "entries" };
+            match loc {
+                Locale::ZhHans => message.push_str(&format!("，{skipped_tp} 项第三方条目未勾选")),
+                Locale::En => {
+                    message.push_str(&format!(" · {skipped_tp} third-party {noun} unchecked"))
+                }
+            }
         }
+        message
     }
 }
 
@@ -761,5 +763,20 @@ pub fn history_mig_badge(loc: Locale, ok: usize) -> String {
     match loc {
         Locale::ZhHans => format!("+{} 项", ok),
         Locale::En => format!("+{}", ok),
+    }
+}
+
+#[cfg(test)]
+mod migration_copy_tests {
+    use super::*;
+
+    #[test]
+    fn one_external_package_is_not_necessarily_a_tap() {
+        let text = |loc| toast_mig_loaded(loc, false, 2, 2, 2, 1, 1);
+        let en = text(Locale::En);
+        assert!(en.contains("1 third-party") && !en.contains("taps"));
+        assert!(!en.contains("1 items"));
+        assert!(text(Locale::ZhHans).contains("1 项第三方"));
+        assert!(mig_import_summary(Locale::En, 1, 0, 0).contains("1 item ("));
     }
 }

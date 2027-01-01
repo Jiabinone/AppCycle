@@ -230,18 +230,17 @@ pub fn load_mac_migration_bundle_from_path(path: &Path) -> Result<MacMigrationBu
         )
         .to_string()
     })?;
-    let trimmed = raw.trim_start_matches('\u{feff}').trim();
-    if trimmed.is_empty() {
+    let json = raw.trim_start_matches('\u{feff}');
+    if json.trim().is_empty() {
         return Err(pick_for(loc, "换机档案内容为空", "Migration bundle JSON is empty").into());
     }
 
-    let bundle: MacMigrationBundle = serde_json::from_str(trimmed).map_err(|e| {
-        i18n_core::fmt1(
-            loc,
-            "解析全栈换机档案 JSON 失败：",
-            "Failed to parse migration bundle JSON: ",
-            e,
-        )
+    let bundle: MacMigrationBundle = serde_json::from_str(json).map_err(|e| {
+        let (line, column) = (e.line(), e.column());
+        match loc {
+            Locale::ZhHans => format!("换机档案格式无效（第 {line} 行，第 {column} 列）"),
+            Locale::En => format!("Invalid migration bundle at line {line}, column {column}"),
+        }
     })?;
     validate_bundle(&bundle, loc)?;
     Ok(bundle)

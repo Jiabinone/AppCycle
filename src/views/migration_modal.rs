@@ -601,7 +601,7 @@ impl AppCycleView {
                                                 diff_summary.missing_auto_installable
                                             ),
                                             Locale::En => format!(
-                                                "Auto-install {}",
+                                                "Installable {}",
                                                 diff_summary.missing_auto_installable
                                             ),
                                         },
@@ -626,11 +626,11 @@ impl AppCycleView {
                                         d.child(badge(
                                             match loc {
                                                 Locale::ZhHans => format!(
-                                                    "第三方 Tap {}",
+                                                    "第三方条目 {}",
                                                     diff_summary.third_party_tap_count
                                                 ),
                                                 Locale::En => format!(
-                                                    "3rd-Party Tap {}",
+                                                    "Third-party {}",
                                                     diff_summary.third_party_tap_count
                                                 ),
                                             },

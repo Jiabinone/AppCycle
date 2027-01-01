@@ -160,8 +160,8 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         )
         .to_string()
     })?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let json = raw.trim_start_matches('\u{feff}');
+    if json.trim().is_empty() {
         return Err(pick_for(
             loc,
             "默认应用方案 JSON 内容为空",
@@ -170,13 +170,13 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         .into());
     }
 
-    let export: DefaultAppsExport = serde_json::from_str(trimmed).map_err(|e| {
-        i18n_core::fmt1(
-            loc,
-            "解析默认应用方案 JSON 失败: ",
-            "Failed to parse default apps plan JSON: ",
-            e,
-        )
+    let export: DefaultAppsExport = serde_json::from_str(json).map_err(|e| {
+        // 原始错误可能回显文件内容，界面只需要类型和出错位置。
+        let (line, column) = (e.line(), e.column());
+        match loc {
+            Locale::ZhHans => format!("默认应用方案格式无效（第 {line} 行，第 {column} 列）"),
+            Locale::En => format!("Invalid default apps plan at line {line}, column {column}"),
+        }
     })?;
 
     if export.slots.is_empty() {
@@ -445,6 +445,13 @@ mod tests {
     #[test]
     fn load_default_apps_export_file_accepts_valid_and_rejects_bad_inputs() {
         let dir = temp_test_dir("load");
+
+        let invalid = dir.join("invalid.json");
+        let bad_count = "\u{feff}\n{\"slot_count\":\"private-content\"}";
+        std::fs::write(&invalid, bad_count).expect("bad count");
+        let error = load_default_apps_export_file(&invalid).expect_err("invalid count");
+        assert!(!error.contains("private-content"));
+        assert!(error.contains("第 2 行") || error.contains("line 2"));
 
         let valid_export = DefaultAppsExport {
             exported_at: "2026-12-31 22:00:00".to_string(),
