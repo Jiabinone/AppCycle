@@ -315,6 +315,15 @@ pub(crate) struct BrewUpgradeRun {
     pub(crate) failure_msg: String,
 }
 
+/// 同名 Formula 和 Cask 可同时安装。每次升级和重试都显式限定包类型。
+pub(crate) fn brew_upgrade_args(pkg: &str, is_cask: bool) -> Vec<&str> {
+    if is_cask {
+        vec!["upgrade", "--cask", "--greedy", "--", pkg]
+    } else {
+        vec!["upgrade", "--formula", "--", pkg]
+    }
+}
+
 pub(crate) fn run_brew_upgrade_once<F>(
     brew: &str,
     pkg: &str,
@@ -331,13 +340,7 @@ where
     use std::sync::{Arc, Mutex};
 
     let mut cmd = Command::new(brew);
-    cmd.arg("upgrade");
-    if is_cask {
-        // 带 auto_updates 的 Cask（如 github、wechat、utm 等）默认会被 brew 静默跳过并返回 0
-        cmd.args(["--cask", "--greedy"]);
-    }
-    cmd.arg("--")
-        .arg(pkg)
+    cmd.args(brew_upgrade_args(pkg, is_cask))
         .env("NO_COLOR", "1")
         .env("HOMEBREW_COLOR", "0")
         .stdout(Stdio::piped())
@@ -564,6 +567,18 @@ pub fn export_brewfile_preview(apps: &[AppEntry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_upgrade_disambiguates_formula_and_cask() {
+        assert_eq!(
+            brew_upgrade_args("demo", true),
+            ["upgrade", "--cask", "--greedy", "--", "demo"]
+        );
+        assert_eq!(
+            brew_upgrade_args("demo", false),
+            ["upgrade", "--formula", "--", "demo"]
+        );
+    }
 
     #[test]
     fn failure_message_prefers_sudo_and_real_error_over_trailing_purging_line() {

@@ -4,7 +4,9 @@ use std::process::Command;
 use crate::brew_askpass::{
     apply_brew_sudo_askpass, is_sudo_touch_id_enabled, prepare_brew_askpass,
 };
-use crate::homebrew::{find_brew, is_valid_brew_package_name, run_brew_upgrade_once};
+use crate::homebrew::{
+    brew_upgrade_args, find_brew, is_valid_brew_package_name, run_brew_upgrade_once,
+};
 
 /// Homebrew 升级执行结果：区分真正完成升级与本机应用已通过应用内自更新到达最新版。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,15 +115,8 @@ where
     let prep_msg = crate::i18n_ops::brew_preparing_upgrade(&pkg);
     on_progress(0.05, &prep_msg);
     let log_tag = crate::i18n::pick("Brew升级", "Brew Upgrade");
-    crate::console_log::append_console_log(
-        log_tag,
-        &format!(
-            "$ brew upgrade {}-- {}",
-            if is_cask { "--cask --greedy " } else { "" },
-            pkg
-        ),
-        false,
-    );
+    let args = brew_upgrade_args(&pkg, is_cask).join(" ");
+    crate::console_log::append_console_log(log_tag, &format!("$ brew {args}"), false);
 
     let mut run = run_brew_upgrade_once(
         brew,

@@ -34,9 +34,11 @@ fn source_matches(update_source: UpdateSource, app_source: AppSource) -> bool {
     }
 }
 
-/// 判断待更新条目对应的桌面应用当前是否处于运行态（工具链默认返回 `false`）。
+/// 仅判断桌面应用的运行态，独立 Formula 和工具链不继承同名应用的状态。
 pub fn is_update_app_running(item: &UpdateItem, apps: &[AppEntry]) -> bool {
-    if matches!(item.source, UpdateSource::Toolchain | UpdateSource::All) {
+    if matches!(item.source, UpdateSource::Toolchain | UpdateSource::All)
+        || (item.source == UpdateSource::Homebrew && !item.is_cask)
+    {
         return false;
     }
 
@@ -530,6 +532,34 @@ mod tests {
             "0.9.0",
         );
         assert!(!is_update_app_running(&ruff_tc, &apps));
+    }
+
+    #[test]
+    fn skip_running_keeps_formula_even_when_a_cask_has_the_same_name() {
+        let apps = [make_app(7, "Demo", "org.demo.app", AppSource::Homebrew, true)];
+        let cask = make_update(1, None, "Demo", Some("demo"), UpdateSource::Homebrew, "2");
+        let mut formula = cask.clone();
+        formula.id = 2;
+        formula.is_cask = false;
+        formula.name = "demo (Formula)".into();
+        let items = [cask, formula];
+        let (visible, hidden) = filter_running_updates(&items, &apps, true);
+        assert_eq!(hidden, 1);
+        assert_eq!(visible.len(), 1);
+        assert!(!visible[0].is_cask);
+        let safe = collect_safe_selectable_keys(&items, &apps, true);
+        assert_eq!(safe, HashSet::from([update_selection_key(&items[1])]));
+        let all = collect_safe_selectable_keys(&items, &apps, false);
+        let plan = build_selective_upgrade_plan(&items, &all, &apps, true);
+        assert_eq!(plan.skipped_running, ["Demo"]);
+        assert_eq!(plan.total_runnable, 1);
+        assert!(!plan.brew_items[0].is_cask);
+
+        let mut stale = items[1].clone();
+        stale.package_name = Some("org.demo.app".into());
+        assert!(!is_update_app_running(&stale, &apps));
+        stale.app_id = Some(7);
+        assert!(!is_update_app_running(&stale, &apps));
     }
 
     #[test]

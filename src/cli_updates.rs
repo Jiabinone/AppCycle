@@ -639,6 +639,25 @@ mod tests {
     }
 
     #[test]
+    fn skip_running_keeps_the_same_formula_in_preview_and_apply() {
+        let apps = [mk_app(1, "Demo", "org.demo.app", true)];
+        let cask = mk_upd(1, Some(1), "Demo", "demo", Homebrew);
+        let mut formula = mk_upd(2, None, "demo (Formula)", "demo", Homebrew);
+        formula.is_cask = false;
+        let updates = [cask, formula];
+        let settings = AppSettings::default();
+        let visible = filter_cli_updates(&updates, &apps, &settings, Homebrew, false, true);
+        assert_eq!(visible.len(), 1);
+        assert!(!visible[0].is_cask);
+        let plan = plan_cli_updates_apply(&updates, &apps, true);
+        assert_eq!(plan.skipped_running, ["Demo"]);
+        assert_eq!(plan.runnable.len(), 1);
+        assert_eq!(plan.runnable[0].stable_key(), visible[0].stable_key());
+        let all = plan_cli_updates_apply(&updates, &apps, false);
+        assert_eq!(all.runnable.len(), 2);
+    }
+
+    #[test]
     fn filter_cli_updates_supports_package_name_ignore_fallback() {
         let apps = vec![mk_app(1, "AppA", "", false)];
         let updates = vec![mk_upd(1, Some(1), "AppA", "appa-cask", Homebrew)];
