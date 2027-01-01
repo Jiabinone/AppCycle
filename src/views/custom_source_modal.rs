@@ -1,10 +1,11 @@
 #[path = "custom_source_modal/health.rs"]
 pub(crate) mod health;
 
+use std::sync::Arc;
+
 use appcycle_core::discover::{
-    CustomSourceEntry, DiscoverSource, delete_custom_source_entry, ensure_custom_sources_template,
-    export_custom_sources_to_file, import_custom_sources_from_file,
-    load_custom_source_entries_checked, pick_export_json_path, pick_import_json_path,
+    CustomSourceSnapshot, DiscoverSource, ensure_custom_sources_template,
+    export_custom_sources_to_file, pick_export_json_path, pick_import_json_path,
 };
 use appcycle_core::trash::reveal_in_finder;
 use gpui::prelude::FluentBuilder;
@@ -20,22 +21,68 @@ use crate::views::custom_source_form::CustomSourceForm;
 
 #[derive(Clone, Debug)]
 pub(crate) struct CustomSourceModalState {
-    pub(crate) entries: Vec<CustomSourceEntry>,
+    pub(crate) entries: CustomSourceSnapshot,
     pub(crate) form: Option<CustomSourceForm>,
     read_error: Option<String>,
+    import_request: Option<Arc<()>>,
 }
 
 impl CustomSourceModalState {
-    fn loaded(result: Result<Vec<CustomSourceEntry>, String>) -> Self {
+    fn loaded(result: Result<CustomSourceSnapshot, String>) -> Self {
         let (entries, read_error) = match result {
             Ok(entries) => (entries, None),
-            Err(message) => (Vec::new(), Some(message)),
+            Err(message) => (CustomSourceSnapshot::default(), Some(message)),
         };
         Self {
             entries,
             form: None,
             read_error,
+            import_request: None,
         }
+    }
+
+    fn shows(&self, list: &CustomSourceSnapshot) -> bool {
+        self.read_error.is_none() && self.form.is_none() && self.entries.same_view(list)
+    }
+
+    fn begin_import(&mut self, list: &CustomSourceSnapshot) -> Option<Arc<()>> {
+        if !self.shows(list) {
+            return None;
+        }
+        let id = Arc::new(());
+        self.import_request = Some(id.clone());
+        Some(id)
+    }
+
+    fn accepts_import(&self, id: &Arc<()>) -> bool {
+        self.form.is_none()
+            && self.read_error.is_none()
+            && self
+                .import_request
+                .as_ref()
+                .is_some_and(|v| Arc::ptr_eq(v, id))
+    }
+
+    fn begin_edit(&mut self, list: &CustomSourceSnapshot, index: Option<usize>) -> bool {
+        if !self.shows(list) {
+            return false;
+        }
+        let form = if let Some(i) = index {
+            let Some(entry) = list.get(i) else {
+                return false;
+            };
+            CustomSourceForm::from_entry(i, entry)
+        } else {
+            CustomSourceForm::new_empty()
+        };
+        self.import_request = None;
+        self.form = Some(form);
+        true
+    }
+
+    pub(crate) fn replace_list(&mut self, entries: CustomSourceSnapshot) {
+        health::clear_custom_health_cache();
+        *self = Self::loaded(Ok(entries));
     }
 }
 
@@ -44,9 +91,61 @@ impl AppCycleView {
         self.search_focused = false;
         self.discover_focused = false;
         health::clear_custom_health_cache();
-        let result = load_custom_source_entries_checked();
+        let result = CustomSourceSnapshot::load();
         self.custom_source_modal = Some(CustomSourceModalState::loaded(result));
         cx.notify();
+    }
+
+    fn import_source_list(&mut self, list: &CustomSourceSnapshot, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .custom_source_modal
+            .as_mut()
+            .and_then(|m| m.begin_import(list))
+        else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let picked = cx
+                .background_executor()
+                .spawn(async { pick_import_json_path() })
+                .await;
+            // 文件选择器可在管理器关闭后返回，开始导入和显示结果前各核验一次。
+            let Ok(Some((list, path))) = this.update(cx, |view, _| {
+                let modal = view.custom_source_modal.as_mut()?;
+                if !modal.accepts_import(&id) {
+                    return None;
+                }
+                let Some(path) = picked else {
+                    modal.import_request = None;
+                    return None;
+                };
+                Some((modal.entries.clone(), path))
+            }) else {
+                return;
+            };
+            let result = cx
+                .background_executor()
+                .spawn(async move { list.import_from(&path) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let Some(modal) = view.custom_source_modal.as_mut() else {
+                    return;
+                };
+                if !modal.accepts_import(&id) {
+                    return;
+                }
+                modal.import_request = None;
+                match result {
+                    Ok((next, count)) => {
+                        modal.replace_list(next);
+                        view.refresh_discover_if_custom(cx);
+                        view.set_toast(i18n::toast_cs_imported(current_locale(), count), cx);
+                    }
+                    Err(err) => view.set_toast(err, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     fn render_source_reveal(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -67,14 +166,17 @@ impl AppCycleView {
                 let result = ensure_custom_sources_template()
                     .and_then(|path| reveal_in_finder(&path.to_string_lossy()));
                 match result {
-                    Ok(()) => this.set_toast(
-                        pick_for(
-                            current_locale(),
-                            "已在 Finder 中定位自定义源",
-                            "Revealed custom sources in Finder",
-                        ),
-                        cx,
-                    ),
+                    Ok(()) => {
+                        this.open_custom_source_modal(cx);
+                        this.set_toast(
+                            pick_for(
+                                current_locale(),
+                                "已在 Finder 中定位自定义源",
+                                "Revealed custom sources in Finder",
+                            ),
+                            cx,
+                        );
+                    }
                     Err(err) => this.set_toast(err, cx),
                 }
             }))
@@ -121,6 +223,7 @@ impl AppCycleView {
             match key {
                 "escape" => {
                     self.text_selection_anchor = None;
+                    health::clear_custom_health_cache();
                     modal.form = None;
                     cx.notify();
                 }
@@ -306,7 +409,7 @@ impl AppCycleView {
 
     fn render_custom_source_list(
         &self,
-        entries: &[CustomSourceEntry],
+        entries: &CustomSourceSnapshot,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.p();
@@ -340,7 +443,8 @@ impl AppCycleView {
                 )
             })
             .children(entries.iter().enumerate().map(|(idx, e)| {
-                let entry_edit = e.clone();
+                let edit_list = entries.clone();
+                let delete_list = entries.clone();
                 let name_del = e.name.clone();
                 div()
                     .px(px(12.0))
@@ -428,11 +532,9 @@ impl AppCycleView {
                                     .text_color(p.text_muted)
                                     .hover(|s| s.border_color(p.accent).text_color(p.text))
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        if let Some(m) = this.custom_source_modal.as_mut() {
-                                            m.form = Some(CustomSourceForm::from_entry(
-                                                idx,
-                                                &entry_edit,
-                                            ));
+                                        if let Some(m) = this.custom_source_modal.as_mut()
+                                            && m.begin_edit(&edit_list, Some(idx))
+                                        {
                                             this.focus_handle.focus(window, cx);
                                             cx.notify();
                                         }
@@ -453,12 +555,15 @@ impl AppCycleView {
                                     .text_color(p.danger)
                                     .hover(|s| s.border_color(p.danger))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        match delete_custom_source_entry(idx) {
+                                        let Some(m) = this.custom_source_modal.as_mut() else {
+                                            return;
+                                        };
+                                        if !m.shows(&delete_list) {
+                                            return;
+                                        }
+                                        match delete_list.delete(idx) {
                                             Ok(next) => {
-                                                health::clear_custom_health_cache();
-                                                if let Some(m) = this.custom_source_modal.as_mut() {
-                                                    m.entries = next;
-                                                }
+                                                m.replace_list(next);
                                                 this.refresh_discover_if_custom(cx);
                                                 this.set_toast(
                                                     i18n::toast_cs_deleted(
@@ -476,6 +581,8 @@ impl AppCycleView {
                     )
             }));
 
+        let import_list = entries.clone();
+        let add_list = entries.clone();
         let footer = div()
             .flex()
             .flex_wrap()
@@ -503,36 +610,8 @@ impl AppCycleView {
                             .text_size(px(11.0))
                             .text_color(p.text_muted)
                             .hover(|s| s.border_color(p.accent).text_color(p.text))
-                            .on_click(cx.listener(|_this, _, _, cx| {
-                                cx.spawn(async move |this, cx| {
-                                    let res = cx
-                                        .background_executor()
-                                        .spawn(async move {
-                                            let path = pick_import_json_path()?;
-                                            Some(import_custom_sources_from_file(&path))
-                                        })
-                                        .await;
-                                    if let Some(outcome) = res {
-                                        let _ = this.update(cx, |view, cx| match outcome {
-                                            Ok((entries, count)) => {
-                                                health::clear_custom_health_cache();
-                                                if let Some(m) = view.custom_source_modal.as_mut() {
-                                                    m.entries = entries;
-                                                }
-                                                view.refresh_discover_if_custom(cx);
-                                                view.set_toast(
-                                                    i18n::toast_cs_imported(
-                                                        current_locale(),
-                                                        count,
-                                                    ),
-                                                    cx,
-                                                );
-                                            }
-                                            Err(err) => view.set_toast(err, cx),
-                                        });
-                                    }
-                                })
-                                .detach();
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.import_source_list(&import_list, cx);
                             }))
                             .child(pick_for(loc, "导入 JSON", "Import JSON")),
                     )
@@ -588,9 +667,10 @@ impl AppCycleView {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(0xffffff))
                     .hover(|s| s.opacity(0.9))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(m) = this.custom_source_modal.as_mut() {
-                            m.form = Some(CustomSourceForm::new_empty());
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(m) = this.custom_source_modal.as_mut()
+                            && m.begin_edit(&add_list, None)
+                        {
                             this.focus_handle.focus(window, cx);
                             cx.notify();
                         }
@@ -617,7 +697,29 @@ mod tests {
         let failed = CustomSourceModalState::loaded(Err("invalid".into()));
         assert_eq!(failed.read_error.as_deref(), Some("invalid"));
         assert!(failed.entries.is_empty() && failed.form.is_none());
-        let empty = CustomSourceModalState::loaded(Ok(Vec::new()));
+        let empty = CustomSourceModalState::loaded(Ok(CustomSourceSnapshot::default()));
         assert!(empty.read_error.is_none() && empty.entries.is_empty());
+    }
+
+    #[test]
+    fn reopening_or_editing_invalidates_an_outstanding_import() {
+        let mut state = CustomSourceModalState::loaded(Ok(CustomSourceSnapshot::default()));
+        let before = state.entries.clone();
+        let first = state.begin_import(&before).expect("first");
+        assert!(state.accepts_import(&first));
+        let second = state.begin_import(&before).expect("newer");
+        assert!(!state.accepts_import(&first));
+        let reopened = CustomSourceModalState::loaded(Ok(CustomSourceSnapshot::default()));
+        assert!(!reopened.accepts_import(&second));
+        assert!(!state.begin_edit(&reopened.entries, None));
+        assert!(state.begin_edit(&before, None));
+        assert!(!state.accepts_import(&second));
+        assert!(state.begin_import(&before).is_none());
+        state.form = None;
+        assert!(!state.accepts_import(&second));
+        let mut failed = CustomSourceModalState::loaded(Err("invalid".into()));
+        let bad = failed.entries.clone();
+        assert!(!failed.begin_edit(&bad, None));
+        assert!(failed.begin_import(&bad).is_none());
     }
 }

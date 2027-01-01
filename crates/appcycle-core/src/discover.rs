@@ -9,7 +9,7 @@ pub use json_picker::{
     pick_import_json_with_prompt,
 };
 pub use source_store::{
-    ensure_custom_sources_template, export_custom_sources_to_file, import_custom_sources_from_file,
+    CustomSourceSnapshot, ensure_custom_sources_template, export_custom_sources_to_file,
     load_custom_source_entries, load_custom_source_entries_checked, save_custom_source_entries,
 };
 
@@ -246,34 +246,6 @@ pub fn validate_custom_source_entry(
         url,
         cask,
     })
-}
-
-pub fn upsert_custom_source_entry(
-    index: Option<usize>,
-    entry: CustomSourceEntry,
-) -> Result<Vec<CustomSourceEntry>, String> {
-    let clean = validate_custom_source_entry(&entry)?;
-    let mut entries = load_custom_source_entries_checked()?;
-    if let Some(idx) = index {
-        let slot = entries
-            .get_mut(idx)
-            .ok_or_else(|| crate::i18n_verify::disc_err("oob"))?;
-        *slot = clean;
-    } else {
-        entries.push(clean);
-    }
-    save_custom_source_entries(&entries)?;
-    Ok(entries)
-}
-
-pub fn delete_custom_source_entry(index: usize) -> Result<Vec<CustomSourceEntry>, String> {
-    let mut entries = load_custom_source_entries_checked()?;
-    if index >= entries.len() {
-        return Err(crate::i18n_verify::disc_err("oob"));
-    }
-    entries.remove(index);
-    save_custom_source_entries(&entries)?;
-    Ok(entries)
 }
 
 /// 合并导入外部 JSON 文件：保留原有条目，同名条目以导入文件为准。

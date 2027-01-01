@@ -1,6 +1,7 @@
 use std::ops::Range;
+use std::sync::Arc;
 
-use appcycle_core::discover::{CustomSourceEntry, upsert_custom_source_entry};
+use appcycle_core::discover::CustomSourceEntry;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -12,6 +13,7 @@ use crate::i18n::{brew as i18n, current_locale, pick_for};
 use crate::search_ime::ActiveTextSlot;
 use crate::search_input::clamp_char_boundary;
 use crate::text_input_ui::TextSurfaceConfig;
+use crate::views::custom_source_modal::health::clear_custom_health_cache;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CustomSourceField {
@@ -36,6 +38,7 @@ impl CustomSourceField {
 
 #[derive(Clone, Debug)]
 pub(crate) struct CustomSourceForm {
+    editor: Arc<()>,
     pub(crate) editing_index: Option<usize>,
     pub(crate) active_field: CustomSourceField,
     pub(crate) name: String,
@@ -50,6 +53,7 @@ pub(crate) struct CustomSourceForm {
 impl CustomSourceForm {
     pub(crate) fn new_empty() -> Self {
         Self {
+            editor: Arc::new(()),
             editing_index: None,
             active_field: CustomSourceField::Name,
             name: String::new(),
@@ -66,6 +70,7 @@ impl CustomSourceForm {
         let name = e.name.clone();
         let cursor = name.len();
         Self {
+            editor: Arc::new(()),
             editing_index: Some(index),
             active_field: CustomSourceField::Name,
             name,
@@ -126,6 +131,8 @@ impl AppCycleView {
         let [(n_l, n_p), (d_l, d_p), (v_l, v_p), (u_l, u_p), (c_l, c_p)] =
             i18n::cs_field_labels(loc);
         let url_snapshot = form.url.clone();
+        let back_editor = form.editor.clone();
+        let save_editor = form.editor.clone();
         let fields = [
             (CustomSourceField::Name, n_l, n_p, form.name.clone()),
             (CustomSourceField::Desc, d_l, d_p, form.desc.clone()),
@@ -265,9 +272,14 @@ impl AppCycleView {
                             .border_color(p.border)
                             .text_size(px(12.0))
                             .text_color(p.text_muted)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(m) = this.custom_source_modal.as_mut() {
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(m) = this.custom_source_modal.as_mut()
+                                    && let Some(form) = &m.form
+                                    && Arc::ptr_eq(&form.editor, &back_editor)
+                                {
+                                    clear_custom_health_cache();
                                     m.form = None;
+                                    this.clear_text_selection();
                                     cx.notify();
                                 }
                             }))
@@ -285,24 +297,31 @@ impl AppCycleView {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(0xffffff))
                             .hover(|s| s.opacity(0.9))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let Some(form) = this
-                                    .custom_source_modal
-                                    .as_ref()
-                                    .and_then(|m| m.form.clone())
-                                else {
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let Some(m) = this.custom_source_modal.as_mut() else {
                                     return;
                                 };
-                                match upsert_custom_source_entry(
-                                    form.editing_index,
-                                    form.to_entry(),
-                                ) {
+                                let Some(form) = &m.form else {
+                                    return;
+                                };
+                                if !Arc::ptr_eq(&form.editor, &save_editor) {
+                                    return;
+                                }
+                                if form.marked_range.is_some() {
+                                    this.set_toast(
+                                        pick_for(
+                                            current_locale(),
+                                            "请先确认输入法候选词",
+                                            "Finish composing text before saving",
+                                        ),
+                                        cx,
+                                    );
+                                    return;
+                                }
+                                match m.entries.upsert(form.editing_index, form.to_entry()) {
                                     Ok(next) => {
-                                        crate::views::custom_source_modal::health::clear_custom_health_cache();
-                                        if let Some(m) = this.custom_source_modal.as_mut() {
-                                            m.entries = next;
-                                            m.form = None;
-                                        }
+                                        m.replace_list(next);
+                                        this.clear_text_selection();
                                         this.refresh_discover_if_custom(cx);
                                         this.set_toast(
                                             pick_for(
