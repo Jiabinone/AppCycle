@@ -369,9 +369,11 @@ fn scan_with_identities(
 
     let (mut items, identities): (Vec<_>, Vec<_>) = scanned.into_iter().unzip();
     let mut total_bytes = 0u64;
-    for (idx, item) in items.iter_mut().enumerate() {
+    let mut seen_objects = HashSet::new();
+    for (idx, (item, identity)) in items.iter_mut().zip(&identities).enumerate() {
         item.id = idx + 1;
-        total_bytes = total_bytes.saturating_add(item.size_bytes);
+        let bytes = identity.account(&mut seen_objects, item.size_bytes);
+        total_bytes = total_bytes.saturating_add(bytes);
     }
 
     let duplicate_groups =

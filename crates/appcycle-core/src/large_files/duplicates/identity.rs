@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -10,7 +11,7 @@ use rustix::fs::{Mode, OFlags, open};
 pub(in crate::large_files) struct FileIdentity {
     pub(super) object: (u64, u64),
     pub(super) len: u64,
-    pub(super) links: u64,
+    pub(in crate::large_files) links: u64,
     pub(super) modified: (i64, i64),
     changed: (i64, i64),
 }
@@ -28,6 +29,15 @@ impl From<&Metadata> for FileIdentity {
 }
 
 impl FileIdentity {
+    /// 硬链接的每个路径均可查看，同一批路径的磁盘占用只统计一次。
+    pub(in crate::large_files) fn account(
+        &self,
+        seen: &mut HashSet<(u64, u64)>,
+        bytes: u64,
+    ) -> u64 {
+        if seen.insert(self.object) { bytes } else { 0 }
+    }
+
     pub(super) fn matches_path(&self, path: &Path) -> bool {
         fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && Self::from(&m) == *self)
     }

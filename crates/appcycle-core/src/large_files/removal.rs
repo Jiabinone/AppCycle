@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::duplicates::FileIdentity;
 use super::{
-    LargeFileRemoveReport, LargeFilesReport, default_large_file_roots, is_inside_opaque_bundle,
-    scan_with_identities, validate_custom_dir,
+    LargeFileItem, LargeFileRemoveReport, LargeFilesReport, default_large_file_roots,
+    is_inside_opaque_bundle, scan_with_identities, validate_custom_dir,
 };
 use crate::fs_utils::{allocated_file_bytes, expand_home, shorten_home};
 use crate::i18n::{Locale, current_locale, pick_for};
@@ -39,6 +39,27 @@ pub fn scan_large_files_for_removal(
 }
 
 impl LargeFileIdentities {
+    pub fn is_hard_link(&self, path: &str) -> bool {
+        self.0.get(path).is_some_and(|id| id.links > 1)
+    }
+
+    /// 在当前选区内去重。单选任一别名时仍显示文件大小，保留其他路径供确认。
+    pub fn accounted_sizes<'a>(
+        &self,
+        items: impl IntoIterator<Item = &'a LargeFileItem>,
+    ) -> BTreeMap<String, u64> {
+        let mut seen = HashSet::new();
+        items
+            .into_iter()
+            .map(|item| {
+                let size = self.0.get(&item.abs_path).map_or(item.size_bytes, |id| {
+                    id.account(&mut seen, item.size_bytes)
+                });
+                (item.abs_path.clone(), size)
+            })
+            .collect()
+    }
+
     /// 跨次扫描保留勾选时，路径和文件身份必须同时匹配。
     pub fn same_file(&self, other: &Self, path: &str) -> bool {
         self.0
@@ -147,7 +168,13 @@ fn checked_target(
             "File changed during verification. Please rescan",
         ));
     }
-    Ok((canon, allocated_file_bytes(&canon_meta)))
+    // 其他硬链接仍指向同一文件，移除一个名字不能按整份文件记录释放量。
+    let reclaimable = if identity.links > 1 {
+        0
+    } else {
+        allocated_file_bytes(&canon_meta)
+    };
+    Ok((canon, reclaimable))
 }
 
 fn remove_one_large_file(
@@ -214,6 +241,31 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn hard_link_names_share_one_allocation_but_no_reclaim_estimate() {
+        let root = crate::update_verify::create_secure_temp_dir("large-links").expect("root");
+        let first = root.join("one.zip");
+        let alias = root.join("two.zip");
+        fs::write(&first, vec![1; 128 * 1024]).expect("payload");
+        fs::hard_link(&first, &alias).expect("alias");
+        let (report, ids) = scan_large_files_for_removal(Some(&root), 0, 10).expect("scan");
+        let size = allocated_file_bytes(&fs::metadata(&first).expect("file"));
+        assert_eq!(report.items.len(), 2);
+        assert_eq!(report.total_bytes, size);
+        assert!(report.duplicate_groups.is_empty());
+        let both = ids.accounted_sizes(&report.items);
+        assert_eq!(both.len(), 2);
+        assert_eq!(both.values().sum::<u64>(), size);
+        let roots = [root.canonicalize().expect("root")];
+        for item in &report.items {
+            assert!(ids.is_hard_link(&item.abs_path));
+            assert_eq!(ids.accounted_sizes([item])[&item.abs_path], size);
+            let check = checked_target(&item.abs_path, &roots, Some(&ids), Locale::En);
+            assert_eq!(check.expect("valid alias").1, 0);
+        }
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn disk_identity_keeps_the_scanned_object_across_sorting_and_replacement() {
