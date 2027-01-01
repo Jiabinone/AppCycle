@@ -235,33 +235,31 @@ impl AppCycleView {
                             let report = appcycle_core::doctor::run_system_doctor(&settings);
                             let md = appcycle_core::doctor::render_doctor_markdown(&report, loc);
                             let copy_res = appcycle_core::console_log::copy_text_to_clipboard(&md);
-                            (report.score, report.findings.len(), copy_res)
+                            (report, copy_res)
                         })
                         .await;
                     let _ = this.update(cx, |view, cx| {
                         let loc = current_locale();
-                        let (score, issues, copy_res) = res;
+                        let (report, copy_res) = res;
+                        let score = report.score;
+                        let label = report.score_label(loc);
+                        let issues = report.findings.len();
                         let msg = match copy_res {
                             Ok(()) => match loc {
                                 Locale::ZhHans => format!(
-                                    "全机体检完成：健康分 {}/100（发现 {} 项）· Markdown 报告已复制到剪贴板",
-                                    score, issues
+                                    "体检 {score}/100（{label}）· {issues} 项发现 · 已复制报告"
                                 ),
                                 Locale::En => format!(
-                                    "System Doctor complete: {}/100 ({} {}) · Markdown report copied",
-                                    score,
-                                    issues,
+                                    "Health score {score}/100 ({label}) · {issues} {} · Report copied",
                                     if issues == 1 { "finding" } else { "findings" }
                                 ),
                             },
-                            Err(e) => match loc {
+                            Err(_) => match loc {
                                 Locale::ZhHans => format!(
-                                    "全机体检完成（{}/100，{} 项），但复制剪贴板失败：{}",
-                                    score, issues, e
+                                    "体检 {score}/100（{label}）· 报告复制失败"
                                 ),
                                 Locale::En => format!(
-                                    "Doctor complete ({}/100, {} findings), clipboard copy failed: {}",
-                                    score, issues, e
+                                    "Health score {score}/100 ({label}) · Could not copy report"
                                 ),
                             },
                         };

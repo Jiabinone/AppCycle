@@ -188,6 +188,19 @@ pub struct DoctorReport {
 const SNAPSHOTS_UNAVAILABLE: &str = "apfs_snapshots_unavailable";
 
 impl DoctorReport {
+    /// 分数沿用原有扣分规则，缺少存储指标时避免把部分结果标为整机评级。
+    pub fn has_partial_results(&self) -> bool {
+        self.metrics.volume_total_bytes == 0 || self.snapshot_count().is_none()
+    }
+
+    pub fn score_label(&self, loc: Locale) -> &'static str {
+        if self.has_partial_results() {
+            pick_for(loc, "部分结果", "Partial results")
+        } else {
+            self.grade.label_for(loc)
+        }
+    }
+
     /// 沿用原有数字字段，新增提示标识区分读取失败和确实为空。
     pub fn snapshot_count(&self) -> Option<usize> {
         let missing = self.findings.iter().any(|f| f.id == SNAPSHOTS_UNAVAILABLE);
@@ -597,7 +610,7 @@ pub fn render_doctor_markdown(report: &DoctorReport, loc: Locale) -> String {
             "# AppCycle System Health Report"
         )
     );
-    let grade = report.grade.label_for(loc);
+    let grade = report.score_label(loc);
     let generated_at = sanitize_terminal_text(&report.generated_at);
     let _ = writeln!(
         md,
@@ -726,6 +739,9 @@ mod snapshot_tests {
         for (loc, unknown) in [(Locale::ZhHans, "未知"), (Locale::En, "Unavailable")] {
             let report = evaluate_collected(input.clone(), None, loc);
             assert_eq!(report.score, 100);
+            assert!(report.has_partial_results());
+            let label = pick_for(loc, "部分结果", "Partial results");
+            assert_eq!(report.score_label(loc), label);
             assert_eq!(report.snapshot_count(), None);
             assert_eq!(report.findings.len(), 1);
             assert_eq!(report.findings[0].severity, DoctorSeverity::Info);
@@ -738,7 +754,10 @@ mod snapshot_tests {
             assert_eq!(decoded.snapshot_count(), None);
             let md = render_doctor_markdown(&decoded, loc);
             assert!(md.contains(unknown) && md.contains("2.00 GB"));
+            assert!(md.contains(label) && !md.contains(report.grade.label_for(loc)));
             let empty = evaluate_collected(input.clone(), Some(0), loc);
+            assert!(!empty.has_partial_results());
+            assert_eq!(empty.score_label(loc), empty.grade.label_for(loc));
             assert!(empty.findings.is_empty());
             assert_eq!(empty.snapshot_count_text(loc), "0");
             let many = evaluate_collected(input.clone(), Some(9), loc);

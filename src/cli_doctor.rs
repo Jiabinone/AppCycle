@@ -96,7 +96,7 @@ pub(crate) fn run_cli_doctor(rest: &[String], _as_json: bool) -> ExitCode {
         "{}",
         i18n_cli::doctor_header(
             report.score,
-            report.grade.label_for(loc),
+            report.score_label(loc),
             &sanitize_terminal_text(&report.generated_at),
             loc
         )
@@ -267,6 +267,8 @@ mod tests {
                 i18n_cli::doctor_metrics_line_storage(&volume, &count, "0 B", loc)
             };
             let line = storage(&report);
+            assert!(report.has_partial_results());
+            assert_ne!(report.score_label(loc), report.grade.label_for(loc));
             assert!(line.contains(unknown) && !line.contains('%'));
             assert!(report.findings.is_empty());
             let md = render_doctor_markdown(&report, loc);
@@ -278,6 +280,7 @@ mod tests {
                 ..input
             };
             let report = evaluate_doctor_report(&full, loc);
+            assert!(!report.has_partial_results());
             assert!(storage(&report).contains("0.0%"));
             assert_eq!(report.findings[0].id, "disk_low_free");
             let normal = DoctorInput {

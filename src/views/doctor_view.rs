@@ -54,12 +54,10 @@ impl AppCycleView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 let loc = current_locale();
-                let grade = report.grade.label_for(loc);
+                let grade = report.score_label(loc);
                 let toast = match loc {
-                    Locale::ZhHans => format!("全机体检完成：{}/100（{grade}）", report.score),
-                    Locale::En => {
-                        format!("System checkup complete: {}/100 ({grade})", report.score)
-                    }
+                    Locale::ZhHans => format!("体检评分 {}/100（{grade}）", report.score),
+                    Locale::En => format!("Health score {}/100 ({grade})", report.score),
                 };
                 view.roadmap.doctor.report = Some(report);
                 view.roadmap.doctor.loading = false;
@@ -528,16 +526,25 @@ fn summary_presentation(
             p.accent,
         );
     };
-    let (g_bg, g_fg) = grade_colors(rep.grade, p);
-    let summary = if rep.snapshot_count().is_none()
-        || (rep.findings.is_empty() && rep.metrics.volume_total_bytes == 0)
-    {
-        pick_for(loc, "部分检查已完成", "Partial results").into()
+    let partial = rep.has_partial_results();
+    let (g_bg, g_fg) = if partial && rep.grade != DoctorGrade::Attention {
+        (p.warning_soft, p.warning)
+    } else {
+        grade_colors(rep.grade, p)
+    };
+    let summary = if partial {
+        pick_for(
+            loc,
+            "仅按已完成的检查评分",
+            "Score based on completed checks",
+        )
+        .into()
     } else if rep.findings.is_empty() {
         pick_for(loc, "未发现异常项", "No issues detected").into()
     } else {
         match loc {
             Locale::ZhHans => format!("共 {} 项诊断发现", rep.findings.len()),
+            Locale::En if rep.findings.len() == 1 => "1 diagnostic finding".into(),
             Locale::En => format!("{} diagnostic findings", rep.findings.len()),
         }
     };
@@ -547,7 +554,7 @@ fn summary_presentation(
     };
     (
         format!("{}", rep.score),
-        badge(rep.grade.label_for(loc), g_bg, g_fg).into_any_element(),
+        badge(rep.score_label(loc), g_bg, g_fg).into_any_element(),
         meta,
         f32::from(rep.score) / 100.0,
         g_fg,
