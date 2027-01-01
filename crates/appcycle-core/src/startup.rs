@@ -1,4 +1,5 @@
 pub mod audit;
+pub(crate) mod bundle_path;
 mod identity;
 pub mod logs;
 
@@ -373,7 +374,7 @@ pub fn infer_startup_publisher(label: &str, program_path: Option<&str>) -> Strin
         return seg.to_string();
     }
     if let Some(prog) = program_path {
-        let low = prog.to_lowercase();
+        let low = prog.to_ascii_lowercase();
         if low.starts_with("/opt/homebrew/")
             || low.starts_with("/usr/local/cellar/")
             || low.starts_with("/usr/local/opt/")
@@ -381,13 +382,10 @@ pub fn infer_startup_publisher(label: &str, program_path: Option<&str>) -> Strin
         {
             return "Homebrew".into();
         }
-        if let Some(idx) = low.find(".app/") {
-            let prefix = &prog[..idx + 4];
-            if let Some(app_name) = Path::new(prefix).file_stem().and_then(|s| s.to_str())
-                && !app_name.is_empty()
-            {
-                return app_name.to_string();
-            }
+        if let Some(prefix) = bundle_path::outer_app_path(prog)
+            && let Some(app_name) = Path::new(prefix).file_stem().and_then(|s| s.to_str())
+        {
+            return app_name.to_string();
         }
     }
     pick_for(current_locale(), "未知发布者", "Unknown Publisher").into()

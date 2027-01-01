@@ -606,11 +606,10 @@ impl StartupItem {
         }
     }
 
-    /// 若启动程序位于某个 `.app` 包内，提取该 `.app` 的绝对路径（便于复用应用真实图标与跳转）。
+    /// 提取最外层应用包的原始路径，用于复用应用图标与跳转。
     pub fn linked_app_bundle_path(&self) -> Option<String> {
         let prog = self.program_path.as_deref()?;
-        let idx = prog.find(".app/")?;
-        Some(prog[..idx + 4].to_string())
+        crate::startup::bundle_path::outer_app_path(prog).map(str::to_owned)
     }
 }
 
