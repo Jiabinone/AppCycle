@@ -9,8 +9,11 @@ use crate::i18n_core;
 use crate::i18n_refresh::relocalize_timestamp_label;
 use crate::models::{HistoryEntry, HistoryKind, format_size};
 
+mod persistence;
 #[path = "history/query.rs"]
 pub mod query;
+
+pub use persistence::{record_history_entry, save_history_to_path};
 
 const MAX_HISTORY_ENTRIES: usize = 200;
 const MAX_HISTORY_READ_BYTES: u64 = 8 * 1024 * 1024;
@@ -31,17 +34,22 @@ pub fn history_path() -> Option<PathBuf> {
 }
 
 pub fn load_history_from_path(path: &Path) -> Vec<HistoryEntry> {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    read_history_checked(path).unwrap_or_default()
 }
 
 pub fn load_history() -> Vec<HistoryEntry> {
-    let Some(path) = history_path() else {
-        return Vec::new();
-    };
-    load_history_from_path(&path)
+    load_history_checked().unwrap_or_else(|_| {
+        crate::console_log::append_console_log(
+            "History",
+            pick_for(
+                current_locale(),
+                "无法读取操作记录，请检查历史文件的格式和权限。",
+                "Could not load activity history. Check the file format and permissions.",
+            ),
+            true,
+        );
+        Vec::new()
+    })
 }
 
 /// 只读审计入口。区分尚无历史文件与读取失败。
@@ -68,6 +76,11 @@ fn read_history_checked(path: &Path) -> Result<Vec<HistoryEntry>, String> {
     );
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(unsafe_file.into());
+    };
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
     };
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let dir = match open(parent, flags | OFlags::DIRECTORY, Mode::empty()) {
@@ -96,8 +109,14 @@ fn read_history_checked(path: &Path) -> Result<Vec<HistoryEntry>, String> {
     if bytes.len() as u64 > MAX_HISTORY_READ_BYTES {
         return Err(unsafe_file.into());
     }
-    serde_json::from_slice(&bytes)
-        .map_err(|e| i18n_core::fmt1(loc, "操作历史格式无效：", "Invalid activity history: ", e))
+    // serde 的原始错误可能包含记录内容，只给出定位所需的行列。
+    serde_json::from_slice(&bytes).map_err(|err| {
+        let (line, column) = (err.line(), err.column());
+        match loc {
+            Locale::ZhHans => format!("操作历史格式无效（第 {line} 行，第 {column} 列）"),
+            Locale::En => format!("Invalid activity history at line {line}, column {column}"),
+        }
+    })
 }
 
 /// 历史按最新优先存储。命令行精确区分安装和配置，限量只作用于匹配结果。
@@ -113,31 +132,6 @@ pub fn query_history(
         .filter(|entry| !reclaimed_only || query::has_reclaimed_space(entry))
         .take(limit)
         .collect()
-}
-
-pub fn save_history_to_path(path: &Path, entries: &[HistoryEntry]) -> Result<(), String> {
-    let loc = current_locale();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|e| {
-            i18n_core::fmt1(loc, "创建目录失败: ", "Failed to create directory: ", e)
-        })?;
-    }
-    let slice = if entries.len() > MAX_HISTORY_ENTRIES {
-        &entries[..MAX_HISTORY_ENTRIES]
-    } else {
-        entries
-    };
-    let json = serde_json::to_string_pretty(slice).map_err(|e| {
-        i18n_core::fmt1(
-            loc,
-            "序列化历史记录失败: ",
-            "Failed to serialize history: ",
-            e,
-        )
-    })?;
-    write_file_atomic_nofollow(path, json.as_bytes(), 0o600)
 }
 
 pub fn save_history(entries: &[HistoryEntry]) -> Result<(), String> {

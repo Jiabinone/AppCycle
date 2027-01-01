@@ -8,7 +8,7 @@ use appcycle_core::autostart::is_login_autostart_enabled;
 use appcycle_core::cache::load_snapshot_cache;
 use appcycle_core::discover::{DiscoverItem, DiscoverSource};
 use appcycle_core::fs_utils::{VolumeSpace, root_volume_space};
-use appcycle_core::history::{load_history, save_history};
+use appcycle_core::history::{load_history, record_history_entry};
 use appcycle_core::watcher::{AppRemovalEvent, snapshot_app_paths};
 use appcycle_core::{
     AppEntry, AppSettings, Arch, CleanupItem, CleanupKind, HistoryEntry, HistoryKind, StartupItem,
@@ -501,8 +501,8 @@ impl AppCycleView {
         detail: String,
         delta: Option<String>,
     ) {
-        self.history.insert(
-            0,
+        record_history_entry(
+            &mut self.history,
             HistoryEntry {
                 kind,
                 title,
@@ -511,7 +511,6 @@ impl AppCycleView {
                 delta_label: delta,
             },
         );
-        let _ = save_history(&self.history);
     }
 
     pub(crate) fn filtered_apps(&self) -> Vec<AppEntry> {
