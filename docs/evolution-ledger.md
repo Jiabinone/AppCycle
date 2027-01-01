@@ -8,9 +8,10 @@
 | --- | --- |
 | 交付 | 76 票，含 70 张功能与保护改进、6 张整理票。25 个完整轮次及第 26 轮余量 1 票 |
 | 静态终审 | 第 1 轮处理 4 项挂账，第 2 轮修复管道提前关闭时的退出码，第 3 轮未发现新的阻断项 |
-| 实机验收 | 5 批共 54 项，分别为 14、10、10、10、10 项。28 次修复，不重复计票 |
-| 本地截图 | 211 张，五批分别保留 21、31、39、53、67 张。含修复前后对照，不随代码提交 |
-| 剩余 | 收官挂账 0，黑名单 0，剥离 0，待汇报 0。未满下一批门槛的 4 项保留在 UI 复验队列 |
+| 实机验收 | 6 批共 58 项，分别为 14、10、10、10、10、4 项。29 次修复提交，不重复计票 |
+| 本地截图 | 278 张，六批分别保留 21、31、39、53、67、67 张。含修复前后对照，不随代码提交 |
+| 收工后补验 | `796898ff` 的工作区全部 Rust 目标编译通过，普通 arm64 调试包完成签名校验与启动复核 |
+| 剩余 | 收官挂账 0，黑名单 0，剥离 0，待汇报 0，待实机复验 0 |
 | 版本与依赖 | 桌面、核心、打包与官网均为 `0.1.19`，依赖清单和锁文件未变 |
 
 [逐票交付表](#已交付的功能) · [实机记录](#实机-ui-验收记录) · [轮次日志](#轮次验收日志)
@@ -25,11 +26,11 @@
 
 ### 验证边界
 
-单票实施和收官阶段均为纯静态自审通过；未运行编译、测试、Lint 与实机 UI 打包（按指令跳过）。经用户追加要求，单独的五批 UI 验收实际在 macOS 编译、打包、启动和检查窗口。最后一次实机验收版本为 `1ba52f22`，其后的 6 票及收官修复未重新编译。未运行单元测试套件、格式化、Clippy、项目校验脚本、官网构建或浏览器验收。为避免触发检查脚本，本地提交均跳过提交钩子。
+单票实施和原收官阶段按要求完成静态自审。按用户追加要求，六批 UI 验收实际在 macOS 编译、打包、启动和检查窗口。第五批 `1ba52f22` 之后的 6 票、两次收官修复以及补验修复均已重新编译。测试目标完成编译，未执行测试套件、格式化、Clippy、项目校验脚本、官网构建或浏览器验收。为避免自动触发检查脚本，本地提交跳过了提交钩子。
 
 实机使用隔离目录，部分交互在临时副本中向真实 GPUI 窗口投递，部分数据和原生选择结果使用本地样本。首次发现页曾生成公开 Homebrew 缓存，已修复并复验。截图在本地审阅。未对真实用户应用执行卸载、系统快照删除、进程冻结或安装变更。文件和进程的最后一次核验到系统调用之间仍存在短暂竞争窗口。
 
-收工时应优先复验 `--nav settings` 的偏好重读和启动选项、`--nav discover` 的离线热搜、`--nav cleanup` 的同名导出及 `--nav history` 的趋势导出与清空冲突。同时回归收官改动涉及的快照单项提示和终端提前关管道场景。
+收工后按用户点名的余量完成第六批，未重启自动进化。此次只生成本机调试包，未生成发布包。实测同名连续导出，未跑并发测试套件。热搜仅验证离线场景，未发起远端下载。冻结记录仅验证异常文件保护，未实际冻结或恢复进程。
 
 <!-- LEDGER_STATE_START
 {
@@ -123,14 +124,10 @@
     {"batch":2,"checked_at":"2027-01-01T10:04:31Z","revision":"0354c7aa","review":"local-macos-ui","verdict":"pass_after_fixes","items":["startup-selection-identity-01","forecast-volume-validity-01","purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01","space-latest-root-01","snapshot-cache-safe-01","startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"fixes":["f7419192","7d2d828f","8e962359","0354c7aa"]},
     {"batch":3,"checked_at":"2027-01-01T11:36:42Z","revision":"8ca50d7a","review":"local-macos-ui","verdict":"pass_after_fixes","items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01","ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01","brew-running-source-01","migration-package-total-01","purge-fixed-targets-01","migration-import-session-01"],"fixes":["82d2d99f","cff88f39","d31e3dcc","e5df8fff","8ca50d7a"]},
     {"batch":4,"checked_at":"2027-01-01T13:21:20Z","revision":"3e178a10","review":"local-macos-ui","verdict":"pass_after_fixes","items":["brew-progress-order-01","duplicate-file-identity-01","doctor-storage-unknown-01","adopt-progress-order-01","large-remove-confirm-01","runtime-executable-recheck-01","large-remove-identity-01","settings-file-purpose-01","doctor-apfs-unavailable-01","custom-source-preserve-01"],"fixes":["60f7e0b3","06258a25","72febd5a","33b5cf4b","80bfebc8","0f419d69","13be7ae2","ed563ffc","d9d983f1","72f70bbd","3e178a10"]},
-    {"batch":5,"checked_at":"2027-01-01T15:12:23Z","revision":"1ba52f22","review":"local-macos-ui","verdict":"pass_after_fixes","items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01","github-darwin-asset-01","large-personal-roots-01","apfs-capacity-status-01","doctor-history-coverage-01","migration-source-snapshot-01","doctor-history-preserve-01","discover-history-local-01"],"fixes":["aa81c5db","afb680cf","f92d6328","f4882fb7","1ba52f22"]}
+    {"batch":5,"checked_at":"2027-01-01T15:12:23Z","revision":"1ba52f22","review":"local-macos-ui","verdict":"pass_after_fixes","items":["custom-source-identity-01","apfs-retention-confirm-01","large-hardlink-report-01","github-darwin-asset-01","large-personal-roots-01","apfs-capacity-status-01","doctor-history-coverage-01","migration-source-snapshot-01","doctor-history-preserve-01","discover-history-local-01"],"fixes":["aa81c5db","afb680cf","f92d6328","f4882fb7","1ba52f22"]},
+    {"batch":6,"checked_at":"2027-01-01T16:24:15Z","revision":"796898ff","review":"local-macos-ui","verdict":"pass_after_fixes","items":["settings-file-preserve-01","discover-trending-cache-01","storage-exports-preserve-01","trend-write-guard-01"],"fixes":["796898ff"]}
   ],
-  "ui_qa_deferred": [
-    {"id":"settings-file-preserve-01","nav":"--nav settings","reason":"awaiting_batch"},
-    {"id":"discover-trending-cache-01","nav":"--nav discover","reason":"awaiting_batch"},
-    {"id":"storage-exports-preserve-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"trend-write-guard-01","nav":"--nav history","reason":"awaiting_batch"}
-  ],
+  "ui_qa_deferred": [],
   "closing_cleanup_queue": [],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -162,7 +159,7 @@
   ],
   "cleanup_batches_done": 6,
   "pending_round_items": [],
-  "closing": {"status":"closed","closed_at":"2027-01-01T15:50:41Z","delivered_count":76,"feature_tickets":70,"cleanup_tickets":6,"cleanup_resolved":4,"review_rounds":3,"fixes":["074caa83","cd1aae3b"],"documentation":"b7530776","ui_qa_passed":54,"ui_qa_remaining":4,"ui_qa_screenshots":[21,31,39,53,67],"last_ui_build":"1ba52f22","planned_only":["space-bookmark-store-01"],"addressed_during_close":["launch-preference-scope-01"]}
+  "closing": {"status":"closed","closed_at":"2027-01-01T15:50:41Z","delivered_count":76,"feature_tickets":70,"cleanup_tickets":6,"cleanup_resolved":4,"review_rounds":3,"fixes":["074caa83","cd1aae3b"],"documentation":"b7530776","ui_qa_passed":58,"ui_qa_remaining":0,"ui_qa_screenshots":[21,31,39,53,67,67],"last_ui_build":"796898ff","planned_only":["space-bookmark-store-01"],"addressed_during_close":["launch-preference-scope-01"],"followup":{"checked_at":"2027-01-01T16:24:15Z","started_from":"398275f8","rust_workspace_all_targets":"pass","debug_bundle":"arm64-adhoc-verified","closed_pipe_cases":9,"tests_run":false,"fixes":["796898ff"]}}
 }
 LEDGER_STATE_END -->
 
@@ -269,10 +266,6 @@ LEDGER_STATE_END -->
 
 | Ticket | 视图参数 | 原因 |
 | --- | --- | --- |
-| settings-file-preserve-01 | `--nav settings` | awaiting_batch |
-| discover-trending-cache-01 | `--nav discover` | awaiting_batch |
-| storage-exports-preserve-01 | `--nav cleanup` | awaiting_batch |
-| trend-write-guard-01 | `--nav history` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
@@ -368,6 +361,26 @@ LEDGER_STATE_END -->
 | `migration-source-snapshot-01` | `settings` | 预览后手动重排本地软件源，过期合并被拒绝且文件未变。重载后只新增一项，权限 0600，合并入口停用。损坏时阻止导出并保留旧备份，其他预览仍可用。英文返回按钮修复后完整显示并可返回。 |
 | `doctor-history-preserve-01` | `settings` | 截断文件初始提示不可读，两次追加后仍保留原有 33 字节，标明仅本次可见。修成空列表后恢复正常保存，权限 0600。 |
 | `discover-history-local-01` | `discover` | 最近项移除后输入和结果不变，同名热搜回到普通样式。切换来源不恢复已移除项。历史文件只剩其他三项且权限为 0600。普通调试包重开后该词仍仅出现在热搜。 |
+
+### 第 6 批 · 2027-01-01 · 4 项通过
+
+按用户在收工后的追加要求，提前复验不足 10 项的余量。对 `398275f8` 和实机修复 `796898ff` 均运行 `cargo build --locked --workspace --all-targets`，全部目标编译通过。最终构建耗时 46.05 秒，无警告。重建的 macOS arm64 调试包通过 `codesign --verify --deep --strict` 并验证启动，普通二进制和包内程序均不含验收副本路径。
+
+本机保留 67 张对照截图。普通包用于启动、原生窗口和 CLI 检查。交互使用独立的临时调试副本投递 GPUI 事件，在后台窗口请求重绘。文件选择结果、快照、体检指标与导出时间戳使用受控样本。只读写本次隔离用户目录，未改动真实系统快照或对用户进程发送信号。临时副本和专用缓存已清理。
+
+| Ticket | 页面 | 实机观察 |
+| --- | --- | --- |
+| `settings-file-preserve-01` | `settings` | 34 字节损坏偏好触发警告，保存和导入被拒绝且无成功历史。修复并重读后，普通保存、导入两条忽略规则和导出备份均成功，写入权限为 0600。磁盘保留中文、深色、扫描和托盘偏好，当前窗口保持启动参数指定的英文、浅色、离线和无托盘。外部替换后旧窗口保存被拒绝。 |
+| `discover-trending-cache-01` | `discover` | 中文深色和英文浅色均能从离线榜单中去重并过滤无效项目。外部替换榜单后，普通重绘仍显示原榜，切换来源后读到新榜。缺失、16 MiB 加 1 字节和软链接样本均回退到内置词，最近搜索未受影响，恢复原件后可重新读取。 |
+| `storage-exports-preserve-01` | `cleanup` | 固定同一文件名时间戳连续导出。APFS 报告保留 4 条与 0 条，空间透镜保留父目录 3 项与子目录 2 项，趋势报告分别为 1 天和 2 天，容量变化 −2 GB 和 −4 GB 与界面一致。每组两份均为 0600，第二份自动带 -2 后缀。 |
+| `trend-write-guard-01` | `history` | 使用实际文件验证首写、损坏拒绝、相同标识替换、弹窗期间列表变化及正常清空。初次发现刚记录时误报 −4.48 GB，修复后注入过期的 1 GB 读数再记录，实际容量更新到 25.44 GB，界面和 JSON 差额均为 0 B。缺失读数显示不可用，点击刷新可恢复。已复验单删后保留两条。修正基线过多时滚动范围过小，最小窗口 1080 × 640 中英文均可查看 30 条基线、预测与明细。 |
+
+#### 同批命令行与收官回归
+
+- `history-trend-bounded-01` 复核缺失、格式错误、链接与超过上限的文件。损坏内容未回显，历史和基线分别在超过 8 MiB 与 16 MiB 时返回失败。趋势命令使用临时副本隔离系统扫描。
+- `cli-history-search-01` 在普通包上用 8 条本地记录验证标题与中文详情、忽略大小写、按类型和释放空间筛选后限量、空集、重复参数和空白关键词。文本、JSON 和 Markdown 都按范围输出。
+- 普通包的两份 2 MB 文件识别为 1 组，限量后显示单数。临时副本用合成结果核对快照单复数。用提前关闭的输出管道复验 9 组退出状态，健康分 65 在门槛 65 时成功，门槛 66 和快照枚举失败时仍返回非零。
+- 普通包启动时保留了 27 字节的无效冻结记录，独立锁文件权限为 0600。未对真实进程执行信号操作。
 
 ## 轮次验收日志
 
