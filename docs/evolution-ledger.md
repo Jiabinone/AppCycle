@@ -43,7 +43,8 @@
     {"id":"large-duplicates-scope-01","title":"重复文件勾选和释放量遵守当前筛选","commit":"4cbfb8e8","review":"static-8-point-review"},
     {"id":"cli-audit-risk-01","title":"终端审计支持按风险级别设置退出状态","commit":"e595f98c","review":"static-8-point-review"},
     {"id":"space-latest-root-01","title":"空间透视只显示最后请求的目录","commit":"bd3e0042","review":"static-8-point-review"},
-    {"id":"snapshot-cache-safe-01","title":"保护桌面启动快照的读写","commit":"38cca1ea","review":"static-8-point-review"}
+    {"id":"snapshot-cache-safe-01","title":"保护桌面启动快照的读写","commit":"38cca1ea","review":"static-8-point-review"},
+    {"id":"startup-label-recheck-01","title":"启动项操作之前核对原始服务标签","commit":"a95d305c","review":"static-8-point-review","is_cleanup":true}
   ],
   "blacklist": [],
   "ui_qa_batch_size": 10,
@@ -57,7 +58,8 @@
     {"id":"sleep-blocker-names-01","nav":"--nav runtime","reason":"awaiting_batch"},
     {"id":"large-duplicates-scope-01","nav":"--nav cleanup","reason":"awaiting_batch"},
     {"id":"space-latest-root-01","nav":"--nav cleanup","reason":"awaiting_batch"},
-    {"id":"snapshot-cache-safe-01","nav":"--nav apps","reason":"awaiting_batch"}
+    {"id":"snapshot-cache-safe-01","nav":"--nav apps","reason":"awaiting_batch"},
+    {"id":"startup-label-recheck-01","nav":"--nav startup","reason":"awaiting_batch"}
   ],
   "closing_cleanup_queue": [
     {"id":"ports-release-scope-01","task":"统一批量释放的身份检查、可释放计数与失败退出码，拆出临近行数上限的测试。","priority":"高"},
@@ -69,10 +71,10 @@
     {"id":"defaults-plan-integrity-01","task":"默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。","priority":"中"},
     {"id":"brew-update-identity-01","task":"复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。","priority":"中"},
     {"id":"migration-roundtrip-01","task":"限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。","priority":"中"},
-    {"id":"startup-selection-identity-01","task":"核心层在操作前核对调用方提供的服务标签与当前 plist 实际标签，避免两次核查之间发生替换。","priority":"高"},
     {"id":"purge-scan-scope-01","task":"确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。","priority":"中"},
     {"id":"sleep-blocker-names-01","task":"统一显示器电源断言的中文含义，报告、筛选和页面摘要均使用阻止息屏。","priority":"低"},
-    {"id":"space-latest-root-01","task":"空间透视批量清理按筛选后的可见行限定范围，切换类型使旧确认失效。","priority":"高"}
+    {"id":"space-latest-root-01","task":"空间透视批量清理按筛选后的可见行限定范围，切换类型使旧确认失效。","priority":"高"},
+    {"id":"startup-label-recheck-01","task":"发布者推断从转换大小写后的路径获取偏移再切原文，需按原始字符边界提取包名，避免 Unicode 路径越界。","priority":"高"}
   ],
   "rounds": [
     {"round":1,"items":["ports-release-scope-01","doctor-score-floor-01","updates-export-preserve-01"],"review":"static-8-point-review"},
@@ -88,8 +90,8 @@
     {"round":11,"items":["purge-scan-scope-01","sleep-blocker-names-01","large-duplicates-scope-01"],"review":"static-8-point-review"},
     {"round":12,"items":["cli-audit-risk-01","space-latest-root-01","snapshot-cache-safe-01"],"review":"static-8-point-review"}
   ],
-  "cleanup_batches_done": 2,
-  "pending_round_items": []
+  "cleanup_batches_done": 3,
+  "pending_round_items": ["startup-label-recheck-01"]
 }
 LEDGER_STATE_END -->
 
@@ -97,7 +99,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 12 | 36 | 无 | 2 |
+| `auto-evolve/20270101` | `dev@0558b960` | 12 | 37 | startup-label-recheck-01 | 3 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -141,6 +143,7 @@ LEDGER_STATE_END -->
 | 34 | [`cli-audit-risk-01`](specs/cli-audit-risk.md) | 终端审计支持按风险级别设置退出状态 | `e595f98c` |
 | 35 | [`space-latest-root-01`](specs/space-latest-root.md) | 空间透视只显示最后请求的目录 | `bd3e0042` |
 | 36 | [`snapshot-cache-safe-01`](specs/snapshot-cache-safe.md) | 保护桌面启动快照的读写 | `38cca1ea` |
+| 37 | [`startup-label-recheck-01`](specs/startup-label-recheck.md) | 启动项操作之前核对原始服务标签 | `a95d305c` |
 
 ## CLOSING_CLEANUP_QUEUE
 
@@ -155,10 +158,10 @@ LEDGER_STATE_END -->
 | defaults-plan-integrity-01 | 默认应用导入失败时清除失效预览，核对并发请求归属，并纠正文件选择框误用的自定义源提示。 | 中 |
 | brew-update-identity-01 | 复核跳过运行中应用的同名匹配边界，防止无关联的 Formula 被同名桌面应用隐藏。 | 中 |
 | migration-roundtrip-01 | 限制外部换机档案中工具链包数的聚合溢出，保持预览与手册口径一致。 | 中 |
-| startup-selection-identity-01 | 核心层在操作前核对调用方提供的服务标签与当前 plist 实际标签，避免两次核查之间发生替换。 | 高 |
 | purge-scan-scope-01 | 确认时冻结项目产物路径和移除方式，复核最后一个自选目录移除后恢复自动范围的提示。 | 中 |
 | sleep-blocker-names-01 | 统一显示器电源断言的中文含义，报告、筛选和页面摘要均使用阻止息屏。 | 低 |
 | space-latest-root-01 | 空间透视批量清理按筛选后的可见行限定范围，切换类型使旧确认失效。 | 高 |
+| startup-label-recheck-01 | 发布者推断从转换大小写后的路径获取偏移再切原文，需按原始字符边界提取包名，避免 Unicode 路径越界。 | 高 |
 
 ## 已剥离黑名单
 
@@ -176,6 +179,7 @@ LEDGER_STATE_END -->
 | large-duplicates-scope-01 | `--nav cleanup` | awaiting_batch |
 | space-latest-root-01 | `--nav cleanup` | awaiting_batch |
 | snapshot-cache-safe-01 | `--nav apps` | awaiting_batch |
+| startup-label-recheck-01 | `--nav startup` | awaiting_batch |
 
 ## 实机 UI 验收记录
 
