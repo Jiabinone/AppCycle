@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use appcycle_core::plist_safe::sanitize_terminal_text;
 use appcycle_core::proc_ffi::query_pid_live_identity;
+use appcycle_core::runtime::sleep_blockers::SleepBlockerFilter;
 use appcycle_core::runtime::{format_runtime_markdown, sample_runtime_once};
 use appcycle_core::{AppSettings, format_size, scan_fast, serialize_pretty_json};
 
 use crate::cli::{
-    cli_println, has_flag, parse_u32_flag, print_json, reject_unexpected_positionals,
-    validate_flags,
+    cli_println, find_single_value_flag, has_flag, parse_u32_flag, print_json,
+    reject_unexpected_positionals, validate_flags,
 };
-use crate::i18n::{Locale, cli as i18n_cli, current_locale};
+use crate::i18n::{Locale, cli as i18n_cli, current_locale, pick_for};
 
 #[path = "cli_runtime_ext.rs"]
 mod cli_runtime_ext;
@@ -35,7 +36,7 @@ pub(crate) fn wait_pid_exit_briefly(pid: u32, start_tvsec: u64, max_wait: Durati
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PsCliOptions {
     pub only_orphans: bool,
     pub sort_cpu: bool,
@@ -43,7 +44,29 @@ pub(crate) struct PsCliOptions {
     pub as_markdown: bool,
     pub sleep_blockers: bool,
     pub actionable_only: bool,
+    pub search: String,
     pub limit: usize,
+}
+
+impl PsCliOptions {
+    fn sleep_filter(&self) -> SleepBlockerFilter {
+        if self.actionable_only {
+            SleepBlockerFilter::Actionable
+        } else {
+            SleepBlockerFilter::All
+        }
+    }
+
+    fn empty_sleep_search(&self, loc: Locale) -> &'static str {
+        match (loc, self.as_markdown) {
+            (Locale::ZhHans, false) => "没有匹配的休眠断言",
+            (Locale::En, false) => "No matching sleep assertions",
+            (Locale::ZhHans, true) => "# 休眠拦截与电源断言\n\n没有匹配的休眠断言",
+            (Locale::En, true) => {
+                "# Sleep Blockers & Power Assertions\n\nNo matching sleep assertions"
+            }
+        }
+    }
 }
 
 pub(crate) fn parse_ps_options(
@@ -51,6 +74,7 @@ pub(crate) fn parse_ps_options(
     as_json: bool,
     loc: Locale,
 ) -> Result<PsCliOptions, String> {
+    let value_flags = ["--limit", "--search"];
     validate_flags(
         rest,
         &[
@@ -61,9 +85,15 @@ pub(crate) fn parse_ps_options(
             "--sleep-blockers",
             "--actionable",
         ],
-        &["--limit"],
+        &value_flags,
     )?;
-    reject_unexpected_positionals(rest, &["--limit"], "ps", loc)?;
+    reject_unexpected_positionals(rest, &value_flags, "ps", loc)?;
+    let raw_search = find_single_value_flag(rest, "--search", &value_flags, loc)?;
+    let search = match raw_search.map(str::trim) {
+        Some("") => return Err(i18n_cli::err_flag_missing_value("--search", loc)),
+        Some(value) => value.to_owned(),
+        None => String::new(),
+    };
     let limit = match parse_u32_flag(rest, "--limit", 25)? {
         0 => return Err(i18n_cli::err_limit_must_be_positive(loc).to_string()),
         n => n as usize,
@@ -89,6 +119,7 @@ pub(crate) fn parse_ps_options(
         as_markdown,
         sleep_blockers,
         actionable_only,
+        search,
         limit,
     })
 }
@@ -103,7 +134,7 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
         }
     };
     if opts.sleep_blockers {
-        return cli_runtime_ext::run_cli_ps_sleep_blockers(opts, loc);
+        return cli_runtime_ext::run_cli_ps_sleep_blockers(&opts, loc);
     }
     let only_orphans = opts.only_orphans;
     let sort_cpu = opts.sort_cpu;
@@ -112,10 +143,14 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
     let settings = AppSettings::load();
     let fast = scan_fast(&settings);
     let mut snap = sample_runtime_once(&fast.apps, &fast.startup_items, false, true);
+    snap.retain_process_matches(&opts.search);
 
     if opts.as_markdown {
         let md = format_runtime_markdown(&snap, sort_cpu, only_orphans, limit, loc);
         cli_println!("{}", md.trim_end_matches('\n'));
+        if !opts.search.is_empty() {
+            cli_println!("\n> {}", ps_search_scope(loc));
+        }
         return ExitCode::SUCCESS;
     }
 
@@ -141,6 +176,9 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
         return print_json(serialize_pretty_json(&snap));
     }
     let mem = snap.memory;
+    if !opts.search.is_empty() {
+        cli_println!("{}", ps_search_scope(loc));
+    }
     cli_println!(
         "{}",
         i18n_cli::ps_memory_summary(
@@ -158,7 +196,16 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
 
     if only_orphans {
         if snap.orphans.is_empty() {
-            cli_println!("{}", i18n_cli::ps_no_orphans(loc));
+            let empty = if opts.search.is_empty() {
+                i18n_cli::ps_no_orphans(loc)
+            } else {
+                pick_for(
+                    loc,
+                    "没有匹配的孤儿或后台进程",
+                    "No matching orphan or background processes",
+                )
+            };
+            cli_println!("{}", empty);
             return ExitCode::SUCCESS;
         }
         cli_println!("{}", i18n_cli::ps_orphans_header(snap.orphans.len(), loc));
@@ -219,6 +266,14 @@ pub(crate) fn run_cli_ps(rest: &[String], as_json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn ps_search_scope(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "仅列出匹配项，内存与进程总数为整机数据。",
+        "Showing matches only. Memory and total process counts are system-wide.",
+    )
+}
+
 pub(crate) fn run_cli_ports(rest: &[String], as_json: bool) -> ExitCode {
     cli_runtime_ext::run_cli_ports_ext(rest, as_json)
 }
@@ -252,6 +307,55 @@ mod tests {
     }
 
     #[test]
+    fn ps_search_accepts_one_nonempty_value_with_existing_filters() {
+        for loc in [Locale::ZhHans, Locale::En] {
+            let opts = parse_ps_options(
+                &s(&["--search", " helper 进程 ", "--cpu", "--limit=1", "--orphans"]),
+                false,
+                loc,
+            )
+            .expect("orphan search");
+            assert_eq!(opts.search, "helper 进程");
+            assert!(opts.only_orphans && opts.sort_cpu && opts.limit == 1);
+            let sleep = parse_ps_options(
+                &s(&["--sleep-blockers", "--actionable", "--search=sync", "--json"]),
+                false,
+                loc,
+            )
+            .expect("sleep search");
+            assert_eq!(sleep.search, "sync");
+            assert!(sleep.as_json && sleep.sleep_blockers && sleep.actionable_only);
+            assert_eq!(sleep.sleep_filter(), SleepBlockerFilter::Actionable);
+            assert!(!sleep.empty_sleep_search(loc).starts_with('#'));
+            let md = parse_ps_options(
+                &s(&["--sleep-blockers", "--search=x", "--markdown"]),
+                false,
+                loc,
+            )
+            .expect("sleep markdown");
+            assert_eq!(md.sleep_filter(), SleepBlockerFilter::All);
+            assert!(md.empty_sleep_search(loc).starts_with("# "));
+            for args in [
+                s(&["--search"]),
+                s(&["--search", "--limit", "3"]),
+                s(&["--search=  "]),
+                s(&["--search", "one", "--search=two"]),
+                s(&["--search=alpha", "extra"]),
+                s(&["--search=alpha", "--json", "--markdown"]),
+            ] {
+                assert!(parse_ps_options(&args, false, loc).is_err());
+            }
+            let help = crate::cli::help_text(loc);
+            assert_eq!(
+                help.lines()
+                    .filter(|line| line.contains("appcycle ps ") && line.contains("--search"))
+                    .count(),
+                2
+            );
+        }
+    }
+
+    #[test]
     fn cli_ps_rejects_stray_targets_after_limit() {
         assert!(parse_ps_options(&s(&["1234"]), false, Locale::En).is_err());
         assert!(parse_ps_options(&s(&["--limit", "5", "1234"]), false, Locale::En).is_err());
@@ -276,6 +380,7 @@ mod tests {
                 as_markdown: true,
                 sleep_blockers: false,
                 actionable_only: false,
+                search: String::new(),
                 limit: 10,
             }
         );
@@ -324,6 +429,7 @@ mod tests {
                 as_markdown: true,
                 sleep_blockers: true,
                 actionable_only: true,
+                search: String::new(),
                 limit: 5,
             }
         );

@@ -2,7 +2,6 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +10,35 @@ use crate::fs_utils::{home_dir, now_timestamp_label, shorten_home, write_file_at
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::plist_safe::sanitize_terminal_text;
 use crate::runtime::{AppFamilyUsage, OrphanProcessItem, OrphanProcessKind, RuntimeSnapshot};
+
+impl RuntimeSnapshot {
+    /// 搜索子进程时保留整组资源占用，整机内存与进程总数仍取原始采样。
+    pub fn retain_process_matches(&mut self, query: &str) {
+        use super::orphans_audit::{OrphanKindFilter, filter_orphan_processes};
+
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return;
+        }
+        let matches = |text: &str| text.to_lowercase().contains(&q);
+        self.families.retain(|family| {
+            matches(&family.display_name)
+                || family.lead_pid.to_string().contains(&q)
+                || family.bundle_id.as_deref().is_some_and(matches)
+                || family.app_path.as_deref().is_some_and(matches)
+                || family.members.iter().any(|member| {
+                    matches(&member.name)
+                        || matches(&member.exe_path)
+                        || member.pid.to_string().contains(&q)
+                })
+        });
+        self.frozen_family_count = self.families.iter().filter(|f| f.is_frozen()).count();
+        self.orphans = filter_orphan_processes(&self.orphans, OrphanKindFilter::All, &q)
+            .into_iter()
+            .cloned()
+            .collect();
+    }
+}
 
 /// 运行监控诊断汇总指标（供 JSON 报告头部与外部对比脚本直接读取）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -238,8 +266,8 @@ pub fn format_runtime_markdown(
                 "{}\n",
                 pick_for(
                     locale,
-                    "当前无活跃应用进程家族。",
-                    "No active app process families."
+                    "列表中没有活跃的应用进程家族。",
+                    "No active app families in this report."
                 )
             );
         } else {
@@ -311,8 +339,8 @@ pub fn format_runtime_markdown(
             "{}",
             pick_for(
                 locale,
-                "未检测到孤儿或后台常驻暗桩进程。",
-                "No orphan or lingering background processes detected."
+                "列表中没有孤儿或后台常驻进程。",
+                "No orphan or background processes in this report."
             )
         );
     } else {
@@ -354,35 +382,6 @@ struct RuntimeExportPayload<'a> {
     generated_at: String,
     summary: RuntimeReportSummary,
     snapshot: &'a RuntimeSnapshot,
-}
-
-fn compact_local_timestamp() -> String {
-    let unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let local = unix_secs.saturating_add(crate::release_date::local_utc_offset_secs());
-    let (days, sec_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (day, month) = (
-        doy - (153 * mp + 2) / 5 + 1,
-        if mp < 10 { mp + 3 } else { mp - 9 },
-    );
-    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        year,
-        month,
-        day,
-        sec_of_day / 3600,
-        (sec_of_day % 3600) / 60,
-        sec_of_day % 60
-    )
 }
 
 fn ensure_export_dir(dir: &Path, loc: Locale) -> Result<(), String> {
@@ -438,7 +437,7 @@ pub fn export_runtime_json_to_dir(snap: &RuntimeSnapshot, dir: &Path) -> Result<
     let json = crate::serialize_pretty_json(&payload)?;
     let path = dir.join(format!(
         "AppCycle-Runtime-{}.json",
-        compact_local_timestamp()
+        crate::fs_utils::compact_local_timestamp_now()
     ));
     write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
     Ok(path)
@@ -510,6 +509,37 @@ mod tests {
             matched_startup_id: matched_startup_label.map(|_| 7),
             matched_startup_label: matched_startup_label.map(str::to_string),
             is_protected: false,
+        }
+    }
+
+    #[test]
+    fn process_search_keeps_entire_matching_families_before_limiting() {
+        let mut family = sample_family("Studio", Some("org.demo.editor"), 80, 0.0, 2, 1);
+        for (pid, name) in [(1001, "Studio"), (1234, "渲染 Helper")] {
+            family.members.push(crate::runtime::ProcessMember {
+                pid,
+                ppid: 1,
+                start_tvsec: 100,
+                name: name.into(),
+                exe_path: format!("/bin/{name}"),
+                footprint_bytes: 40,
+                cpu_pct: 0.0,
+                is_frozen: pid == 1234,
+                is_rosetta: false,
+            });
+        }
+        for query in ["1234", "渲染 HELPER", "EDITOR", "/bin/渲染", "studio.app"] {
+            let mut snapshot = RuntimeSnapshot::default();
+            snapshot
+                .families
+                .push(sample_family("Big", None, 90, 1.0, 1, 0));
+            snapshot.families.push(family.clone());
+            snapshot.retain_process_matches(query);
+            assert_eq!(snapshot.families.len(), 1);
+            assert_eq!(snapshot.families[0].members.len(), 2);
+            assert_eq!(snapshot.frozen_family_count, 1);
+            let md = format_runtime_markdown(&snapshot, false, false, 1, Locale::En);
+            assert!(md.contains("Studio") && !md.contains("Big"));
         }
     }
 
@@ -597,6 +627,16 @@ mod tests {
         assert_eq!(sum.frozen_family_count, 1);
         assert_eq!(sum.orphan_count, 2);
         assert_eq!(sum.orphan_total_footprint_bytes, 200_000_000);
+
+        let mut filtered = snap;
+        filtered.retain_process_matches("  COM.VENDOR  ");
+        assert_eq!(filtered.orphans.len(), 1);
+        assert_eq!(filtered.orphans[0].pid, 502);
+        assert!(filtered.families.is_empty());
+        assert_eq!(filtered.total_processes, 312);
+        assert_eq!(filtered.frozen_family_count, 0);
+        filtered.retain_process_matches("unmatched");
+        assert!(filtered.orphans.is_empty());
     }
 
     #[test]

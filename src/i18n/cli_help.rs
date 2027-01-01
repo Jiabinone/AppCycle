@@ -32,9 +32,10 @@ AppCycle v{} — macOS 原生应用全生命周期管理 CLI
                                      按时间从新到旧查看操作记录，--reclaimed 仅显示释放了空间的记录，筛选后取前 N 条
   appcycle defaults [--query <target>] [--json]
                                      查看常用默认应用，或查询扩展名、UTI、协议的默认应用与候选（如 .rs、public.json、ssh://）
-  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
-  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
-                                     查看统一内存压力、应用家族内存排行、孤儿进程或休眠拦截断言
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown] [--search <query>]
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown] [--search <query>]
+                                     按名称、PID、路径、Bundle ID 或启动标签筛选进程，子进程匹配时保留家族
+                                     休眠断言可按进程名、PID、类型或原因筛选。先搜索再取前 N 项
   appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
   appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
                                      零 lsof 审计端口暴露面、查杀单端口或安全批量释放开发端口
@@ -88,9 +89,10 @@ Usage:
                                      Show activity newest first. --reclaimed keeps only records that freed space. Limit applies after filtering.
   appcycle defaults [--query <target>] [--json]
                                      List default apps or query handlers for an extension, UTI or scheme (e.g. .rs, public.json, ssh://)
-  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown]
-  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown]
-                                     Inspect memory pressure, app families, orphans, or sleep blockers
+  appcycle ps [--orphans] [--cpu] [--limit N] [--json] [--markdown] [--search <query>]
+  appcycle ps --sleep-blockers [--actionable] [--limit N] [--json | --markdown] [--search <query>]
+                                     Match names, PIDs, paths, bundle IDs or startup labels. A matching process keeps its entire app family.
+                                     Search sleep blockers by name, PID, type or reason. Limits apply after filtering.
   appcycle ports [PORT] [--exposed | --loopback] [--kill] [--force] [--json | --markdown]
   appcycle ports --release-dev --yes [--exposed | --loopback] [--force] [--json]
                                      Audit listening port exposure (no lsof), kill a port, or safely batch-release dev ports

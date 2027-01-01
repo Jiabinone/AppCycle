@@ -10,8 +10,8 @@ use appcycle_core::runtime::ports_exposure::{
     select_batch_release_targets, summarize_port_exposures,
 };
 use appcycle_core::runtime::sleep_blockers::{
-    SleepBlockerFilter, SleepBlockersSnapshot, filter_sleep_blockers,
-    format_sleep_blockers_markdown, scan_sleep_blockers,
+    SleepBlockersSnapshot, filter_sleep_blockers, format_sleep_blockers_markdown,
+    scan_sleep_blockers,
 };
 use appcycle_core::runtime::{
     ListeningPortItem, PortKillOutcome, format_ports_markdown, sample_runtime_once,
@@ -547,7 +547,7 @@ pub(crate) fn format_sleep_blockers_text(
     out.trim_end_matches('\n').to_string()
 }
 
-pub(crate) fn run_cli_ps_sleep_blockers(opts: PsCliOptions, loc: Locale) -> ExitCode {
+pub(crate) fn run_cli_ps_sleep_blockers(opts: &PsCliOptions, loc: Locale) -> ExitCode {
     let snap = match scan_sleep_blockers() {
         Ok(s) => s,
         Err(e) => {
@@ -556,12 +556,8 @@ pub(crate) fn run_cli_ps_sleep_blockers(opts: PsCliOptions, loc: Locale) -> Exit
         }
     };
     let total_before_filter = snap.items.len();
-    let filter = if opts.actionable_only {
-        SleepBlockerFilter::Actionable
-    } else {
-        SleepBlockerFilter::All
-    };
-    let items = filter_sleep_blockers(&snap.items, filter, "")
+    let filter = opts.sleep_filter();
+    let items = filter_sleep_blockers(&snap.items, filter, &opts.search)
         .into_iter()
         .take(opts.limit)
         .cloned()
@@ -569,6 +565,10 @@ pub(crate) fn run_cli_ps_sleep_blockers(opts: PsCliOptions, loc: Locale) -> Exit
     let filtered = SleepBlockersSnapshot { items, ..snap };
     if opts.as_json {
         return print_json(serialize_pretty_json(&filtered));
+    }
+    if !opts.search.is_empty() && filtered.items.is_empty() {
+        cli_println!("{}", opts.empty_sleep_search(loc));
+        return ExitCode::SUCCESS;
     }
     if opts.as_markdown {
         cli_println!(
