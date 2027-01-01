@@ -1,11 +1,12 @@
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use appcycle_core::HistoryKind;
 use appcycle_core::default_apps::plan_import::{
     DefaultAppImportApplyResult, DefaultAppImportPlan, DefaultAppImportStatus,
     apply_default_apps_import_plan, load_default_apps_export_file, plan_default_apps_import,
 };
-use appcycle_core::discover::pick_import_json_path;
+use appcycle_core::default_apps::{DefaultAppSlot, DefaultAppsExport, scan_default_app_slots};
+use appcycle_core::discover::pick_import_json_with_prompt;
 use appcycle_core::fs_utils::shorten_home;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -17,26 +18,114 @@ use crate::app_view::AppCycleView;
 use crate::i18n::{Locale, current_locale, pick_for};
 use crate::ui::{badge, card};
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DefaultAppsImportUiState {
-    pub(crate) plan: Option<DefaultAppImportPlan>,
-    pub(crate) source_path: Option<String>,
-    pub(crate) applying: bool,
+struct ImportPreview {
+    plan: DefaultAppImportPlan,
+    source_path: String,
+    export: DefaultAppsExport,
 }
 
-static IMPORT_UI_STATE: OnceLock<Mutex<DefaultAppsImportUiState>> = OnceLock::new();
+impl ImportPreview {
+    fn new(source_path: String, export: DefaultAppsExport, slots: &[DefaultAppSlot]) -> Arc<Self> {
+        Arc::new(Self {
+            plan: plan_default_apps_import(slots, &export),
+            source_path,
+            export,
+        })
+    }
 
-fn with_import_state<R>(f: impl FnOnce(&mut DefaultAppsImportUiState) -> R) -> R {
-    let cell = IMPORT_UI_STATE.get_or_init(|| Mutex::new(DefaultAppsImportUiState::default()));
-    let mut guard = match cell.lock() {
+    fn matches(&self, slots: &[DefaultAppSlot]) -> bool {
+        plan_default_apps_import(slots, &self.export) == self.plan
+    }
+}
+
+enum ImportState {
+    Idle,
+    Reading,
+    Ready(Arc<ImportPreview>),
+    Applying(Arc<ImportPreview>),
+}
+
+impl ImportState {
+    fn busy(&self) -> bool {
+        matches!(self, Self::Reading | Self::Applying(_))
+    }
+
+    fn begin_read(&mut self) -> bool {
+        if self.busy() {
+            return false;
+        }
+        *self = Self::Reading;
+        true
+    }
+
+    fn finish_read(&mut self, preview: Option<Arc<ImportPreview>>) {
+        if matches!(self, Self::Reading) {
+            *self = preview.map_or(Self::Idle, Self::Ready);
+        }
+    }
+
+    fn preview(&self) -> Option<(Arc<ImportPreview>, bool)> {
+        match self {
+            Self::Ready(p) => Some((p.clone(), false)),
+            Self::Applying(p) => Some((p.clone(), true)),
+            _ => None,
+        }
+    }
+
+    // 即使两次选择了同一个文件，旧按钮也不能操作新预览。
+    fn dismiss(&mut self, expected: &Arc<ImportPreview>) -> bool {
+        if !matches!(self, Self::Ready(p) if Arc::ptr_eq(p, expected)) {
+            return false;
+        }
+        *self = Self::Idle;
+        true
+    }
+
+    fn begin_apply(&mut self, expected: &Arc<ImportPreview>) -> bool {
+        if expected.plan.will_change_count == 0 || !self.dismiss(expected) {
+            return false;
+        }
+        *self = Self::Applying(expected.clone());
+        true
+    }
+}
+
+fn with_import_state<R>(f: impl FnOnce(&mut ImportState) -> R) -> R {
+    static STATE: LazyLock<Mutex<ImportState>> = LazyLock::new(|| Mutex::new(ImportState::Idle));
+    let mut guard = match STATE.lock() {
         Ok(g) => g,
         Err(poisoned) => poisoned.into_inner(),
     };
     f(&mut guard)
 }
 
-pub(crate) fn is_import_applying() -> bool {
-    with_import_state(|s| s.applying)
+pub(super) fn import_busy() -> bool {
+    with_import_state(|s| s.busy())
+}
+
+pub(super) fn discard_changed_preview(slots: &[DefaultAppSlot]) -> bool {
+    with_import_state(|s| {
+        if matches!(s, ImportState::Ready(p) if !p.matches(slots)) {
+            *s = ImportState::Idle;
+            return true;
+        }
+        false
+    })
+}
+
+pub(super) fn changed_message(loc: Locale) -> &'static str {
+    pick_for(
+        loc,
+        "默认应用已变化，请重新导入方案",
+        "Default apps changed. Import the plan again.",
+    )
+}
+
+pub(super) fn import_label(loc: Locale) -> &'static str {
+    with_import_state(|s| match s {
+        ImportState::Reading => pick_for(loc, "读取中…", "Reading…"),
+        _ => pick_for(loc, "导入方案", "Import Plan"),
+    })
 }
 
 fn apply_button_label(count: usize, loc: Locale) -> String {
@@ -125,115 +214,101 @@ fn format_import_history(
 impl AppCycleView {
     pub(crate) fn trigger_import_default_apps_plan(&mut self, cx: &mut Context<Self>) {
         if self.roadmap.default_apps_loading
-            || is_import_applying()
             || self.roadmap.default_apps.is_empty()
+            || !with_import_state(ImportState::begin_read)
         {
             return;
         }
+        cx.notify();
+        let prompt = pick_for(
+            current_locale(),
+            "选择默认应用方案 JSON 文件",
+            "Choose a default apps plan (JSON)",
+        );
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let path = pick_import_json_path()?;
-                    let display_path = shorten_home(&path);
-                    let loaded = load_default_apps_export_file(&path);
-                    Some((display_path, loaded))
+                    let path = pick_import_json_with_prompt(prompt)?;
+                    Some((shorten_home(&path), load_default_apps_export_file(&path)))
                 })
                 .await;
-
-            if let Some((display_path, loaded)) = outcome {
-                let _ = this.update(cx, |view, cx| match loaded {
-                    Ok(export) => {
-                        let plan = plan_default_apps_import(&view.roadmap.default_apps, &export);
-                        with_import_state(|state| {
-                            state.plan = Some(plan);
-                            state.source_path = Some(display_path);
-                            state.applying = false;
-                        });
-                        cx.notify();
+            let updated = this.update(cx, |view, cx| {
+                let preview = match outcome {
+                    Some((source, Ok(export))) => {
+                        Some(ImportPreview::new(source, export, &view.roadmap.default_apps))
                     }
-                    Err(err) => view.set_toast(err, cx),
-                });
+                    Some((_, Err(err))) => {
+                        view.set_toast(err, cx);
+                        None
+                    }
+                    None => None,
+                };
+                with_import_state(|s| s.finish_read(preview));
+                cx.notify();
+            });
+            if updated.is_err() {
+                with_import_state(|s| s.finish_read(None));
             }
         })
         .detach();
     }
 
-    pub(crate) fn apply_imported_default_apps_plan(&mut self, cx: &mut Context<Self>) {
-        let maybe_task = with_import_state(|state| {
-            if state.applying {
-                return None;
-            }
-            let plan = state.plan.as_ref()?.clone();
-            if plan.will_change_count == 0 {
-                return None;
-            }
-            state.applying = true;
-            Some((plan, state.source_path.clone().unwrap_or_default()))
-        });
-        let Some((plan, source_path)) = maybe_task else {
+    fn apply_imported_default_apps_plan(
+        &mut self,
+        preview: &Arc<ImportPreview>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.roadmap.default_apps_loading || !with_import_state(|s| s.begin_apply(preview)) {
             return;
-        };
+        }
+        let source_path = preview.source_path.clone();
+        let preview = preview.clone();
+        let apps = self.apps.clone();
         cx.notify();
-
         cx.spawn(async move |this, cx| {
-            let res = cx
+            let result = cx
                 .background_executor()
-                .spawn(async move { apply_default_apps_import_plan(&plan) })
+                .spawn(async move {
+                    // 预览期间系统默认关联和候选应用可能变化，重算差异后再写入。
+                    let current = scan_default_app_slots(&apps);
+                    preview
+                        .matches(&current)
+                        .then(|| apply_default_apps_import_plan(&preview.plan))
+                })
                 .await;
-
+            with_import_state(|s| *s = ImportState::Idle);
             let _ = this.update(cx, |view, cx| {
-                with_import_state(|state| {
-                    state.plan = None;
-                    state.source_path = None;
-                    state.applying = false;
-                });
-                let cur_loc = current_locale();
-                let (title, detail) = format_import_history(&res, &source_path, cur_loc);
-                view.push_history(HistoryKind::Config, title, detail, None);
-                view.set_toast(format_import_toast(&res, cur_loc), cx);
+                let loc = current_locale();
+                if let Some(res) = result {
+                    let (title, detail) = format_import_history(&res, &source_path, loc);
+                    view.push_history(HistoryKind::Config, title, detail, None);
+                    view.set_toast(format_import_toast(&res, loc), cx);
+                } else {
+                    view.set_toast(changed_message(loc), cx);
+                }
                 view.refresh_default_apps(cx);
             });
         })
         .detach();
     }
 
-    pub(crate) fn dismiss_imported_default_apps_plan(&mut self, cx: &mut Context<Self>) {
-        let dismissed = with_import_state(|state| {
-            if state.applying {
-                return false;
-            }
-            let had = state.plan.is_some() || state.source_path.is_some();
-            state.plan = None;
-            state.source_path = None;
-            had
-        });
-        if dismissed {
-            cx.notify();
-        }
-    }
-
     pub(crate) fn render_default_apps_import_preview(
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (plan, source_path, applying) = with_import_state(|state| {
-            (
-                state.plan.clone(),
-                state.source_path.clone().unwrap_or_default(),
-                state.applying,
-            )
-        });
-        let plan = plan?;
-
+        let (preview, applying) = with_import_state(|s| s.preview())?;
+        let plan = &preview.plan;
+        let cancel_preview = preview.clone();
+        let apply_preview = preview.clone();
         let loc = current_locale();
         let p = self.p();
-        let can_apply = plan.will_change_count > 0 && !applying;
-
+        let can_apply =
+            plan.will_change_count > 0 && !applying && !self.roadmap.default_apps_loading;
         let subtitle = if plan.exported_at.trim().is_empty() {
-            source_path
+            preview.source_path.clone()
         } else {
-            format!("{} · {}", source_path, plan.exported_at)
+            format!("{} · {}", preview.source_path, plan.exported_at)
         };
 
         let will_change_entries: Vec<_> = plan
@@ -335,8 +410,10 @@ impl AppCycleView {
                                                 .hover(|s| s.bg(p.surface_hover).text_color(p.text))
                                         })
                                         .when(applying, |d| d.opacity(0.6))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.dismiss_imported_default_apps_plan(cx);
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            if with_import_state(|s| s.dismiss(&cancel_preview)) {
+                                                cx.notify();
+                                            }
                                         }))
                                         .child(pick_for(loc, "取消", "Cancel")),
                                 )
@@ -365,7 +442,10 @@ impl AppCycleView {
                                         })
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if can_apply {
-                                                this.apply_imported_default_apps_plan(cx);
+                                                this.apply_imported_default_apps_plan(
+                                                    &apply_preview,
+                                                    cx,
+                                                );
                                             }
                                         }))
                                         .child(apply_text),
@@ -515,6 +595,71 @@ impl AppCycleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use appcycle_core::default_apps::DefaultAppCandidate;
+
+    fn example() -> (Arc<ImportPreview>, Vec<DefaultAppSlot>) {
+        let mut slot = DefaultAppSlot {
+            id: "json".into(),
+            category: "Code".into(),
+            label: "JSON".into(),
+            spec: "public.json".into(),
+            is_url_scheme: false,
+            current_bundle_id: Some("org.demo.reader".into()),
+            current_app_name: "Reader".into(),
+            candidates: vec![DefaultAppCandidate {
+                bundle_id: "org.demo.editor".into(),
+                display_name: "Editor".into(),
+            }],
+        };
+        let slots = vec![slot.clone()];
+        slot.current_bundle_id = Some("org.demo.editor".into());
+        let export = DefaultAppsExport {
+            exported_at: String::new(),
+            slot_count: 1,
+            slots: vec![slot],
+        };
+        let preview = ImportPreview::new("plan.json".into(), export, &slots);
+        (preview, slots)
+    }
+
+    #[test]
+    fn reading_clears_old_preview_and_excludes_other_requests() {
+        let (old, _) = example();
+        let mut state = ImportState::Ready(old.clone());
+        assert!(state.begin_read());
+        assert!(state.preview().is_none());
+        assert!(!state.begin_read());
+        assert!(!state.begin_apply(&old));
+        state.finish_read(None);
+        assert!(!state.busy());
+        assert!(state.preview().is_none());
+        assert!(state.begin_read());
+        let (new, _) = example();
+        state.finish_read(Some(new.clone()));
+        assert!(!state.dismiss(&old));
+        assert!(!state.begin_apply(&old));
+        assert!(state.begin_apply(&new));
+        assert!(!state.begin_read());
+        assert!(!state.begin_apply(&new));
+        assert!(!state.dismiss(&new));
+    }
+
+    #[test]
+    fn apply_requires_unchanged_targets_and_current_handlers() {
+        let (preview, slots) = example();
+        assert_eq!(preview.plan.will_change_count, 1);
+        assert!(preview.matches(&slots));
+        let mut changed = slots.clone();
+        changed[0].current_bundle_id = Some("org.demo.other".into());
+        assert!(!preview.matches(&changed));
+        let mut removed = slots;
+        removed[0].candidates.clear();
+        assert!(!preview.matches(&removed));
+        assert!(!preview.matches(&[]));
+        let mut state = ImportState::Ready(preview.clone());
+        assert!(state.dismiss(&preview));
+        assert!(!state.begin_apply(&preview));
+    }
 
     #[test]
     fn plan_import_ui_strings_cover_both_locales() {

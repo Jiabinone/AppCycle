@@ -142,7 +142,7 @@ impl AppCycleView {
     }
 
     pub(crate) fn refresh_default_apps(&mut self, cx: &mut Context<Self>) {
-        if self.roadmap.default_apps_loading {
+        if self.roadmap.default_apps_loading || plan_import_ui::import_busy() {
             return;
         }
         self.roadmap.default_apps_loading = true;
@@ -157,6 +157,9 @@ impl AppCycleView {
             let _ = this.update(cx, |view, cx| {
                 view.roadmap.default_apps = slots;
                 view.roadmap.default_apps_loading = false;
+                if plan_import_ui::discard_changed_preview(&view.roadmap.default_apps) {
+                    view.set_toast(plan_import_ui::changed_message(current_locale()), cx);
+                }
                 cx.notify();
             });
         })
@@ -169,7 +172,7 @@ impl AppCycleView {
         display_name: String,
         cx: &mut Context<Self>,
     ) {
-        if self.roadmap.default_apps_loading {
+        if self.roadmap.default_apps_loading || plan_import_ui::import_busy() {
             return;
         }
         self.roadmap.default_apps_loading = true;
@@ -259,7 +262,7 @@ impl AppCycleView {
         let category_filter = probe_bar::current_category_filter();
         let filtered_slots = probe_bar::filter_slots_by_category(&slots, category_filter);
         let loading = self.roadmap.default_apps_loading;
-        let import_applying = plan_import_ui::is_import_applying();
+        let busy = loading || plan_import_ui::import_busy();
 
         div()
             .flex_1()
@@ -404,14 +407,14 @@ impl AppCycleView {
                                         .border_color(p.border_strong)
                                         .text_size(px(11.0))
                                         .text_color(p.text)
-                                        .when(!loading && !import_applying, |d| {
+                                        .when(!busy, |d| {
                                             d.cursor_pointer().hover(|s| s.bg(p.surface_hover))
                                         })
-                                        .when(loading || import_applying, |d| d.opacity(0.6))
+                                        .when(busy, |d| d.opacity(0.6))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.trigger_import_default_apps_plan(cx);
                                         }))
-                                        .child(pick_for(loc, "导入方案", "Import Plan")),
+                                        .child(plan_import_ui::import_label(loc)),
                                 )
                             })
                             .child(
@@ -419,7 +422,8 @@ impl AppCycleView {
                                     .id("btn-defapps-refresh")
                                     .whitespace_nowrap()
                                     .flex_shrink_0()
-                                    .cursor_pointer()
+                                    .when(!busy, |d| d.cursor_pointer())
+                                    .when(busy, |d| d.opacity(0.6))
                                     .px(px(10.0))
                                     .py(px(5.0))
                                     .rounded(px(8.0))
@@ -489,7 +493,7 @@ impl AppCycleView {
                                         let disp = cand.display_name.clone();
                                         div()
                                             .id(("def-batch-editor", idx))
-                                            .cursor_pointer()
+                                            .when(!busy, |d| d.cursor_pointer())
                                             .px(px(10.0))
                                             .py(px(4.0))
                                             .rounded(px(7.0))
@@ -499,7 +503,7 @@ impl AppCycleView {
                                             .text_size(px(11.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(p.accent_text)
-                                            .when(loading, |d| d.opacity(0.6))
+                                            .when(busy, |d| d.opacity(0.6))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.trigger_batch_code_editor(
                                                     bid.clone(),
@@ -579,7 +583,8 @@ impl AppCycleView {
                                     let lbl_c = slot_label.clone();
                                     div()
                                         .id(("def-cand", si * 100 + ci))
-                                        .cursor_pointer()
+                                        .when(!busy && !active, |d| d.cursor_pointer())
+                                        .when(busy, |d| d.opacity(0.6))
                                         .px(px(9.0))
                                         .py(px(4.0))
                                         .rounded(px(7.0))
@@ -593,7 +598,10 @@ impl AppCycleView {
                                         .text_size(px(11.0))
                                         .text_color(if active { p.accent_text } else { p.text })
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            if active {
+                                            if active
+                                                || this.roadmap.default_apps_loading
+                                                || plan_import_ui::import_busy()
+                                            {
                                                 return;
                                             }
                                             match set_default_app_for_slot(&spec_c, is_url, &bid_c)
