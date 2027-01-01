@@ -10,11 +10,15 @@ use crate::models::{AppEntry, AppSource, Arch, deduped_total_bytes, format_size}
 use crate::process::quit_app;
 use crate::trash::{is_protected_path, remove_item};
 
-/// 计划移除的单条独享安全残留。
+mod residuals;
+
+/// 一条去重后的残留及所有关联的应用包路径。缺少归属时保守跳过。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BulkUninstallResidual {
     pub path: String,
     pub size_bytes: u64,
+    #[serde(default)]
+    pub owner_paths: Vec<String>,
 }
 
 /// 扫描编号只在单次清单内有效，同一 Bundle ID 的多份安装按路径区分。
@@ -205,9 +209,8 @@ pub fn collect_uninstallable_ids(apps: &[AppEntry]) -> HashSet<usize> {
 
 /// 基于当前全量应用列表与选中 ID 集合构建安全批量卸载计划：
 /// 1. 自动拦截受保护/系统应用并统计 `skipped_protected`；
-/// 2. 计算所有仍保留应用（含未选中或被拦截的受保护应用）引用的残留集合 `remaining_paths`，
-///    凡被保留应用引用的路径均视为共享残留予以保留，防止误删同套件数据；
-/// 3. 对多个选中应用之间重复出现的独享安全残留做全局去重，仅计入与清理一次。
+/// 2. 保留未选应用及受保护应用引用的残留，包括父子目录重叠的情形；
+/// 3. 多个选中应用引用的同一路径仅计一次，执行时要求所有关联应用都成功卸载。
 pub fn build_bulk_uninstall_plan(
     apps: &[AppEntry],
     selected_ids: &HashSet<usize>,
@@ -233,14 +236,9 @@ pub fn build_bulk_uninstall_plan(
         return plan;
     }
 
-    let remaining_paths: HashSet<&str> = apps
-        .iter()
-        .filter(|app| !target_ids.contains(&app.id))
-        .flat_map(|app| app.residuals.iter().map(|r| r.path.as_str()))
-        .collect();
-
-    let mut seen_selected_residuals: HashSet<&str> = HashSet::new();
-    let mut preserved_shared_paths: HashSet<&str> = HashSet::new();
+    let owners = residuals::index(apps, &target_ids);
+    let mut seen_selected_residuals = HashSet::new();
+    let mut preserved_shared_paths = HashSet::new();
 
     for app in apps {
         if !target_ids.contains(&app.id) {
@@ -253,19 +251,26 @@ pub fn build_bulk_uninstall_plan(
 
         for residual in &app.residuals {
             let path = residual.path.as_str();
-            if remaining_paths.contains(path) {
+            let key = residuals::key(path);
+            let Some(usage) = owners.get(&key) else {
+                continue;
+            };
+            if usage.preserved {
                 shared_residual_preserved_count += 1;
-                preserved_shared_paths.insert(path);
+                preserved_shared_paths.insert(key);
                 continue;
             }
-            if !is_safe_residual_target(path) {
+            if usage.primary != Some((app.path.as_str(), path))
+                || residuals::covered_by_parent(&owners, &key)
+            {
                 continue;
             }
-            if seen_selected_residuals.insert(path) {
+            if seen_selected_residuals.insert(key) {
                 residual_bytes = residual_bytes.saturating_add(residual.size_bytes);
                 exclusive_residuals.push(BulkUninstallResidual {
                     path: residual.path.clone(),
                     size_bytes: residual.size_bytes,
+                    owner_paths: usage.paths.iter().map(|p| (*p).to_string()).collect(),
                 });
             }
         }
@@ -326,7 +331,6 @@ pub fn execute_bulk_uninstall_plan(
 ) -> BulkUninstallSummary {
     let loc = current_locale();
     let mut summary = BulkUninstallSummary::default();
-    let mut removed_res_paths = HashSet::new();
 
     for item in &plan.items {
         let verified = matches_installed_bundle(&item.path, &item.bundle_id);
@@ -369,24 +373,9 @@ pub fn execute_bulk_uninstall_plan(
             continue;
         }
 
-        let mut item_freed = item.binary_size_bytes;
-        let mut item_removed_res = 0usize;
-
-        for res in &item.exclusive_residuals {
-            if !is_safe_residual_target(&res.path) || !removed_res_paths.insert(res.path.clone()) {
-                continue;
-            }
-            if std::fs::symlink_metadata(expand_home(&res.path)).is_err() {
-                continue;
-            }
-            if remove_item(&res.path, use_trash).is_ok() {
-                item_freed = item_freed.saturating_add(res.size_bytes);
-                item_removed_res += 1;
-            }
-        }
-
-        summary.total_freed_bytes = summary.total_freed_bytes.saturating_add(item_freed);
-        summary.total_removed_residuals += item_removed_res;
+        summary.total_freed_bytes = summary
+            .total_freed_bytes
+            .saturating_add(item.binary_size_bytes);
         summary.removed_app_ids.push(item.app_id);
         summary.removed_names.push(item.name.clone());
         summary.removed_paths.push(item.path.clone());
@@ -395,12 +384,17 @@ pub fn execute_bulk_uninstall_plan(
             name: item.name.clone(),
             path: item.path.clone(),
             removed: true,
-            freed_bytes: item_freed,
-            removed_residuals: item_removed_res,
+            freed_bytes: item.binary_size_bytes,
+            removed_residuals: 0,
             error: None,
         });
     }
 
+    residuals::apply_after_uninstall(plan, &mut summary, |path| {
+        is_safe_residual_target(path)
+            && std::fs::symlink_metadata(expand_home(path)).is_ok()
+            && remove_item(path, use_trash).is_ok()
+    });
     summary
 }
 
@@ -511,8 +505,8 @@ pub fn format_bulk_plan_summary(plan: &BulkUninstallPlan, loc: Locale) -> String
     let res_cnt = plan.total_residual_count();
     if res_cnt > 0 {
         text.push_str(&match loc {
-            Locale::ZhHans => format!(" · 含 {res_cnt} 项独享残留"),
-            Locale::En => format!(" · {res_cnt} exclusive residuals"),
+            Locale::ZhHans => format!(" · 含 {res_cnt} 项关联残留"),
+            Locale::En => format!(" · {res_cnt} related files"),
         });
     }
     let shared_cnt = plan.preserved_shared_residual_count;
@@ -544,20 +538,32 @@ pub fn format_bulk_modal_copy(
         (Locale::En, true) => format!("Move {n} Apps to Trash?"),
         (Locale::En, false) => format!("Permanently Uninstall {n} Apps?"),
     };
-    let desc = match (loc, use_trash) {
+    let mut desc = match (loc, use_trash) {
         (Locale::ZhHans, true) => format!(
-            "将通过 macOS 废纸篓安全移除应用本体（{app_sz}）及 {res_cnt} 项独享残留（{res_sz}），预计释放 {tot_sz}（可随时从废纸篓还原）。"
+            "将把应用（{app_sz}）和 {res_cnt} 项关联残留（{res_sz}）移入废纸篓，共 {tot_sz}。"
         ),
         (Locale::ZhHans, false) => format!(
-            "将直接永久删除应用本体（{app_sz}）及 {res_cnt} 项独享残留（{res_sz}），预计释放 {tot_sz}（无法还原）。"
+            "将永久删除应用（{app_sz}）和 {res_cnt} 项关联残留（{res_sz}），共 {tot_sz}，无法还原。"
         ),
         (Locale::En, true) => format!(
-            "Safely moves {n} app bundles ({app_sz}) and {res_cnt} exclusive residuals ({res_sz}) to Trash — est. {tot_sz} freed (restorable anytime)."
+            "Move apps ({app_sz}) and related files ({res_cnt}, {res_sz}) to Trash, totaling {tot_sz}."
         ),
         (Locale::En, false) => format!(
-            "Permanently deletes {n} app bundles ({app_sz}) and {res_cnt} exclusive residuals ({res_sz}) — est. {tot_sz} freed (cannot be undone)."
+            "Permanently delete apps ({app_sz}) and related files ({res_cnt}, {res_sz}), totaling {tot_sz}. This cannot be undone."
         ),
     };
+    if plan
+        .items
+        .iter()
+        .flat_map(|item| &item.exclusive_residuals)
+        .any(|residual| residual.owner_paths.len() > 1)
+    {
+        desc.push_str(pick_for(
+            loc,
+            "共享资料仅在关联应用全部卸载后清理。",
+            " Shared files are removed only if all apps using them are uninstalled.",
+        ));
+    }
     let confirm = if running {
         pick_for(loc, "正在卸载…", "Uninstalling…").to_string()
     } else if use_trash {

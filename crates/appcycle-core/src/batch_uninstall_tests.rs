@@ -218,6 +218,110 @@ fn plan_preserves_shared_residuals_with_remaining_or_protected_apps_and_dedups_s
 }
 
 #[test]
+fn residual_cleanup_waits_for_every_owner_but_not_unrelated_apps() {
+    let shared = "~/Library/Caches/com.suite.selected";
+    let private_a = "~/Library/Caches/com.suite.alpha";
+    let private_b = "~/Library/Caches/com.suite.beta";
+    let mut a = app(1, "Alpha", "/Applications/Alpha.app");
+    let mut b = app(2, "Beta", "/Applications/Beta.app");
+    let c = app(3, "Gamma", "/Applications/Gamma.app");
+    a.residuals = vec![res(1, shared, 300), res(2, private_a, 200)];
+    b.residuals = vec![res(3, shared, 300), res(4, shared, 300), res(5, private_b, 400)];
+    let apps = [a, b, c];
+    let selected = HashSet::from([1, 2, 3]);
+    let plan = build_bulk_uninstall_plan(&apps, &selected);
+    assert_eq!(plan.total_residual_count(), 3);
+    assert_eq!(plan.total_residual_bytes, 900);
+    assert_eq!(plan.items[0].exclusive_residuals[0].owner_paths.len(), 2);
+    let mut reversed = apps.clone();
+    reversed.reverse();
+    assert!(plan.same_targets(&build_bulk_uninstall_plan(&reversed, &selected)));
+    for loc in [Locale::ZhHans, Locale::En] {
+        let hint = pick_for(loc, "关联应用全部卸载", "all apps using them");
+        let (_, text, _) = format_bulk_modal_copy(&plan, true, false, loc);
+        assert!(text.contains(hint));
+    }
+    for (failed, expected, bytes) in [
+        (1, vec![private_b], 400),
+        (2, vec![private_a], 200),
+        (3, vec![shared, private_a, private_b], 900),
+    ] {
+        let mut summary = simulated_outcomes(&plan, failed);
+        let mut removed = Vec::new();
+        residuals::apply_after_uninstall(&plan, &mut summary, |path| {
+            removed.push(path.to_string());
+            true
+        });
+        assert_eq!(removed, expected);
+        assert_eq!(summary.total_removed_residuals, removed.len());
+        assert_eq!(summary.total_freed_bytes, 2_000 + bytes);
+        let successful: u64 = summary.outcomes.iter().map(|o| o.freed_bytes).sum();
+        assert_eq!(summary.total_freed_bytes, successful);
+    }
+
+    let mut changed = apps;
+    changed[1].residuals.retain(|r| r.path != shared);
+    let unshared = build_bulk_uninstall_plan(&changed, &selected);
+    assert_eq!(unshared.total_bytes(), plan.total_bytes());
+    assert!(!plan.same_targets(&unshared));
+}
+
+fn simulated_outcomes(plan: &BulkUninstallPlan, failed: usize) -> BulkUninstallSummary {
+    let mut summary = BulkUninstallSummary::default();
+    for item in &plan.items {
+        let removed = item.app_id != failed;
+        let freed_bytes = if removed { item.binary_size_bytes } else { 0 };
+        summary.total_freed_bytes += freed_bytes;
+        summary.outcomes.push(BulkUninstallItemOutcome {
+            app_id: item.app_id,
+            path: item.path.clone(),
+            name: item.name.clone(),
+            removed,
+            freed_bytes,
+            removed_residuals: 0,
+            error: None,
+        });
+    }
+    summary
+}
+
+#[test]
+fn nested_references_and_unconfirmed_cleanup_do_not_count_as_freed() {
+    let parent = "~/Library/Caches/org.example.parent";
+    let mut a = app(1, "Alpha", "/Applications/Alpha.app");
+    let mut b = app(2, "Beta", "/Applications/Beta.app");
+    a.residuals = vec![res(1, parent, 500)];
+    b.residuals = vec![res(2, &format!("{parent}/data"), 300)];
+    let apps = [a, b];
+    for only in [1, 2] {
+        let plan = build_bulk_uninstall_plan(&apps, &HashSet::from([only]));
+        assert_eq!(plan.total_residual_count(), 0);
+        assert_eq!(plan.preserved_shared_residual_count, 1);
+    }
+    let plan = build_bulk_uninstall_plan(&apps, &HashSet::from([1, 2]));
+    assert_eq!(plan.total_residual_count(), 1);
+    assert_eq!(plan.total_residual_bytes, 500);
+    for failed in [1, 2] {
+        let mut summary = simulated_outcomes(&plan, failed);
+        let mut attempts = 0;
+        residuals::apply_after_uninstall(&plan, &mut summary, |_| {
+            attempts += 1;
+            true
+        });
+        assert_eq!(attempts, 0);
+        assert_eq!(summary.total_freed_bytes, 1_000);
+    }
+    let mut summary = simulated_outcomes(&plan, 0);
+    residuals::apply_after_uninstall(&plan, &mut summary, |_| false);
+    assert_eq!(summary.total_removed_residuals, 0);
+    assert_eq!(summary.total_freed_bytes, 2_000);
+    let mut legacy = plan;
+    legacy.items[0].exclusive_residuals[0].owner_paths.clear();
+    residuals::apply_after_uninstall(&legacy, &mut summary, |_| true);
+    assert_eq!(summary.total_removed_residuals, 0);
+}
+
+#[test]
 fn plan_handles_empty_selection_and_ui_copy_helpers() {
     let plan =
         build_bulk_uninstall_plan(&[app(1, "Demo", "/Applications/Demo.app")], &HashSet::new());

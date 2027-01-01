@@ -127,7 +127,7 @@ fn preview_row(item: &BulkUninstallPlanItem, loc: Locale, p: Palette) -> Div {
     let total = format_size(item.binary_size_bytes.saturating_add(item.residual_bytes));
     let detail = match loc {
         Locale::ZhHans => format!(
-            "本体 {} · {} 项独享残留 ({})",
+            "本体 {} · {} 项关联残留 ({})",
             format_size(item.binary_size_bytes),
             item.exclusive_residuals.len(),
             format_size(item.residual_bytes)
