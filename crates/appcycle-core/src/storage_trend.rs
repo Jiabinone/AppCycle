@@ -53,6 +53,16 @@ pub struct StorageBaseline {
     pub apps: Vec<AppStoragePoint>,
 }
 
+impl StorageBaseline {
+    /// 记录成功时沿用本次采样，避免把旧的窗口读数误算为磁盘变化。
+    pub fn volume_space(&self) -> Option<VolumeSpace> {
+        (self.volume_total_bytes > 0).then_some(VolumeSpace {
+            total_bytes: self.volume_total_bytes,
+            available_bytes: self.volume_available_bytes,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppStorageDelta {
     pub bundle_id: String,
@@ -355,6 +365,11 @@ pub fn load_baselines_checked() -> Result<Vec<StorageBaseline>, String> {
     read_baselines(&require_store_path()?)
 }
 
+/// 在后台刷新时间线时一起读取当前磁盘容量，避免展示和导出使用启动时的旧值。
+pub fn load_baselines_with_volume() -> Result<(Vec<StorageBaseline>, Option<VolumeSpace>), String> {
+    Ok((load_baselines_checked()?, root_volume_space()))
+}
+
 pub(crate) fn require_store_path() -> Result<PathBuf, String> {
     trend_store_path().ok_or_else(|| {
         pick_for(
@@ -478,6 +493,26 @@ mod tests {
             app_count: apps.len(),
             apps,
         }
+    }
+
+    #[test]
+    fn captured_volume_roundtrips_without_a_false_delta() {
+        let original = VolumeSpace {
+            total_bytes: 500 * GB,
+            available_bytes: 26 * GB,
+        };
+        let saved = build_storage_baseline(&[], &[], Some(original), 100, "first".into());
+        assert_eq!(saved.volume_space(), Some(original));
+        let diff = diff_current_against_baseline(&saved, &[], &[], saved.volume_space());
+        assert!(!diff.volume_delta_missing);
+        assert_eq!(diff.volume_available_delta_bytes, 0);
+
+        let full = mk_base(101, 0, 0, 0, Vec::new());
+        assert_eq!(full.volume_space().map(|v| v.available_bytes), Some(0));
+        let missing = build_storage_baseline(&[], &[], None, 102, "missing".into());
+        assert!(missing.volume_space().is_none());
+        let unavailable = diff_current_against_baseline(&saved, &[], &[], missing.volume_space());
+        assert!(unavailable.volume_delta_missing);
     }
 
     #[test]

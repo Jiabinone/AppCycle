@@ -6,7 +6,7 @@ use appcycle_core::storage_trend::{
     StorageBaseline, StorageDiffReport, TimelineBarPoint, build_timeline_points,
     clear_matching_baselines, delete_matching_baseline, export_storage_diff_json_to_downloads,
     format_elapsed_for, format_signed_bytes, format_storage_diff_markdown, load_baselines_checked,
-    next_baseline_id_after_delete, record_manual_baseline,
+    load_baselines_with_volume, next_baseline_id_after_delete, record_manual_baseline,
 };
 use appcycle_core::{HistoryKind, format_size};
 use gpui::prelude::FluentBuilder;
@@ -320,8 +320,9 @@ impl AppCycleView {
     pub(crate) fn trigger_load_storage_trend(&mut self, cx: &mut Context<Self>) {
         self.spawn_trend_task(
             false,
-            load_baselines_checked,
-            |view, list, _, _| {
+            load_baselines_with_volume,
+            |view, (list, volume), _, _| {
+                view.volume_space = volume;
                 let st = &mut view.roadmap.storage_trend;
                 st.loaded_once = true;
                 st.baselines = list;
@@ -340,6 +341,7 @@ impl AppCycleView {
                 Ok((recorded, load_baselines_checked()?))
             },
             |view, (recorded, list), loc, cx| {
+                view.volume_space = recorded.volume_space();
                 view.roadmap.storage_trend.loaded_once = true;
                 view.roadmap.storage_trend.baselines = list;
                 view.roadmap.storage_trend.selected_baseline_id = Some(recorded.id.clone());
@@ -472,13 +474,16 @@ impl AppCycleView {
                 .into_any_element(),
         };
 
+        // 日期按钮换行后可能高于整个视口，基线、预测和明细共用一个滚动区。
+        let controls = self.render_trend_controls(loc, p, sel_id, diff_report, cx);
         vstack(12.0)
+            .id("storage-trend-scroll")
             .flex_1()
             .min_h(px(0.0))
-            .overflow_hidden()
-            .child(self.render_trend_controls(loc, p, sel_id, diff_report, cx))
+            .overflow_y_scroll()
+            .child(controls.flex_shrink_0())
             .when_some(diff_report, |d, diff| {
-                d.child(render_kpi_row(diff, is_comparing, loc, p))
+                d.child(render_kpi_row(diff, is_comparing, loc, p).flex_shrink_0())
             })
             .child(body)
     }

@@ -26,6 +26,8 @@ fn toast_has_failure(lower: &str) -> bool {
         prefix.ends_with(|c: char| c.is_ascii_alphanumeric())
     });
     zh || en
+        || lower.starts_with("invalid ")
+        || lower.contains("格式无效")
         || [
             "错误", "拒绝", "无法", "已中止", "error", "denied", "rejected", "blocked",
             "aborted", "cannot ", "unable ", "could not ",
@@ -394,6 +396,8 @@ mod tests {
             "10 failed",
             "0 failed, 20 failed",
             "Failed to write",
+            "Invalid storage trend data at line 1, column 37",
+            "空间趋势格式无效（第 1 行，第 37 列）",
         ] {
             assert!(toast_has_failure(&text.to_ascii_lowercase()), "{text}");
         }
@@ -403,6 +407,7 @@ mod tests {
             "失败 0 项",
             "失败 0 个",
             "已完成",
+            "Exported to ~/Downloads/invalid cases.json",
         ] {
             assert!(!toast_has_failure(text), "{text}");
         }

@@ -9,8 +9,8 @@ pub fn card_title(loc: Locale) -> &'static str {
 pub fn card_subtitle(loc: Locale) -> &'static str {
     pick_for(
         loc,
-        "将当前应用与磁盘占用同历史基线对比，快速定位体积异常增长的软件",
-        "Compare current app and disk usage against any saved baseline to spot what ballooned",
+        "对比应用大小与磁盘可用空间",
+        "Compare app sizes and free space.",
     )
 }
 

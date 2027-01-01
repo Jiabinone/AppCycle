@@ -163,11 +163,13 @@ impl AppCycleView {
                                 appcycle_core::storage_trend::DEFAULT_AUTO_RECORD_INTERVAL_SECS,
                             )
                             .unwrap_or(false);
-                            ok.then(appcycle_core::storage_trend::load_baselines)
+                            ok.then(appcycle_core::storage_trend::load_baselines_with_volume)
+                                .and_then(Result::ok)
                         })
                         .await;
-                    if let Some(fresh) = recorded {
+                    if let Some((fresh, volume)) = recorded {
                         let _ = this.update(cx, |view, cx| {
+                            view.volume_space = volume;
                             view.roadmap.storage_trend.baselines = fresh;
                             if view.roadmap.storage_trend.selected_baseline_id.is_none() {
                                 view.roadmap.storage_trend.selected_baseline_id = view

@@ -5,7 +5,7 @@ use appcycle_core::storage_trend::{
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, Stateful,
-    StatefulInteractiveElement, Styled, div, px,
+    Styled, div, px,
 };
 
 use crate::app_view::AppCycleView;
@@ -51,7 +51,7 @@ impl AppCycleView {
         loc: Locale,
         p: Palette,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let max_g = max_growing_bytes(&diff.growing_apps);
         let grow_rows = visible_growing_deltas(&diff.growing_apps)
             .iter()
@@ -102,10 +102,7 @@ impl AppCycleView {
             .then(|| self.render_changes_card(&diff.added_apps, &diff.removed_apps, loc, p, cx));
 
         vstack(12.0)
-            .id("storage-trend-scroll")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
+            .flex_shrink_0()
             .child(growing_card)
             .when_some(shrinking_card, |d, el| d.child(el))
             .when_some(changes_card, |d, el| d.child(el))
