@@ -233,8 +233,8 @@ impl AppCycleView {
         let selected = self.selected_app_id == Some(app.id);
         let bulk_active = bulk_ops::is_bulk_select_active();
         let bulk_uninstallable = is_app_bulk_uninstallable(app);
-        let bulk_checked =
-            bulk_active && bulk_uninstallable && bulk_ops::is_app_bulk_selected(app.id);
+        let bulk_checked = bulk_active && bulk_uninstallable && bulk_ops::is_app_bulk_selected(app);
+        let target = bulk_active.then(|| (app.path.clone(), app.bundle_id.clone()));
         let row_highlighted = if bulk_active { bulk_checked } else { selected };
         let app_id = app.id;
         let role = app.companion_role();
@@ -257,14 +257,20 @@ impl AppCycleView {
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if bulk_ops::is_bulk_select_active() {
-                    if bulk_uninstallable {
-                        bulk_ops::toggle_app_bulk_selected(app_id);
+                    if let Some((path, bundle)) = &target
+                        && let Some(current) = this.apps.iter().find(|a| {
+                            a.path == *path
+                                && a.bundle_id == *bundle
+                                && is_app_bulk_uninstallable(a)
+                        })
+                    {
+                        bulk_ops::toggle_app_bulk_selected(current);
                     } else {
                         this.set_toast(
                             pick_for(
                                 current_locale(),
-                                "受保护或系统应用不可加入批量卸载",
-                                "Protected or system apps cannot be batch-uninstalled",
+                                "应用已变更或受保护，无法加入批量卸载",
+                                "The app changed or is protected. It cannot be added.",
                             ),
                             cx,
                         );

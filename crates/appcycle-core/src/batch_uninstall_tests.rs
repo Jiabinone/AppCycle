@@ -42,6 +42,121 @@ fn res(id: usize, path: &str, size_bytes: u64) -> ResidualFile {
 }
 
 #[test]
+fn selection_and_completion_track_paths_and_bundle_ids_across_rescans() {
+    let a = app(1, "Demo", "/Applications/Demo.app");
+    let mut b = app(2, "Demo", "/Applications/Other/Demo.app");
+    b.bundle_id.clone_from(&a.bundle_id);
+    let mut selection = BulkAppSelection::default();
+    assert!(selection.toggle(&a));
+    assert!(selection.contains(&a));
+    assert!(!selection.contains(&b));
+    let old = [a.clone(), b.clone()];
+    let plan = build_bulk_uninstall_plan(&old, &selection.current_ids(&old));
+    assert_eq!(plan.items.len(), 1);
+    let mut renumbered = a.clone();
+    renumbered.id = 8;
+    b.id = 1;
+    let current = [b, renumbered];
+    let ids = selection.current_ids(&current);
+    assert_eq!(ids, HashSet::from([8]));
+    assert!(plan.same_targets(&build_bulk_uninstall_plan(&current, &ids)));
+    let summary = BulkUninstallSummary {
+        removed_paths: vec![a.path.clone()],
+        removed_app_ids: vec![1],
+        ..Default::default()
+    };
+    let removed = plan.removed_selection(&summary);
+    assert_eq!(removed.current_ids(&current), ids);
+    let mut replaced = a.clone();
+    replaced.bundle_id = "org.example.other".into();
+    assert!(!removed.contains(&replaced));
+    selection.select_all(std::slice::from_ref(&replaced));
+    selection.forget(&removed);
+    assert!(selection.contains(&replaced));
+    replaced.protected = true;
+    selection.retain_apps(std::slice::from_ref(&replaced));
+    replaced.protected = false;
+    assert!(!selection.contains(&replaced));
+}
+
+#[test]
+fn partial_completion_keeps_failed_targets_selected_after_renumbering() {
+    let mut apps = [
+        app(1, "A", "/Applications/A.app"),
+        app(2, "B", "/Applications/B.app"),
+    ];
+    let mut selected = BulkAppSelection::default();
+    selected.select_all(&apps);
+    let plan = build_bulk_uninstall_plan(&apps, &selected.current_ids(&apps));
+    apps.reverse();
+    apps[0].id = 1;
+    apps[1].id = 2;
+    assert!(plan.same_targets(&build_bulk_uninstall_plan(&apps, &selected.current_ids(&apps))));
+    let summary = BulkUninstallSummary {
+        removed_app_ids: vec![1],
+        removed_paths: vec!["/Applications/A.app".into()],
+        failed_count: 1,
+        ..Default::default()
+    };
+    let removed = plan.removed_selection(&summary);
+    assert_eq!(removed.current_ids(&apps), HashSet::from([2]));
+    selected.forget(&removed);
+    assert_eq!(selected.current_ids(&apps), HashSet::from([1]));
+    assert!(selected.contains(&apps[0]));
+}
+
+#[test]
+fn duplicate_scan_ids_and_changed_removal_targets_are_rejected() {
+    let mut a = app(1, "Demo", "/Applications/Demo.app");
+    let b = app(1, "Other", "/Applications/Other.app");
+    let mut selected = BulkAppSelection::default();
+    selected.select_all(std::slice::from_ref(&a));
+    assert!(selected.current_ids(&[a.clone(), b]).is_empty());
+    let build = |item: &AppEntry| {
+        build_bulk_uninstall_plan(std::slice::from_ref(item), &HashSet::from([1]))
+    };
+    let initial = build(&a);
+    assert!(!initial.is_empty());
+    a.running = true;
+    assert!(!initial.same_targets(&build(&a)));
+    a.running = false;
+    a.residuals.push(res(1, "~/Library/Caches/com.example.demo", 2));
+    assert!(!initial.same_targets(&build(&a)));
+    a.residuals.clear();
+    a.bundle_id.push_str(".replacement");
+    assert!(!initial.same_targets(&build(&a)));
+    a.protected = true;
+    assert!(!initial.same_targets(&build(&a)));
+}
+
+fn write_info(bundle: &Path, id: &str) {
+    let mut dict = plist::Dictionary::new();
+    dict.insert("CFBundleIdentifier".into(), plist::Value::String(id.into()));
+    plist::Value::Dictionary(dict)
+        .to_file_xml(bundle.join("Contents/Info.plist"))
+        .expect("write plist");
+}
+
+#[test]
+fn bundle_preflight_rejects_a_replacement_or_link_without_removing_it() {
+    let base = crate::update_verify::create_secure_temp_dir("bulk-check").expect("temp");
+    let target = base.join("Demo.app");
+    std::fs::create_dir_all(target.join("Contents")).expect("bundle");
+    let path = target.to_str().expect("path");
+    assert!(!matches_installed_bundle(path, "org.demo"));
+    write_info(&target, "org.demo");
+    assert!(matches_installed_bundle(path, "org.demo"));
+    assert!(!matches_installed_bundle(path, ""));
+    let alias = base.join("Alias.app");
+    std::os::unix::fs::symlink(&target, &alias).expect("alias");
+    assert!(!matches_installed_bundle(alias.to_str().expect("alias path"), "org.demo"));
+    write_info(&target, "org.other");
+    assert!(!matches_installed_bundle(path, "org.demo"));
+    assert!(target.is_dir());
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
 fn bulk_uninstallable_blocks_protected_system_and_non_app_paths() {
     let mut locked = app(2, "Locked", "/Applications/Locked.app");
     locked.protected = true;
@@ -186,9 +301,9 @@ fn execute_plan_removes_real_bundles_and_exclusive_residuals_in_tempdir() {
                 apps_dir.join("Beta.app"),
                 apps_dir.join("Keep.app"),
             );
-            for p in [&p1, &p2, &pk] {
+            for (p, id) in [(&p1, 1), (&p2, 2), (&pk, 4)] {
                 std::fs::create_dir_all(p.join("Contents")).expect("mkdir bundle");
-                std::fs::write(p.join("Contents/Info.plist"), b"plist").expect("write plist");
+                write_info(p, &format!("com.example.app{id}"));
             }
             let (ra, rab, rk) = (
                 caches_dir.join("com.test.alpha"),

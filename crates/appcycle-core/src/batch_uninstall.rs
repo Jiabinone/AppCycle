@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,72 @@ use crate::trash::{is_protected_path, remove_item};
 pub struct BulkUninstallResidual {
     pub path: String,
     pub size_bytes: u64,
+}
+
+/// 扫描编号只在单次清单内有效，同一 Bundle ID 的多份安装按路径区分。
+#[derive(Clone, Debug, Default)]
+pub struct BulkAppSelection(HashMap<String, String>);
+
+impl BulkAppSelection {
+    pub fn matches(&self, path: &str, bundle_id: &str) -> bool {
+        self.0.get(path).is_some_and(|id| id == bundle_id)
+    }
+
+    pub fn contains(&self, app: &AppEntry) -> bool {
+        self.matches(&app.path, &app.bundle_id)
+    }
+
+    pub fn toggle(&mut self, app: &AppEntry) -> bool {
+        if self.contains(app) {
+            self.0.remove(&app.path);
+            return false;
+        }
+        if !is_app_bulk_uninstallable(app) {
+            return false;
+        }
+        self.0.insert(app.path.clone(), app.bundle_id.clone());
+        true
+    }
+
+    pub fn select_all(&mut self, apps: &[AppEntry]) {
+        for app in apps.iter().filter(|a| is_app_bulk_uninstallable(a)) {
+            self.0.insert(app.path.clone(), app.bundle_id.clone());
+        }
+    }
+
+    pub fn current_ids(&self, apps: &[AppEntry]) -> HashSet<usize> {
+        let mut ids = HashSet::new();
+        if self.0.is_empty() {
+            return ids;
+        }
+        let mut seen = HashSet::new();
+        for app in apps {
+            // 异常缓存中的重复编号会让按编号规划的接口多选目标，整组跳过。
+            if !seen.insert(app.id) {
+                ids.remove(&app.id);
+            } else if self.contains(app) && is_app_bulk_uninstallable(app) {
+                ids.insert(app.id);
+            }
+        }
+        ids
+    }
+
+    pub fn retain_apps(&mut self, apps: &[AppEntry]) {
+        let ids = self.current_ids(apps);
+        self.0 = apps
+            .iter()
+            .filter(|app| ids.contains(&app.id))
+            .map(|app| (app.path.clone(), app.bundle_id.clone()))
+            .collect();
+    }
+
+    pub fn forget(&mut self, removed: &Self) {
+        self.0.retain(|path, id| !removed.matches(path, id));
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// 批量卸载计划中的单款应用条目。
@@ -42,6 +108,34 @@ pub struct BulkUninstallPlan {
 }
 
 impl BulkUninstallPlan {
+    /// 忽略编号和枚举顺序，运行状态、体积和独享残留均参与确认。
+    pub fn same_targets(&self, other: &Self) -> bool {
+        if self == other {
+            return true;
+        }
+        let normalized = |plan: &Self| {
+            let mut plan = plan.clone();
+            for item in &mut plan.items {
+                item.app_id = 0;
+                item.exclusive_residuals.sort_by(|a, b| a.path.cmp(&b.path));
+            }
+            plan.items.sort_by(|a, b| a.path.cmp(&b.path));
+            plan
+        };
+        normalized(self) == normalized(other)
+    }
+
+    /// 用原计划还原成功目标，不能把后台返回的旧编号直接用于新清单。
+    pub fn removed_selection(&self, summary: &BulkUninstallSummary) -> BulkAppSelection {
+        let mut removed = BulkAppSelection::default();
+        for (id, path) in summary.removed_app_ids.iter().zip(&summary.removed_paths) {
+            if let Some(item) = self.items.iter().find(|i| i.app_id == *id && i.path == *path) {
+                removed.0.insert(path.clone(), item.bundle_id.clone());
+            }
+        }
+        removed
+    }
+
     pub fn total_bytes(&self) -> u64 {
         self.total_app_bytes
             .saturating_add(self.total_residual_bytes)
@@ -87,7 +181,7 @@ pub struct BulkUninstallSummary {
 /// 判断应用是否允许加入批量卸载队列：
 /// 严格拦截受保护应用、系统来源应用、非 `.app` 路径以及受保护路径树。
 pub fn is_app_bulk_uninstallable(app: &AppEntry) -> bool {
-    if app.protected || app.source == AppSource::System {
+    if app.protected || app.source == AppSource::System || app.bundle_id.trim().is_empty() {
         return false;
     }
     if app.path.trim().is_empty() || app.path.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
@@ -98,7 +192,7 @@ pub fn is_app_bulk_uninstallable(app: &AppEntry) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
-    is_app_ext && !is_protected_path(path)
+    path.is_absolute() && is_app_ext && !is_protected_path(path)
 }
 
 /// 收集切片内所有满足批量卸载安全条件的应用 ID。
@@ -195,8 +289,8 @@ pub fn build_bulk_uninstall_plan(
     plan
 }
 
-fn is_valid_removable_bundle_path(path_str: &str) -> bool {
-    if path_str.trim().is_empty() || path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
+fn matches_installed_bundle(path_str: &str, bundle_id: &str) -> bool {
+    if bundle_id.trim().is_empty() || path_str.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
         return false;
     }
     let path_obj = Path::new(path_str);
@@ -204,10 +298,21 @@ fn is_valid_removable_bundle_path(path_str: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("app"));
-    is_app_ext
-        && !is_protected_path(path_obj)
-        && std::fs::symlink_metadata(path_obj)
-            .is_ok_and(|m| m.is_dir() || m.file_type().is_symlink())
+    let contents = path_obj.join("Contents");
+    if !path_obj.is_absolute()
+        || !is_app_ext
+        || is_protected_path(path_obj)
+        || !std::fs::symlink_metadata(path_obj).is_ok_and(|m| m.is_dir())
+        || !std::fs::symlink_metadata(&contents).is_ok_and(|m| m.is_dir())
+    {
+        return false;
+    }
+    let Some(dict) = crate::plist_safe::read_plist_dict_safe(&contents.join("Info.plist")) else {
+        return false;
+    };
+    dict.get("CFBundleIdentifier")
+        .and_then(plist::Value::as_string)
+        == Some(bundle_id)
 }
 
 /// 按规划顺序逐项执行批量安全卸载：
@@ -224,7 +329,12 @@ pub fn execute_bulk_uninstall_plan(
     let mut removed_res_paths = HashSet::new();
 
     for item in &plan.items {
-        if !is_valid_removable_bundle_path(&item.path) {
+        let verified = matches_installed_bundle(&item.path, &item.bundle_id);
+        if verified && item.running {
+            let _ = quit_app(&item.bundle_id, &item.name);
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+        if !verified || (item.running && !matches_installed_bundle(&item.path, &item.bundle_id)) {
             summary.failed_count += 1;
             summary.outcomes.push(BulkUninstallItemOutcome {
                 app_id: item.app_id,
@@ -236,18 +346,13 @@ pub fn execute_bulk_uninstall_plan(
                 error: Some(
                     pick_for(
                         loc,
-                        "目标应用路径无效、不存在或受系统保护",
-                        "Target app path is invalid, missing, or system-protected",
+                        "应用已更换、不可用或受保护，请重新扫描",
+                        "The app changed, is unavailable, or is protected. Scan again.",
                     )
                     .to_string(),
                 ),
             });
             continue;
-        }
-
-        if item.running {
-            let _ = quit_app(&item.bundle_id, &item.name);
-            std::thread::sleep(std::time::Duration::from_millis(350));
         }
 
         if let Err(err) = remove_item(&item.path, use_trash) {
