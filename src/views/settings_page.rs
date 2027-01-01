@@ -1,6 +1,5 @@
-use appcycle_core::autostart::set_login_autostart;
 use appcycle_core::icon::clear_icon_cache;
-use appcycle_core::{AppSettings, HistoryKind};
+use appcycle_core::AppSettings;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -93,11 +92,18 @@ impl AppCycleView {
             .gap(px(14.0))
             .child(section_header(
                 i18n_set::page_title(loc),
-                i18n_set::subtitle_persisted_to(loc, &settings_path_label),
+                if self.settings_file.can_save() {
+                    i18n_set::subtitle_persisted_to(loc, &settings_path_label)
+                } else {
+                    settings_path_label
+                },
                 Some(migration_btn.into_any_element()),
                 p,
             ))
             .child(self.render_settings_sub_tabs(cx))
+            .when(!self.settings_file.can_save(), |d| {
+                d.child(self.render_preferences_warning(cx))
+            })
             .child(
                 div()
                     .id("settings-scroll")
@@ -149,25 +155,7 @@ impl AppCycleView {
                                 s.launch_at_login,
                                 p,
                                 cx.listener(|this, _, _, cx| {
-                                    let next = !this.settings.launch_at_login;
-                                    match set_login_autostart(next) {
-                                        Ok(()) => {
-                                            this.settings.launch_at_login = next;
-                                            this.save_settings(cx);
-                                            let msg = i18n_set::login_item_toast(
-                                                crate::i18n::current_locale(),
-                                                next,
-                                            );
-                                            this.push_history(
-                                                HistoryKind::Config,
-                                                msg.into(),
-                                                "~/Library/LaunchAgents/com.appcycle.desktop.login.plist".into(),
-                                                None,
-                                            );
-                                            this.set_toast(msg, cx);
-                                        }
-                                        Err(e) => this.set_toast(e, cx),
-                                    }
+                                    this.toggle_login_preference(cx);
                                 }),
                             ),
                             self.setting_toggle_row(
@@ -225,7 +213,9 @@ impl AppCycleView {
                                         cx.notify();
                                     } else {
                                         this.settings.use_trash = true;
-                                        this.save_settings(cx);
+                                        if !this.save_settings(cx) {
+                                            return;
+                                        }
                                         this.set_toast(
                                             i18n_set::use_trash_reenabled_toast(
                                                 crate::i18n::current_locale(),
@@ -258,7 +248,9 @@ impl AppCycleView {
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.watch_trash_for_residuals =
                                         !this.settings.watch_trash_for_residuals;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::watch_trash_toast(crate::i18n::current_locale()),
                                         cx,
@@ -310,15 +302,12 @@ impl AppCycleView {
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.offline_mode = !this.settings.offline_mode;
-                                    if let Err(err) = this.settings.save() {
+                                    if !this.save_settings(cx) {
                                         this.settings.offline_mode = !this.settings.offline_mode;
-                                        this.set_toast(err, cx);
                                         return;
                                     }
                                     this.discover_results.clear();
                                     this.self_update.available = None;
-                                    this.sync_tray_status(cx);
-                                    cx.notify();
                                 }),
                             ),
                             div()
@@ -377,7 +366,9 @@ impl AppCycleView {
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.settings.auto_check_updates_hours = hrs;
-                                                    this.save_settings(cx);
+                                                    if !this.save_settings(cx) {
+                                                        return;
+                                                    }
                                                     this.set_toast(
                                                         i18n_set::auto_check_toast(
                                                             crate::i18n::current_locale(),
@@ -413,7 +404,9 @@ impl AppCycleView {
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.deep_pro_mode = !this.settings.deep_pro_mode;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::deep_pro_toast(
                                             crate::i18n::current_locale(),
@@ -433,7 +426,9 @@ impl AppCycleView {
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.scan_system_apps =
                                         !this.settings.scan_system_apps;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::saved_rescan_toast(crate::i18n::current_locale()),
                                         cx,
@@ -450,7 +445,9 @@ impl AppCycleView {
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.check_homebrew_updates =
                                         !this.settings.check_homebrew_updates;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::scan_brew_toast(crate::i18n::current_locale()),
                                         cx,
@@ -467,7 +464,9 @@ impl AppCycleView {
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.scan_download_installers =
                                         !this.settings.scan_download_installers;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::scan_dmg_toast(crate::i18n::current_locale()),
                                         cx,
@@ -483,7 +482,9 @@ impl AppCycleView {
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.scan_dev_caches = !this.settings.scan_dev_caches;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::scan_dev_toast(crate::i18n::current_locale()),
                                         cx,
@@ -513,7 +514,9 @@ impl AppCycleView {
                                 cx.listener(|this, _, _, cx| {
                                     this.settings.check_toolchain_updates =
                                         !this.settings.check_toolchain_updates;
-                                    this.save_settings(cx);
+                                    if !this.save_settings(cx) {
+                                        return;
+                                    }
                                     this.set_toast(
                                         i18n_set::toolchain_toast(crate::i18n::current_locale()),
                                         cx,
@@ -646,17 +649,10 @@ impl AppCycleView {
                                             .text_color(p.text_muted)
                                             .hover(|s| s.bg(p.surface_hover))
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.settings = AppSettings::default();
-                                                this.theme = ThemeMode::Dark;
-                                                let _ = set_login_autostart(
-                                                    this.settings.launch_at_login,
-                                                );
-                                                if this.settings.menu_bar_resident {
-                                                    this.enable_tray(cx);
-                                                } else {
-                                                    this.disable_tray(cx);
+                                                let next = AppSettings::default();
+                                                if !this.replace_preferences(next, cx) {
+                                                    return;
                                                 }
-                                                this.apply_language_change(cx);
                                                 this.set_toast(
                                                     i18n_set::reset_all_toast(
                                                         crate::i18n::current_locale(),

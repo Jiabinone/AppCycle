@@ -4,9 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::fs_utils::{home_dir, write_file_atomic_nofollow};
-use crate::i18n::current_locale;
-use crate::i18n_core;
+use crate::fs_utils::{bounded, home_dir};
+use crate::i18n::pick;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -165,25 +164,19 @@ impl AppSettings {
         self.skipped_versions.clear();
         total
     }
+
     pub fn settings_path() -> Option<PathBuf> {
-        let dir = home_dir()?.join("Library/Application Support/com.appcycle.desktop");
+        let home = home_dir().filter(|dir| dir.is_absolute())?;
+        let dir = home.join("Library/Application Support/com.appcycle.desktop");
         Some(dir.join("settings.json"))
     }
 
     pub fn load() -> Self {
-        // 仅首次使用走默认值。已有偏好不可读时，避免静默恢复自动联网。
-        let offline = || Self {
-            offline_mode: true,
-            ..Self::default()
-        };
-        let Some(path) = Self::settings_path() else {
-            return offline();
-        };
-        match std::fs::read_to_string(path) {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_else(|_| offline()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(_) => offline(),
-        }
+        Self::load_for_editing().0
+    }
+
+    pub fn load_for_editing() -> (Self, SettingsFile) {
+        SettingsFile::open_at(Self::settings_path())
     }
 
     /// 将本次会话的联网策略同步给后台任务，不写入用户偏好。
@@ -192,23 +185,110 @@ impl AppSettings {
     }
 
     pub fn save(&self) -> Result<PathBuf, String> {
-        let loc = current_locale();
-        let path = Self::settings_path().ok_or_else(|| i18n_core::err_no_home_dir(loc))?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                i18n_core::fmt1(
-                    loc,
-                    "创建配置目录失败: ",
-                    "Failed to create config directory: ",
-                    e,
-                )
-            })?;
+        Self::load_for_editing().1.save(self)
+    }
+}
+
+const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
+
+/// 窗口只可更新自己读过的版本。原件不可读时，必须显式重新加载。
+pub struct SettingsFile {
+    path: Option<PathBuf>,
+    original: Option<Vec<u8>>,
+}
+
+fn decode_settings(raw: &[u8]) -> Option<AppSettings> {
+    // 语言和离线策略初始化时也会读取偏好，此处不能再访问全局语言或联网状态。
+    let fields: serde_json::Value = serde_json::from_slice(raw).ok()?;
+    let fields = fields.as_object()?;
+    let known = serde_json::to_value(AppSettings::default()).ok()?;
+    if fields.contains_key("settings")
+        || fields.contains_key("schema_version")
+        || !fields.keys().any(|key| known.get(key.as_str()).is_some())
+    {
+        return None;
+    }
+    // 直接反序列化原文，避免 Value 折叠重复的已知字段。
+    serde_json::from_slice(raw).ok()
+}
+
+fn encode_settings(settings: &AppSettings, original: Option<&[u8]>) -> Option<Vec<u8>> {
+    let mut next = serde_json::to_value(settings).ok()?;
+    if let Some(raw) = original {
+        let old: serde_json::Value = serde_json::from_slice(raw).ok()?;
+        let fields = next.as_object_mut()?;
+        for (key, value) in old.as_object()? {
+            if !fields.contains_key(key) {
+                fields.insert(key.clone(), value.clone());
+            }
         }
-        let json = serde_json::to_string_pretty(self).map_err(|e| {
-            i18n_core::fmt1(loc, "序列化设置失败: ", "Failed to serialize settings: ", e)
-        })?;
-        write_file_atomic_nofollow(&path, json.as_bytes(), 0o600)?;
-        self.sync_offline_checks();
+    }
+    serde_json::to_vec_pretty(&next).ok()
+}
+
+fn preferences_unavailable() -> String {
+    pick(
+        "请检查 settings.json 后重新读取",
+        "Check settings.json and reload.",
+    )
+    .into()
+}
+
+impl SettingsFile {
+    fn open_at(path: Option<PathBuf>) -> (AppSettings, Self) {
+        let unavailable = || {
+            (
+                AppSettings {
+                    offline_mode: true,
+                    ..AppSettings::default()
+                },
+                Self {
+                    path: None,
+                    original: None,
+                },
+            )
+        };
+        let Some(path) = path else {
+            return unavailable();
+        };
+        let Ok(original) = bounded::read(&path, MAX_SETTINGS_BYTES) else {
+            return unavailable();
+        };
+        let settings = match &original {
+            None => AppSettings::default(),
+            Some(raw) => match decode_settings(raw) {
+                Some(settings) => settings,
+                None => return unavailable(),
+            },
+        };
+        (
+            settings,
+            Self {
+                path: Some(path),
+                original,
+            },
+        )
+    }
+
+    pub fn can_save(&self) -> bool {
+        self.path.is_some()
+    }
+
+    fn persist(&mut self, settings: &AppSettings) -> Result<PathBuf, String> {
+        let path = self.path.clone().ok_or_else(preferences_unavailable)?;
+        let before = self.original.as_deref();
+        let bytes = encode_settings(settings, before).ok_or_else(preferences_unavailable)?;
+        if let Err(err) = bounded::write_if_unchanged(&path, before, &bytes, MAX_SETTINGS_BYTES) {
+            self.path = None;
+            return Err(err);
+        }
+        self.original = Some(bytes);
+        Ok(path)
+    }
+
+    pub fn save(&mut self, settings: &AppSettings) -> Result<PathBuf, String> {
+        let path = self.persist(settings)?;
+        settings.sync_offline_checks();
         Ok(path)
     }
 }
@@ -216,6 +296,92 @@ impl AppSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn first_save_and_partial_preferences_preserve_unknown_fields() {
+        let dir = crate::update_verify::create_secure_temp_dir("prefs").expect("dir");
+        let path = dir.join("nested/settings.json");
+        let load = || SettingsFile::open_at(Some(path.clone()));
+        let (settings, mut file) = load();
+        assert!(file.can_save());
+        assert_eq!(settings, AppSettings::default());
+        file.persist(&settings).expect("first save");
+        let mode = fs::metadata(&path).expect("file").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+
+        fs::write(&path, r#"{"dark_mode":false,"future_key":42}"#).expect("partial");
+        assert!(file.persist(&settings).is_err());
+        assert!(!file.can_save());
+        let (mut current, mut fresh) = load();
+        assert!(!current.dark_mode);
+        assert!(current.use_trash);
+        current.offline_mode = true;
+        fresh.persist(&current).expect("save");
+        fresh.persist(&current).expect("same window");
+        let value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).expect("read")).expect("json");
+        assert_eq!(value["future_key"], 42);
+        assert_eq!(value["offline_mode"], true);
+        assert_eq!(load().0, current);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn broken_preferences_stay_offline_until_explicit_reload() {
+        let dir = crate::update_verify::create_secure_temp_dir("prefs-fail").expect("dir");
+        let path = dir.join("settings.json");
+        let load = || SettingsFile::open_at(Some(path.clone()));
+        for text in [
+            "",
+            "{",
+            "[]",
+            "{}",
+            r#"{"unknown":true}"#,
+            r#"{"offline_mode":"false"}"#,
+            r#"{"offline_mode":true,"offline_mode":false}"#,
+            r#"{"schema_version":1,"settings":{"offline_mode":true}}"#,
+        ] {
+            fs::write(&path, text).expect("invalid");
+            let (fallback, mut blocked) = load();
+            assert!(fallback.offline_mode && !blocked.can_save());
+            assert!(blocked.persist(&AppSettings::default()).is_err());
+            assert_eq!(fs::read_to_string(&path).expect("preserved"), text);
+            fs::write(&path, r#"{"offline_mode":false}"#).expect("repair");
+            assert!(blocked.persist(&fallback).is_err());
+            let (fixed, mut fresh) = load();
+            assert!(!fixed.offline_mode);
+            fresh.persist(&fixed).expect("reloaded");
+        }
+        assert!(SettingsFile::open_at(None).0.offline_mode);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unsafe_or_concurrently_created_preferences_cannot_be_replaced() {
+        let dir = crate::update_verify::create_secure_temp_dir("prefs-safety").expect("dir");
+        let path = dir.join("settings.json");
+        let load = || SettingsFile::open_at(Some(path.clone()));
+        let (settings, mut new) = load();
+        let original = r#"{"offline_mode":true}"#;
+        fs::write(&path, original).expect("other window");
+        assert!(new.persist(&settings).is_err());
+        assert_eq!(fs::read_to_string(&path).expect("intact"), original);
+        let link = dir.join("linked.json");
+        symlink(&path, &link).expect("link");
+        let (blocked, mut linked) = SettingsFile::open_at(Some(link));
+        assert!(blocked.offline_mode && linked.persist(&settings).is_err());
+        fs::File::create(&path)
+            .expect("create")
+            .set_len(MAX_SETTINGS_BYTES + 1)
+            .expect("oversize");
+        let (fallback, mut large) = load();
+        assert!(fallback.offline_mode && large.persist(&settings).is_err());
+        let size = fs::metadata(&path).expect("intact").len();
+        assert_eq!(size, MAX_SETTINGS_BYTES + 1);
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn typed_brew_rules_are_independent_and_old_rules_keep_their_scope() {

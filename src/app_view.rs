@@ -82,6 +82,7 @@ pub struct AppCycleView {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) theme: ThemeMode,
     pub(crate) settings: AppSettings,
+    pub(crate) settings_file: appcycle_core::settings::SettingsFile,
     pub(crate) nav: NavSection,
     pub(crate) loading: bool,
     pub(crate) scanning: bool,
@@ -171,7 +172,7 @@ pub struct AppCycleView {
 
 impl AppCycleView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let mut settings = AppSettings::load();
+        let (mut settings, settings_file) = AppSettings::load_for_editing();
         if let Some(opts) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
             opts.apply_to_settings(&mut settings);
         }
@@ -216,6 +217,7 @@ impl AppCycleView {
             focus_handle: cx.focus_handle(),
             theme: initial_theme,
             settings,
+            settings_file,
             nav: NavSection::Apps,
             loading: auto_scan && !has_cache,
             scanning: false,
@@ -423,20 +425,12 @@ impl AppCycleView {
         }
     }
 
-    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        if let Err(err) = self.settings.save() {
-            let loc = crate::i18n::current_locale();
-            self.set_toast(
-                crate::i18n::shell::toast_save_settings_failed(loc, &err),
-                cx,
-            );
-        } else {
-            self.sync_tray_status(cx);
-            cx.notify();
-        }
+    pub(crate) fn apply_language_change(&mut self, cx: &mut Context<Self>) {
+        self.refresh_language(cx);
+        self.save_settings(cx);
     }
 
-    pub(crate) fn apply_language_change(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_language(&mut self, cx: &mut Context<Self>) {
         let loc = crate::i18n::sync_locale(self.settings.language);
         appcycle_core::i18n_refresh::relocalize_app_state(
             &mut self.apps,
@@ -467,7 +461,7 @@ impl AppCycleView {
         {
             let _ = pop.update(cx, |_, _, cx| cx.notify());
         }
-        self.save_settings(cx);
+        cx.notify();
     }
 
     pub(crate) fn p(&self) -> Palette {

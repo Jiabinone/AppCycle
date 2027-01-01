@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use appcycle_core::autostart::set_login_autostart;
+use appcycle_core::autostart::{is_login_autostart_enabled, set_login_autostart};
 use appcycle_core::discover::{pick_export_json_with_prompt, pick_import_json_with_prompt};
 use appcycle_core::fs_utils::{compact_local_timestamp_now, shorten_home};
 use appcycle_core::settings::profile::{
@@ -261,10 +261,7 @@ impl AppCycleView {
                                     );
                                     return;
                                 };
-                                if !path.exists()
-                                    && let Err(err) = this.settings.save()
-                                {
-                                    this.set_toast(err, cx);
+                                if !path.exists() && !this.save_settings(cx) {
                                     return;
                                 }
                                 match reveal_in_finder(&path.to_string_lossy()) {
@@ -286,41 +283,171 @@ impl AppCycleView {
         result: SettingsProfileImportResult,
         cx: &mut Context<Self>,
     ) {
-        let prev_autostart = self.settings.launch_at_login;
-        self.settings = result.settings.clone();
+        if !self.replace_preferences(result.settings.clone(), cx) {
+            return;
+        }
+        let cur_loc = current_locale();
+        let short = shorten_home(&source_path);
+        let msg = import_success_toast(&result, cur_loc);
+        self.push_history(HistoryKind::Config, msg.clone(), short, None);
+        self.set_toast(msg, cx);
+    }
+
+    pub(crate) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Err(err) = self.settings_file.save(&self.settings) {
+            self.set_toast(
+                crate::i18n::shell::toast_save_settings_failed(current_locale(), &err),
+                cx,
+            );
+            return false;
+        }
+        self.sync_tray_status(cx);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn toggle_login_preference(&mut self, cx: &mut Context<Self>) {
+        let next = !self.settings.launch_at_login;
+        self.settings.launch_at_login = next;
+        if !self.save_settings(cx) {
+            self.settings.launch_at_login = !next;
+            return;
+        }
+        if let Err(err) = set_login_autostart(next) {
+            self.settings.launch_at_login = is_login_autostart_enabled();
+            if self.save_settings(cx) {
+                self.set_toast(err, cx);
+            }
+            return;
+        }
+        let msg = crate::i18n::settings::login_item_toast(current_locale(), next);
+        self.push_history(
+            HistoryKind::Config,
+            msg.into(),
+            "~/Library/LaunchAgents/com.appcycle.desktop.login.plist".into(),
+            None,
+        );
+        self.set_toast(msg, cx);
+    }
+
+    /// 导入和重置先核验并提交整个文件，失败时不切换语言、登录项或托盘。
+    pub(crate) fn replace_preferences(
+        &mut self,
+        mut next: AppSettings,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Err(err) = self.settings_file.save(&next) {
+            self.set_toast(
+                crate::i18n::shell::toast_save_settings_failed(current_locale(), &err),
+                cx,
+            );
+            return false;
+        }
+        let mut login_failed = false;
+        if next.launch_at_login != self.settings.launch_at_login
+            && set_login_autostart(next.launch_at_login).is_err()
+        {
+            next.launch_at_login = is_login_autostart_enabled();
+            login_failed = true;
+        }
+        let tray_ready = self.apply_saved_preferences(next, cx);
+        if login_failed || !tray_ready {
+            if self.save_settings(cx) {
+                self.set_toast(
+                    pick_for(
+                        current_locale(),
+                        "部分设置未生效，请检查登录项和菜单栏",
+                        "Some preferences failed. Check login and menu bar settings.",
+                    ),
+                    cx,
+                );
+            }
+            return false;
+        }
+        true
+    }
+
+    fn apply_saved_preferences(&mut self, settings: AppSettings, cx: &mut Context<Self>) -> bool {
+        self.settings = settings;
         self.recording_shortcut = None;
         self.theme = if self.settings.dark_mode {
             ThemeMode::Dark
         } else {
             ThemeMode::Light
         };
-
-        if self.settings.launch_at_login != prev_autostart
-            && set_login_autostart(self.settings.launch_at_login).is_err()
-        {
-            self.settings.launch_at_login = prev_autostart;
-        }
-
-        if self.settings.menu_bar_resident {
-            if !self.enable_tray(cx) {
-                self.settings.menu_bar_resident = false;
-            }
-        } else {
-            self.disable_tray(cx);
-        }
-
         if self.settings.offline_mode {
             self.discover_results.clear();
             self.self_update.available = None;
         }
+        self.refresh_language(cx);
+        if !self.settings.menu_bar_resident {
+            self.disable_tray(cx);
+        } else if !self.enable_tray(cx) {
+            self.settings.menu_bar_resident = false;
+            return false;
+        }
+        true
+    }
 
-        self.apply_language_change(cx);
+    pub(crate) fn reload_preferences(&mut self, cx: &mut Context<Self>) {
+        let (mut loaded, file) = AppSettings::load_for_editing();
+        if !file.can_save() {
+            self.set_toast(
+                pick_for(
+                    current_locale(),
+                    "仍无法读取偏好，请检查 settings.json",
+                    "Still unable to read preferences. Check settings.json.",
+                ),
+                cx,
+            );
+            return;
+        }
+        if let Some(options) = cx.try_global::<crate::launch_opts::GuiLaunchOptions>() {
+            options.apply_to_settings(&mut loaded);
+        }
+        loaded.launch_at_login = is_login_autostart_enabled();
+        loaded.sync_offline_checks();
+        self.settings_file = file;
+        if self.apply_saved_preferences(loaded, cx) {
+            self.set_toast(
+                pick_for(current_locale(), "已重新读取偏好", "Preferences reloaded"),
+                cx,
+            );
+        }
+    }
 
-        let cur_loc = current_locale();
-        let short = shorten_home(&source_path);
-        let msg = import_success_toast(&result, cur_loc);
-        self.push_history(HistoryKind::Config, msg.clone(), short, None);
-        self.set_toast(msg, cx);
+    pub(crate) fn render_preferences_warning(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let loc = current_locale();
+        let p = self.p();
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .rounded(px(10.0))
+            .p(px(12.0))
+            .bg(p.warning_soft)
+            .text_size(px(12.0))
+            .text_color(p.text)
+            .child(pick_for(
+                loc,
+                "偏好仅本次生效。检查 settings.json 后重新读取，将放弃未保存的更改。",
+                "Changes won’t be saved. Check settings.json. Reloading discards changes.",
+            ))
+            .child(
+                div()
+                    .id("settings-reload")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .px(px(10.0))
+                    .py(px(5.0))
+                    .rounded(px(7.0))
+                    .bg(p.surface_elevated)
+                    .hover(|s| s.bg(p.surface_hover))
+                    .on_click(cx.listener(|view, _, _, cx| view.reload_preferences(cx)))
+                    .child(pick_for(loc, "重新读取", "Reload")),
+            )
     }
 }
 
