@@ -6,7 +6,7 @@
   "base_branch": "dev",
   "base_commit": "0558b96047a3afb746f5adad80ed3a32a71b1237",
   "started_at": "2027-01-01T06:12:51Z",
-  "last_completed_round": 16,
+  "last_completed_round": 17,
   "delivered": [
     {"id":"ports-release-scope-01","title":"单端口释放遵守暴露面筛选","commit":"27170e23","review":"static-8-point-review"},
     {"id":"doctor-score-floor-01","title":"体检支持最低健康分","commit":"b0de8921","review":"static-8-point-review"},
@@ -96,10 +96,11 @@
     {"round":13,"items":["startup-label-recheck-01","bulk-app-identity-01","history-write-preserve-01"],"review":"static-8-point-review"},
     {"round":14,"items":["bulk-residual-owners-01","space-visible-selection-01","startup-bundle-path-01"],"review":"static-8-point-review"},
     {"round":15,"items":["ports-batch-identity-01","default-import-session-01","inventory-export-preserve-01"],"review":"static-8-point-review"},
-    {"round":16,"items":["brew-running-source-01","migration-package-total-01","purge-fixed-targets-01"],"review":"static-8-point-review"}
+    {"round":16,"items":["brew-running-source-01","migration-package-total-01","purge-fixed-targets-01"],"review":"static-8-point-review"},
+    {"round":17,"items":["migration-import-session-01","brew-progress-order-01","duplicate-file-identity-01"],"review":"static-8-point-review"}
   ],
   "cleanup_batches_done": 4,
-  "pending_round_items": ["migration-import-session-01","brew-progress-order-01","duplicate-file-identity-01"]
+  "pending_round_items": []
 }
 LEDGER_STATE_END -->
 
@@ -107,7 +108,7 @@ LEDGER_STATE_END -->
 
 | 分支 | 基准 | 已完成轮次 | 已交付 | 本轮待汇报 | 整理批次 |
 | --- | --- | ---: | ---: | --- | ---: |
-| `auto-evolve/20270101` | `dev@0558b960` | 16 | 51 | migration-import-session-01、brew-progress-order-01、duplicate-file-identity-01 | 4 |
+| `auto-evolve/20270101` | `dev@0558b960` | 17 | 51 | 无 | 4 |
 
 单票执行 8 项静态自审。自第 9 轮后按用户追加要求，待验 UI 票达到 10 项即单独构建并进行本机窗口验收，首次补验全部 14 项。仅移出已验通过的票，失败或受阻的保留并注明原因。未执行测试套件、Lint 或格式化。[上周期账本](evolution-ledger-20270101-prev.md)
 
@@ -272,3 +273,4 @@ LEDGER_STATE_END -->
 | 14 | bulk-residual-owners-01、space-visible-selection-01、startup-bundle-path-01 | `static-8-point-review` |
 | 15 | ports-batch-identity-01、default-import-session-01、inventory-export-preserve-01 | `static-8-point-review` |
 | 16 | brew-running-source-01、migration-package-total-01、purge-fixed-targets-01 | `static-8-point-review` |
+| 17 | migration-import-session-01、brew-progress-order-01、duplicate-file-identity-01 | `static-8-point-review` |
