@@ -153,7 +153,7 @@ export const en: Dictionary = {
         bullets: [
           'Inline changelog previews with breaking-change highlights, skip-running toggle, and an expandable local dev toolchain inventory drawer',
           'Dual Rollback Vault unifies APFS CoW app-version snapshots and pre-reset config backups with signature-verified restore and batch pruning',
-          'Discover adds a batch install queue, pre-install preview drawer, and GitHub Release auto-fill & link health checks for custom sources',
+          'Remove a recent search without losing trending results. Browse cached rankings offline and match GitHub releases to your Mac’s processor.',
         ],
       },
       {
@@ -166,7 +166,7 @@ export const en: Dictionary = {
         alt: 'Deep Clean, Large Files Radar, APFS snapshots, and Space Lens',
         bullets: [
           'Universal Binary Slimmer parses Fat Mach-O slices in pure Rust to estimate savings, inspect per-binary slices, and quit running apps cleanly',
-          'Large Files Radar detects AI model weights (.gguf, .safetensors, etc.), deduplicates exact copies keeping the newest, and aggregates folder hotspots',
+          'Large Files counts hard links once within your selection and checks file identity again before removal.',
           'Space Lens adds custom folders, category breakdown, top files, multi-select cleanup & bookmarks; Project Purge covers SwiftPM, Web, Flutter, and Zig',
         ],
       },
@@ -181,7 +181,7 @@ export const en: Dictionary = {
         bullets: [
           'Interactive multi-baseline bar timeline estimates daily burn rate and disk-full ETA, with side-by-side comparison between any two baselines',
           'Filter history by category, reclaimed space, or timeframe, prune old entries safely, and export Markdown or JSON audit reports',
-          '100% local 0o600 persistence under ~/Library/Application Support/com.appcycle.desktop/',
+          'Damaged history files are preserved. Refresh the list before deleting baselines changed by another window.',
         ],
       },
       {
@@ -193,7 +193,7 @@ export const en: Dictionary = {
         image: 'screenshots/settings.jpg',
         alt: 'Settings, Security & Privacy Audit, default handlers, and Brewfile migration',
         bullets: [
-          'System Doctor scores 5 telemetry dimensions, tracks historical score deltas, and jumps directly to each module or copies fix commands',
+          'System Doctor marks incomplete disk or snapshot readings and compares only checks that succeeded both times.',
           'Security Audit adds inline signing/entitlement forensics and duplicate .app removal; Default Apps probes any extension/UTI and batch-sets code editors',
           'Full-stack Mac Migration Bundle unifies Brewfiles, default handlers, custom sources, and toolchains alongside one-click Settings Profile backup/restore',
         ],
@@ -269,12 +269,12 @@ export const en: Dictionary = {
   },
   cliSection: {
     heading: 'One binary. Full headless CLI included.',
-    subheading: 'Zero GUI popups, BrokenPipe safe, escape-sequence sanitized, with --json and --markdown output across all 22 subcommands.',
+    subheading: 'Run 23 subcommands from Terminal. Filter activity, preview cleanup, or set failure thresholds for automated checks.',
     symlinkLabel: 'Symlink into PATH (also one-click copyable in Settings)',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
     categories: [
-      { id: 'all', label: 'All (22)' },
+      { id: 'all', label: 'All (23)' },
       { id: 'runtime', label: 'Memory & Ports' },
       { id: 'inspect', label: 'Inspect & Audit' },
       { id: 'clean', label: 'Clean & Snapshots' },
@@ -282,24 +282,30 @@ export const en: Dictionary = {
     ],
     commands: [
       {
-        command: 'appcycle doctor --markdown --strict',
+        command: 'appcycle doctor --min-score 90 --markdown',
         category: 'inspect',
-        description: 'Run full system health check with 0–100 score, findings, and fix suggestions (--strict exits non-zero on critical)',
+        description: 'Print the health report and return a nonzero exit code for scores below 90.',
         sampleOutput: [
-          'System Doctor Score: 88 / 100  (Healthy)',
-          '  [WARN] 3 orphan LaunchAgents consuming background resources',
-          '  [INFO] 2.14 GB reclaimable across dev caches & Universal slices',
+          '# AppCycle System Health Report',
+          '- **Health Score**: **88/100** (Good)',
         ],
       },
       {
-        command: 'appcycle ps --sleep-blockers --markdown',
-        category: 'runtime',
-        description: 'Inspect unified memory pressure, XPC-merged app families, orphan daemons, or pmset sleep blockers',
+        command: 'appcycle history --search Xcode --reclaimed --limit 3',
+        category: 'inspect',
+        description: 'Search titles and details for Xcode and show up to three recent actions that freed space.',
         sampleOutput: [
-          'MEMORY PRESSURE: Normal   USED: 12.41 GB / 16.00 GB   SWAP: 3.70 GB',
-          'FAMILY              PROCS   PHYS MEM    CPU     STATE',
-          'ChatGPT                28    3.63 GB   12.4%    Running',
-          'Sleep Blockers: 1 active PreventUserIdleSystemSleep assertion',
+          'Activity records: 1 · Reclaimed 512.0 MB',
+          '[Clean] [2026-12-18 10:30] Xcode — Build cache (-512.0 MB)',
+        ],
+      },
+      {
+        command: 'appcycle ps --sleep-blockers --search backup --markdown',
+        category: 'runtime',
+        description: 'Find backup tasks that prevent sleep by process name, assertion type or reason.',
+        sampleOutput: [
+          '# AppCycle Sleep Blockers & Power Assertions Report',
+          '- PreventSystemSleep: 0 | PreventUserIdleSystemSleep: 1 | PreventUserIdleDisplaySleep: 0',
         ],
       },
       {
@@ -323,21 +329,23 @@ export const en: Dictionary = {
         ],
       },
       {
-        command: 'appcycle clean --kind cache,orphan --apply --yes',
+        command: 'appcycle clean --kind cache,orphan',
         category: 'clean',
-        description: 'Safely clean app caches, orphan residuals, installers, Xcode, and AI model caches (dry-run by default)',
+        description: 'Preview cache and orphan cleanup targets and estimated savings.',
         sampleOutput: [
-          'Cleanup Plan: 18 targets selected (reclaimable 4.62 GB)',
-          '-> Safely reclaimed 4.62 GB (0 protected paths touched)',
+          'Safe dry-run mode · 18 planned, 4.62 GB reclaimable',
+          'Skipped 2 running, 0 unsafe and 1 by policy',
         ],
       },
       {
-        command: 'appcycle slim --min-mb 20 --apply --yes',
+        command: 'appcycle slim --min-mb 20 --markdown',
         category: 'clean',
-        description: 'Inspect and batch-thin redundant x86_64 slices from Universal (arm64 + x86_64) apps in pure Rust',
+        description: 'Estimate the space you could reclaim from Intel slices in Universal apps.',
         sampleOutput: [
-          'Universal Apps Scanned: 14 candidates · Reclaimable: 1.92 GB',
-          '-> Thinned 12 apps safely (2 running apps skipped)',
+          '# AppCycle Universal Binary Slim Report',
+          '- Scanned apps: 14',
+          '- Eligible apps: 12 (blocked: 2)',
+          '- Total Universal size: 6.40 GB · Estimated reclaimable: 1.92 GB',
         ],
       },
       {
@@ -367,12 +375,12 @@ export const en: Dictionary = {
         ],
       },
       {
-        command: 'appcycle updates --source homebrew --skip-running --apply --yes',
+        command: 'appcycle updates --source homebrew --skip-running --markdown',
         category: 'inspect',
-        description: 'Check or filter updates across 6 sources, skip running apps, and safely batch-upgrade Homebrew or toolchains',
+        description: 'List Homebrew updates, skipping running apps while keeping same-named command-line tools.',
         sampleOutput: [
-          'Checked 6 sources (Homebrew, Sparkle, Electron, App Store, Cask API, Toolchain).',
-          'Upgraded 3 Homebrew casks (1 running app skipped).',
+          '# AppCycle Pending Updates',
+          '> Generated at: 2026-12-18 10:30 · 3 updates (Homebrew 3)',
         ],
       },
       {
@@ -385,12 +393,13 @@ export const en: Dictionary = {
         ],
       },
       {
-        command: 'appcycle purge --days 14 --kind rust,node,swift --apply --yes',
+        command: 'appcycle purge --days 14 --kind rust,node,swift --markdown',
         category: 'clean',
-        description: 'Filter stale build artifacts by folder, ecosystem (12 kinds incl. SwiftPM/Flutter/Zig), or size and reclaim safely',
+        description: 'Review Rust, Node and Swift build artifacts idle for at least 14 days.',
         sampleOutput: [
-          'Scanning project roots (stale >= 14 days)...',
-          'Reclaimed 14.82 GB across 9 projects (physical st_blocks).',
+          '# AppCycle — Developer Project Purge Audit Report',
+          '- **Scan Roots**: ~/Developer',
+          '- **Total Artifacts**: 9 (14.82 GB)',
         ],
       },
       {
@@ -413,73 +422,78 @@ export const en: Dictionary = {
         ],
       },
       {
-        command: 'appcycle extensions --json',
+        command: 'appcycle extensions --orphans --json',
         category: 'inspect',
-        description: 'List system extensions, PlugInKit plugins, input methods, QuickLook, and browser extensions',
+        description: 'List extensions without a matched host app. Add --search to narrow the results.',
         sampleOutput: [
-          'System Extensions: 2 | PlugInKit: 14 | Browser Extensions: 11',
+          '[]',
         ],
       },
       {
-        command: 'appcycle space ~/Developer --json',
+        command: 'appcycle space "~/Developer" --top-files 2',
         category: 'clean',
-        description: 'Compute true physical disk usage proportions for any directory',
+        description: 'List the two largest files in your developer folder by allocated size.',
         sampleOutput: [
-          '~/Developer  total 28.40 GB',
-          '  42.1%  11.96 GB  AppCycle/target',
-          '  31.4%   8.92 GB  CoreSimulator',
+          'Largest files (2) · ~/Developer',
+          '  -    4.20 GB  [Archives & Images]  Archives/build.dmg',
+          '  -    2.00 GB  [Media]  Demo.mov',
         ],
       },
       {
-        command: 'appcycle rollbacks --json',
+        command: 'appcycle rollbacks --app Paper --latest',
         category: 'clean',
-        description: 'List local APFS CoW pre-update snapshots and code-signature status',
+        description: 'Find the latest rollback snapshot by app name or bundle ID.',
         sampleOutput: [
-          'APP       VERSION   CREATED               COW_SNAPSHOT   SIGNATURE',
-          'Raycast   1.92.0    2026-12-20 18:42:10   verified       Developer ID OK',
+          '  - Paper v2.1 (2026-12-18 10:30, 38.0 MB)  org.example.paper',
         ],
       },
       {
-        command: 'appcycle defaults --json',
+        command: 'appcycle defaults --query https://',
         category: 'migrate',
-        description: 'Inspect default handlers for URL schemes and code/document/media extensions',
+        description: 'Show the default HTTPS handler and available browsers.',
         sampleOutput: [
-          'https -> Safari.app | .md -> Obsidian.app | .rs -> Zed.app',
+          'https:// → Safari (com.apple.Safari)',
+          'Candidates (1)',
+          '  - Safari (com.apple.Safari)',
         ],
       },
       {
         command: 'appcycle large-files --kind ai-model --duplicates --markdown',
         category: 'clean',
-        description: 'Scan personal or custom folders for oversized, stale, AI model, or exact duplicate files while skipping macOS packages',
+        description: 'Find duplicate AI models. Filters apply before the result limit.',
         sampleOutput: [
-          'Large Files (>= 100 MB): 6 AI models found, 18.40 GB total (2 duplicate copies)',
-          '  - 4.68 GB  [AI Model]  ~/.ollama/models/blobs/sha256-9a3f...  (45 days ago)',
+          '# AppCycle Large Files Radar Report',
+          '- Matching files: 6',
+          '- Total physical size: 18.40 GB',
         ],
       },
       {
         command: 'appcycle snapshots --prune-keep 3 --markdown',
         category: 'clean',
-        description: 'List or create local APFS snapshots on /, or dry-run and safely prune by retention policy',
+        description: 'Preview the effect of keeping the latest three local snapshots. No snapshots are removed.',
         sampleOutput: [
-          'APFS Local Snapshots (5 found · 58.4 GB available on /)',
-          'Prune Plan (keep latest 3): 2 older snapshots eligible for removal (dry-run)',
+          '# APFS Local Snapshots Audit Report',
+          '- Root Volume Available: 58.40 GB',
+          '- Total Snapshots: 5',
+          '## Retention Policy Plan',
         ],
       },
       {
-        command: 'appcycle trend --record && appcycle trend --json',
+        command: 'appcycle trend',
         category: 'inspect',
-        description: 'Capture a storage baseline or diff current app binary/data growth against history',
+        description: 'Compare against the latest baseline. Use appcycle trend --record to save the first one.',
         sampleOutput: [
           'Storage Trend (baseline 2026-12-23 09:00 UTC · 7d)',
           '  Free Space: -4.20 GB | Managed Apps: +2.85 GB | Cleanable: +1.10 GB',
         ],
       },
       {
-        command: 'appcycle audit --duplicates-only --json',
+        command: 'appcycle audit --fail-on high',
         category: 'inspect',
-        description: 'Audit app codesign, Apple notarization, privacy entitlements, and duplicate installs',
+        description: 'Audit app signatures and notarization. High-risk findings return a nonzero exit code.',
         sampleOutput: [
-          'Security Audit complete: 98 apps audited (82 notarized · 14 unsigned/ad-hoc · 7 system ext · 0 duplicate groups)',
+          'Security Audit complete: 98 apps audited (82 notarized · 14 unsigned/ad-hoc · 2 unnotarized · 7 system ext · 0 duplicate groups)',
+          '1 at or above High Risk',
         ],
       },
     ],
@@ -518,7 +532,7 @@ export const en: Dictionary = {
       },
       {
         capability: 'Headless automation',
-        appcycle: '22 built-in --json / --markdown CLI subcommands in one binary',
+        appcycle: '23 built-in subcommands with filters and report exports',
         alternatives: 'GUI-only or unstructured shell output',
       },
     ],

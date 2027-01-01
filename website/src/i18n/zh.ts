@@ -153,7 +153,7 @@ export const zh: Dictionary = {
         bullets: [
           '展开内联变更说明与破坏性提示，一键跳过运行中应用，或展开本机开发工具链全景盘点抽屉批量升级',
           '回滚保险箱统一管理 APFS CoW 应用版本快照与重置配置备份，支持签名复核一键还原与过期快照批量清理',
-          '发现页内置装机勾选清单、安装前深度预览抽屉与自定义 GitHub Release 源自动识别和存活巡检',
+          '发现页可移除单条最近搜索，离线时仍可查看缓存榜单。添加 GitHub 软件源时会按处理器架构匹配安装包。',
         ],
       },
       {
@@ -166,7 +166,7 @@ export const zh: Dictionary = {
         alt: '深度清理、大文件雷达、APFS 本地快照与 Space Lens 空间透视',
         bullets: [
           'Universal 二进制瘦身工作台直读 Fat Mach-O 分片并预估释放空间，支持行内分片明细透视与运行中应用优雅退出',
-          '大文件雷达识别 AI 模型权重（.gguf / .safetensors 等）、精确重复副本一键保留最新去重，并提供热点目录聚合与自定义目录扫描',
+          '大文件雷达按筛选结果计算占用，同一文件的硬链接只计一次。移除前会复核文件身份。',
           'Space Lens 支持任意目录选择、类型占比条、Top 大文件、多选清理与快捷书签；Project Purge 覆盖 SwiftPM / 现代前端 / Flutter / Zig',
         ],
       },
@@ -181,7 +181,7 @@ export const zh: Dictionary = {
         bullets: [
           '交互式多基线容量时间轴计算日均消耗速率与满盘 ETA，支持任意两份历史基线区间对比与单条基线管理',
           '操作历史按类型/时间/释放空间组合筛选、防误触保留裁剪，并一键复制或导出 Markdown / JSON 审计报告',
-          '全部记录与基线 100% 本地 0o600 留存于 ~/Library/Application Support/com.appcycle.desktop/',
+          '历史文件损坏时保留原件。基线被其他窗口改动后，先刷新列表再删除。',
         ],
       },
       {
@@ -193,7 +193,7 @@ export const zh: Dictionary = {
         image: 'screenshots/settings.jpg',
         alt: '设置中心：安全策略、全机安全隐私审计、默认打开方式与换机迁移',
         bullets: [
-          '健康体检工作台 5 维遥测打分、历史分数趋势差分，点击诊断项一键直达对应模块治理或复制修复命令',
+          '磁盘容量或快照数据缺失时，体检会标注部分结果。趋势只比较两次都成功读取的项目。',
           '安全审计台新增应用签名/权限内联取证抽屉与重复 .app 副本安全去重；默认应用中心支持一键批量设代码编辑器与方案导入导出',
           '全栈 Mac 换机档案聚合 Brewfile、默认应用、自定义源与工具链差异，同时支持设置 Profile JSON 一键备份恢复',
         ],
@@ -269,12 +269,12 @@ export const zh: Dictionary = {
   },
   cliSection: {
     heading: '同一二进制，开箱即用的无头 CLI',
-    subheading: '零 GUI 弹窗、免疫 BrokenPipe 与终端转义注入，全部 22 条子命令支持 --json / --markdown 报告与脚本自动化。',
+    subheading: '23 个子命令可在终端独立运行。按需筛选记录、查看清理预览或为自动巡检设置失败条件。',
     symlinkLabel: '创建软链加入 PATH（亦可在设置页一键复制）',
     copyLabel: '复制',
     copiedLabel: '已复制',
     categories: [
-      { id: 'all', label: '全部 (22)' },
+      { id: 'all', label: '全部 (23)' },
       { id: 'runtime', label: '内存与端口' },
       { id: 'inspect', label: '扫描与审计' },
       { id: 'clean', label: '清理与快照' },
@@ -282,24 +282,30 @@ export const zh: Dictionary = {
     ],
     commands: [
       {
-        command: 'appcycle doctor --markdown --strict',
+        command: 'appcycle doctor --min-score 90 --markdown',
         category: 'inspect',
-        description: '执行全机健康体检评分、诊断清单与修复建议（--strict 遇严重项返回非零）',
+        description: '检查健康分。低于 90 分仍输出报告，退出码为非零。',
         sampleOutput: [
-          'System Doctor Score: 88 / 100  (Healthy)',
-          '  [WARN] 3 orphan LaunchAgents consuming background resources',
-          '  [INFO] 2.14 GB reclaimable across dev caches & Universal slices',
+          '# AppCycle 全机健康体检报告',
+          '- **健康评分**: **88/100** (良好)',
         ],
       },
       {
-        command: 'appcycle ps --sleep-blockers --markdown',
-        category: 'runtime',
-        description: '查看统一内存压力、XPC 应用家族排行、孤儿暗桩或 pmset 休眠拦截断言',
+        command: 'appcycle history --search Xcode --reclaimed --limit 3',
+        category: 'inspect',
+        description: '在标题和详情中查找 Xcode，最多列出最近 3 条释放过空间的操作。',
         sampleOutput: [
-          'MEMORY PRESSURE: Normal   USED: 12.41 GB / 16.00 GB   SWAP: 3.70 GB',
-          'FAMILY              PROCS   PHYS MEM    CPU     STATE',
-          'ChatGPT                28    3.63 GB   12.4%    Running',
-          'Sleep Blockers: 1 active PreventUserIdleSystemSleep assertion',
+          '操作记录 1 条 · 共释放 512.0 MB',
+          '[清理] [2026-12-18 10:30] Xcode — 编译缓存 (-512.0 MB)',
+        ],
+      },
+      {
+        command: 'appcycle ps --sleep-blockers --search backup --markdown',
+        category: 'runtime',
+        description: '按进程名、类型或原因查找妨碍休眠的备份任务。',
+        sampleOutput: [
+          '# AppCycle 休眠拦截与电源断言审计报告',
+          '- 阻止系统休眠: 0 | 阻止空闲休眠: 1 | 阻止息屏: 0',
         ],
       },
       {
@@ -323,21 +329,23 @@ export const zh: Dictionary = {
         ],
       },
       {
-        command: 'appcycle clean --kind cache,orphan --apply --yes',
+        command: 'appcycle clean --kind cache,orphan',
         category: 'clean',
-        description: '无头安全清理应用缓存、孤儿残留、安装包、Xcode 与 AI 模型缓存（默认只读预览）',
+        description: '预览缓存和孤立残留的清理范围与预计释放空间。',
         sampleOutput: [
-          'Cleanup Plan: 18 targets selected (reclaimable 4.62 GB)',
-          '-> Safely reclaimed 4.62 GB (0 protected paths touched)',
+          '安全预览模式 · 本次 18 项，预计释放 4.62 GB',
+          '跳过运行中 2 项 · 拦截非法路径 0 项 · 策略跳过 1 项',
         ],
       },
       {
-        command: 'appcycle slim --min-mb 20 --apply --yes',
+        command: 'appcycle slim --min-mb 20 --markdown',
         category: 'clean',
-        description: '纯 Rust 盘点并批量瘦身 Universal (arm64 + x86_64) 应用冗余 Intel 切片',
+        description: '预估移除 Universal 应用中 Intel 分片可释放的空间。',
         sampleOutput: [
-          'Universal Apps Scanned: 14 candidates · Reclaimable: 1.92 GB',
-          '-> Thinned 12 apps safely (2 running apps skipped)',
+          '# AppCycle Universal 二进制瘦身预估报告',
+          '- 已扫描应用：14 款',
+          '- 可瘦身应用：12 款（受限应用 2 款）',
+          '- Universal 总体积：6.40 GB · 预计可释放：1.92 GB',
         ],
       },
       {
@@ -367,12 +375,12 @@ export const zh: Dictionary = {
         ],
       },
       {
-        command: 'appcycle updates --source homebrew --skip-running --apply --yes',
+        command: 'appcycle updates --source homebrew --skip-running --markdown',
         category: 'inspect',
-        description: '六源并发检测或按来源筛选可用更新，支持跳过运行中应用并安全批量升级',
+        description: '列出 Homebrew 更新，跳过运行中的应用，保留同名命令行工具。',
         sampleOutput: [
-          'Checked 6 sources (Homebrew, Sparkle, Electron, App Store, Cask API, Toolchain).',
-          'Upgraded 3 Homebrew casks (1 running app skipped).',
+          '# AppCycle 待更新清单',
+          '> 生成时间：2026-12-18 10:30 · 总计 3 项（Homebrew 3）',
         ],
       },
       {
@@ -385,12 +393,13 @@ export const zh: Dictionary = {
         ],
       },
       {
-        command: 'appcycle purge --days 14 --kind rust,node,swift --apply --yes',
+        command: 'appcycle purge --days 14 --kind rust,node,swift --markdown',
         category: 'clean',
-        description: '按目录、生态与体积筛选回收静置构建产物（支持 Rust/Node/SwiftPM/Flutter/Zig 等 12 类）',
+        description: '查看至少闲置 14 天的 Rust、Node 和 Swift 构建产物。',
         sampleOutput: [
-          'Scanning project roots (stale >= 14 days)...',
-          'Reclaimed 14.82 GB across 9 projects (physical st_blocks).',
+          '# AppCycle — 开发者项目清理审计报告',
+          '- **扫描根目录**: ~/Developer',
+          '- **产物总计**: 9 (14.82 GB)',
         ],
       },
       {
@@ -413,73 +422,78 @@ export const zh: Dictionary = {
         ],
       },
       {
-        command: 'appcycle extensions --json',
+        command: 'appcycle extensions --orphans --json',
         category: 'inspect',
-        description: '列出系统扩展、App 插件、输入法、QuickLook 与浏览器扩展',
+        description: '列出未匹配到宿主应用的扩展，可用 --search 进一步筛选。',
         sampleOutput: [
-          'System Extensions: 2 | PlugInKit: 14 | Browser Extensions: 11',
+          '[]',
         ],
       },
       {
-        command: 'appcycle space ~/Developer --json',
+        command: 'appcycle space "~/Developer" --top-files 2',
         category: 'clean',
-        description: '多线程统计目录真实物理空间占比',
+        description: '按实际磁盘占用列出开发目录中最大的两个文件。',
         sampleOutput: [
-          '~/Developer  total 28.40 GB',
-          '  42.1%  11.96 GB  AppCycle/target',
-          '  31.4%   8.92 GB  CoreSimulator',
+          '大文件排行 (2) · ~/Developer',
+          '  -    4.20 GB  [镜像与压缩包]  Archives/build.dmg',
+          '  -    2.00 GB  [音视频]  Demo.mov',
         ],
       },
       {
-        command: 'appcycle rollbacks --json',
+        command: 'appcycle rollbacks --app Paper --latest',
         category: 'clean',
-        description: '列出本地 APFS CoW 更新前快照与签名核验状态',
+        description: '按应用名或 Bundle ID 查询最近的回滚快照。',
         sampleOutput: [
-          'APP       VERSION   CREATED               COW_SNAPSHOT   SIGNATURE',
-          'Raycast   1.92.0    2026-12-20 18:42:10   verified       Developer ID OK',
+          '  - Paper v2.1 (2026-12-18 10:30, 38.0 MB)  org.example.paper',
         ],
       },
       {
-        command: 'appcycle defaults --json',
+        command: 'appcycle defaults --query https://',
         category: 'migrate',
-        description: '查看 HTTPS / Mail 与常用代码、文档、媒体文件的默认打开方式',
+        description: '查看打开 HTTPS 链接的默认应用和可选浏览器。',
         sampleOutput: [
-          'https -> Safari.app | .md -> Obsidian.app | .rs -> Zed.app',
+          'https:// → Safari (com.apple.Safari)',
+          '候选应用 (1)',
+          '  - Safari (com.apple.Safari)',
         ],
       },
       {
         command: 'appcycle large-files --kind ai-model --duplicates --markdown',
         category: 'clean',
-        description: '按物理块扫描个人或自定义目录超大/陈旧/AI 模型与精确重复文件，自动跳过 macOS 套件',
+        description: '查找重复的 AI 模型。筛选在数量限制之前生效。',
         sampleOutput: [
-          'Large Files (>= 100 MB): 6 AI models found, 18.40 GB total (2 duplicate copies)',
-          '  - 4.68 GB  [AI Model]  ~/.ollama/models/blobs/sha256-9a3f...  (45 days ago)',
+          '# AppCycle 大文件雷达清单',
+          '- 当前命中文件数：6',
+          '- 命中文件总占用：18.40 GB',
         ],
       },
       {
         command: 'appcycle snapshots --prune-keep 3 --markdown',
         category: 'clean',
-        description: '列出、创建根卷 APFS 本地快照，或按保留策略预演与安全批量裁剪',
+        description: '预览保留最近 3 份快照时的清理范围，不删除快照。',
         sampleOutput: [
-          'APFS Local Snapshots (5 found · 58.4 GB available on /)',
-          'Prune Plan (keep latest 3): 2 older snapshots eligible for removal (dry-run)',
+          '# APFS 本地快照审计清单',
+          '- 根卷可用空间：58.40 GB',
+          '- 快照总数：5 个',
+          '## 保留策略预演摘要',
         ],
       },
       {
-        command: 'appcycle trend --record && appcycle trend --json',
+        command: 'appcycle trend',
         category: 'inspect',
-        description: '记录当前磁盘与软件存储基线，或对比历史基线输出各应用本体/数据增长量',
+        description: '对比最近保存的基线。首次使用可先运行 appcycle trend --record。',
         sampleOutput: [
           '空间趋势对比（基线 2026-12-23 09:00 UTC · 间隔 7 天）',
           '  可用空间变化: -4.20 GB | 托管应用变化: +2.85 GB | 可清理缓存变化: +1.10 GB',
         ],
       },
       {
-        command: 'appcycle audit --duplicates-only --json',
+        command: 'appcycle audit --fail-on high',
         category: 'inspect',
-        description: '全机并发审计应用签名、Apple 公证、敏感隐私权限与重复安装副本',
+        description: '审计应用签名和公证状态，发现高风险项时返回非零退出码。',
         sampleOutput: [
-          '安全与隐私审计完成：共审计 98 款应用（已公证 82 · 未签名/Ad-hoc 14 · 系统扩展 7 · 重复副本 0 组）',
+          '安全与隐私审计完成：共审计 98 款应用（已公证 82 · 未签名/Ad-hoc 14 · 未公证 2 · 系统扩展 7 · 重复副本 0 组）',
+          '高风险及以上共 1 项',
         ],
       },
     ],
@@ -518,7 +532,7 @@ export const zh: Dictionary = {
       },
       {
         capability: '无头自动化支持',
-        appcycle: '同一二进制内置 22 条 --json / --markdown CLI 子命令',
+        appcycle: '内置 23 个子命令，可筛选和导出报告',
         alternatives: '仅提供 GUI 或缺乏结构化输出',
       },
     ],
