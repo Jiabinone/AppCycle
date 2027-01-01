@@ -340,10 +340,6 @@ pub fn trend_store_path() -> Option<PathBuf> {
     Some(home_dir()?.join("Library/Application Support/com.appcycle.desktop/storage_trend.json"))
 }
 
-fn store_read_error(error: impl std::fmt::Display) -> String {
-    crate::i18n_err::err_colon("读取基线失败", "Failed to read baselines", error)
-}
-
 fn store_limit_error() -> String {
     crate::i18n::pick(
         "空间趋势文件超过 16 MiB 上限",
@@ -354,54 +350,30 @@ fn store_limit_error() -> String {
 
 /// 只有目录或文件尚不存在时才能从空列表起步，避免自动记录覆盖异常数据。
 fn read_baselines(path: &Path) -> Result<Vec<StorageBaseline>, String> {
-    use std::io::Read;
+    use std::io::ErrorKind;
 
-    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
-    use rustix::io::Errno;
-
-    let invalid = crate::i18n::pick(
-        "空间趋势文件必须是普通文件",
-        "Storage trend data must be a regular file",
-    );
-    let Some(name) = path.file_name() else {
-        return Err(invalid.into());
+    let bytes = match crate::fs_utils::bounded::read(path, MAX_STORE_BYTES) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(match e.kind() {
+                ErrorKind::InvalidData => store_limit_error(),
+                ErrorKind::InvalidInput => crate::i18n::pick(
+                    "空间趋势必须是普通文件，且不能含有链接",
+                    "Storage trend data must be a regular file without links",
+                )
+                .into(),
+                _ => crate::i18n_err::err_colon("读取基线失败", "Failed to read baselines", e),
+            });
+        }
     };
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let dir = match open(parent, flags | OFlags::DIRECTORY, Mode::empty()) {
-        Ok(dir) => dir,
-        Err(Errno::NOENT) => return Ok(Vec::new()),
-        Err(e) => return Err(store_read_error(e)),
-    };
-    let info = match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(info) => info,
-        Err(Errno::NOENT) => return Ok(Vec::new()),
-        Err(e) => return Err(store_read_error(e)),
-    };
-    if !FileType::from_raw_mode(info.st_mode).is_file() {
-        return Err(invalid.into());
-    }
-    let fd = openat(&dir, name, flags, Mode::empty()).map_err(store_read_error)?;
-    let file = std::fs::File::from(fd);
-    let meta = file.metadata().map_err(store_read_error)?;
-    if !meta.is_file() {
-        return Err(invalid.into());
-    }
-    if meta.len() > MAX_STORE_BYTES {
-        return Err(store_limit_error());
-    }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.take(MAX_STORE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(store_read_error)?;
-    if bytes.len() as u64 > MAX_STORE_BYTES {
-        return Err(store_limit_error());
-    }
-    let mut baselines: Vec<StorageBaseline> =
-        serde_json::from_slice(&bytes).map_err(store_read_error)?;
+    let mut baselines: Vec<StorageBaseline> = serde_json::from_slice(&bytes).map_err(|err| {
+        let (line, column) = (err.line(), err.column());
+        match current_locale() {
+            Locale::ZhHans => format!("空间趋势格式无效（第 {line} 行，第 {column} 列）"),
+            Locale::En => format!("Invalid storage trend data at line {line}, column {column}"),
+        }
+    })?;
     sort_newest_first(&mut baselines);
     Ok(baselines)
 }
@@ -703,6 +675,9 @@ mod tests {
         let path = dir.join("trend.json");
         let snap = mk_base(100, GB, MB, 0, Vec::new());
         assert!(read_baselines(&path).expect("first use").is_empty());
+        fs::write(&path, r#"[{"epoch_secs":"private-name"}]"#).expect("invalid type");
+        let error = read_baselines(&path).expect_err("malformed");
+        assert!(!error.contains("private-name"));
         fs::write(&path, "{bad json").expect("corrupt");
         for interval in [0, DEFAULT_AUTO_RECORD_INTERVAL_SECS] {
             assert!(record_baseline_at(&path, snap.clone(), interval).is_err());
@@ -715,12 +690,20 @@ mod tests {
         assert!(read_baselines(&link).is_err());
         assert!(record_baseline_at(&link, snap.clone(), 0).is_err());
         assert_eq!(fs::read(&path).expect("link target"), b"[]");
+        let hard = dir.join("other.json");
+        fs::hard_link(&path, &hard).expect("hard link");
+        assert!(read_baselines(&hard).is_err());
+        assert!(record_baseline_at(&path, snap.clone(), 0).is_err());
+        fs::remove_file(hard).expect("unlink");
+        assert_eq!(fs::read(&path).expect("preserved"), b"[]");
+        assert!(read_baselines(&dir.join("nested/../trend.json")).is_err());
 
         fs::File::create(&path)
             .expect("create")
             .set_len(MAX_STORE_BYTES + 1)
             .expect("oversized store");
-        assert!(record_baseline_at(&path, snap, 0).is_err());
+        let error = record_baseline_at(&path, snap, 0).expect_err("oversize");
+        assert!(error.contains("16 MiB"));
         let len = fs::metadata(&path).expect("preserved").len();
         assert_eq!(len, MAX_STORE_BYTES + 1);
         let _ = fs::remove_dir_all(dir);

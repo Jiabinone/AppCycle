@@ -58,57 +58,35 @@ pub fn load_history_checked() -> Result<Vec<HistoryEntry>, String> {
     read_history_checked(&path)
 }
 
-fn history_read_error(error: impl std::fmt::Display) -> String {
-    crate::i18n_err::err_colon("读取操作历史失败", "Failed to read activity history", error)
-}
-
 fn read_history_checked(path: &Path) -> Result<Vec<HistoryEntry>, String> {
-    use std::io::Read;
-
-    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
-    use rustix::io::Errno;
+    use std::io::ErrorKind;
 
     let loc = current_locale();
-    let unsafe_file = pick_for(
-        loc,
-        "操作历史必须是 8 MiB 以内的普通文件",
-        "Activity history must be a regular file of at most 8 MiB",
-    );
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(unsafe_file.into());
+    let bytes = match crate::fs_utils::bounded::read(path, MAX_HISTORY_READ_BYTES) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(match e.kind() {
+                ErrorKind::InvalidData => pick_for(
+                    loc,
+                    "操作历史文件超过 8 MiB 上限",
+                    "Activity history exceeds the 8 MiB limit",
+                )
+                .into(),
+                ErrorKind::InvalidInput => pick_for(
+                    loc,
+                    "操作历史必须是普通文件，且不能含有链接",
+                    "Activity history must be a regular file without links",
+                )
+                .into(),
+                _ => crate::i18n_err::err_colon(
+                    "读取操作历史失败",
+                    "Failed to read activity history",
+                    e,
+                ),
+            });
+        }
     };
-    let parent = if parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        parent
-    };
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let dir = match open(parent, flags | OFlags::DIRECTORY, Mode::empty()) {
-        Ok(dir) => dir,
-        Err(Errno::NOENT) => return Ok(Vec::new()),
-        Err(e) => return Err(history_read_error(e)),
-    };
-    let info = match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
-        Ok(info) => info,
-        Err(Errno::NOENT) => return Ok(Vec::new()),
-        Err(e) => return Err(history_read_error(e)),
-    };
-    if !FileType::from_raw_mode(info.st_mode).is_file() {
-        return Err(unsafe_file.into());
-    }
-    let fd = openat(&dir, name, flags, Mode::empty()).map_err(history_read_error)?;
-    let file = std::fs::File::from(fd);
-    let meta = file.metadata().map_err(history_read_error)?;
-    if !meta.is_file() || meta.len() > MAX_HISTORY_READ_BYTES {
-        return Err(unsafe_file.into());
-    }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.take(MAX_HISTORY_READ_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(history_read_error)?;
-    if bytes.len() as u64 > MAX_HISTORY_READ_BYTES {
-        return Err(unsafe_file.into());
-    }
     // serde 的原始错误可能包含记录内容，只给出定位所需的行列。
     serde_json::from_slice(&bytes).map_err(|err| {
         let (line, column) = (err.line(), err.column());
@@ -384,13 +362,21 @@ mod tests {
         symlink(&path, &link).expect("link");
         assert!(read_history_checked(&link).is_err());
         assert!(read_history_checked(&dir).is_err());
+        let hard = dir.join("hard-link.json");
+        fs::hard_link(&path, &hard).expect("hard link");
+        assert!(read_history_checked(&path).is_err());
+        assert!(save_history_to_path(&path, &[]).is_err());
+        fs::remove_file(hard).expect("unlink");
+        assert_eq!(read_history_checked(&path).expect("original").len(), 1);
+        assert!(read_history_checked(&dir.join("nested/../history.json")).is_err());
         fs::write(&path, "{").expect("corrupt");
         assert!(read_history_checked(&path).is_err());
         fs::File::create(&path)
             .expect("create")
             .set_len(MAX_HISTORY_READ_BYTES + 1)
             .expect("resize");
-        assert!(read_history_checked(&path).is_err());
+        let error = read_history_checked(&path).expect_err("oversize");
+        assert!(error.contains("8 MiB"));
         let _ = fs::remove_dir_all(dir);
     }
 
