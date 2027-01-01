@@ -174,8 +174,8 @@ pub fn load_default_apps_export_file(path: &Path) -> Result<DefaultAppsExport, S
         // 原始错误可能回显文件内容，界面只需要类型和出错位置。
         let (line, column) = (e.line(), e.column());
         match loc {
-            Locale::ZhHans => format!("默认应用方案格式无效（第 {line} 行，第 {column} 列）"),
-            Locale::En => format!("Invalid default apps plan at line {line}, column {column}"),
+            Locale::ZhHans => format!("默认应用方案格式错误（第 {line} 行，第 {column} 列）"),
+            Locale::En => format!("Default apps plan format error at line {line}, column {column}"),
         }
     })?;
 
@@ -451,7 +451,7 @@ mod tests {
         std::fs::write(&invalid, bad_count).expect("bad count");
         let error = load_default_apps_export_file(&invalid).expect_err("invalid count");
         assert!(!error.contains("private-content"));
-        assert!(error.contains("第 2 行") || error.contains("line 2"));
+        assert!(error.contains("格式错误（第 2 行") || error.contains("format error at line 2"));
 
         let valid_export = DefaultAppsExport {
             exported_at: "2026-12-31 22:00:00".to_string(),
