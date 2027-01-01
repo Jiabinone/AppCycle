@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "appcycle"
-version = "0.1.19"
+version = "0.1.20"
 edition = "2024"
 license = "MIT"
 publish = false
