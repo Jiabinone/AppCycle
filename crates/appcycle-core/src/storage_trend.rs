@@ -66,6 +66,9 @@ pub struct StorageDiffReport {
     pub current_label: String,
     pub elapsed_secs: u64,
     pub volume_available_delta_bytes: i64,
+    /// 任一侧没有有效容量时，数值字段以 0 占位，不代表空间没有变化。
+    #[serde(default)]
+    pub volume_delta_missing: bool,
     pub apps_total_delta_bytes: i64,
     pub cleanup_total_delta_bytes: i64,
     pub growing_apps: Vec<AppStorageDelta>,
@@ -282,15 +285,21 @@ pub fn diff_storage_snapshots(
     sort_points_desc(&mut added_apps);
     sort_points_desc(&mut removed_apps);
 
+    let volume_delta_missing = baseline.volume_total_bytes == 0 || current.volume_total_bytes == 0;
     StorageDiffReport {
         baseline_id: baseline.id.clone(),
         baseline_label: baseline.timestamp_label.clone(),
         current_label: current.timestamp_label.clone(),
         elapsed_secs: current.epoch_secs.saturating_sub(baseline.epoch_secs),
-        volume_available_delta_bytes: signed_delta(
-            current.volume_available_bytes,
-            baseline.volume_available_bytes,
-        ),
+        volume_delta_missing,
+        volume_available_delta_bytes: if volume_delta_missing {
+            0
+        } else {
+            signed_delta(
+                current.volume_available_bytes,
+                baseline.volume_available_bytes,
+            )
+        },
         apps_total_delta_bytes: signed_delta(current.total_apps_bytes, baseline.total_apps_bytes),
         cleanup_total_delta_bytes: signed_delta(
             current.total_cleanup_bytes,

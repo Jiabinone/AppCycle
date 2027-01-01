@@ -20,6 +20,16 @@ use super::{
 
 const MAX_MD_ROWS: usize = 20;
 
+impl StorageDiffReport {
+    pub fn free_space_change_label(&self, loc: Locale) -> String {
+        if self.volume_delta_missing {
+            pick_for(loc, "数据不足", "Unavailable").to_string()
+        } else {
+            format_signed_bytes(self.volume_available_delta_bytes)
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TimelineBarPoint {
     pub baseline_id: String,
@@ -190,7 +200,7 @@ pub fn format_storage_diff_markdown(diff: &StorageDiffReport, loc: Locale) -> St
         "# AppCycle Storage Trend Diff Report\n\n",
     ));
     let elapsed = format_elapsed_for(diff.elapsed_secs, loc);
-    let free_delta = format_signed_bytes(diff.volume_available_delta_bytes);
+    let free_delta = diff.free_space_change_label(loc);
     let apps_delta = format_signed_bytes(diff.apps_total_delta_bytes);
     let clean_delta = format_signed_bytes(diff.cleanup_total_delta_bytes);
     match loc {
@@ -333,6 +343,7 @@ mod tests {
             current_label: "2023-11-15 22:13 UTC".into(),
             elapsed_secs: 86_400,
             volume_available_delta_bytes: -(2 * GB as i64),
+            volume_delta_missing: false,
             apps_total_delta_bytes: 350 * MB as i64,
             cleanup_total_delta_bytes: -(50 * MB as i64),
             growing_apps: vec![AppStorageDelta {
@@ -480,6 +491,35 @@ mod tests {
             ..Default::default()
         };
         assert!(format_storage_diff_markdown(&empty, Locale::En).contains("No entries."));
+    }
+
+    #[test]
+    fn volume_delta_distinguishes_zero_change_from_missing_measurements() {
+        let older = mk_base(10, 0, 100);
+        let newer = mk_base(20, 0, 150);
+        let flat = diff_storage_snapshots(&older, &newer);
+        assert!(!flat.volume_delta_missing);
+        assert_eq!(flat.free_space_change_label(Locale::En), "0 B");
+        let unknown = StorageBaseline {
+            volume_total_bytes: 0,
+            ..newer
+        };
+        let nonzero = mk_base(30, 10 * GB, 300);
+        for diff in [
+            diff_storage_snapshots(&unknown, &nonzero),
+            diff_storage_snapshots(&nonzero, &unknown),
+        ] {
+            assert!(diff.volume_delta_missing);
+            assert_eq!(diff.volume_available_delta_bytes, 0);
+            assert_ne!(diff.apps_total_delta_bytes, 0);
+            let json = serde_json::to_value(&diff).expect("diff");
+            assert_eq!(json["volume_delta_missing"].as_bool(), Some(true));
+            for loc in [Locale::ZhHans, Locale::En] {
+                let message = pick_for(loc, "数据不足", "Unavailable");
+                assert_eq!(diff.free_space_change_label(loc), message);
+                assert!(format_storage_diff_markdown(&diff, loc).contains(message));
+            }
+        }
     }
 
     #[test]

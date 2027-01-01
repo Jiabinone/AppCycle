@@ -121,7 +121,9 @@ pub(super) fn kpi_fourth_title(is_comparing: bool, loc: Locale) -> &'static str 
 }
 
 fn render_kpi_row(diff: &StorageDiffReport, is_comparing: bool, loc: Locale, p: Palette) -> Div {
-    let free_c = if diff.volume_available_delta_bytes >= 0 {
+    let free_c = if diff.volume_delta_missing {
+        p.text_muted
+    } else if diff.volume_available_delta_bytes >= 0 {
         p.success
     } else {
         p.danger
@@ -150,7 +152,7 @@ fn render_kpi_row(diff: &StorageDiffReport, is_comparing: bool, loc: Locale, p: 
     hstack(10.0)
         .child(tile(
             i18n::kpi_free_space(loc),
-            s(diff.volume_available_delta_bytes),
+            diff.free_space_change_label(loc),
             free_c,
             None,
         ))

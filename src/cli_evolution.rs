@@ -152,7 +152,7 @@ pub(crate) fn run_cli_trend(rest: &[String], as_json: bool) -> ExitCode {
     cli_println!(
         "  {} {} | {} {} | {} {}",
         pick_for(loc, "可用空间变化:", "Free Space:"),
-        format_signed_bytes(diff.volume_available_delta_bytes),
+        diff.free_space_change_label(loc),
         pick_for(loc, "托管应用变化:", "Managed Apps:"),
         format_signed_bytes(diff.apps_total_delta_bytes),
         pick_for(loc, "可清理缓存变化:", "Cleanable:"),
